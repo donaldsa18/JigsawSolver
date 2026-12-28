@@ -79,7 +79,7 @@ final class GroundTruthAnnotationTool {
         }
     }
 
-    private static List<Outline> loadInitialOutlines(
+    static List<Outline> loadInitialOutlines(
             DatasetAnnotationTool.Annotations detections,
             Path reviewPath,
             Path imagePath,

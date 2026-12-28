@@ -61,6 +61,7 @@ final class PieceDetector {
                 ? null : new MatOfPoint2f(excludedPolygon.toArray());
         MatOfPoint2f includedPolygon2f = includedPolygon == null
                 ? null : new MatOfPoint2f(includedPolygon.toArray());
+        Point[] excludedPolygonPoints = excludedPolygon == null ? null : excludedPolygon.toArray();
         List<MatOfPoint> contours = new ArrayList<>();
         List<PieceCandidate> accepted = new ArrayList<>();
         try {
@@ -86,13 +87,14 @@ final class PieceDetector {
             double imageArea = (double) photo.cols() * photo.rows();
             List<ContourCandidate> candidates = new ArrayList<>();
             for (MatOfPoint contour : contours) {
+                Point[] contourPoints = contour.toArray();
                 double area = Math.abs(Imgproc.contourArea(contour));
                 Rect bounds = Imgproc.boundingRect(contour);
                 if (bounds.width < MINIMUM_BOUND_SIZE || bounds.height < MINIMUM_BOUND_SIZE
                         || (excludedRegion != null && intersects(bounds, excludedRegion))
                         || (excludedPolygon2f != null
-                        && intersects(bounds, contour, excludedPolygon, excludedPolygon2f))
-                        || (includedPolygon2f != null && !isFullyWithin(contour, includedPolygon2f))
+                        && intersects(bounds, contourPoints, excludedPolygonPoints, excludedPolygon2f))
+                        || (includedPolygon2f != null && !isFullyWithin(contourPoints, includedPolygon2f))
                         || area < Math.max(800, imageArea * 0.00008)
                         || area > imageArea * 0.008) {
                     continue;
@@ -106,7 +108,7 @@ final class PieceDetector {
                     continue;
                 }
 
-                MatOfPoint2f contour2f = new MatOfPoint2f(contour.toArray());
+                MatOfPoint2f contour2f = new MatOfPoint2f(contourPoints);
                 try {
                     double perimeter = Imgproc.arcLength(contour2f, true);
                     if (perimeter < MINIMUM_BOUND_SIZE * 2) {
@@ -115,7 +117,7 @@ final class PieceDetector {
                     double aspectScore = 1 - Math.min(1, Math.abs(Math.log(aspect)) / Math.log(2.2));
                     double shapeConfidence = Math.max(0, Math.min(1,
                             0.65 * (1 - rectangularity) + 0.35 * aspectScore));
-                    candidates.add(new ContourCandidate(contour, bounds, shapeConfidence, contour.toArray().length));
+                    candidates.add(new ContourCandidate(contour, bounds, shapeConfidence, contourPoints.length));
                 } finally {
                     contour2f.release();
                 }
@@ -194,14 +196,13 @@ final class PieceDetector {
     }
 
     private static boolean intersects(
-            Rect bounds, MatOfPoint contour, MatOfPoint excludedPolygon, MatOfPoint2f excludedPolygon2f) {
-        Point[] points = contour.toArray();
-        for (Point point : points) {
+            Rect bounds, Point[] contourPoints, Point[] excludedPoints, MatOfPoint2f excludedPolygon2f) {
+        for (Point point : contourPoints) {
             if (Imgproc.pointPolygonTest(excludedPolygon2f, point, false) >= 0) {
                 return true;
             }
         }
-        for (Point point : excludedPolygon.toArray()) {
+        for (Point point : excludedPoints) {
             if (point.x >= bounds.x && point.x <= bounds.x + bounds.width
                     && point.y >= bounds.y && point.y <= bounds.y + bounds.height) {
                 return true;
@@ -210,8 +211,8 @@ final class PieceDetector {
         return false;
     }
 
-    private static boolean isFullyWithin(MatOfPoint contour, MatOfPoint2f includedPolygon) {
-        for (Point point : contour.toArray()) {
+    private static boolean isFullyWithin(Point[] contourPoints, MatOfPoint2f includedPolygon) {
+        for (Point point : contourPoints) {
             if (Imgproc.pointPolygonTest(includedPolygon, point, false) <= 0) {
                 return false;
             }

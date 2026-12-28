@@ -5,6 +5,7 @@ import org.junit.jupiter.api.Test;
 import javax.swing.JLabel;
 import javax.swing.SwingUtilities;
 import java.awt.Component;
+import java.awt.GraphicsEnvironment;
 import java.awt.Rectangle;
 import java.awt.image.BufferedImage;
 import java.awt.event.InputEvent;
@@ -12,7 +13,9 @@ import java.awt.event.MouseEvent;
 import java.util.List;
 import java.util.concurrent.atomic.AtomicReference;
 
+import static org.junit.jupiter.api.Assertions.assertThrows;
 import static org.junit.jupiter.api.Assertions.assertEquals;
+import static org.junit.jupiter.api.Assumptions.assumeTrue;
 
 class ImageAnnotationDialogTest {
     @Test
@@ -50,6 +53,49 @@ class ImageAnnotationDialogTest {
                 new java.awt.Point(90, 10),
                 new java.awt.Point(80, 85),
                 new java.awt.Point(10, 90)), result.get());
+    }
+
+    @Test
+    void boxSelectionPanelSkipsBoardOverlapsAndSupportsUndo() throws Exception {
+        AtomicReference<List<Rectangle>> result = new AtomicReference<>();
+        AtomicReference<String> statusText = new AtomicReference<>();
+        SwingUtilities.invokeAndWait(() -> {
+            JLabel status = new JLabel();
+            ImageAnnotationDialog.BoxSelectionPanel panel =
+                    new ImageAnnotationDialog.BoxSelectionPanel(
+                            new BufferedImage(100, 100, BufferedImage.TYPE_INT_RGB),
+                            square(40, 40, 60, 60),
+                            status);
+            panel.setSize(100, 100);
+            drag(panel, 10, 10, 30, 30);
+            assertEquals(List.of(new Rectangle(10, 10, 20, 20)), panel.value());
+
+            drag(panel, 45, 45, 70, 70);
+            assertEquals("Box overlaps the board; skipped.", status.getText());
+
+            panel.undo();
+            panel.undo();
+            result.set(panel.value());
+            statusText.set(status.getText());
+        });
+
+        assertEquals(List.of(), result.get());
+        assertEquals("Loose pieces labeled: 0", statusText.get());
+    }
+
+    @Test
+    void selectionDialogsExplainWhenDesktopIsUnavailable() throws Exception {
+        assumeTrue(GraphicsEnvironment.isHeadless());
+        BufferedImage image = new BufferedImage(100, 100, BufferedImage.TYPE_INT_RGB);
+
+        assertThrows(java.io.IOException.class, () ->
+                ImageAnnotationDialog.selectRectangle(image, "rectangle", "instruction"));
+        assertThrows(java.io.IOException.class, () ->
+                ImageAnnotationDialog.selectQuadrilateral(image, "quadrilateral", "instruction"));
+        assertThrows(java.io.IOException.class, () ->
+                ImageAnnotationDialog.selectPieceBoxes(image, square(10, 10, 20, 20), "boxes", "instruction"));
+        assertThrows(java.io.IOException.class, () ->
+                ImageAnnotationDialog.reviewPieceOutlines(image, List.of(), point -> List.of(), rectangle -> List.of()));
     }
 
     @Test
@@ -132,6 +178,15 @@ class ImageAnnotationDialogTest {
             ImageAnnotationDialog.PieceOutlineSelectionPanel panel, int x, int y) {
         panel.dispatchEvent(mouseEvent(panel, MouseEvent.MOUSE_PRESSED, x, y, 0, MouseEvent.BUTTON1));
         panel.dispatchEvent(mouseEvent(panel, MouseEvent.MOUSE_RELEASED, x, y, 0, MouseEvent.BUTTON1));
+    }
+
+    private static void drag(Component component, int startX, int startY, int endX, int endY) {
+        component.dispatchEvent(mouseEvent(component, MouseEvent.MOUSE_PRESSED,
+                startX, startY, 0, MouseEvent.BUTTON1));
+        component.dispatchEvent(mouseEvent(component, MouseEvent.MOUSE_DRAGGED,
+                endX, endY, InputEvent.BUTTON1_DOWN_MASK, MouseEvent.NOBUTTON));
+        component.dispatchEvent(mouseEvent(component, MouseEvent.MOUSE_RELEASED,
+                endX, endY, 0, MouseEvent.BUTTON1));
     }
 
     private static MouseEvent mouseEvent(

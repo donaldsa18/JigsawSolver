@@ -862,14 +862,14 @@ final class ImageAnnotationDialog {
         }
     }
 
-    private static final class BoxSelectionPanel extends ScalableImagePanel<List<Rectangle>> {
+    static final class BoxSelectionPanel extends ScalableImagePanel<List<Rectangle>> {
         private final List<java.awt.Point> boardCorners;
         private final JLabel status;
         private final List<Rectangle> boxes = new ArrayList<>();
         private java.awt.Point start;
         private Rectangle activeBox;
 
-        private BoxSelectionPanel(BufferedImage image, List<java.awt.Point> boardCorners, JLabel status) {
+        BoxSelectionPanel(BufferedImage image, List<java.awt.Point> boardCorners, JLabel status) {
             super(image);
             this.boardCorners = boardCorners.stream().map(java.awt.Point::new).toList();
             this.status = status;
@@ -938,7 +938,7 @@ final class ImageAnnotationDialog {
             }
         }
 
-        private void undo() {
+        void undo() {
             if (!boxes.isEmpty()) {
                 boxes.remove(boxes.size() - 1);
                 status.setText("Loose pieces labeled: " + boxes.size());

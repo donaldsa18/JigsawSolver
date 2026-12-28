@@ -35,7 +35,7 @@ public final class JigsawSolverCli {
         }
     }
 
-    private static int run(String[] args) throws IOException {
+    static int run(String[] args) throws IOException {
         if (args.length == 0) {
             printUsage();
             return 2;

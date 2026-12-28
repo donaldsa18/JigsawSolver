@@ -15,12 +15,25 @@ import java.nio.file.Path;
 import java.util.List;
 
 import static org.junit.jupiter.api.Assertions.assertEquals;
+import static org.junit.jupiter.api.Assertions.assertThrows;
 import static org.junit.jupiter.api.Assertions.assertTrue;
+import static org.junit.jupiter.api.Assumptions.assumeTrue;
 
 class ManualRegionAnnotatorTest {
     @BeforeAll
     static void loadOpenCv() {
         OpenCV.loadLocally();
+    }
+
+    @Test
+    void manualSelectionRequiresADesktop() {
+        assumeTrue(java.awt.GraphicsEnvironment.isHeadless());
+        Mat photo = new Mat(100, 120, CvType.CV_8UC3, new Scalar(10, 20, 30));
+        try {
+            assertThrows(java.io.IOException.class, () -> new ManualRegionAnnotator().select(photo));
+        } finally {
+            photo.release();
+        }
     }
 
     @Test
