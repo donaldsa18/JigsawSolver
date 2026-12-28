@@ -23,3 +23,7 @@ replay_pid*.log
 .DS_Store
 Thumbs.db
 Desktop.ini
+
+/jigsaw-annotations
+/jigsaw-output*
+/*.jpg
