@@ -1,0 +1,25 @@
+# Maven / Java build output
+**/target/
+*.class
+*.jar
+/solver-cli/dependency-reduced-pom.xml
+
+# IDE metadata
+.idea/
+*.iml
+.classpath
+.project
+.settings/
+
+# Generated solver output
+/jigsaw-output*/
+
+# Logs and crash dumps
+*.log
+hs_err_pid*.log
+replay_pid*.log
+
+# OS files
+.DS_Store
+Thumbs.db
+Desktop.ini
