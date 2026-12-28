@@ -13,6 +13,8 @@ mvn package
 
 The CLI is packaged as `solver-cli\target\solver-cli-0.1.0-SNAPSHOT.jar`.
 
+From Windows, `make.bat` builds the packaged CLI without running tests, and `test.bat` runs a clean build, all tests, and JaCoCo coverage reports.
+
 ## Extract reference candidates
 
 When a photo contains the puzzle artwork, generate perspective-corrected quadrilateral candidates and a numbered review image:
@@ -45,6 +47,8 @@ java -jar solver-cli\target\solver-cli-0.1.0-SNAPSHOT.jar analyze path\to\progre
 
 The command writes `guidance-preview.jpg` and `matches.json`. Suggestions are ordered by feature-match confidence, and the preview draws a line between each suggested loose piece and its location in the reference image. Pieces without enough matching image features are left unsuggested instead of receiving guessed positions. A future app can offer web search as another way to replace the selected reference image; that integration is intentionally not part of this CLI milestone.
 
+`analyze` is a one-shot path that detects pieces directly from a photo. To reuse the saved piece detections from `annotate`, use `solve` instead.
+
 Automatic reference candidates are ranked by rectangle geometry only, not by whether they contain puzzle artwork. If the automatic crop is wrong, select regions manually:
 
 ```powershell
@@ -63,7 +67,15 @@ java -jar solver-cli\target\solver-cli-0.1.0-SNAPSHOT.jar annotate path\to\progr
 
 The first window asks you to draw a rough box around the reference artwork, then move its four numbered corner handles onto the artwork's corners. The crop is perspective-corrected. Then mark the board with a rough rectangle and move its four numbered corner handles onto the board corners. **Auto-fix corners** can snap the board edges toward nearby image gradients; inspect the proposal, undo it, or drag the handles before submitting. This is a best-effort estimate, not a guarantee. In the next window, mark a four-corner region containing all loose pieces, including pieces resting on the board, leaving some margin around them. Existing reference, board, and loose-area selections from `annotations.json` are loaded when the folder belongs to the same photo and dimensions, so you can adjust rather than redraw them. Detection runs separately outside and inside the board, using the outside estimate of typical piece size to filter the board pass. This also lets the review window show the actual board pixels instead of a gray masked area.
 
-The output folder contains `annotations.json` with the four reference-artwork corners (and a bounding box for compatibility), board and loose-region coordinates, estimated piece size, and detected source/rectified polygon and bounding-box coordinates; `reference-image.jpg` is the perspective-corrected artwork crop; `annotations-preview.jpg` overlays the regions and detected polygons at preview resolution; `board-region.jpg` is the perspective-corrected board; `board-region-background-removed.png` is the board crop with a GrabCut transparency mask; `loose-pieces-rectified.jpg` shows the selected workspace, including the board; `loose-pieces-excluding-board.jpg` is a downscaled preview of the selected region in the original photo with the board masked; and `loose-pieces-background-removed.png` stores detected foreground with transparency. Older annotation files containing only a reference rectangle are still loaded and converted to four initial corners. Board-area candidates can include seams from already assembled pieces, so review and reject false proposals. Segmentation and piece detection remain best-effort: similar colors, shadows, glare, merged pieces, or poor region selections can cause misses or false detections.
+The output folder contains `annotations.json` with the four reference-artwork corners (and a bounding box for compatibility), board and loose-region coordinates, estimated piece size, detected source/rectified polygons and bounds, and each cutout’s filename and canonical rotation; `reference-image.jpg` is the perspective-corrected artwork crop; `annotations-preview.jpg` overlays the regions and detected polygons with thin, unlabeled outlines; `board-region.jpg` is the perspective-corrected board; `board-region-background-removed.png` is the board crop with a GrabCut transparency mask; `loose-pieces-rectified.jpg` shows the selected workspace, including the board; `loose-pieces-excluding-board.jpg` is a downscaled preview of the selected region in the original photo with the board masked; and `loose-pieces-background-removed.png` contains traced, smoothed piece silhouettes with transparency. Each detected piece also gets its own antialiased, transparent, silhouette-oriented image under `pieces\piece-####.png`. The canonical angle aligns the piece’s principal silhouette axis; a symmetric piece may still have 180-degree ambiguity. Older annotation files containing only a reference rectangle are still loaded and converted to four initial corners. Board-area candidates can include seams from already assembled pieces, so review and reject false proposals. Segmentation and piece detection remain best-effort: similar colors, shadows, glare, merged pieces, or poor region selections can cause misses or false detections.
+
+To solve from those saved candidates instead of detecting the photo again:
+
+```powershell
+java -jar solver-cli\target\solver-cli-0.1.0-SNAPSHOT.jar solve jigsaw-annotations
+```
+
+By default, `solve` uses that folder’s `reference-image.jpg`; pass a different reference-image path or `choose` to select another. It loads `annotations.json`, the rectified workspace, and the canonical piece cutouts, then writes `matches.json` and `guidance-preview.jpg` back into the annotation folder. Older annotation files without individual cutouts can still be matched from their saved polygons and rectified workspace.
 
 ## Review candidates and measure detection
 
@@ -82,6 +94,8 @@ java -jar solver-cli\target\solver-cli-0.1.0-SNAPSHOT.jar evaluate-labels jigsaw
 ```
 
 The report is written to `ground-truth-metrics.json`. Confirmed automatic candidates count as true positives, rejected automatic candidates as false positives, and confirmed manually added pieces as false negatives. Thus recall is meaningful only if the entire visible region was reviewed and every missed piece was added. These are object-level precision/recall counts; they do not measure pixel-level border accuracy. Existing labels are kept separately from `annotations.json`, which remains the untouched machine output.
+
+Run `java -jar solver-cli\target\solver-cli-0.1.0-SNAPSHOT.jar help` for concise descriptions of every command. `extract-reference`, `label-pieces`, and `evaluate-labels` support review and evaluation; they are not required by the `annotate` → `solve` workflow.
 
 The [Alya0 Jigsaw Puzzle Solver](https://github.com/Alya0/Jigsaw-Puzzle-Solver) is useful inspiration for a later stage: it separates the preprocessing/contour-finding problem from edge and image-feature matching. Its Python implementation is not used as a dependency here; this Java prototype starts with user-guided regions and its own OpenCV contour pipeline.
 
@@ -114,7 +128,7 @@ A reverse-image search of the partially completed puzzle identified it as Thomas
 - Piece contours are found with OpenCV edge processing and geometric filters inside a user-selected region. Busy backgrounds, touching pieces, glare, shadows, and incomplete region selections can cause missed pieces or false detections.
 - Image matching requires the printed side of a loose piece to be visible and an accurate reference image of the same puzzle. Back-side-only pieces cannot be matched by artwork.
 - Reference extraction returns geometric candidates for review; it does not perform OCR or automatically recognize the correct candidate. Use manual selection or supply a known reference image when the automatic crop is wrong.
-- Matching only reports transforms supported by at least eight geometrically consistent image features; photos with backs-up or occluded pieces will likely produce no suggestions.
+- Matching only reports transforms supported by at least eight geometrically consistent image features. This is a visual-feature placement suggester, not a complete jigsaw edge/shape assembly solver; photos with backs-up or occluded pieces will likely produce no suggestions.
 - This milestone is a CLI, not an Android, Windows desktop, or live-camera AR app. The pure-Java core is the shared foundation for those clients.
 
 OpenCV Java desktop bindings are provided by [OpenPnP's OpenCV package](https://github.com/openpnp/opencv). The Android app can use the official [OpenCV Android artifact](https://central.sonatype.com/artifact/org.opencv/opencv) with the same pure-Java core.
