@@ -1,0 +1,187 @@
+package com.jigsaw.solver.cli;
+
+import org.opencv.core.Core;
+import org.opencv.core.CvType;
+import org.opencv.core.Mat;
+import org.opencv.core.MatOfPoint2f;
+import org.opencv.core.Point;
+import org.opencv.core.Size;
+import org.opencv.imgproc.Imgproc;
+
+final class PerspectiveCropper {
+    private static final int MAXIMUM_RECTIFIED_DIMENSION = 3200;
+    private static final int REGION_PADDING = 2;
+
+    private PerspectiveCropper() {
+    }
+
+    static Mat rectify(Mat source, Point[] corners) {
+        double width = Math.max(distance(corners[0], corners[1]), distance(corners[3], corners[2]));
+        double height = Math.max(distance(corners[0], corners[3]), distance(corners[1], corners[2]));
+        Size outputSize = new Size(Math.max(1, Math.round(width)), Math.max(1, Math.round(height)));
+        MatOfPoint2f inputPoints = new MatOfPoint2f(corners);
+        MatOfPoint2f outputPoints = new MatOfPoint2f(
+                new Point(0, 0),
+                new Point(outputSize.width - 1, 0),
+                new Point(outputSize.width - 1, outputSize.height - 1),
+                new Point(0, outputSize.height - 1));
+        Mat transform = Imgproc.getPerspectiveTransform(inputPoints, outputPoints);
+        Mat rectified = new Mat();
+        try {
+            Imgproc.warpPerspective(source, rectified, transform, outputSize);
+            return rectified;
+        } finally {
+            inputPoints.release();
+            outputPoints.release();
+            transform.release();
+        }
+    }
+
+    static RectifiedRegion rectifyRegion(Mat source, Point[] boardCorners, Point[] regionCorners) {
+        double boardWidth = Math.max(
+                distance(boardCorners[0], boardCorners[1]),
+                distance(boardCorners[3], boardCorners[2]));
+        double boardHeight = Math.max(
+                distance(boardCorners[0], boardCorners[3]),
+                distance(boardCorners[1], boardCorners[2]));
+        Size boardSize = new Size(Math.max(1, Math.round(boardWidth)), Math.max(1, Math.round(boardHeight)));
+
+        MatOfPoint2f boardInput = new MatOfPoint2f(boardCorners);
+        MatOfPoint2f boardOutput = new MatOfPoint2f(
+                new Point(0, 0),
+                new Point(boardSize.width - 1, 0),
+                new Point(boardSize.width - 1, boardSize.height - 1),
+                new Point(0, boardSize.height - 1));
+        MatOfPoint2f regionInput = new MatOfPoint2f(regionCorners);
+        MatOfPoint2f transformedRegion = new MatOfPoint2f();
+        Mat boardTransform = Imgproc.getPerspectiveTransform(boardInput, boardOutput);
+        Mat regionTransform = null;
+        Mat inverseTransform = null;
+        Mat image = null;
+        try {
+            Core.perspectiveTransform(regionInput, transformedRegion, boardTransform);
+            Point[] transformedRegionPoints = transformedRegion.toArray();
+            double minX = Double.POSITIVE_INFINITY;
+            double minY = Double.POSITIVE_INFINITY;
+            double maxX = Double.NEGATIVE_INFINITY;
+            double maxY = Double.NEGATIVE_INFINITY;
+            for (Point point : transformedRegionPoints) {
+                minX = Math.min(minX, point.x);
+                minY = Math.min(minY, point.y);
+                maxX = Math.max(maxX, point.x);
+                maxY = Math.max(maxY, point.y);
+            }
+
+            double left = Math.floor(minX) - REGION_PADDING;
+            double top = Math.floor(minY) - REGION_PADDING;
+            int unscaledWidth = Math.max(1, (int) Math.ceil(maxX) - (int) left + REGION_PADDING);
+            int unscaledHeight = Math.max(1, (int) Math.ceil(maxY) - (int) top + REGION_PADDING);
+            double scale = Math.min(1, (double) MAXIMUM_RECTIFIED_DIMENSION
+                    / Math.max(unscaledWidth, unscaledHeight));
+            int outputWidth = Math.max(1, (int) Math.ceil(unscaledWidth * scale));
+            int outputHeight = Math.max(1, (int) Math.ceil(unscaledHeight * scale));
+
+            Mat outputTransform = Mat.eye(3, 3, CvType.CV_64F);
+            Mat empty = Mat.zeros(3, 3, CvType.CV_64F);
+            regionTransform = new Mat();
+            try {
+                outputTransform.put(0, 0, scale);
+                outputTransform.put(1, 1, scale);
+                outputTransform.put(0, 2, -left * scale);
+                outputTransform.put(1, 2, -top * scale);
+                Core.gemm(outputTransform, boardTransform, 1, empty, 0, regionTransform);
+            } finally {
+                outputTransform.release();
+                empty.release();
+            }
+
+            image = new Mat();
+            Imgproc.warpPerspective(
+                    source, image, regionTransform, new Size(outputWidth, outputHeight),
+                    Imgproc.INTER_LINEAR, Core.BORDER_CONSTANT, new org.opencv.core.Scalar(0, 0, 0));
+            inverseTransform = new Mat();
+            if (Core.invert(regionTransform, inverseTransform) == 0) {
+                throw new IllegalArgumentException("Board corners do not define a usable perspective transform.");
+            }
+
+            Point[] outputRegion = transformToCrop(transformedRegionPoints, left, top, scale);
+            MatOfPoint2f transformedBoard = new MatOfPoint2f();
+            try {
+                Core.perspectiveTransform(boardInput, transformedBoard, boardTransform);
+                Point[] outputBoard = transformToCrop(transformedBoard.toArray(), left, top, scale);
+                RectifiedRegion result = new RectifiedRegion(image, outputRegion, outputBoard, inverseTransform);
+                image = null;
+                inverseTransform = null;
+                return result;
+            } finally {
+                transformedBoard.release();
+            }
+        } finally {
+            boardInput.release();
+            boardOutput.release();
+            regionInput.release();
+            transformedRegion.release();
+            boardTransform.release();
+            if (regionTransform != null) {
+                regionTransform.release();
+            }
+            if (image != null) {
+                image.release();
+            }
+            if (inverseTransform != null) {
+                inverseTransform.release();
+            }
+        }
+    }
+
+    private static Point[] transformToCrop(Point[] points, double left, double top, double scale) {
+        Point[] transformed = new Point[points.length];
+        for (int index = 0; index < points.length; index++) {
+            transformed[index] = new Point(
+                    (points[index].x - left) * scale,
+                    (points[index].y - top) * scale);
+        }
+        return transformed;
+    }
+
+    static final class RectifiedRegion implements AutoCloseable {
+        private final Mat image;
+        private final Point[] includedPolygon;
+        private final Point[] excludedPolygon;
+        private final Mat inverseTransform;
+
+        private RectifiedRegion(
+                Mat image, Point[] includedPolygon, Point[] excludedPolygon, Mat inverseTransform) {
+            this.image = image;
+            this.includedPolygon = includedPolygon;
+            this.excludedPolygon = excludedPolygon;
+            this.inverseTransform = inverseTransform;
+        }
+
+        Mat image() {
+            return image;
+        }
+
+        Point[] includedPolygon() {
+            return includedPolygon.clone();
+        }
+
+        Point[] excludedPolygon() {
+            return excludedPolygon.clone();
+        }
+
+        Mat inverseTransform() {
+            return inverseTransform;
+        }
+
+        @Override
+        public void close() {
+            image.release();
+            inverseTransform.release();
+        }
+    }
+
+    private static double distance(Point first, Point second) {
+        return Math.hypot(first.x - second.x, first.y - second.y);
+    }
+}

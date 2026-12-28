@@ -1,0 +1,176 @@
+package com.jigsaw.solver.cli;
+
+import com.fasterxml.jackson.databind.ObjectMapper;
+import nu.pattern.OpenCV;
+import org.junit.jupiter.api.BeforeAll;
+import org.junit.jupiter.api.Test;
+import org.junit.jupiter.api.io.TempDir;
+import org.opencv.core.CvType;
+import org.opencv.core.Mat;
+import org.opencv.core.Point;
+import org.opencv.core.Scalar;
+import org.opencv.imgcodecs.Imgcodecs;
+import org.opencv.imgproc.Imgproc;
+
+import java.nio.file.Files;
+import java.nio.file.Path;
+import java.util.List;
+
+import static org.junit.jupiter.api.Assertions.assertEquals;
+import static org.junit.jupiter.api.Assertions.assertThrows;
+import static org.junit.jupiter.api.Assertions.assertTrue;
+
+class DatasetAnnotationToolTest {
+    @BeforeAll
+    static void loadOpenCv() {
+        OpenCV.loadLocally();
+    }
+
+    @Test
+    void writesBoardAndPieceAnnotationPreview(@TempDir Path outputDirectory) throws Exception {
+        Mat photo = new Mat(300, 400, CvType.CV_8UC3, new Scalar(20, 30, 40));
+        Imgproc.circle(photo, new Point(75, 90), 20, new Scalar(255, 255, 255), Imgproc.FILLED);
+        DatasetAnnotationTool.Annotations selection = new DatasetAnnotationTool.Annotations(
+                "photo.jpg",
+                400,
+                300,
+                List.of(
+                        new DatasetAnnotationTool.PixelPoint(150, 100),
+                        new DatasetAnnotationTool.PixelPoint(250, 100),
+                        new DatasetAnnotationTool.PixelPoint(250, 180),
+                        new DatasetAnnotationTool.PixelPoint(150, 180)),
+                List.of(
+                        new DatasetAnnotationTool.PixelPoint(20, 20),
+                        new DatasetAnnotationTool.PixelPoint(380, 20),
+                        new DatasetAnnotationTool.PixelPoint(380, 280),
+                        new DatasetAnnotationTool.PixelPoint(20, 280)),
+                new DatasetAnnotationTool.PixelBounds(50, 60, 50, 50),
+                List.of(
+                        new DatasetAnnotationTool.PixelPoint(50, 60),
+                        new DatasetAnnotationTool.PixelPoint(100, 60),
+                        new DatasetAnnotationTool.PixelPoint(95, 110),
+                        new DatasetAnnotationTool.PixelPoint(50, 110)),
+                null,
+                List.of());
+        try {
+            DatasetAnnotationTool.Annotations annotations = new DatasetAnnotationTool()
+                    .process(photo, selection, outputDirectory);
+
+            Mat board = OpenCvImages.readColor(outputDirectory.resolve("board-region.jpg"));
+            Mat reference = OpenCvImages.readColor(outputDirectory.resolve("reference-image.jpg"));
+            Mat loosePieces = OpenCvImages.readColor(
+                    outputDirectory.resolve("loose-pieces-excluding-board.jpg"));
+            Mat transparent = Imgcodecs.imread(
+                    outputDirectory.resolve("loose-pieces-background-removed.png").toString(),
+                    Imgcodecs.IMREAD_UNCHANGED);
+            try {
+                assertEquals(100, board.cols());
+                assertEquals(80, board.rows());
+                assertEquals(50, reference.cols());
+                assertEquals(50, reference.rows());
+                assertTrue(Files.isRegularFile(outputDirectory.resolve("annotations-preview.jpg")));
+                assertTrue(Files.isRegularFile(outputDirectory.resolve("loose-pieces-excluding-board.jpg")));
+                assertTrue(Files.isRegularFile(outputDirectory.resolve("loose-pieces-rectified.jpg")));
+                assertTrue(annotations.estimatedPieceSize() != null);
+                assertEquals(4, transparent.channels());
+                assertTrue(Files.isRegularFile(outputDirectory.resolve("loose-pieces-background-removed.png")));
+                assertTrue(Files.isRegularFile(
+                        outputDirectory.resolve("board-region-background-removed.png")));
+                assertPixelNear(loosePieces.get(90, 75), 255, 255, 255);
+                assertPixelNear(loosePieces.get(10, 10), 127, 127, 127);
+                assertPixelNear(loosePieces.get(140, 200), 127, 127, 127);
+            } finally {
+                board.release();
+                reference.release();
+                loosePieces.release();
+                transparent.release();
+            }
+        } finally {
+            photo.release();
+        }
+    }
+
+    @Test
+    void loadsExistingRegionCornersForTheSamePhoto(@TempDir Path outputDirectory) throws Exception {
+        Path photo = outputDirectory.resolve("photo.jpg").toAbsolutePath();
+        Path annotationsPath = outputDirectory.resolve("annotations.json");
+        List<DatasetAnnotationTool.PixelPoint> board = List.of(
+                new DatasetAnnotationTool.PixelPoint(10, 20),
+                new DatasetAnnotationTool.PixelPoint(90, 20),
+                new DatasetAnnotationTool.PixelPoint(90, 80),
+                new DatasetAnnotationTool.PixelPoint(10, 80));
+        List<DatasetAnnotationTool.PixelPoint> loose = List.of(
+                new DatasetAnnotationTool.PixelPoint(5, 5),
+                new DatasetAnnotationTool.PixelPoint(95, 5),
+                new DatasetAnnotationTool.PixelPoint(95, 95),
+                new DatasetAnnotationTool.PixelPoint(5, 95));
+        DatasetAnnotationTool.PixelBounds reference = new DatasetAnnotationTool.PixelBounds(20, 30, 40, 25);
+        List<DatasetAnnotationTool.PixelPoint> referenceCorners = List.of(
+                new DatasetAnnotationTool.PixelPoint(20, 30),
+                new DatasetAnnotationTool.PixelPoint(59, 30),
+                new DatasetAnnotationTool.PixelPoint(55, 54),
+                new DatasetAnnotationTool.PixelPoint(20, 54));
+        DatasetAnnotationTool.Annotations saved = new DatasetAnnotationTool.Annotations(
+                photo.toString(), 100, 100, board, loose, reference, referenceCorners, null, List.of());
+        ObjectMapper json = new ObjectMapper();
+        com.fasterxml.jackson.databind.node.ObjectNode legacyJson = json.valueToTree(saved);
+        legacyJson.remove("referenceImage");
+        legacyJson.remove("referenceCorners");
+        json.writeValue(annotationsPath.toFile(), legacyJson);
+
+        DatasetAnnotationTool.InitialRegions legacy =
+                DatasetAnnotationTool.loadExistingRegions(annotationsPath, photo, 100, 100);
+        assertEquals(new DatasetAnnotationTool.InitialRegions(board, loose, null, null), legacy);
+
+        json.writeValue(annotationsPath.toFile(), saved);
+
+        DatasetAnnotationTool.InitialRegions loaded =
+                DatasetAnnotationTool.loadExistingRegions(annotationsPath, photo, 100, 100);
+
+        assertEquals(new DatasetAnnotationTool.InitialRegions(board, loose, reference, referenceCorners), loaded);
+        assertThrows(java.io.IOException.class, () ->
+                DatasetAnnotationTool.loadExistingRegions(annotationsPath, outputDirectory.resolve("other.jpg"),
+                        100, 100));
+    }
+
+    @Test
+    void detectsPieceCandidatesOnTheBoardAsWellAsOutsideIt(@TempDir Path outputDirectory) throws Exception {
+        Mat photo = new Mat(300, 400, CvType.CV_8UC3, new Scalar(255, 0, 0));
+        Imgproc.circle(photo, new Point(75, 70), 18, new Scalar(255, 255, 255), Imgproc.FILLED);
+        Imgproc.circle(photo, new Point(200, 140), 18, new Scalar(255, 255, 255), Imgproc.FILLED);
+        DatasetAnnotationTool.Annotations selection = new DatasetAnnotationTool.Annotations(
+                "photo.jpg",
+                400,
+                300,
+                List.of(
+                        new DatasetAnnotationTool.PixelPoint(150, 100),
+                        new DatasetAnnotationTool.PixelPoint(250, 100),
+                        new DatasetAnnotationTool.PixelPoint(250, 180),
+                        new DatasetAnnotationTool.PixelPoint(150, 180)),
+                List.of(
+                        new DatasetAnnotationTool.PixelPoint(10, 10),
+                        new DatasetAnnotationTool.PixelPoint(390, 10),
+                        new DatasetAnnotationTool.PixelPoint(390, 290),
+                        new DatasetAnnotationTool.PixelPoint(10, 290)),
+                null,
+                null,
+                null,
+                List.of());
+        try {
+            DatasetAnnotationTool.Annotations annotations = new DatasetAnnotationTool()
+                    .process(photo, selection, outputDirectory);
+
+            assertTrue(annotations.pieceCandidates().stream().anyMatch(candidate ->
+                    Math.abs(candidate.bounds().x() + candidate.bounds().width() / 2.0 - 200) < 5
+                            && Math.abs(candidate.bounds().y() + candidate.bounds().height() / 2.0 - 140) < 5));
+        } finally {
+            photo.release();
+        }
+    }
+
+    private static void assertPixelNear(double[] pixel, double blue, double green, double red) {
+        assertTrue(Math.abs(pixel[0] - blue) < 20);
+        assertTrue(Math.abs(pixel[1] - green) < 20);
+        assertTrue(Math.abs(pixel[2] - red) < 20);
+    }
+}
