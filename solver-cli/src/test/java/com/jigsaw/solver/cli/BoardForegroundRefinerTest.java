@@ -11,6 +11,10 @@ import org.opencv.core.Scalar;
 import org.opencv.core.Size;
 import org.opencv.imgproc.Imgproc;
 
+import static org.junit.jupiter.api.Assertions.assertEquals;
+import static org.junit.jupiter.api.Assertions.assertFalse;
+import static org.junit.jupiter.api.Assertions.assertNull;
+import static org.junit.jupiter.api.Assertions.assertThrows;
 import static org.junit.jupiter.api.Assertions.assertTrue;
 
 class BoardForegroundRefinerTest {
@@ -22,6 +26,80 @@ class BoardForegroundRefinerTest {
     @BeforeAll
     static void loadOpenCv() {
         OpenCV.loadLocally();
+    }
+
+    @Test
+    void releasesScopedMatsOnFailureAndPreservesTransferredOutput() {
+        Mat temporary = new Mat(10, 10, CvType.CV_8U, new Scalar(1));
+        Mat output = new Mat(10, 10, CvType.CV_8U, new Scalar(1));
+        try {
+            assertThrows(IllegalStateException.class, () -> {
+                try (BoardForegroundRefiner.MatScope scope = new BoardForegroundRefiner.MatScope()) {
+                    scope.add(temporary);
+                    scope.add(output);
+                    scope.keep(output);
+                    throw new IllegalStateException("simulated failure");
+                }
+            });
+            assertTrue(temporary.empty());
+            assertFalse(output.empty());
+        } finally {
+            temporary.release();
+            output.release();
+        }
+    }
+
+    @Test
+    void repeatedRefinementReturnsOwnedResultsAndKeepsInputsUnchanged() {
+        Mat board = new Mat(240, 320, CvType.CV_8UC3, new Scalar(80, 120, 160));
+        Mat foreground = new Mat();
+        Mat firstMask = null;
+        Imgproc.cvtColor(board, foreground, Imgproc.COLOR_BGR2BGRA);
+        try {
+            for (int iteration = 0; iteration < 2; iteration++) {
+                BoardForegroundRefiner.Result result = BoardForegroundRefiner.refine(board, foreground, board);
+                try {
+                    assertFalse(result.mask().empty());
+                    assertFalse(result.correctedReference().empty());
+                    assertEquals(255, foreground.get(0, 0)[3]);
+                    if (firstMask == null) {
+                        firstMask = result.mask().clone();
+                    } else {
+                        assertEquals(0, Core.norm(firstMask, result.mask(), Core.NORM_INF));
+                    }
+                } finally {
+                    result.mask().release();
+                    result.correctedReference().release();
+                }
+            }
+        } finally {
+            if (firstMask != null) {
+                firstMask.release();
+            }
+            foreground.release();
+            board.release();
+        }
+    }
+
+    @Test
+    void unsuccessfulRefinementLeavesInputsUsable() {
+        Mat board = new Mat(240, 320, CvType.CV_8UC3, new Scalar(80, 120, 160));
+        Mat reference = new Mat(240, 320, CvType.CV_8UC3, new Scalar(10, 20, 30));
+        Mat foreground = new Mat();
+        Imgproc.cvtColor(board, foreground, Imgproc.COLOR_BGR2BGRA);
+        try {
+            BoardForegroundRefiner.Result result = BoardForegroundRefiner.refine(board, foreground, reference);
+            assertNull(result.mask());
+            assertNull(result.correctedReference());
+            assertFalse(result.note().isBlank());
+            assertEquals(255, foreground.get(0, 0)[3]);
+            assertFalse(board.empty());
+            assertFalse(reference.empty());
+        } finally {
+            foreground.release();
+            reference.release();
+            board.release();
+        }
     }
 
     @Test

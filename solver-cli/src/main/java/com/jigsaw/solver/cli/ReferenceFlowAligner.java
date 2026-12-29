@@ -5,6 +5,7 @@ import org.opencv.core.CvType;
 import org.opencv.core.Mat;
 import org.opencv.core.Scalar;
 import org.opencv.core.Size;
+import org.opencv.imgproc.CLAHE;
 import org.opencv.imgproc.Imgproc;
 import org.opencv.video.DISOpticalFlow;
 
@@ -29,8 +30,16 @@ final class ReferenceFlowAligner {
         try {
             toFullResolutionMap(flow, reference.size());
             Mat warped = new Mat();
-            Imgproc.remap(reference, warped, flow, new Mat(), Imgproc.INTER_CUBIC, Core.BORDER_REPLICATE);
-            return warped;
+            Mat emptyMap = new Mat();
+            try {
+                Imgproc.remap(reference, warped, flow, emptyMap, Imgproc.INTER_CUBIC, Core.BORDER_REPLICATE);
+                return warped;
+            } catch (RuntimeException | Error exception) {
+                warped.release();
+                throw exception;
+            } finally {
+                emptyMap.release();
+            }
         } finally {
             flow.release();
         }
@@ -51,7 +60,12 @@ final class ReferenceFlowAligner {
             // Gaps are filled with the reference itself so they show no motion.
             referenceGray.copyTo(filled);
             boardGray.copyTo(filled, foregroundSample);
-            DISOpticalFlow.create(DISOpticalFlow.PRESET_MEDIUM).calc(filled, referenceGray, flow);
+            DISOpticalFlow opticalFlow = DISOpticalFlow.create(DISOpticalFlow.PRESET_MEDIUM);
+            try {
+                opticalFlow.calc(filled, referenceGray, flow);
+            } finally {
+                opticalFlow.clear();
+            }
 
             foregroundSample.convertTo(weight, CvType.CV_32F, 1.0 / 255);
             Core.merge(List.of(weight, weight), weights);
@@ -62,6 +76,9 @@ final class ReferenceFlowAligner {
             Core.add(weights, new Scalar(1e-3, 1e-3), weights);
             Core.divide(flow, weights, flow);
             return flow;
+        } catch (RuntimeException | Error exception) {
+            flow.release();
+            throw exception;
         } finally {
             weights.release();
             weight.release();
@@ -74,7 +91,13 @@ final class ReferenceFlowAligner {
 
     private static void equalizedGray(Mat bgr, Mat destination) {
         Imgproc.cvtColor(bgr, destination, Imgproc.COLOR_BGR2GRAY);
-        Imgproc.createCLAHE(2, new Size(8, 8)).apply(destination, destination);
+        CLAHE clahe = Imgproc.createCLAHE(2, new Size(8, 8));
+        try {
+            clahe.apply(destination, destination);
+        } finally {
+            clahe.collectGarbage();
+            clahe.clear();
+        }
     }
 
     /**
@@ -86,7 +109,13 @@ final class ReferenceFlowAligner {
         double scaleY = size.height / flow.rows();
         Imgproc.resize(flow, flow, size, 0, 0, Imgproc.INTER_LINEAR);
         Core.multiply(flow, new Scalar(scaleX, scaleY), flow);
-        Core.MinMaxLocResult range = Core.minMaxLoc(flow.reshape(1));
+        Mat channels = flow.reshape(1);
+        Core.MinMaxLocResult range;
+        try {
+            range = Core.minMaxLoc(channels);
+        } finally {
+            channels.release();
+        }
         float ramp = (float) Math.max(1, 4 * Math.max(-range.minVal, range.maxVal));
         float[] row = new float[flow.cols() * 2];
         for (int y = 0; y < flow.rows(); y++) {

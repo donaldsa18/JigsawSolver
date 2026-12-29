@@ -504,8 +504,9 @@ final class DatasetAnnotationTool {
         System.out.println("Refining the board cutout against the reference image (this takes a minute or two)...");
         System.out.flush();
         Mat board = OpenCvImages.readColor(outputDirectory.resolve("board-region.jpg"));
-        Mat reference = OpenCvImages.readColor(outputDirectory.resolve("reference-image.jpg"));
+        Mat reference = null;
         try {
+            reference = OpenCvImages.readColor(outputDirectory.resolve("reference-image.jpg"));
             BoardForegroundRefiner.Result result =
                     BoardForegroundRefiner.refine(board, boardWithoutBackground, reference);
             Path correctedPath = outputDirectory.resolve("reference-image-board-corrected.jpg");
@@ -521,12 +522,17 @@ final class DatasetAnnotationTool {
                 System.out.println("Refined the board cutout and created a color-corrected reference. "
                         + result.note());
                 return result.correctedReference();
+            } catch (IOException | RuntimeException | Error exception) {
+                result.correctedReference().release();
+                throw exception;
             } finally {
                 result.mask().release();
             }
         } finally {
             board.release();
-            reference.release();
+            if (reference != null) {
+                reference.release();
+            }
         }
     }
 

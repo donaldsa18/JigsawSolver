@@ -130,6 +130,9 @@ final class BoardReferenceCalibration {
             Core.add(weights, new Scalar(1e-3), weights);
             Core.divide(residuals, weights, residuals);
             return residuals;
+        } catch (RuntimeException | Error exception) {
+            residuals.release();
+            throw exception;
         } finally {
             weights.release();
         }
@@ -165,7 +168,12 @@ final class BoardReferenceCalibration {
                 byte[] original = new byte[values.length];
                 imageRows.get(0, 0, original);
                 float[] correction = new float[values.length / 3];
-                lightness.rowRange(firstRow, firstRow + imageRows.rows()).get(0, 0, correction);
+                Mat lightnessRows = lightness.rowRange(firstRow, firstRow + imageRows.rows());
+                try {
+                    lightnessRows.get(0, 0, correction);
+                } finally {
+                    lightnessRows.release();
+                }
                 for (int offset = 0; offset < values.length; offset++) {
                     values[offset] = mapping.map(offset % 3, values[offset])
                             + (offset % 3 == 0 ? correction[offset / 3] : 0);
