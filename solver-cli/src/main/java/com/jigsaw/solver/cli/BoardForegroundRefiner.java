@@ -228,16 +228,31 @@ final class BoardForegroundRefiner {
     private static Mat largeComponents(Mat mask, double minimumArea) {
         Mat labels = new Mat();
         Mat stats = new Mat();
-        int count = Imgproc.connectedComponentsWithStats(mask, labels, stats, new Mat());
-        Mat result = Mat.zeros(mask.size(), CvType.CV_8U);
-        for (int label = 1; label < count; label++) {
-            if (stats.get(label, Imgproc.CC_STAT_AREA)[0] >= minimumArea) {
-                Mat component = new Mat();
-                Core.compare(labels, new Scalar(label), component, Core.CMP_EQ);
-                Core.bitwise_or(result, component, result);
+        Mat centroids = new Mat();
+        try {
+            int count = Imgproc.connectedComponentsWithStats(mask, labels, stats, centroids);
+            byte[] keep = new byte[count];
+            for (int label = 1; label < count; label++) {
+                if (stats.get(label, Imgproc.CC_STAT_AREA)[0] >= minimumArea) {
+                    keep[label] = (byte) 255;
+                }
             }
+            Mat result = new Mat(mask.size(), CvType.CV_8U);
+            int[] labelRow = new int[labels.cols()];
+            byte[] resultRow = new byte[labels.cols()];
+            for (int row = 0; row < labels.rows(); row++) {
+                labels.get(row, 0, labelRow);
+                for (int col = 0; col < labelRow.length; col++) {
+                    resultRow[col] = keep[labelRow[col]];
+                }
+                result.put(row, 0, resultRow);
+            }
+            return result;
+        } finally {
+            labels.release();
+            stats.release();
+            centroids.release();
         }
-        return result;
     }
 
     private static Mat above(Mat values, double threshold) {

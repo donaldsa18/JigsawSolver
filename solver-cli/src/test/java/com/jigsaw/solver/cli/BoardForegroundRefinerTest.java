@@ -11,6 +11,7 @@ import org.opencv.core.Scalar;
 import org.opencv.core.Size;
 import org.opencv.imgproc.Imgproc;
 
+import static org.junit.jupiter.api.Assertions.assertEquals;
 import static org.junit.jupiter.api.Assertions.assertTrue;
 
 class BoardForegroundRefinerTest {
@@ -111,6 +112,45 @@ class BoardForegroundRefinerTest {
 
         assertTrue(coverage(refined, piece) < 0.05, "piece: " + coverage(refined, piece));
         assertTrue(coverage(refined, tab) > 0.95, "tab kept: " + coverage(refined, tab));
+    }
+
+    @Test
+    void largeComponentsMatchesPerLabelComparison() throws Exception {
+        Mat parent = Mat.zeros(105, 107, CvType.CV_8U);
+        Mat mask = parent.submat(new Rect(1, 1, 104, 102));
+        for (int y = 0; y < 90; y += 4) {
+            for (int x = 0; x < 100; x += 4) {
+                mask.put(y, x, 127);
+            }
+        }
+        mask.submat(new Rect(0, 94, 4, 2)).setTo(new Scalar(255));
+        mask.put(96, 4, 1); // Diagonally connected under the default eight-connectivity.
+        var method = BoardForegroundRefiner.class.getDeclaredMethod("largeComponents", Mat.class, double.class);
+        method.setAccessible(true);
+        for (double minimum : new double[] {0, 1, 1.5, 8, 9, Double.POSITIVE_INFINITY, Double.NaN}) {
+            Mat labels = new Mat();
+            Mat stats = new Mat();
+            Mat centroids = new Mat();
+            int count = Imgproc.connectedComponentsWithStats(mask, labels, stats, centroids);
+            Mat expected = Mat.zeros(mask.size(), CvType.CV_8U);
+            for (int label = 1; label < count; label++) {
+                if (stats.get(label, Imgproc.CC_STAT_AREA)[0] >= minimum) {
+                    Mat component = new Mat();
+                    Core.compare(labels, new Scalar(label), component, Core.CMP_EQ);
+                    Core.bitwise_or(expected, component, expected);
+                    component.release();
+                }
+            }
+            Mat actual = (Mat) method.invoke(null, mask, minimum);
+            assertEquals(0, Core.norm(expected, actual, Core.NORM_INF), "minimum " + minimum);
+            labels.release();
+            stats.release();
+            centroids.release();
+            expected.release();
+            actual.release();
+        }
+        mask.release();
+        parent.release();
     }
 
     private static double coverage(Mat mask, Rect region) {
