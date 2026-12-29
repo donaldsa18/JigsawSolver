@@ -1,0 +1,57 @@
+package com.jigsaw.solver.cli;
+
+import nu.pattern.OpenCV;
+import org.junit.jupiter.api.BeforeAll;
+import org.junit.jupiter.api.Test;
+import org.opencv.core.Core;
+import org.opencv.core.CvType;
+import org.opencv.core.Mat;
+import org.opencv.core.Rect;
+import org.opencv.core.Scalar;
+import org.opencv.core.Size;
+import org.opencv.imgproc.Imgproc;
+
+import static org.junit.jupiter.api.Assertions.assertTrue;
+
+class BoardForegroundRefinerTest {
+    private static final Scalar TABLE = new Scalar(60, 110, 170);
+    private static final Rect PUZZLE = new Rect(100, 100, 600, 400);
+    private static final Rect LEFTOVER_TABLE = new Rect(700, 200, 60, 200);
+    private static final Rect LOOSE_PIECE = new Rect(830, 250, 50, 50);
+
+    @BeforeAll
+    static void loadOpenCv() {
+        OpenCV.loadLocally();
+    }
+
+    @Test
+    void removesLeftoverTableAndFloatingPiecesThatDifferFromTheReference() {
+        Mat artwork = new Mat(PUZZLE.height / 20, PUZZLE.width / 20, CvType.CV_8UC3);
+        Core.setRNGSeed(7);
+        Core.randu(artwork, 0, 90);
+        Imgproc.resize(artwork, artwork, PUZZLE.size(), 0, 0, Imgproc.INTER_NEAREST);
+        Core.add(artwork, new Scalar(110, 40, 10), artwork);
+
+        Mat board = new Mat(600, 1000, CvType.CV_8UC3, TABLE);
+        artwork.copyTo(board.submat(PUZZLE));
+        board.submat(LOOSE_PIECE).setTo(new Scalar(40, 200, 40));
+        Mat reference = board.clone();
+        reference.submat(LOOSE_PIECE).setTo(TABLE);
+        reference.submat(LEFTOVER_TABLE).setTo(new Scalar(150, 70, 40));
+        Mat mask = Mat.zeros(board.size(), CvType.CV_8U);
+        for (Rect region : new Rect[] {PUZZLE, LEFTOVER_TABLE, LOOSE_PIECE}) {
+            mask.submat(region).setTo(new Scalar(255));
+        }
+
+        Mat refined = BoardForegroundRefiner.snapToEdges(
+                board, BoardForegroundRefiner.classify(board, mask, reference, 100), 100);
+
+        assertTrue(coverage(refined, PUZZLE) > 0.97, "puzzle kept: " + coverage(refined, PUZZLE));
+        assertTrue(coverage(refined, LEFTOVER_TABLE) < 0.1, "table: " + coverage(refined, LEFTOVER_TABLE));
+        assertTrue(coverage(refined, LOOSE_PIECE) < 0.05, "loose: " + coverage(refined, LOOSE_PIECE));
+    }
+
+    private static double coverage(Mat mask, Rect region) {
+        return (double) Core.countNonZero(mask.submat(region)) / region.area();
+    }
+}

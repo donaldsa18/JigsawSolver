@@ -19,6 +19,7 @@ import java.util.ArrayList;
 import java.util.HashMap;
 import java.util.HashSet;
 import java.util.List;
+import java.util.Locale;
 import java.util.Map;
 import java.util.Set;
 
@@ -96,6 +97,7 @@ public final class JigsawSolverCli {
             DatasetAnnotationTool.Annotations selection = silent
                     ? tool.annotateSavedRegions(photo, photoPath, outputDirectory)
                     : tool.annotate(photo, photoPath, outputDirectory);
+            long started = System.nanoTime();
             System.out.println(silent
                     ? "Using saved selections; detecting pieces and preparing annotation images..."
                     : "Selections submitted; detecting pieces and preparing annotation images...");
@@ -109,10 +111,18 @@ public final class JigsawSolverCli {
                     annotations.pieceCandidates().size(),
                     estimate,
                     outputDirectory.resolve("annotations-preview.jpg").toAbsolutePath());
+            printElapsed(started);
             return 0;
         } finally {
             photo.release();
         }
+    }
+
+    private static void printElapsed(long startedNanos) {
+        double seconds = (System.nanoTime() - startedNanos) / 1e9;
+        long minutes = (long) seconds / 60;
+        System.out.println("Finished in " + (minutes > 0 ? minutes + "m " : "")
+                + String.format(Locale.ROOT, "%.1fs", seconds - minutes * 60));
     }
 
     private static int solve(String[] args) throws IOException {
@@ -141,6 +151,7 @@ public final class JigsawSolverCli {
                     ? ReferenceImageChooser.choose()
                     : Path.of(args[2]);
         }
+        long started = System.nanoTime();
         Mat workspace = OpenCvImages.readColor(workspacePath);
         Mat reference = null;
         List<PieceCandidate> pieces = new ArrayList<>();
@@ -182,6 +193,7 @@ public final class JigsawSolverCli {
                     boardSlotSuggestions.size(),
                     annotationDirectory.resolve("matches.json").toAbsolutePath(),
                     annotationDirectory.resolve("board-slot-matches.json").toAbsolutePath());
+            printElapsed(started);
             return 0;
         } finally {
             workspace.release();

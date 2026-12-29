@@ -9,7 +9,6 @@ import org.opencv.core.MatOfPoint2f;
 import org.opencv.core.Point;
 import org.opencv.core.Rect;
 import org.opencv.core.Scalar;
-import org.opencv.imgcodecs.Imgcodecs;
 import org.opencv.imgproc.Imgproc;
 
 import java.awt.image.BufferedImage;
@@ -219,6 +218,10 @@ final class DatasetAnnotationTool {
                     .remove(board, photo, boardCorners, boardPieceSize);
             try {
                 OpenCvImages.writeImage(outputDirectory.resolve("board-region.jpg"), board);
+                if (annotations.referenceCorners() != null || annotations.referenceImage() != null) {
+                    writeReferenceImage(photo, annotations, outputDirectory);
+                    refineBoardForeground(boardWithoutBackground, outputDirectory);
+                }
                 OpenCvImages.writeImage(
                         outputDirectory.resolve("board-region-background-removed.png"), boardWithoutBackground);
                 Mat boardForegroundMask = new Mat();
@@ -240,32 +243,6 @@ final class DatasetAnnotationTool {
             }
         } finally {
             board.release();
-        }
-
-        if (annotations.referenceCorners() != null || annotations.referenceImage() != null) {
-            if (annotations.referenceCorners() == null) {
-                Mat reference = photo.submat(toOpenCvRectangle(annotations.referenceImage()));
-                try {
-                    OpenCvImages.writeImage(outputDirectory.resolve("reference-image.jpg"), reference);
-                } finally {
-                    reference.release();
-                }
-            } else {
-                CurvedReferenceRectifier.Result rectification = CurvedReferenceRectifier.rectify(
-                        photo, toOpenCvPoints(annotations.referenceCorners()));
-                try {
-                    System.out.println(rectification.dewarped()
-                            ? "Detected printed-artwork boundaries and aligned them to the crop edges."
-                            : "Printed-artwork boundary detection was uncertain; using perspective-corrected reference image.");
-                    OpenCvImages.writeImage(
-                            outputDirectory.resolve("reference-image.jpg"), rectification.image());
-                } finally {
-                    rectification.image().release();
-                }
-            }
-        }
-        if (annotations.referenceCorners() != null || annotations.referenceImage() != null) {
-            writeBoardReferenceCorrection(outputDirectory);
         }
 
         Mat rectifiedLooseMask = polygonMask(
@@ -335,45 +312,60 @@ final class DatasetAnnotationTool {
         }
     }
 
-    private void writeBoardReferenceCorrection(Path outputDirectory) throws IOException {
-        Path boardPath = outputDirectory.resolve("board-region.jpg");
-        Path foregroundPath = outputDirectory.resolve("board-region-background-removed.png");
-        Path referencePath = outputDirectory.resolve("reference-image.jpg");
-        Mat board = OpenCvImages.readColor(boardPath);
-        Mat foreground = Imgcodecs.imread(foregroundPath.toAbsolutePath().toString(), Imgcodecs.IMREAD_UNCHANGED);
-        Mat reference = OpenCvImages.readColor(referencePath);
-        try {
-            if (foreground.empty()) {
-                throw new IOException("OpenCV could not read the board foreground image: " + foregroundPath);
-            }
-            BoardReferenceCalibration.Result calibration =
-                    BoardReferenceCalibration.correct(board, foreground, reference);
+    private static void writeReferenceImage(Mat photo, Annotations annotations, Path outputDirectory)
+            throws IOException {
+        Path output = outputDirectory.resolve("reference-image.jpg");
+        if (annotations.referenceCorners() == null) {
+            Mat reference = photo.submat(toOpenCvRectangle(annotations.referenceImage()));
             try {
-                if (!calibration.reliable()) {
-                    removeBoardReferenceCorrectionOutputs(outputDirectory);
-                    System.out.println("Board/reference correction was uncertain; keeping the original reference image. "
-                            + calibration.note());
-                    return;
-                }
-                OpenCvImages.writeImage(
-                        outputDirectory.resolve("reference-image-board-corrected.jpg"),
-                        calibration.correctedReference());
-                System.out.println("Created a board-aligned, color-corrected reference preview. "
-                        + calibration.note());
+                OpenCvImages.writeImage(output, reference);
             } finally {
-                if (calibration.correctedReference() != null) {
-                    calibration.correctedReference().release();
-                }
+                reference.release();
             }
+            return;
+        }
+        CurvedReferenceRectifier.Result rectification = CurvedReferenceRectifier.rectify(
+                photo, toOpenCvPoints(annotations.referenceCorners()));
+        try {
+            System.out.println(rectification.dewarped()
+                    ? "Detected printed-artwork boundaries and aligned them to the crop edges."
+                    : "Printed-artwork boundary detection was uncertain; using perspective-corrected reference image.");
+            OpenCvImages.writeImage(output, rectification.image());
         } finally {
-            board.release();
-            foreground.release();
-            reference.release();
+            rectification.image().release();
         }
     }
 
-    private static void removeBoardReferenceCorrectionOutputs(Path outputDirectory) throws IOException {
-        Files.deleteIfExists(outputDirectory.resolve("reference-image-board-corrected.jpg"));
+    /** Cleans the board cutout against the reference and saves the color-corrected reference. */
+    private static void refineBoardForeground(Mat boardWithoutBackground, Path outputDirectory)
+            throws IOException {
+        System.out.println("Refining the board cutout against the reference image (this takes a minute or two)...");
+        System.out.flush();
+        Mat board = OpenCvImages.readColor(outputDirectory.resolve("board-region.jpg"));
+        Mat reference = OpenCvImages.readColor(outputDirectory.resolve("reference-image.jpg"));
+        try {
+            BoardForegroundRefiner.Result result =
+                    BoardForegroundRefiner.refine(board, boardWithoutBackground, reference);
+            Path correctedPath = outputDirectory.resolve("reference-image-board-corrected.jpg");
+            if (result.mask() == null) {
+                Files.deleteIfExists(correctedPath);
+                System.out.println("Board/reference correction was uncertain; keeping the original reference image "
+                        + "and cutout. " + result.note());
+                return;
+            }
+            try {
+                Core.insertChannel(result.mask(), boardWithoutBackground, 3);
+                OpenCvImages.writeImage(correctedPath, result.correctedReference());
+                System.out.println("Refined the board cutout and created a color-corrected reference. "
+                        + result.note());
+            } finally {
+                result.mask().release();
+                result.correctedReference().release();
+            }
+        } finally {
+            board.release();
+            reference.release();
+        }
     }
 
     private void writeBoardPieceTraces(

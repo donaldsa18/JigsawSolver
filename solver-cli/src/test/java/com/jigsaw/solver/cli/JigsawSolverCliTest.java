@@ -88,10 +88,18 @@ class JigsawSolverCliTest {
                         null,
                         List.of()));
 
-        assertEquals(0, JigsawSolverCli.run(new String[] {
-                "annotate", photoPath.toString(), outputDirectory.toString(), "-silent"
-        }));
-
+        var console = new java.io.ByteArrayOutputStream();
+        java.io.PrintStream originalOut = System.out;
+        System.setOut(new java.io.PrintStream(console, true));
+        try {
+            assertEquals(0, JigsawSolverCli.run(new String[] {
+                    "annotate", photoPath.toString(), outputDirectory.toString(), "-silent"
+            }));
+        } finally {
+            System.setOut(originalOut);
+        }
+        assertTrue(console.toString().stripTrailing().lines()
+                .reduce((first, last) -> last).orElse("").matches("Finished in (\\d+m )?\\d+\\.\\ds"));
         JsonNode annotations = JSON.readTree(outputDirectory.resolve("annotations.json").toFile());
         assertEquals(JSON.valueToTree(board), annotations.get("board"));
         assertEquals(JSON.valueToTree(referenceCorners), annotations.get("referenceCorners"));
