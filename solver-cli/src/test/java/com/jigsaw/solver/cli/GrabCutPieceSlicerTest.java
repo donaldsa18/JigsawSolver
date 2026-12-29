@@ -7,6 +7,7 @@ import org.opencv.core.Core;
 import org.opencv.core.CvType;
 import org.opencv.core.Mat;
 import org.opencv.core.MatOfPoint;
+import org.opencv.core.MatOfPoint2f;
 import org.opencv.core.Point;
 import org.opencv.core.Rect;
 import org.opencv.core.Scalar;
@@ -22,6 +23,8 @@ import static org.junit.jupiter.api.Assertions.assertTrue;
 class GrabCutPieceSlicerTest {
     private static final Scalar WOOD = new Scalar(80, 145, 200);
     private static final Scalar PALE = new Scalar(205, 195, 200);
+    private static final Scalar PALE_WOOD = new Scalar(100, 150, 195);
+    private static final Scalar SHADED_WOOD = new Scalar(120, 160, 195);
     private static final Point[] REGION = corners(5, 5, 895, 495);
     private static final Point[] BOARD = corners(700, 300, 880, 480);
 
@@ -56,21 +59,40 @@ class GrabCutPieceSlicerTest {
     }
 
     @Test
-    void correctsAPieceSizeEstimateThatIsTooLarge() {
+    void removesShadedWoodFromSocketsWhereTheTableIsPalerThanElsewhere() {
         Mat photo = table(WOOD);
         try {
-            for (int column = 0; column < 5; column++) {
-                drawPiece(photo, 30 + 140 * column, 50);
-                drawPiece(photo, 30 + 140 * column, 200);
-            }
-            drawPiece(photo, 200, 370);
-            drawPiece(photo, 306, 378);
-            Imgproc.rectangle(photo, new Point(299, 410), new Point(306, 417), PALE, Imgproc.FILLED);
+            Imgproc.rectangle(photo, new Point(0, 0), new Point(330, 499), PALE_WOOD, Imgproc.FILLED);
+            drawPiece(photo, 80, 100);
+            Imgproc.circle(photo, new Point(179, 145), 22, SHADED_WOOD, Imgproc.FILLED);
+            Imgproc.rectangle(photo, new Point(180, 120), new Point(205, 170), PALE_WOOD, Imgproc.FILLED);
+
+            List<MatOfPoint> pieces = slice(photo).orElseThrow();
+
+            assertEquals(1, pieces.size());
+            MatOfPoint2f outline = new MatOfPoint2f(pieces.get(0).toArray());
+            assertTrue(Imgproc.pointPolygonTest(outline, new Point(168, 145), false) < 0,
+                    "the socket should not be part of the piece");
+            outline.release();
+        } finally {
+            photo.release();
+        }
+    }
+
+    @Test
+    void splitsTouchingPiecesThatPerspectiveMakesSmall() {
+        Mat photo = table(WOOD);
+        try {
+            // pieces at the far (top) edge of this table look much smaller than at the board
+            Point[] tilted = {new Point(250, 250), new Point(650, 250), new Point(750, 490), new Point(150, 490)};
+            drawPiece(photo, 80, 40);
+            drawPiece(photo, 186, 48);
+            Imgproc.rectangle(photo, new Point(179, 80), new Point(186, 87), PALE, Imgproc.FILLED);
 
             List<MatOfPoint> pieces = GrabCutPieceSlicer.slice(
-                    photo, REGION, BOARD, new LoosePieceDetectionPipeline.PieceSizeEstimate(170, 170)).orElseThrow();
+                    photo, REGION, tilted, new LoosePieceDetectionPipeline.PieceSizeEstimate(160, 160)).orElseThrow();
 
-            assertEquals(12, pieces.size(), "the touching pair should be split");
+            assertEquals(2, pieces.size());
         } finally {
             photo.release();
         }

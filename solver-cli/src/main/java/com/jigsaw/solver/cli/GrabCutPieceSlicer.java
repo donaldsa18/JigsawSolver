@@ -29,7 +29,6 @@ final class GrabCutPieceSlicer {
     // yellowness (Lab b over lightness) below which a table is not wood-like enough to be told from pieces
     private static final double MINIMUM_TABLE_WARMTH = 0.2;
     private static final int MINIMUM_PIECE_SIZE = 40;
-    private static final int MINIMUM_CALIBRATION_PIECES = 10;
     private static final int HISTOGRAM_BINS = 100;
     private static final double HISTOGRAM_START = 0.15;
     private static final double HISTOGRAM_END = 0.65;
@@ -37,16 +36,19 @@ final class GrabCutPieceSlicer {
     private static final Scalar OFF = new Scalar(0);
 
     private final Mat photo;
-    private double pieceWidth;
-    private double pieceHeight;
-    private double pieceArea;
+    private final double pieceWidth;
+    private final double pieceHeight;
+    private final double pieceArea;
     // the tuned pixel radii are for pieces about 200x175
-    private double unit;
+    private final double unit;
     private double table;
 
     private GrabCutPieceSlicer(Mat photo, LoosePieceDetectionPipeline.PieceSizeEstimate size) {
         this.photo = photo;
-        setPieceSize(size.width(), size.height());
+        pieceWidth = size.width();
+        pieceHeight = size.height();
+        pieceArea = 0.55 * pieceWidth * pieceHeight;
+        unit = Math.sqrt(pieceWidth * pieceHeight / (200.0 * 175));
     }
 
     /**
@@ -83,7 +85,6 @@ final class GrabCutPieceSlicer {
             Core.compare(warmth, new Scalar(0.6 * table), foreground, Core.CMP_LT);
             Core.bitwise_and(foreground, regionMask, foreground);
             morphology(foreground, Imgproc.MORPH_OPEN, 3);
-            calibrate(foreground, boardMask);
             // small only: larger holes are table enclosed by pieces
             fillHoles(foreground, 0.08 * pieceArea);
 
@@ -91,11 +92,13 @@ final class GrabCutPieceSlicer {
             Mat outside = new Mat();
             Core.subtract(foreground, boardMask, outside);
             passes.add(outside);
-            outlines.addAll(outlinesOf(image, warmth, outside, ridges, Double.MAX_VALUE));
+            Perspective perspective = new Perspective(board, new Point(area.x, area.y));
+            outlines.addAll(outlinesOf(image, warmth, outside, ridges, perspective, Double.MAX_VALUE));
             Mat inside = new Mat();
             Core.bitwise_and(foreground, boardMask, inside);
             passes.add(inside);
-            outlines.addAll(outlinesOf(image, warmth, inside, ridges, 4 * pieceArea));
+            outlines.addAll(outlinesOf(image, warmth, inside, ridges, perspective, 4));
+            perspective.release();
 
             Point offset = new Point(area.x, area.y);
             return Optional.of(outlines.stream()
@@ -113,41 +116,72 @@ final class GrabCutPieceSlicer {
         }
     }
 
-    /**
-     * Replaces the estimated piece size with the one seen among the blobs off the board. Most of those are single
-     * pieces, and an estimate only a quarter too large already stops touching pieces from being split.
-     */
-    private void calibrate(Mat foreground, Mat boardMask) {
-        Mat outside = new Mat();
-        Core.subtract(foreground, boardMask, outside);
-        List<Blob> blobs = components(outside, new Point(), 0.4 * pieceArea, 4);
-        outside.release();
-        double[] areas = blobs.stream()
-                .mapToDouble(Blob::area)
-                .filter(blobArea -> blobArea <= 2 * pieceArea)
-                .sorted()
-                .toArray();
-        blobs.forEach(blob -> blob.mask().release());
-        if (areas.length < MINIMUM_CALIBRATION_PIECES) {
-            return;
+    /** How much larger or smaller than at the board's centre things look elsewhere on the table. */
+    private final class Perspective {
+        private final Mat toBoard;
+        private final Mat toPhoto;
+        private final Point offset;
+        private final double centre;
+
+        Perspective(Point[] board, Point offset) {
+            double width = Math.max(distance(board[0], board[1]), distance(board[3], board[2]));
+            double height = Math.max(distance(board[0], board[3]), distance(board[1], board[2]));
+            MatOfPoint2f source = new MatOfPoint2f(board);
+            MatOfPoint2f target = new MatOfPoint2f(
+                    new Point(0, 0), new Point(width, 0), new Point(width, height), new Point(0, height));
+            toBoard = Imgproc.getPerspectiveTransform(source, target);
+            toPhoto = Imgproc.getPerspectiveTransform(target, source);
+            source.release();
+            target.release();
+            this.offset = offset;
+            centre = areaAt(new Point(width / 2, height / 2));
         }
-        double scale = Math.sqrt(areas[areas.length / 2] / pieceArea);
-        setPieceSize(pieceWidth * scale, pieceHeight * scale);
+
+        private double areaAt(Point onBoard) {
+            MatOfPoint2f square = new MatOfPoint2f(onBoard, new Point(onBoard.x + 10, onBoard.y),
+                    new Point(onBoard.x, onBoard.y + 10));
+            MatOfPoint2f mapped = new MatOfPoint2f();
+            Core.perspectiveTransform(square, mapped, toPhoto);
+            Point[] p = mapped.toArray();
+            square.release();
+            mapped.release();
+            return Math.abs((p[1].x - p[0].x) * (p[2].y - p[0].y) - (p[1].y - p[0].y) * (p[2].x - p[0].x));
+        }
+
+        /** A slicer expecting the size that pieces have where {@code bounds} is. */
+        GrabCutPieceSlicer at(Rect bounds) {
+            MatOfPoint2f point = new MatOfPoint2f(new Point(
+                    offset.x + bounds.x + bounds.width / 2.0, offset.y + bounds.y + bounds.height / 2.0));
+            MatOfPoint2f mapped = new MatOfPoint2f();
+            Core.perspectiveTransform(point, mapped, toBoard);
+            double scale = Math.sqrt(areaAt(mapped.toArray()[0]) / centre);
+            point.release();
+            mapped.release();
+            scale = Math.max(0.65, Math.min(1.6, scale));
+            GrabCutPieceSlicer local = new GrabCutPieceSlicer(photo,
+                    new LoosePieceDetectionPipeline.PieceSizeEstimate(
+                            (int) Math.round(pieceWidth * scale), (int) Math.round(pieceHeight * scale)));
+            local.table = table;
+            return local;
+        }
+
+        void release() {
+            toBoard.release();
+            toPhoto.release();
+        }
     }
 
-    private void setPieceSize(double width, double height) {
-        pieceWidth = width;
-        pieceHeight = height;
-        pieceArea = 0.55 * width * height;
-        unit = Math.sqrt(width * height / (200.0 * 175));
+    private static double distance(Point a, Point b) {
+        return Math.hypot(a.x - b.x, a.y - b.y);
     }
 
     private List<MatOfPoint> outlinesOf(
-            Mat image, Mat warmth, Mat foreground, Mat ridges, double maximumBlobArea) {
+            Mat image, Mat warmth, Mat foreground, Mat ridges, Perspective perspective, double maximumPieces) {
         List<Blob> pieces = new ArrayList<>();
-        for (Blob blob : components(foreground, new Point(), 0.3 * pieceArea, 4)) {
-            if (blob.area() <= maximumBlobArea) {
-                pieces.addAll(split(blob, ridges, 0));
+        for (Blob blob : components(foreground, new Point(), 0.1 * pieceArea, 4)) {
+            GrabCutPieceSlicer local = perspective.at(blob.bounds());
+            if (blob.area() >= 0.3 * local.pieceArea && blob.area() <= maximumPieces * local.pieceArea) {
+                pieces.addAll(local.split(blob, ridges, 0));
             } else {
                 blob.mask().release();
             }
@@ -157,8 +191,9 @@ final class GrabCutPieceSlicer {
             pieces.forEach(piece -> paint(allPieces, piece));
             return IntStream.range(0, pieces.size())
                     .parallel()
-                    .mapToObj(index -> refine(image, warmth, pieces.get(index), allPieces))
-                    .flatMap(Optional::stream)
+                    .mapToObj(index -> perspective.at(pieces.get(index).bounds())
+                            .refine(image, warmth, ridges, pieces.get(index), allPieces))
+                    .flatMap(List::stream)
                     .toList();
         } finally {
             allPieces.release();
@@ -179,55 +214,40 @@ final class GrabCutPieceSlicer {
         Mat roiRidges = ridges.submat(roi);
         Mat coreSource = mask.clone();
         Mat strongRidges = new Mat();
-        Mat markers = new Mat(roi.size(), CvType.CV_32SC1, new Scalar(0));
         Mat color = new Mat();
         List<Blob> cores = List.of();
         try {
-            Core.compare(roiRidges, new Scalar(45), strongRidges, Core.CMP_GT);
+            Core.compare(roiRidges, new Scalar(25), strongRidges, Core.CMP_GT);
             coreSource.setTo(OFF, strongRidges);
-            for (int radius = 3; radius < 46 && cores.size() < 2; radius += 2) {
+            Imgproc.cvtColor(roiRidges, color, Imgproc.COLOR_GRAY2BGR);
+            List<Mat> large = List.of();
+            // keep eroding past cuts that only shave off a tab: a pile often sheds one before it falls apart
+            for (int radius = 3; radius < 46 && large.size() < 2; radius += 2) {
                 cores.forEach(core -> core.mask().release());
                 Mat eroded = erode(coreSource, radius);
                 cores = components(eroded, new Point(), 0.06 * pieceArea, 4);
                 eroded.release();
+                if (cores.isEmpty()) {
+                    break;
+                }
+                if (cores.size() >= 2) {
+                    large = partition(mask, cores, color);
+                }
             }
-            if (cores.size() < 2) {
-                return List.of(blob);
+            if (large.size() < 2 && blob.area() >= 1.7 * pieceArea) {
+                cores.forEach(core -> core.mask().release());
+                cores = seeds(coreSource, (int) Math.round(blob.area() / pieceArea));
+                if (cores.size() >= 2) {
+                    large = partition(mask, cores, color);
+                }
             }
-            for (int index = 0; index < cores.size(); index++) {
-                Mat region = markers.submat(cores.get(index).bounds());
-                region.setTo(new Scalar(index + 2), cores.get(index).mask());
-                region.release();
-            }
-            Mat background = new Mat();
-            Core.compare(mask, OFF, background, Core.CMP_EQ);
-            markers.setTo(new Scalar(1), background);
-            background.release();
-            Imgproc.cvtColor(roiRidges, color, Imgproc.COLOR_GRAY2BGR);
-            Imgproc.watershed(color, markers);
-
-            List<Mat> parts = new ArrayList<>();
-            for (int index = 0; index < cores.size(); index++) {
-                Mat part = new Mat();
-                Core.compare(markers, new Scalar(index + 2), part, Core.CMP_EQ);
-                Core.bitwise_and(part, mask, part);
-                parts.add(part);
-            }
-            List<Mat> large = new ArrayList<>(
-                    parts.stream().filter(part -> Core.countNonZero(part) > 0.5 * pieceArea).toList());
-            // a single large part means the cut only shaved off a tab
             if (large.size() < 2) {
-                parts.forEach(Mat::release);
                 return List.of(blob);
             }
-            parts.stream().filter(part -> !large.contains(part)).forEach(fragment -> {
-                merge(fragment, large);
-                fragment.release();
-            });
 
             List<Blob> result = new ArrayList<>();
             for (Mat part : large) {
-                for (Blob piece : components(part, new Point(roi.x, roi.y), 1, 8)) {
+                for (Blob piece : components(part, new Point(roi.x, roi.y), 0.3 * pieceArea, 8)) {
                     result.addAll(split(piece, ridges, depth + 1));
                 }
                 part.release();
@@ -239,9 +259,68 @@ final class GrabCutPieceSlicer {
             roiRidges.release();
             coreSource.release();
             strongRidges.release();
-            markers.release();
             color.release();
             cores.forEach(core -> core.mask().release());
+        }
+    }
+
+    /** Watersheds the mask from the cores; returns the piece-sized parts, or nothing if there are not two. */
+    private List<Mat> partition(Mat mask, List<Blob> cores, Mat color) {
+        Mat markers = new Mat(mask.size(), CvType.CV_32SC1, new Scalar(0));
+        Mat background = new Mat();
+        try {
+            for (int index = 0; index < cores.size(); index++) {
+                Mat region = markers.submat(cores.get(index).bounds());
+                region.setTo(new Scalar(index + 2), cores.get(index).mask());
+                region.release();
+            }
+            Core.compare(mask, OFF, background, Core.CMP_EQ);
+            markers.setTo(new Scalar(1), background);
+            Imgproc.watershed(color, markers);
+
+            List<Mat> parts = new ArrayList<>();
+            for (int index = 0; index < cores.size(); index++) {
+                Mat part = new Mat();
+                Core.compare(markers, new Scalar(index + 2), part, Core.CMP_EQ);
+                Core.bitwise_and(part, mask, part);
+                parts.add(part);
+            }
+            List<Mat> large = new ArrayList<>(
+                    parts.stream().filter(part -> Core.countNonZero(part) > 0.4 * pieceArea).toList());
+            if (large.size() < 2) {
+                parts.forEach(Mat::release);
+                return List.of();
+            }
+            parts.stream().filter(part -> !large.contains(part)).forEach(fragment -> {
+                merge(fragment, large);
+                fragment.release();
+            });
+            return large;
+        } finally {
+            markers.release();
+            background.release();
+        }
+    }
+
+    /** Well-spaced points deepest inside the blob, one for each piece its area suggests. */
+    private List<Blob> seeds(Mat mask, int count) {
+        double side = Math.min(pieceWidth, pieceHeight);
+        Mat distance = new Mat();
+        Mat seeds = Mat.zeros(mask.size(), CvType.CV_8UC1);
+        try {
+            Imgproc.distanceTransform(mask, distance, Imgproc.DIST_L2, 5);
+            for (int index = 0; index < count; index++) {
+                Core.MinMaxLocResult deepest = Core.minMaxLoc(distance);
+                if (deepest.maxVal < 0.15 * side) {
+                    break;
+                }
+                Imgproc.circle(seeds, deepest.maxLoc, (int) (0.1 * side), ON, Imgproc.FILLED);
+                Imgproc.circle(distance, deepest.maxLoc, (int) (0.65 * side), OFF, Imgproc.FILLED);
+            }
+            return components(seeds, new Point(), 1, 8);
+        } finally {
+            distance.release();
+            seeds.release();
         }
     }
 
@@ -261,7 +340,7 @@ final class GrabCutPieceSlicer {
         overlap.release();
     }
 
-    private Optional<MatOfPoint> refine(Mat image, Mat warmth, Blob piece, Mat allPieces) {
+    private List<MatOfPoint> refine(Mat image, Mat warmth, Mat ridges, Blob piece, Mat allPieces) {
         int margin = radius(60);
         Rect bounds = piece.bounds();
         Rect roi = clip(bounds.x - margin, bounds.y - margin, bounds.x + bounds.width + margin,
@@ -274,6 +353,8 @@ final class GrabCutPieceSlicer {
             Mat all = track(mats, allPieces.submat(roi));
             Mat others = track(mats, new Mat());
             Core.subtract(all, mask, others);
+            // this slicer is local to the piece, so this does not affect the others
+            table = tableAround(roiWarmth, all);
 
             Mat labels = track(mats, grabCutLabels(roiWarmth, mask, others));
             Mat seeds = track(mats, new Mat());
@@ -284,7 +365,7 @@ final class GrabCutPieceSlicer {
             Core.compare(labels, new Scalar(Imgproc.GC_PR_BGD), probableBackground, Core.CMP_EQ);
             Core.bitwise_or(background, probableBackground, background);
             if (Core.countNonZero(seeds) == 0 || Core.countNonZero(background) == 0) {
-                return smooth(mask).flatMap(outline -> plausible(outline, roi));
+                return smooth(mask).flatMap(outline -> plausible(outline, roi)).stream().toList();
             }
 
             Mat features = track(mats, grabCutFeatures(colors, roiWarmth));
@@ -302,11 +383,15 @@ final class GrabCutPieceSlicer {
             morphology(result, Imgproc.MORPH_OPEN, 4);
             Mat largest = largestFilled(result);
             if (largest == null) {
-                return smooth(mask).flatMap(outline -> plausible(outline, roi));
+                return smooth(mask).flatMap(outline -> plausible(outline, roi)).stream().toList();
             }
             track(mats, largest);
 
             Mat snapped = track(mats, snap(colors, largest, others));
+            // edge snapping can take back shaded wood in the sockets
+            Mat wood = track(mats, new Mat());
+            Core.compare(roiWarmth, new Scalar(0.6 * table), wood, Core.CMP_GT);
+            snapped.setTo(OFF, wood);
             // drop hair-thin spurs and slits left by shadow edges; real necks are much wider
             morphology(snapped, Imgproc.MORPH_CLOSE, 4);
             morphology(snapped, Imgproc.MORPH_OPEN, 6);
@@ -314,10 +399,56 @@ final class GrabCutPieceSlicer {
             if (cleaned != null) {
                 track(mats, cleaned);
             }
-            return smooth(cleaned == null ? largest : cleaned).flatMap(outline -> plausible(outline, roi));
+            Mat finished = cleaned == null ? largest : cleaned;
+            List<MatOfPoint> parts = splitRefined(finished, ridges, roi);
+            return parts.isEmpty()
+                    ? smooth(finished).flatMap(outline -> plausible(outline, roi)).stream().toList()
+                    : parts;
         } finally {
             mats.forEach(Mat::release);
         }
+    }
+
+    /** Outlines of the pieces in a refined mask that still holds several, or nothing if it holds one. */
+    private List<MatOfPoint> splitRefined(Mat refined, Mat ridges, Rect roi) {
+        List<Blob> parts = components(refined, new Point(roi.x, roi.y), 0.3 * pieceArea, 8).stream()
+                .flatMap(blob -> split(blob, ridges, 0).stream())
+                .toList();
+        List<MatOfPoint> outlines = new ArrayList<>();
+        Rect whole = new Rect(0, 0, ridges.cols(), ridges.rows());
+        for (Blob part : parts) {
+            if (parts.size() > 1) {
+                Mat canvas = place(part, whole);
+                morphology(canvas, Imgproc.MORPH_OPEN, 6);
+                smooth(canvas).flatMap(outline -> plausible(outline, whole)).ifPresent(outlines::add);
+                canvas.release();
+            }
+            part.mask().release();
+        }
+        return outlines;
+    }
+
+    /** The table's warmth next to a piece; it varies with the light across a large photo. */
+    private double tableAround(Mat warmth, Mat pieces) {
+        Mat copy = warmth.clone();
+        Mat covered = dilate(pieces, 6);
+        float[] values = new float[(int) copy.total()];
+        byte[] piece = new byte[values.length];
+        copy.get(0, 0, values);
+        covered.get(0, 0, piece);
+        copy.release();
+        covered.release();
+        int count = 0;
+        for (int index = 0; index < values.length; index++) {
+            if (piece[index] == 0 && values[index] > 0.5 * table) {
+                values[count++] = values[index];
+            }
+        }
+        if (count < 0.02 * values.length) {
+            return table;
+        }
+        Arrays.sort(values, 0, count);
+        return Math.max(0.65 * table, Math.min(1.3 * table, values[count / 2]));
     }
 
     private Mat grabCutLabels(Mat warmth, Mat piece, Mat others) {
