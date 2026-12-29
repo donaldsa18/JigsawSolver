@@ -11,6 +11,7 @@ import org.opencv.core.Rect;
 import org.opencv.core.Scalar;
 import org.opencv.imgproc.Imgproc;
 
+import static org.junit.jupiter.api.Assertions.assertEquals;
 import static org.junit.jupiter.api.Assertions.assertNotNull;
 import static org.junit.jupiter.api.Assertions.assertTrue;
 
@@ -21,7 +22,7 @@ class BoardReferenceCalibrationTest {
     }
 
     @Test
-    void alignsReferenceAtBoardResolutionAndCorrectsItsColor() {
+    void correctsAffineColorDifferencesWithoutChangingForegroundMask() {
         Mat reference = new Mat(280, 360, CvType.CV_8UC3, new Scalar(35, 40, 50));
         Mat board = new Mat();
         Mat foreground = new Mat();
@@ -36,7 +37,11 @@ class BoardReferenceCalibrationTest {
                 Imgproc.line(reference, new Point(x - 15, y + 20), new Point(x + 25, y + 32),
                         new Scalar(220 - index * 5, 30 + index * 7, 180), 3);
             }
-            Core.add(reference, new Scalar(9, -6, 12), board);
+            applyAffineTransform(reference, board,
+                    new double[] {0.92, 1.07, 0.95},
+                    new double[] {14, -10, 8});
+            Imgproc.rectangle(board, new org.opencv.core.Rect(0, 0, 30, 30),
+                    new Scalar(240, 10, 240), Imgproc.FILLED);
             Imgproc.cvtColor(board, foreground, Imgproc.COLOR_BGR2BGRA);
             Core.extractChannel(foreground, alpha, 3);
             missingArea = alpha.submat(new Rect(115, 90, 100, 100));
@@ -50,7 +55,14 @@ class BoardReferenceCalibrationTest {
                 assertNotNull(result.correctedReference());
                 assertTrue(result.correctedReference().cols() == board.cols());
                 assertTrue(result.correctedReference().rows() == board.rows());
-                assertTrue(result.colorShift().length == 3);
+                assertTrue(result.colorGains().length == 3);
+                assertTrue(result.colorBiases().length == 3);
+                assertEquals(0.92, result.colorGains()[0], 0.15);
+                assertEquals(1.07, result.colorGains()[1], 0.15);
+                assertEquals(0.95, result.colorGains()[2], 0.15);
+                assertEquals(14, result.colorBiases()[0], 15);
+                assertEquals(-10, result.colorBiases()[1], 15);
+                assertEquals(8, result.colorBiases()[2], 15);
                 assertTrue(Core.norm(board, result.correctedReference(), Core.NORM_L1)
                         < Core.norm(board, reference, Core.NORM_L1));
                 assertTrue(foreground.get(130, 155)[3] == 0);
@@ -68,5 +80,22 @@ class BoardReferenceCalibrationTest {
             board.release();
             reference.release();
         }
+    }
+
+    private static void applyAffineTransform(
+            Mat source, Mat destination, double[] gains, double[] biases) {
+        int pixels = Math.toIntExact(source.total());
+        byte[] image = new byte[pixels * 3];
+        source.get(0, 0, image);
+        for (int pixel = 0; pixel < pixels; pixel++) {
+            int offset = pixel * 3;
+            for (int channel = 0; channel < 3; channel++) {
+                int value = (int) Math.round(
+                        gains[channel] * (image[offset + channel] & 0xff) + biases[channel]);
+                image[offset + channel] = (byte) Math.max(0, Math.min(255, value));
+            }
+        }
+        destination.create(source.rows(), source.cols(), source.type());
+        destination.put(0, 0, image);
     }
 }
