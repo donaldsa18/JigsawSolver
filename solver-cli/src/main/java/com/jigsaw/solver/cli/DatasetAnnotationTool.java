@@ -216,11 +216,12 @@ final class DatasetAnnotationTool {
         try {
             Mat boardWithoutBackground = new BoardBackgroundRemover()
                     .remove(board, photo, boardCorners, boardPieceSize);
+            Mat correctedReference = null;
             try {
                 OpenCvImages.writeImage(outputDirectory.resolve("board-region.jpg"), board);
                 if (annotations.referenceCorners() != null || annotations.referenceImage() != null) {
                     writeReferenceImage(photo, annotations, outputDirectory);
-                    refineBoardForeground(boardWithoutBackground, outputDirectory);
+                    correctedReference = refineBoardForeground(boardWithoutBackground, outputDirectory);
                 }
                 OpenCvImages.writeImage(
                         outputDirectory.resolve("board-region-background-removed.png"), boardWithoutBackground);
@@ -228,7 +229,10 @@ final class DatasetAnnotationTool {
                 try {
                     Core.extractChannel(boardWithoutBackground, boardForegroundMask, 3);
                     Mat puzzleForegroundMask = excludeLooseCandidatesFromBoardMask(
-                            boardForegroundMask, annotations.pieceCandidates(), boardCorners);
+                            boardForegroundMask,
+                            LooseCandidateFilter.notMatchingArtwork(
+                                    board, correctedReference, annotations.pieceCandidates(), boardCorners),
+                            boardCorners);
                     try {
                         writeBoardPieceTraces(
                                 board, boardForegroundMask, puzzleForegroundMask, boardPieceSize, outputDirectory);
@@ -240,6 +244,9 @@ final class DatasetAnnotationTool {
                 }
             } finally {
                 boardWithoutBackground.release();
+                if (correctedReference != null) {
+                    correctedReference.release();
+                }
             }
         } finally {
             board.release();
@@ -336,8 +343,11 @@ final class DatasetAnnotationTool {
         }
     }
 
-    /** Cleans the board cutout against the reference and saves the color-corrected reference. */
-    private static void refineBoardForeground(Mat boardWithoutBackground, Path outputDirectory)
+    /**
+     * Cleans the board cutout against the reference and saves the color-corrected reference, which is returned
+     * unless the correction was unreliable.
+     */
+    private static Mat refineBoardForeground(Mat boardWithoutBackground, Path outputDirectory)
             throws IOException {
         System.out.println("Refining the board cutout against the reference image (this takes a minute or two)...");
         System.out.flush();
@@ -351,16 +361,16 @@ final class DatasetAnnotationTool {
                 Files.deleteIfExists(correctedPath);
                 System.out.println("Board/reference correction was uncertain; keeping the original reference image "
                         + "and cutout. " + result.note());
-                return;
+                return null;
             }
             try {
                 Core.insertChannel(result.mask(), boardWithoutBackground, 3);
                 OpenCvImages.writeImage(correctedPath, result.correctedReference());
                 System.out.println("Refined the board cutout and created a color-corrected reference. "
                         + result.note());
+                return result.correctedReference();
             } finally {
                 result.mask().release();
-                result.correctedReference().release();
             }
         } finally {
             board.release();
