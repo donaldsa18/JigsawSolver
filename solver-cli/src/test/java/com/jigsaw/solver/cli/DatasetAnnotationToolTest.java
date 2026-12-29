@@ -63,6 +63,12 @@ class DatasetAnnotationToolTest {
             Mat transparent = Imgcodecs.imread(
                     outputDirectory.resolve("loose-pieces-background-removed.png").toString(),
                     Imgcodecs.IMREAD_UNCHANGED);
+            Mat boardWithoutBackground = Imgcodecs.imread(
+                    outputDirectory.resolve("board-region-background-removed.png").toString(),
+                    Imgcodecs.IMREAD_UNCHANGED);
+            Mat boardGapOutline = Imgcodecs.imread(
+                    outputDirectory.resolve("board-gap-outline.png").toString(),
+                    Imgcodecs.IMREAD_UNCHANGED);
             var boardTraceReport = new ObjectMapper().readTree(
                     outputDirectory.resolve("board-piece-traces.json").toFile());
             try {
@@ -78,10 +84,18 @@ class DatasetAnnotationToolTest {
                 assertTrue(Files.isRegularFile(outputDirectory.resolve("loose-pieces-background-removed.png")));
                 assertTrue(Files.isRegularFile(
                         outputDirectory.resolve("board-region-background-removed.png")));
+                assertEquals(4, boardWithoutBackground.channels());
+                assertEquals(board.cols(), boardWithoutBackground.cols());
+                assertEquals(board.rows(), boardWithoutBackground.rows());
+                assertEquals(4, boardGapOutline.channels());
+                assertEquals(board.cols(), boardGapOutline.cols());
+                assertEquals(board.rows(), boardGapOutline.rows());
+                assertTrue(Files.isRegularFile(outputDirectory.resolve("board-gap-outline.png")));
                 assertTrue(Files.isRegularFile(outputDirectory.resolve("board-piece-traces.jpg")));
                 assertEquals(board.cols(), boardTraceReport.path("boardWidth").asInt());
                 assertEquals(board.rows(), boardTraceReport.path("boardHeight").asInt());
                 assertTrue(boardTraceReport.path("traces").isArray());
+                assertTrue(boardTraceReport.path("gaps").isArray());
                 assertPixelNear(loosePieces.get(90, 75), 255, 255, 255);
                 assertPixelNear(loosePieces.get(10, 10), 127, 127, 127);
                 assertPixelNear(loosePieces.get(140, 200), 127, 127, 127);
@@ -90,6 +104,8 @@ class DatasetAnnotationToolTest {
                 reference.release();
                 loosePieces.release();
                 transparent.release();
+                boardWithoutBackground.release();
+                boardGapOutline.release();
             }
         } finally {
             photo.release();

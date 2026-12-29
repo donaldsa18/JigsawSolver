@@ -5,11 +5,13 @@ import org.junit.jupiter.api.BeforeAll;
 import org.junit.jupiter.api.Test;
 import org.opencv.core.CvType;
 import org.opencv.core.Mat;
+import org.opencv.core.MatOfPoint2f;
 import org.opencv.core.Point;
 import org.opencv.core.Rect;
 import org.opencv.core.Scalar;
 import org.opencv.imgproc.Imgproc;
 
+import static org.junit.jupiter.api.Assertions.assertEquals;
 import static org.junit.jupiter.api.Assertions.assertTrue;
 
 class BoardPieceTracerTest {
@@ -39,6 +41,8 @@ class BoardPieceTracerTest {
 
             Rect missingCell = new Rect(320, 240, 80, 60);
             Imgproc.rectangle(foregroundMask, missingCell, new Scalar(0), Imgproc.FILLED);
+            Imgproc.line(foregroundMask, new Point(320, 270), new Point(325, 270),
+                    new Scalar(255), 1);
             BoardPieceTracer.TraceResult withBackgroundGap = new BoardPieceTracer().trace(
                     board, foregroundMask, new LoosePieceDetectionPipeline.PieceSizeEstimate(80, 60));
             assertTrue(result.traces().stream().anyMatch(trace -> traceCenterInside(trace, missingCell)),
@@ -47,11 +51,104 @@ class BoardPieceTracerTest {
                     "Piece-sized traces over background gaps must be filtered out");
             assertTrue(withBackgroundGap.gaps().stream().anyMatch(trace -> traceCenterInside(trace, missingCell)),
                     "Piece-sized internal background gaps should be traced as candidate slots");
+            BoardPieceTracer.BoundaryTrace gap = withBackgroundGap.gaps().stream()
+                    .filter(trace -> traceCenterInside(trace, missingCell))
+                    .findFirst()
+                    .orElseThrow();
+            MatOfPoint2f gapContour = new MatOfPoint2f(gap.polygon());
+            try {
+                assertTrue(Imgproc.pointPolygonTest(gapContour, new Point(323, 270), false) < 0,
+                        "A foreground nub must not be included in the missing-piece opening");
+            } finally {
+                gapContour.release();
+            }
             assertTrue(withBackgroundGap.gaps().stream().noneMatch(trace ->
                             trace.bounds().x == 0 || trace.bounds().y == 0
                                     || trace.bounds().x + trace.bounds().width >= board.cols()
                                     || trace.bounds().y + trace.bounds().height >= board.rows()),
                     "The exterior background must not be reported as a candidate slot");
+        } finally {
+            board.release();
+            foregroundMask.release();
+        }
+    }
+
+    @Test
+    void keepsLargeConnectedOpeningAndExportsItWithTransparentInterior() {
+        Mat board = new Mat(240, 320, CvType.CV_8UC3, new Scalar(150, 130, 110));
+        Mat foregroundMask = new Mat(240, 320, CvType.CV_8UC1, new Scalar(255));
+        Imgproc.rectangle(foregroundMask, new Rect(80, 60, 160, 120), new Scalar(0), Imgproc.FILLED);
+        try {
+            BoardPieceTracer.TraceResult result = new BoardPieceTracer().trace(
+                    board, foregroundMask, new LoosePieceDetectionPipeline.PieceSizeEstimate(80, 60));
+
+            assertEquals(1, result.gaps().size());
+            BoardPieceTracer.BoundaryTrace gap = result.gaps().get(0);
+            assertTrue(gap.bounds().width > 140);
+            assertTrue(gap.bounds().height > 100);
+
+            Mat outline = BoardPieceTracer.createObservedGapOutline(board, foregroundMask);
+            try {
+                assertEquals(4, outline.channels());
+                assertEquals(0, outline.get(120, 160)[3], "The opening interior should remain transparent");
+                assertEquals(255, outline.get(20, 20)[3], "The placed puzzle area should remain opaque");
+                assertEquals(255, (int) outline.get(120, 79)[2],
+                        "The opening boundary should be red on the foreground side");
+            } finally {
+                outline.release();
+            }
+        } finally {
+            board.release();
+            foregroundMask.release();
+        }
+    }
+
+    @Test
+    void refinesDownscaledGapTraceToKeepNarrowForegroundNub() {
+        Mat board = new Mat(1600, 2000, CvType.CV_8UC3, new Scalar(150, 130, 110));
+        Mat foregroundMask = new Mat(1600, 2000, CvType.CV_8UC1, new Scalar(255));
+        try {
+            Rect missingCell = new Rect(800, 600, 300, 300);
+            Imgproc.rectangle(foregroundMask, missingCell, new Scalar(0), Imgproc.FILLED);
+            Imgproc.rectangle(foregroundMask, new Rect(800, 747, 50, 6), new Scalar(255), Imgproc.FILLED);
+
+            BoardPieceTracer.TraceResult result = new BoardPieceTracer().trace(
+                    board, foregroundMask, new LoosePieceDetectionPipeline.PieceSizeEstimate(200, 200));
+
+            BoardPieceTracer.BoundaryTrace gap = result.gaps().stream()
+                    .filter(trace -> traceCenterInside(trace, missingCell))
+                    .findFirst()
+                    .orElseThrow();
+            MatOfPoint2f gapContour = new MatOfPoint2f(gap.polygon());
+            try {
+                assertTrue(Imgproc.pointPolygonTest(gapContour, new Point(825, 750), false) < 0,
+                        "Full-resolution refinement must keep a narrow foreground nub out of the gap");
+            } finally {
+                gapContour.release();
+            }
+        } finally {
+            board.release();
+            foregroundMask.release();
+        }
+    }
+
+    @Test
+    void outlinesBorderConnectedGapWithoutPaintingTransparentTablePixels() {
+        Mat board = new Mat(120, 160, CvType.CV_8UC3, new Scalar(150, 130, 110));
+        Mat foregroundMask = new Mat(120, 160, CvType.CV_8UC1, new Scalar(255));
+        Imgproc.rectangle(foregroundMask, new Rect(0, 35, 60, 50), new Scalar(0), Imgproc.FILLED);
+        try {
+            Mat outline = BoardPieceTracer.createObservedGapOutline(board, foregroundMask);
+            try {
+                double[] foregroundEdge = outline.get(60, 61);
+                assertEquals(255, (int) foregroundEdge[2], "The observed piece edge should be outlined in red");
+                assertEquals(255, (int) foregroundEdge[3], "The red outline should remain on opaque puzzle pixels");
+                double[] opening = outline.get(60, 40);
+                assertEquals(0, (int) opening[3], "The table inside a border-connected opening should stay transparent");
+                assertEquals(150, (int) opening[0], "Transparent pixels should retain their original image color");
+            } finally {
+                outline.release();
+            }
         } finally {
             board.release();
             foregroundMask.release();

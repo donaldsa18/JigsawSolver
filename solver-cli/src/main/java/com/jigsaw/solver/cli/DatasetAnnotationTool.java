@@ -319,6 +319,7 @@ final class DatasetAnnotationTool {
             Path outputDirectory) throws IOException {
         BoardPieceTracer.TraceResult result = new BoardPieceTracer().trace(board, foregroundMask, pieceSize);
         Mat preview = board.clone();
+        Mat gapOutline = BoardPieceTracer.createObservedGapOutline(board, foregroundMask);
         List<BoardPieceTraceAnnotation> traces = new ArrayList<>();
         List<BoardPieceTraceAnnotation> gaps = new ArrayList<>();
         try {
@@ -358,6 +359,7 @@ final class DatasetAnnotationTool {
             }
             Files.createDirectories(outputDirectory);
             OpenCvImages.writeImage(outputDirectory.resolve("board-piece-traces.jpg"), preview);
+            OpenCvImages.writeImage(outputDirectory.resolve("board-gap-outline.png"), gapOutline);
             JSON.writeValue(outputDirectory.resolve("board-piece-traces.json").toFile(),
                     new BoardPieceTraceReport(
                             board.cols(),
@@ -369,6 +371,7 @@ final class DatasetAnnotationTool {
                             List.copyOf(gaps)));
         } finally {
             preview.release();
+            gapOutline.release();
         }
     }
 

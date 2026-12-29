@@ -91,11 +91,9 @@ final class BoardPieceTracer {
 
                 double expectedArea = expectedWidth * (double) expectedHeight;
                 List<BoundaryTrace> gaps = findInternalGaps(
-                        workForeground, expectedWidth, expectedHeight, expectedArea, scale);
+                        workForeground, foregroundMask, expectedWidth, expectedHeight, expectedArea, scale);
                 int markerCount = 0;
                 for (int component = 1; component < componentCount; component++) {
-                    int x = (int) stats.get(component, Imgproc.CC_STAT_LEFT)[0];
-                    int y = (int) stats.get(component, Imgproc.CC_STAT_TOP)[0];
                     int width = (int) stats.get(component, Imgproc.CC_STAT_WIDTH)[0];
                     int height = (int) stats.get(component, Imgproc.CC_STAT_HEIGHT)[0];
                     int area = (int) stats.get(component, Imgproc.CC_STAT_AREA)[0];
@@ -209,21 +207,92 @@ final class BoardPieceTracer {
         }
     }
 
+    static Mat createObservedGapOutline(Mat board, Mat foregroundMask) {
+        if (board.empty() || board.channels() != 3 || foregroundMask.empty() || foregroundMask.channels() != 1
+                || board.rows() != foregroundMask.rows() || board.cols() != foregroundMask.cols()) {
+            throw new IllegalArgumentException(
+                    "Gap outlines require a color board and matching foreground mask.");
+        }
+        Mat outline = new Mat();
+        Mat original = new Mat();
+        Mat contourInput = new Mat();
+        Mat transparentMask = new Mat();
+        Mat smoothingKernel = Imgproc.getStructuringElement(Imgproc.MORPH_ELLIPSE, new Size(3, 3));
+        Mat hierarchy = new Mat();
+        List<MatOfPoint> contours = new ArrayList<>();
+        try {
+            Imgproc.cvtColor(board, outline, Imgproc.COLOR_BGR2BGRA);
+            Core.insertChannel(foregroundMask, outline, 3);
+            outline.copyTo(original);
+            foregroundMask.copyTo(contourInput);
+            Imgproc.morphologyEx(contourInput, contourInput, Imgproc.MORPH_CLOSE, smoothingKernel);
+            Imgproc.morphologyEx(contourInput, contourInput, Imgproc.MORPH_OPEN, smoothingKernel);
+            Imgproc.findContours(
+                    contourInput, contours, hierarchy, Imgproc.RETR_LIST, Imgproc.CHAIN_APPROX_NONE);
+            for (MatOfPoint contour : contours) {
+                MatOfPoint2f contourPoints = new MatOfPoint2f(contour.toArray());
+                MatOfPoint2f simplified = new MatOfPoint2f();
+                MatOfPoint polygon = null;
+                try {
+                    double perimeter = Imgproc.arcLength(contourPoints, true);
+                    Imgproc.approxPolyDP(
+                            contourPoints, simplified, Math.min(8, Math.max(1.5, perimeter * 0.0003)), true);
+                    if (simplified.rows() < 4) {
+                        continue;
+                    }
+                    polygon = new MatOfPoint(simplified.toArray());
+                    Imgproc.polylines(
+                            outline, List.of(polygon), true, new Scalar(0, 0, 255, 255), 3, Imgproc.LINE_AA);
+                } finally {
+                    contourPoints.release();
+                    simplified.release();
+                    if (polygon != null) {
+                        polygon.release();
+                    }
+                }
+            }
+            Core.compare(foregroundMask, new Scalar(0), transparentMask, Core.CMP_EQ);
+            original.copyTo(outline, transparentMask);
+            return outline;
+        } catch (RuntimeException | Error exception) {
+            outline.release();
+            throw exception;
+        } finally {
+            original.release();
+            contourInput.release();
+            transparentMask.release();
+            smoothingKernel.release();
+            hierarchy.release();
+            contours.forEach(MatOfPoint::release);
+        }
+    }
+
     private static List<BoundaryTrace> findInternalGaps(
-            Mat foreground, int expectedWidth, int expectedHeight, double expectedArea, double scale) {
-        Mat background = new Mat();
+            Mat analysisForeground,
+            Mat sourceForeground,
+            int expectedWidth,
+            int expectedHeight,
+            double expectedArea,
+            double scale) {
+        Mat analysisBackground = new Mat();
+        Mat sourceBackground = new Mat();
         Mat labels = new Mat();
         Mat stats = new Mat();
         Mat centroids = new Mat();
         Mat componentMask = new Mat();
         Mat contourInput = new Mat();
         Mat hierarchy = new Mat();
+        Mat floodMask = new Mat();
         List<MatOfPoint> contours = new ArrayList<>();
         try {
-            Core.bitwise_not(foreground, background);
+            Core.bitwise_not(analysisForeground, analysisBackground);
+            Core.bitwise_not(sourceForeground, sourceBackground);
             int componentCount = Imgproc.connectedComponentsWithStats(
-                    background, labels, stats, centroids, 8, CvType.CV_32S);
+                    analysisBackground, labels, stats, centroids, 8, CvType.CV_32S);
             List<TraceCandidate> candidates = new ArrayList<>();
+            double sourceExpectedArea = expectedArea / (scale * scale);
+            int padding = Math.max(8, (int) Math.ceil(
+                    Math.min(expectedWidth, expectedHeight) / scale * 0.25));
             for (int component = 1; component < componentCount; component++) {
                 int x = (int) stats.get(component, Imgproc.CC_STAT_LEFT)[0];
                 int y = (int) stats.get(component, Imgproc.CC_STAT_TOP)[0];
@@ -231,51 +300,72 @@ final class BoardPieceTracer {
                 int height = (int) stats.get(component, Imgproc.CC_STAT_HEIGHT)[0];
                 int area = (int) stats.get(component, Imgproc.CC_STAT_AREA)[0];
                 boolean touchesBorder = x == 0 || y == 0
-                        || x + width >= foreground.cols() || y + height >= foreground.rows();
-                if (touchesBorder || area < expectedArea * 0.35 || area > expectedArea * 2.2
-                        || width < expectedWidth * 0.4 || width > expectedWidth * 2.1
-                        || height < expectedHeight * 0.4 || height > expectedHeight * 2.1) {
+                        || x + width >= analysisForeground.cols()
+                        || y + height >= analysisForeground.rows();
+                if (touchesBorder || area < expectedArea * 0.12) {
                     continue;
                 }
 
-                Core.compare(labels, new Scalar(component), componentMask, Core.CMP_EQ);
-                componentMask.copyTo(contourInput);
-                Imgproc.findContours(
-                        contourInput, contours, hierarchy, Imgproc.RETR_EXTERNAL, Imgproc.CHAIN_APPROX_SIMPLE);
-                for (MatOfPoint contour : contours) {
-                    double areaInPixels = Math.abs(Imgproc.contourArea(contour));
-                    org.opencv.core.Rect bounds = Imgproc.boundingRect(contour);
-                    if (areaInPixels < expectedArea * 0.25 || bounds.width < expectedWidth * 0.35
-                            || bounds.height < expectedHeight * 0.35) {
-                        continue;
+                Point coarseSeed = findComponentSeed(labels, component, x, y, width, height, centroids);
+                int sourceX = (int) Math.round(coarseSeed.x / scale);
+                int sourceY = (int) Math.round(coarseSeed.y / scale);
+                int left = Math.max(0, (int) Math.floor(x / scale) - padding);
+                int top = Math.max(0, (int) Math.floor(y / scale) - padding);
+                int right = Math.min(sourceForeground.cols(),
+                        (int) Math.ceil((x + width) / scale) + padding);
+                int bottom = Math.min(sourceForeground.rows(),
+                        (int) Math.ceil((y + height) / scale) + padding);
+                org.opencv.core.Rect sourceBounds =
+                        new org.opencv.core.Rect(left, top, right - left, bottom - top);
+                Mat sourceRegion = sourceBackground.submat(sourceBounds);
+                try {
+                    Point sourceSeed = findBackgroundSeed(
+                            sourceRegion, sourceX - left, sourceY - top,
+                            Math.max(8, (int) Math.ceil(2 / scale)));
+                    if (sourceSeed == null) {
+                        throw new IllegalStateException(
+                                "Could not refine board-gap contour near " + sourceX + "," + sourceY + ".");
                     }
-                    MatOfPoint2f contourPoints = new MatOfPoint2f(contour.toArray());
-                    MatOfPoint2f simplified = new MatOfPoint2f();
-                    try {
-                        double perimeter = Imgproc.arcLength(contourPoints, true);
-                        Imgproc.approxPolyDP(contourPoints, simplified, Math.max(1, perimeter * 0.008), true);
-                        Point[] points = simplified.toArray();
+                    floodMask.create(sourceRegion.rows() + 2, sourceRegion.cols() + 2, CvType.CV_8UC1);
+                    floodMask.setTo(Scalar.all(0));
+                    Imgproc.floodFill(
+                            sourceRegion, floodMask, sourceSeed, new Scalar(128),
+                            new org.opencv.core.Rect(), Scalar.all(0), Scalar.all(0), 4);
+                    Core.compare(sourceRegion, new Scalar(128), componentMask, Core.CMP_EQ);
+                    componentMask.copyTo(contourInput);
+                    Imgproc.findContours(
+                            contourInput, contours, hierarchy, Imgproc.RETR_EXTERNAL, Imgproc.CHAIN_APPROX_NONE);
+                    for (MatOfPoint contour : contours) {
+                        double areaInPixels = Math.abs(Imgproc.contourArea(contour));
+                        org.opencv.core.Rect bounds = Imgproc.boundingRect(contour);
+                        if (areaInPixels < sourceExpectedArea * 0.10) {
+                            continue;
+                        }
+                        MatOfPoint2f contourPoints = new MatOfPoint2f(contour.toArray());
+                        MatOfPoint2f simplified = new MatOfPoint2f();
+                        Point[] points;
+                        try {
+                            Imgproc.approxPolyDP(contourPoints, simplified, 1.0, true);
+                            points = simplified.toArray();
+                        } finally {
+                            contourPoints.release();
+                            simplified.release();
+                        }
                         if (points.length < 4) {
                             continue;
                         }
                         for (Point point : points) {
-                            point.x /= scale;
-                            point.y /= scale;
+                            point.x += left;
+                            point.y += top;
                         }
-                        double areaScore = 1 - Math.min(1,
-                                Math.abs(Math.log(Math.max(1, areaInPixels) / expectedArea)) / Math.log(2.2));
                         candidates.add(new TraceCandidate(
                                 points,
                                 new org.opencv.core.Rect(
-                                        (int) Math.round(bounds.x / scale),
-                                        (int) Math.round(bounds.y / scale),
-                                        Math.max(1, (int) Math.round(bounds.width / scale)),
-                                        Math.max(1, (int) Math.round(bounds.height / scale))),
-                                Math.max(0, areaScore)));
-                    } finally {
-                        contourPoints.release();
-                        simplified.release();
+                                        bounds.x + left, bounds.y + top, bounds.width, bounds.height),
+                                Math.min(1, areaInPixels / sourceExpectedArea)));
                     }
+                } finally {
+                    sourceRegion.release();
                 }
                 contours.forEach(MatOfPoint::release);
                 contours.clear();
@@ -296,15 +386,75 @@ final class BoardPieceTracer {
                             candidate.points(), candidate.bounds(), candidate.confidence()))
                     .toList();
         } finally {
-            background.release();
+            analysisBackground.release();
+            sourceBackground.release();
             labels.release();
             stats.release();
             centroids.release();
             componentMask.release();
             contourInput.release();
             hierarchy.release();
+            floodMask.release();
             contours.forEach(MatOfPoint::release);
         }
+    }
+
+    private static Point findComponentSeed(
+            Mat labels, int component, int x, int y, int width, int height, Mat centroids) {
+        int centerX = Math.max(x, Math.min(x + width - 1,
+                (int) Math.round(centroids.get(component, 0)[0])));
+        int centerY = Math.max(y, Math.min(y + height - 1,
+                (int) Math.round(centroids.get(component, 1)[0])));
+        int maximumRadius = Math.max(width, height);
+        for (int radius = 0; radius <= maximumRadius; radius++) {
+            int left = Math.max(x, centerX - radius);
+            int right = Math.min(x + width - 1, centerX + radius);
+            int top = Math.max(y, centerY - radius);
+            int bottom = Math.min(y + height - 1, centerY + radius);
+            for (int searchX = left; searchX <= right; searchX++) {
+                if (labels.get(top, searchX)[0] == component) {
+                    return new Point(searchX, top);
+                }
+                if (bottom != top && labels.get(bottom, searchX)[0] == component) {
+                    return new Point(searchX, bottom);
+                }
+            }
+            for (int searchY = top + 1; searchY < bottom; searchY++) {
+                if (labels.get(searchY, left)[0] == component) {
+                    return new Point(left, searchY);
+                }
+                if (right != left && labels.get(searchY, right)[0] == component) {
+                    return new Point(right, searchY);
+                }
+            }
+        }
+        throw new IllegalStateException("Could not find a seed for board-gap component " + component + ".");
+    }
+
+    private static Point findBackgroundSeed(Mat background, int centerX, int centerY, int maximumRadius) {
+        for (int radius = 0; radius <= maximumRadius; radius++) {
+            int left = Math.max(0, centerX - radius);
+            int right = Math.min(background.cols() - 1, centerX + radius);
+            int top = Math.max(0, centerY - radius);
+            int bottom = Math.min(background.rows() - 1, centerY + radius);
+            for (int x = left; x <= right; x++) {
+                if (background.get(top, x)[0] == 255) {
+                    return new Point(x, top);
+                }
+                if (bottom != top && background.get(bottom, x)[0] == 255) {
+                    return new Point(x, bottom);
+                }
+            }
+            for (int y = top + 1; y < bottom; y++) {
+                if (background.get(y, left)[0] == 255) {
+                    return new Point(left, y);
+                }
+                if (right != left && background.get(y, right)[0] == 255) {
+                    return new Point(right, y);
+                }
+            }
+        }
+        return null;
     }
 
     private static double intersectionOverUnion(org.opencv.core.Rect first, org.opencv.core.Rect second) {

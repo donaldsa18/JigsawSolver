@@ -66,6 +66,7 @@ public final class JigsawSolverCli {
             case "extract-reference" -> extractReference(args);
             case "analyze" -> analyze(args);
             case "solve" -> solve(args);
+            case "experiment-slots" -> experimentSlots(args);
             case "annotate" -> annotate(args);
             case "label-pieces" -> labelPieces(args);
             case "evaluate-labels" -> evaluateLabels(args);
@@ -288,6 +289,7 @@ public final class JigsawSolverCli {
             throw new IllegalArgumentException(
                     "solve expects an annotation folder and an optional reference-image path or 'choose'");
         }
+
         Path annotationDirectory = Path.of(args[1]).toAbsolutePath().normalize();
         Path annotationsPath = annotationDirectory.resolve("annotations.json");
         DatasetAnnotationTool.Annotations annotations = JSON.readValue(
@@ -362,6 +364,43 @@ public final class JigsawSolverCli {
             pieces.forEach(PieceCandidate::close);
             canonicalPieces.values().forEach(Mat::release);
         }
+    }
+
+    private static int experimentSlots(String[] args) throws IOException {
+        if (args.length != 2 && args.length != 4) {
+            throw new IllegalArgumentException(
+                    "experiment-slots expects an annotation folder and optional --algorithm <name>");
+        }
+        BoardSlotExtractionExperiment.SlotAlgorithm algorithm =
+                BoardSlotExtractionExperiment.SlotAlgorithm.ALL;
+        if (args.length == 4) {
+            if (!"--algorithm".equals(args[2])) {
+                throw new IllegalArgumentException("Expected --algorithm before the slot algorithm name.");
+            }
+            algorithm = BoardSlotExtractionExperiment.SlotAlgorithm.parse(args[3]);
+        }
+        Path annotationDirectory = Path.of(args[1]).toAbsolutePath().normalize();
+        BoardSlotExtractionExperiment.ExperimentReport report =
+                new BoardSlotExtractionExperiment().run(annotationDirectory, algorithm);
+        if (algorithm == BoardSlotExtractionExperiment.SlotAlgorithm.ALL) {
+            System.out.printf(
+                    "Slot extraction comparison: current=%d, grid=%d, direct fits=%d, hybrid refinements=%d "
+                            + "(replaced=%d, added=%d). Review %s%n",
+                    report.currentConnectedGapCount(),
+                    report.gridCellSlotCount(),
+                    report.directDisplayedPlacementCount(),
+                    report.hybridRefinedSlotCount(),
+                    report.hybridReplacedGridSlotCount(),
+                    report.hybridAddedSlotCount(),
+                    annotationDirectory.resolve("slot-experiment-comparison.jpg").toAbsolutePath());
+        } else {
+            System.out.printf(
+                    "Slot experiment algorithm %s: %d candidates. Review %s%n",
+                    report.selectedAlgorithm(),
+                    report.selectedCandidateCount(),
+                    annotationDirectory.resolve("slot-experiment-selected.jpg").toAbsolutePath());
+        }
+        return 0;
     }
 
     private static BoardSlotReport writeBoardSlotMatches(
@@ -740,6 +779,8 @@ public final class JigsawSolverCli {
                     -silent reuses saved regions from annotations.json without opening selection windows.
                   java -jar jigsaw-solver.jar solve <annotation-folder> [reference-image|choose]
                     Match printed-face artwork and include shape-ranked candidates for traced board slots.
+                  java -jar jigsaw-solver.jar experiment-slots <annotation-folder> [--algorithm <name>]
+                    Compare slot algorithms, or run one: all, connected, grid, piece-mask, or hybrid.
                   java -jar jigsaw-solver.jar label-pieces <annotation-folder> [ground-truth.json]
                     Interactively confirm, reject, or add piece outlines for detector evaluation.
                   java -jar jigsaw-solver.jar evaluate-labels <annotation-folder> [ground-truth.json] [metrics.json]
