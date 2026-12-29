@@ -375,8 +375,15 @@ final class DatasetAnnotationTool {
             LoosePieceDetectionPipeline.PieceSizeEstimate pieceSize,
             Path outputDirectory) throws IOException {
         BoardPieceTracer.TraceResult result = new BoardPieceTracer().trace(board, foregroundMask, pieceSize);
+        System.out.println("Outlining the placed pieces...");
+        System.out.flush();
+        PlacedPieceOutliner.Result outlines = new PlacedPieceOutliner(BoardForegroundRefiner.ASSUMED_PIECE_COUNT)
+                .outline(board, outlineForegroundMask);
+        System.out.println(outlines.columns() == 0
+                ? "No piece grid was found; only gap edges are outlined."
+                : "Outlined placed pieces on a " + outlines.columns() + " x " + outlines.rows() + " piece grid.");
         Mat gapOutline = BoardPieceTracer.createObservedGapOutline(
-                board, outlineForegroundMask, result.traces());
+                board, outlineForegroundMask, outlines.seams());
         List<BoardPieceTraceAnnotation> traces = new ArrayList<>();
         List<BoardPieceTraceAnnotation> gaps = new ArrayList<>();
         try {

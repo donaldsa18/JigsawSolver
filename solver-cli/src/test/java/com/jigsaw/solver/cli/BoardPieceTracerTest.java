@@ -180,21 +180,18 @@ class BoardPieceTracerTest {
     }
 
     @Test
-    void addsDetectedPieceEdgesWithoutOutliningUntracedObjects() {
-        Mat board = new Mat(180, 240, CvType.CV_8UC3, new Scalar(150, 130, 110));
-        Mat foregroundMask = new Mat(180, 240, CvType.CV_8UC1, new Scalar(255));
-        List<BoardPieceTracer.BoundaryTrace> traces = List.of(
-                rectangularTrace(new Rect(30, 30, 60, 120)),
-                rectangularTrace(new Rect(150, 30, 60, 120)));
+    void drawsSeamsOnPlacedPiecesOnly() {
+        Mat board = new Mat(400, 600, CvType.CV_8UC3, new Scalar(150, 130, 110));
+        Mat foregroundMask = new Mat(400, 600, CvType.CV_8UC1, new Scalar(255));
+        Imgproc.rectangle(foregroundMask, new Rect(300, 150, 100, 100), new Scalar(0), Imgproc.FILLED);
+        List<Point[]> seams = java.util.Collections.singletonList(
+                new Point[] {new Point(0, 200), new Point(599, 200)});
         try {
-            Mat outline = BoardPieceTracer.createObservedGapOutline(board, foregroundMask, traces);
+            Mat outline = BoardPieceTracer.createObservedGapOutline(board, foregroundMask, seams);
             try {
-                assertTrue(outline.get(90, 89)[2] > 200,
-                        "A detected placed-piece boundary should be added to the outline");
-                assertTrue(outline.get(90, 150)[2] > 200,
-                        "The other side of a gap should be added from its placed-piece trace");
-                assertEquals(110, (int) outline.get(60, 120)[2],
-                        "An untraced loose object should not add an outline inside the board");
+                assertEquals(255, (int) outline.get(200, 100)[2], "The seam should be red");
+                assertEquals(255, (int) outline.get(200, 1)[2], "Seams should reach the outer edge");
+                assertEquals(110, (int) outline.get(200, 350)[2], "No seam should be drawn across a gap");
             } finally {
                 outline.release();
             }
@@ -202,18 +199,6 @@ class BoardPieceTracerTest {
             board.release();
             foregroundMask.release();
         }
-    }
-
-    private static BoardPieceTracer.BoundaryTrace rectangularTrace(Rect bounds) {
-        return new BoardPieceTracer.BoundaryTrace(
-                new Point[] {
-                    new Point(bounds.x, bounds.y),
-                    new Point(bounds.x + bounds.width - 1, bounds.y),
-                    new Point(bounds.x + bounds.width - 1, bounds.y + bounds.height - 1),
-                    new Point(bounds.x, bounds.y + bounds.height - 1)
-                },
-                bounds,
-                1);
     }
 
     private static boolean traceCenterInside(BoardPieceTracer.BoundaryTrace trace, Rect bounds) {

@@ -15,7 +15,7 @@ import java.util.List;
  */
 final class BoardForegroundRefiner {
     private static final int WORK_WIDTH = 2600;
-    private static final int ASSUMED_PIECE_COUNT = 1000;
+    static final int ASSUMED_PIECE_COUNT = 1000;
     private static final int ITERATIONS = 2;
     private static final int GAP_GROWTH_STEPS = 4;
 

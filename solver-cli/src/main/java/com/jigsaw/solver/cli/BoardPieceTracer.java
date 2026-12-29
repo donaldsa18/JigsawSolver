@@ -208,12 +208,12 @@ final class BoardPieceTracer {
     }
 
     static Mat createObservedGapOutline(
-            Mat board, Mat foregroundMask, List<BoundaryTrace> pieceTraces) {
+            Mat board, Mat foregroundMask, List<Point[]> seams) {
         if (board.empty() || board.channels() != 3 || foregroundMask.empty() || foregroundMask.channels() != 1
                 || board.rows() != foregroundMask.rows() || board.cols() != foregroundMask.cols()
-                || pieceTraces == null) {
+                || seams == null) {
             throw new IllegalArgumentException(
-                    "Gap outlines require a color board, matching foreground mask, and piece traces.");
+                    "Gap outlines require a color board, matching foreground mask, and piece seams.");
         }
         Mat outline = new Mat();
         Mat original = new Mat();
@@ -253,18 +253,10 @@ final class BoardPieceTracer {
                     }
                 }
             }
-            for (BoundaryTrace trace : pieceTraces) {
-                MatOfPoint polygon = new MatOfPoint(trace.polygon());
-                try {
-                    Imgproc.polylines(
-                            outline, List.of(polygon), true, new Scalar(0, 0, 255, 255), 3, Imgproc.LINE_AA);
-                } finally {
-                    polygon.release();
-                }
-            }
             Core.compare(foregroundMask, new Scalar(0), transparentMask, Core.CMP_EQ);
             original.copyTo(outline, transparentMask);
             clearBorderStrokes(original, outline);
+            drawSeams(outline, foregroundMask, seams);
             return outline;
         } catch (RuntimeException | Error exception) {
             outline.release();
@@ -276,6 +268,27 @@ final class BoardPieceTracer {
             smoothingKernel.release();
             hierarchy.release();
             contours.forEach(MatOfPoint::release);
+        }
+    }
+
+    /** Seams stop just short of gap edges, which the gap contours already outline. */
+    private static void drawSeams(Mat outline, Mat foregroundMask, List<Point[]> seams) {
+        Mat layer = outline.clone();
+        Mat interior = new Mat();
+        Mat kernel = Imgproc.getStructuringElement(Imgproc.MORPH_ELLIPSE, new Size(9, 9));
+        List<MatOfPoint> lines = new ArrayList<>();
+        try {
+            for (Point[] seam : seams) {
+                lines.add(new MatOfPoint(seam));
+            }
+            Imgproc.polylines(layer, lines, false, new Scalar(0, 0, 255, 255), 3, Imgproc.LINE_AA);
+            Imgproc.erode(foregroundMask, interior, kernel);
+            layer.copyTo(outline, interior);
+        } finally {
+            layer.release();
+            interior.release();
+            kernel.release();
+            lines.forEach(MatOfPoint::release);
         }
     }
 
