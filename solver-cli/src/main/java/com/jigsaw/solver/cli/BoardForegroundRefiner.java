@@ -9,6 +9,7 @@ import org.opencv.imgproc.Imgproc;
 
 import java.util.ArrayList;
 import java.util.List;
+import java.util.concurrent.CompletableFuture;
 
 /**
  * Uses the corrected reference as the expected appearance of the board to find leftover table, loose pieces and
@@ -282,8 +283,13 @@ final class BoardForegroundRefiner {
             Core.merge(List.of(weight, weight, weight), weights);
             Mat values = scope.add(new Mat());
             Core.multiply(image, weights, values);
-            Imgproc.GaussianBlur(values, values, new Size(), sigma);
-            Imgproc.GaussianBlur(weights, weights, new Size(), sigma);
+            CompletableFuture<Void> valuesBlur = CompletableFuture.runAsync(
+                    () -> Imgproc.GaussianBlur(values, values, new Size(), sigma));
+            try {
+                Imgproc.GaussianBlur(weights, weights, new Size(), sigma);
+            } finally {
+                valuesBlur.join();
+            }
             Core.add(weights, new Scalar(1e-6, 1e-6, 1e-6), weights);
             Core.divide(values, weights, values);
             return values;
@@ -295,13 +301,21 @@ final class BoardForegroundRefiner {
             Mat labels = temporary.add(new Mat());
             Mat stats = temporary.add(new Mat());
             int count = Imgproc.connectedComponentsWithStats(mask, labels, stats, temporary.add(new Mat()));
-            Mat result = scope.add(Mat.zeros(mask.size(), CvType.CV_8U));
-            Mat component = temporary.add(new Mat());
+            byte[] keep = new byte[count];
             for (int label = 1; label < count; label++) {
                 if (stats.get(label, Imgproc.CC_STAT_AREA)[0] >= minimumArea) {
-                    Core.compare(labels, new Scalar(label), component, Core.CMP_EQ);
-                    Core.bitwise_or(result, component, result);
+                    keep[label] = (byte) 255;
                 }
+            }
+            Mat result = scope.add(new Mat(mask.size(), CvType.CV_8U));
+            int[] labelRow = new int[labels.cols()];
+            byte[] resultRow = new byte[labels.cols()];
+            for (int row = 0; row < labels.rows(); row++) {
+                labels.get(row, 0, labelRow);
+                for (int col = 0; col < labelRow.length; col++) {
+                    resultRow[col] = keep[labelRow[col]];
+                }
+                result.put(row, 0, resultRow);
             }
             return result;
         }

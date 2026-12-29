@@ -16,6 +16,7 @@ import java.util.LinkedHashMap;
 import java.util.List;
 import java.util.Map;
 import java.util.PriorityQueue;
+import java.util.stream.Collectors;
 import java.util.stream.IntStream;
 
 /**
@@ -332,20 +333,26 @@ final class PlacedPieceOutliner {
         }
 
         List<Point[]> trace() {
-            List<Point[]> seams = new ArrayList<>();
+            List<Point[]> edges = new ArrayList<>();
             for (int row = 0; row <= rows; row++) {
                 for (int column = 0; column <= columns; column++) {
                     // An edge next to an empty cell is a gap edge, which the gap outline already draws.
                     if (column < columns && row > 0 && row < rows
                             && filled(row - 1, column) && filled(row, column)) {
-                        traceEdge(corners[row][column], corners[row][column + 1], seams);
+                        edges.add(new Point[] {corners[row][column], corners[row][column + 1]});
                     }
                     if (row < rows && column > 0 && column < columns
                             && filled(row, column - 1) && filled(row, column)) {
-                        traceEdge(corners[row][column], corners[row + 1][column], seams);
+                        edges.add(new Point[] {corners[row][column], corners[row + 1][column]});
                     }
                 }
             }
+            // Edges only read the grooves and corners, so they can be traced in any order. The collected list
+            // keeps grid order, which joinAtBranches depends on.
+            List<Point[]> seams = edges.parallelStream()
+                    .filter(edge -> placed(edge[0], edge[1]))
+                    .map(edge -> traceEdge(edge[0], edge[1]))
+                    .collect(Collectors.toCollection(ArrayList::new));
             joinAtBranches(seams);
             seams.replaceAll(Tracer::smooth);
             return seams;
@@ -452,10 +459,7 @@ final class PlacedPieceOutliner {
             return result;
         }
 
-        private void traceEdge(Point from, Point to, List<Point[]> seams) {
-            if (!placed(from, to)) {
-                return;
-            }
+        private Point[] traceEdge(Point from, Point to) {
             double margin = 0.3 * pitch;
             int left = (int) Math.max(0, Math.min(from.x, to.x) - margin);
             int top = (int) Math.max(0, Math.min(from.y, to.y) - margin);
@@ -470,7 +474,7 @@ final class PlacedPieceOutliner {
                     || free.size() < 1.6 * Math.hypot(to.x - from.x, to.y - from.y)
                     && evidence(free) > evidence(shaped) + 0.05;
             List<Point> path = useFree ? free : shaped;
-            seams.add(path.toArray(Point[]::new));
+            return path.toArray(Point[]::new);
         }
 
         private boolean placed(Point from, Point to) {

@@ -14,6 +14,7 @@ import org.opencv.imgproc.Imgproc;
 import java.util.Arrays;
 import java.util.Random;
 
+import static org.junit.jupiter.api.Assertions.assertArrayEquals;
 import static org.junit.jupiter.api.Assertions.assertEquals;
 import static org.junit.jupiter.api.Assertions.assertNotNull;
 import static org.junit.jupiter.api.Assertions.assertTrue;
@@ -22,6 +23,39 @@ class BoardReferenceCalibrationTest {
     @BeforeAll
     static void loadOpenCv() {
         OpenCV.loadLocally();
+    }
+
+    @Test
+    void parallelLabMappingMatchesSequentialAcrossChunkBoundaries() {
+        float[][] source = {{-10, 0, 0, 25, 100}, {-30, -1, 0, 1, 30}, {-20, 2, 2, 2, 20}};
+        float[][] target = {{0, 12, 35, 70, 100}, {-50, -20, 0, 20, 50}, {-40, -10, 0, 10, 40}};
+        BoardReferenceCalibration.ColorMapping mapping = new BoardReferenceCalibration.ColorMapping(
+                new BoardReferenceCalibration.ChannelLookup[] {
+                        BoardReferenceCalibration.ChannelLookup.of(source[0], target[0]),
+                        BoardReferenceCalibration.ChannelLookup.of(source[1], target[1]),
+                        BoardReferenceCalibration.ChannelLookup.of(source[2], target[2])});
+        Random random = new Random(17);
+        for (int pixels : new int[] {1, 8192, 8193, 32785}) {
+            float[] original = new float[pixels * 3];
+            float[] correction = new float[pixels];
+            for (int pixel = 0; pixel < pixels; pixel++) {
+                correction[pixel] = random.nextFloat() * 40 - 20;
+                for (int channel = 0; channel < 3; channel++) {
+                    original[pixel * 3 + channel] = pixel % 3 == 0
+                            ? source[channel][pixel % 5] : random.nextFloat() * 240 - 120;
+                }
+            }
+            float[] expected = original.clone();
+            for (int offset = 0; offset < expected.length; offset++) {
+                expected[offset] = mapping.map(offset % 3, expected[offset])
+                        + (offset % 3 == 0 ? correction[offset / 3] : 0);
+            }
+            for (int repetition = 0; repetition < 3; repetition++) {
+                float[] actual = original.clone();
+                BoardReferenceCalibration.applyLabMapping(actual, correction, mapping);
+                assertArrayEquals(expected, actual);
+            }
+        }
     }
 
     @Test
@@ -116,6 +150,58 @@ class BoardReferenceCalibrationTest {
         Mat homographyOnly = BoardSlotMatcher.registerReference(board, reference).alignedReference();
         assertTrue(blackPixels(result.correctedReference()) <= blackPixels(homographyOnly),
                 blackPixels(result.correctedReference()) + " > " + blackPixels(homographyOnly));
+    }
+
+    @Test
+    void channelLookupMatchesBinarySearchOverAllSamples() {
+        float[] special = {Float.NEGATIVE_INFINITY, -Float.MAX_VALUE, -1, -Float.MIN_VALUE, -0.0f, 0.0f,
+                Float.MIN_VALUE, 1, Float.MAX_VALUE, Float.POSITIVE_INFINITY, Float.NaN};
+        Random random = new Random(11);
+        for (int round = 0; round < 2000; round++) {
+            float[] source = new float[1 + random.nextInt(300)];
+            float[] target = new float[source.length];
+            float[] palette = new float[1 + random.nextInt(40)];
+            for (int index = 0; index < palette.length; index++) {
+                palette[index] = round % 4 == 0 && random.nextBoolean()
+                        ? special[random.nextInt(special.length)]
+                        // Clustered values put many distinct neighbors into one bucket.
+                        : random.nextBoolean() ? 50 + random.nextInt(20) * Math.ulp(50f)
+                        : random.nextFloat() * 355 - 128;
+            }
+            for (int index = 0; index < source.length; index++) {
+                source[index] = palette[random.nextInt(palette.length)];
+                target[index] = random.nextFloat() * 100;
+            }
+            Arrays.sort(source);
+            Arrays.sort(target);
+            BoardReferenceCalibration.ChannelLookup lookup =
+                    BoardReferenceCalibration.ChannelLookup.of(source, target);
+
+            for (float value : special) {
+                assertSameMapping(source, target, lookup, value);
+            }
+            for (float value : palette) {
+                assertSameMapping(source, target, lookup, value);
+                assertSameMapping(source, target, lookup, Math.nextUp(value));
+                assertSameMapping(source, target, lookup, Math.nextDown(value));
+            }
+            for (int query = 0; query < 100; query++) {
+                assertSameMapping(source, target, lookup, random.nextFloat() * 600 - 300);
+            }
+        }
+    }
+
+    private static void assertSameMapping(
+            float[] source, float[] target, BoardReferenceCalibration.ChannelLookup lookup, float value) {
+        int below = 0;
+        int notAbove = 0;
+        for (float sample : source) {
+            below += sample < value ? 1 : 0;
+            notAbove += sample <= value ? 1 : 0;
+        }
+        float expected = target[Math.min(source.length - 1, (below + notAbove) / 2)];
+        assertEquals(Float.floatToRawIntBits(expected), Float.floatToRawIntBits(lookup.map(value)),
+                () -> "value " + value + " in " + Arrays.toString(source));
     }
 
     private static int blackPixels(Mat image) {

@@ -26,6 +26,9 @@ import java.util.HashSet;
 import java.util.List;
 import java.util.Map;
 import java.util.Set;
+import java.util.concurrent.atomic.AtomicReference;
+import java.util.function.ObjIntConsumer;
+import java.util.stream.IntStream;
 
 final class BoardSlotMatcher {
     private static final int CANVAS_SIZE = 128;
@@ -59,27 +62,47 @@ final class BoardSlotMatcher {
         try {
             slots.addAll(normalizeSlots(board, gaps, registration.alignedReference(), registration.colorAvailable()));
             pieces.addAll(normalizePieces(workspace, candidates, canonicalPieces));
-            List<BoardSlotMatch> matches = new ArrayList<>();
             boolean shortlist = slots.size() > LARGE_GRID_THRESHOLD && pieces.size() > FULL_ROTATION_CANDIDATES;
-            for (Slot slot : slots) {
-                if (shortlist) {
-                    List<RotationCandidate> coarse = new ArrayList<>();
-                    for (Piece piece : pieces) {
-                        coarse.add(new RotationCandidate(piece,
-                                bestCoarseRotation(slot, piece, registration.colorAvailable())));
+            BoardSlotMatch[][] bySlot = new BoardSlotMatch[slots.size()][pieces.size()];
+            forEachPieceInParallel(pieces, (rotations, pieceIndex) -> {
+                for (int slotIndex = 0; slotIndex < slots.size(); slotIndex++) {
+                    bySlot[slotIndex][pieceIndex] = shortlist
+                            ? bestCoarseRotation(slots.get(slotIndex), rotations, registration.colorAvailable())
+                            : bestRotation(slots.get(slotIndex), rotations, registration.colorAvailable());
+                }
+            });
+
+            List<BoardSlotMatch> matches = new ArrayList<>();
+            if (shortlist) {
+                List<List<Integer>> rankedPieces = new ArrayList<>();
+                boolean[][] fullSearch = new boolean[slots.size()][pieces.size()];
+                for (int slotIndex = 0; slotIndex < slots.size(); slotIndex++) {
+                    BoardSlotMatch[] coarse = bySlot[slotIndex];
+                    List<Integer> ranked = IntStream.range(0, coarse.length).boxed()
+                            .sorted(Comparator.comparingDouble((Integer index) -> coarse[index].score())
+                                    .reversed().thenComparing(index -> coarse[index].pieceId()))
+                            .toList();
+                    for (int index = 0; index < FULL_ROTATION_CANDIDATES; index++) {
+                        fullSearch[slotIndex][ranked.get(index)] = true;
                     }
-                    coarse.sort(Comparator.comparingDouble((RotationCandidate candidate) ->
-                            candidate.match().score()).reversed().thenComparing(candidate -> candidate.match().pieceId()));
-                    for (int index = 0; index < coarse.size(); index++) {
-                        RotationCandidate candidate = coarse.get(index);
-                        matches.add(index < FULL_ROTATION_CANDIDATES
-                                ? bestRotation(slot, candidate.piece(), registration.colorAvailable())
-                                : candidate.match());
+                    rankedPieces.add(ranked);
+                }
+                forEachPieceInParallel(pieces, (rotations, pieceIndex) -> {
+                    for (int slotIndex = 0; slotIndex < slots.size(); slotIndex++) {
+                        if (fullSearch[slotIndex][pieceIndex]) {
+                            bySlot[slotIndex][pieceIndex] =
+                                    bestRotation(slots.get(slotIndex), rotations, registration.colorAvailable());
+                        }
                     }
-                } else {
-                    for (Piece piece : pieces) {
-                        matches.add(bestRotation(slot, piece, registration.colorAvailable()));
+                });
+                for (int slotIndex = 0; slotIndex < slots.size(); slotIndex++) {
+                    for (int pieceIndex : rankedPieces.get(slotIndex)) {
+                        matches.add(bySlot[slotIndex][pieceIndex]);
                     }
+                }
+            } else {
+                for (BoardSlotMatch[] slotMatches : bySlot) {
+                    matches.addAll(List.of(slotMatches));
                 }
             }
             List<BoardSlotMatch> rankedMatches = rankBySlotConfidence(matches);
@@ -296,10 +319,31 @@ final class BoardSlotMatcher {
         }
     }
 
-    private static BoardSlotMatch bestRotation(Slot slot, Piece piece, boolean colorAvailable) {
+    /** Runs the task once per piece; inputs are read-only and each task owns its piece's rotations. */
+    private static void forEachPieceInParallel(List<Piece> pieces, ObjIntConsumer<RotationCache> task) {
+        AtomicReference<Throwable> failure = new AtomicReference<>();
+        // The stream joins every task before returning, so the caller can then release the inputs.
+        IntStream.range(0, pieces.size()).parallel().forEach(pieceIndex -> {
+            if (failure.get() == null) {
+                try (RotationCache rotations = new RotationCache(pieces.get(pieceIndex))) {
+                    task.accept(rotations, pieceIndex);
+                } catch (RuntimeException | Error exception) {
+                    failure.compareAndSet(null, exception);
+                }
+            }
+        });
+        if (failure.get() instanceof RuntimeException exception) {
+            throw exception;
+        }
+        if (failure.get() instanceof Error error) {
+            throw error;
+        }
+    }
+
+    private static BoardSlotMatch bestRotation(Slot slot, RotationCache rotations, boolean colorAvailable) {
         BoardSlotMatch best = null;
         for (int angle = 0; angle < 360; angle += ROTATION_STEP_DEGREES) {
-            BoardSlotMatch candidate = score(slot, piece, angle, colorAvailable);
+            BoardSlotMatch candidate = score(slot, rotations, angle, colorAvailable);
             if (best == null || candidate.score() > best.score()) {
                 best = candidate;
             }
@@ -307,7 +351,7 @@ final class BoardSlotMatcher {
         int coarseAngle = (int) Math.round(best.rotationDegrees());
         for (int offset = -ROTATION_STEP_DEGREES; offset <= ROTATION_STEP_DEGREES; offset++) {
             int angle = Math.floorMod(coarseAngle + offset, 360);
-            BoardSlotMatch candidate = score(slot, piece, angle, colorAvailable);
+            BoardSlotMatch candidate = score(slot, rotations, angle, colorAvailable);
             if (candidate.score() > best.score()) {
                 best = candidate;
             }
@@ -315,10 +359,10 @@ final class BoardSlotMatcher {
         return best;
     }
 
-    private static BoardSlotMatch bestCoarseRotation(Slot slot, Piece piece, boolean colorAvailable) {
+    private static BoardSlotMatch bestCoarseRotation(Slot slot, RotationCache rotations, boolean colorAvailable) {
         BoardSlotMatch best = null;
         for (int angle = 0; angle < 360; angle += 30) {
-            BoardSlotMatch candidate = score(slot, piece, angle, colorAvailable);
+            BoardSlotMatch candidate = score(slot, rotations, angle, colorAvailable);
             if (best == null || candidate.score() > best.score()) {
                 best = candidate;
             }
@@ -326,31 +370,22 @@ final class BoardSlotMatcher {
         return best;
     }
 
-    private static BoardSlotMatch score(Slot slot, Piece piece, int angle, boolean colorAvailable) {
-        Mat transform = Imgproc.getRotationMatrix2D(
-                new Point(CANVAS_SIZE / 2.0, CANVAS_SIZE / 2.0), angle, 1);
-        Mat rotatedMask = new Mat();
-        Mat rotatedLab = new Mat();
+    private static BoardSlotMatch score(Slot slot, RotationCache rotations, int angle, boolean colorAvailable) {
+        RotatedPiece rotated = rotations.get(angle);
         Mat intersection = new Mat();
         Mat union = new Mat();
         Mat difference = new Mat();
         try {
-            Imgproc.warpAffine(
-                    piece.mask(), rotatedMask, transform, new Size(CANVAS_SIZE, CANVAS_SIZE),
-                    Imgproc.INTER_NEAREST, Core.BORDER_CONSTANT, new Scalar(0));
-            Imgproc.warpAffine(
-                    piece.lab(), rotatedLab, transform, new Size(CANVAS_SIZE, CANVAS_SIZE),
-                    Imgproc.INTER_LINEAR, Core.BORDER_CONSTANT, new Scalar(0, 0, 0));
-            Core.bitwise_and(rotatedMask, slot.mask(), intersection);
-            Core.bitwise_or(rotatedMask, slot.mask(), union);
-            int pieceArea = Core.countNonZero(rotatedMask);
+            Core.bitwise_and(rotated.mask(), slot.mask(), intersection);
+            Core.bitwise_or(rotated.mask(), slot.mask(), union);
+            int pieceArea = rotated.area();
             int intersectionArea = Core.countNonZero(intersection);
             int unionArea = Core.countNonZero(union);
             double shapeOverlap = unionArea == 0 ? 0 : (double) intersectionArea / unionArea;
             double insideSlot = pieceArea == 0 ? 0 : (double) intersectionArea / pieceArea;
             Double colorSimilarity = null;
             if (colorAvailable && intersectionArea > 0) {
-                Core.absdiff(rotatedLab, slot.lab(), difference);
+                Core.absdiff(rotated.lab(), slot.lab(), difference);
                 Scalar meanDifference = Core.mean(difference, intersection);
                 colorSimilarity = clamp01(1 - (meanDifference.val[1] + meanDifference.val[2]) / 256);
             }
@@ -359,16 +394,60 @@ final class BoardSlotMatcher {
                     : 0.55 * shapeOverlap + 0.20 * insideSlot + 0.25 * colorSimilarity;
             score *= 0.85 + 0.15 * slot.confidence();
             return new BoardSlotMatch(
-                    slot.id(), piece.piece().id(), angle, shapeOverlap,
+                    slot.id(), rotations.piece.piece().id(), angle, shapeOverlap,
                     1 - insideSlot, colorSimilarity, clamp01(score), 0, 0, false);
         } finally {
-            transform.release();
-            rotatedMask.release();
-            rotatedLab.release();
             intersection.release();
             union.release();
             difference.release();
         }
+    }
+
+    private static final class RotationCache implements AutoCloseable {
+        private final Piece piece;
+        private final RotatedPiece[] rotations = new RotatedPiece[360];
+
+        private RotationCache(Piece piece) {
+            this.piece = piece;
+        }
+
+        private RotatedPiece get(int angle) {
+            if (rotations[angle] == null) {
+                Mat transform = Imgproc.getRotationMatrix2D(
+                        new Point(CANVAS_SIZE / 2.0, CANVAS_SIZE / 2.0), angle, 1);
+                Mat mask = new Mat();
+                Mat lab = new Mat();
+                try {
+                    Imgproc.warpAffine(
+                            piece.mask(), mask, transform, new Size(CANVAS_SIZE, CANVAS_SIZE),
+                            Imgproc.INTER_NEAREST, Core.BORDER_CONSTANT, new Scalar(0));
+                    Imgproc.warpAffine(
+                            piece.lab(), lab, transform, new Size(CANVAS_SIZE, CANVAS_SIZE),
+                            Imgproc.INTER_LINEAR, Core.BORDER_CONSTANT, new Scalar(0, 0, 0));
+                    rotations[angle] = new RotatedPiece(mask, lab, Core.countNonZero(mask));
+                } catch (RuntimeException | Error exception) {
+                    mask.release();
+                    lab.release();
+                    throw exception;
+                } finally {
+                    transform.release();
+                }
+            }
+            return rotations[angle];
+        }
+
+        @Override
+        public void close() {
+            for (RotatedPiece rotation : rotations) {
+                if (rotation != null) {
+                    rotation.mask().release();
+                    rotation.lab().release();
+                }
+            }
+        }
+    }
+
+    private record RotatedPiece(Mat mask, Mat lab, int area) {
     }
 
     static Registration registerReference(Mat board, Mat reference) {
@@ -692,8 +771,5 @@ final class BoardSlotMatcher {
     }
 
     private record MatchKey(String slotId, String pieceId) {
-    }
-
-    private record RotationCandidate(Piece piece, BoardSlotMatch match) {
     }
 }

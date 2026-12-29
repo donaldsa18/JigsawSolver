@@ -11,6 +11,8 @@ import org.opencv.core.Scalar;
 import org.opencv.core.Size;
 import org.opencv.imgproc.Imgproc;
 
+import java.util.List;
+
 import static org.junit.jupiter.api.Assertions.assertEquals;
 import static org.junit.jupiter.api.Assertions.assertFalse;
 import static org.junit.jupiter.api.Assertions.assertNull;
@@ -189,6 +191,96 @@ class BoardForegroundRefinerTest {
 
         assertTrue(coverage(refined, piece) < 0.05, "piece: " + coverage(refined, piece));
         assertTrue(coverage(refined, tab) > 0.95, "tab kept: " + coverage(refined, tab));
+    }
+
+    @Test
+    void largeComponentsMatchesPerLabelComparison() throws Exception {
+        Mat parent = Mat.zeros(105, 107, CvType.CV_8U);
+        Mat mask = parent.submat(new Rect(1, 1, 104, 102));
+        for (int y = 0; y < 90; y += 4) {
+            for (int x = 0; x < 100; x += 4) {
+                mask.put(y, x, 127);
+            }
+        }
+        mask.submat(new Rect(0, 94, 4, 2)).setTo(new Scalar(255));
+        mask.put(96, 4, 1); // Diagonally connected under the default eight-connectivity.
+        var method = BoardForegroundRefiner.class.getDeclaredMethod(
+                "largeComponents", BoardForegroundRefiner.MatScope.class, Mat.class, double.class);
+        method.setAccessible(true);
+        for (double minimum : new double[] {0, 1, 1.5, 8, 9, Double.POSITIVE_INFINITY, Double.NaN}) {
+            Mat labels = new Mat();
+            Mat stats = new Mat();
+            Mat centroids = new Mat();
+            int count = Imgproc.connectedComponentsWithStats(mask, labels, stats, centroids);
+            Mat expected = Mat.zeros(mask.size(), CvType.CV_8U);
+            for (int label = 1; label < count; label++) {
+                if (stats.get(label, Imgproc.CC_STAT_AREA)[0] >= minimum) {
+                    Mat component = new Mat();
+                    Core.compare(labels, new Scalar(label), component, Core.CMP_EQ);
+                    Core.bitwise_or(expected, component, expected);
+                    component.release();
+                }
+            }
+            try (BoardForegroundRefiner.MatScope scope = new BoardForegroundRefiner.MatScope()) {
+                Mat actual = (Mat) method.invoke(null, scope, mask, minimum);
+                assertEquals(0, Core.norm(expected, actual, Core.NORM_INF), "minimum " + minimum);
+            }
+            labels.release();
+            stats.release();
+            centroids.release();
+            expected.release();
+        }
+        mask.release();
+        parent.release();
+    }
+
+    @Test
+    void parallelNormalizedBlurMatchesSequentialBits() throws Exception {
+        Mat image = new Mat(61, 79, CvType.CV_32FC3);
+        float[] pixels = new float[61 * 79 * 3];
+        for (int i = 0; i < pixels.length; i++) {
+            pixels[i] = (float) (Math.sin(i * 0.123) * 90);
+        }
+        image.put(0, 0, pixels);
+        Mat mask = Mat.zeros(image.size(), CvType.CV_8U);
+        var method = BoardForegroundRefiner.class.getDeclaredMethod(
+                "normalizedBlur", BoardForegroundRefiner.MatScope.class, Mat.class, Mat.class, double.class);
+        method.setAccessible(true);
+        for (boolean hasSamples : new boolean[] {false, true}) {
+            if (hasSamples) {
+                mask.submat(new Rect(3, 5, 40, 30)).setTo(new Scalar(255));
+                mask.submat(new Rect(50, 42, 15, 12)).setTo(new Scalar(127));
+            }
+            for (double sigma : new double[] {1.2, 6, 10}) {
+                Mat weight = new Mat();
+                mask.convertTo(weight, CvType.CV_32F, 1.0 / 255);
+                Mat weights = new Mat();
+                Core.merge(List.of(weight, weight, weight), weights);
+                Mat expected = new Mat();
+                Core.multiply(image, weights, expected);
+                Imgproc.GaussianBlur(expected, expected, new Size(), sigma);
+                Imgproc.GaussianBlur(weights, weights, new Size(), sigma);
+                Core.add(weights, new Scalar(1e-6, 1e-6, 1e-6), weights);
+                Core.divide(expected, weights, expected);
+                try (BoardForegroundRefiner.MatScope scope = new BoardForegroundRefiner.MatScope()) {
+                    Mat actual = (Mat) method.invoke(null, scope, image, mask, sigma);
+                    float[] expectedPixels = new float[pixels.length];
+                    float[] actualPixels = new float[pixels.length];
+                    expected.get(0, 0, expectedPixels);
+                    actual.get(0, 0, actualPixels);
+                    for (int i = 0; i < pixels.length; i++) {
+                        assertEquals(Float.floatToRawIntBits(expectedPixels[i]),
+                                Float.floatToRawIntBits(actualPixels[i]),
+                                "pixel " + i + ", sigma " + sigma + ", samples " + hasSamples);
+                    }
+                }
+                weight.release();
+                weights.release();
+                expected.release();
+            }
+        }
+        image.release();
+        mask.release();
     }
 
     private static double coverage(Mat mask, Rect region) {

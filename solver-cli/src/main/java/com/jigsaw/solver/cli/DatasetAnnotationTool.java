@@ -23,6 +23,8 @@ import java.util.ArrayList;
 import java.util.Comparator;
 import java.util.List;
 import java.util.Optional;
+import java.util.concurrent.ForkJoinPool;
+import java.util.concurrent.ForkJoinTask;
 
 final class DatasetAnnotationTool {
     private static final ObjectMapper JSON = new ObjectMapper().enable(SerializationFeature.INDENT_OUTPUT);
@@ -542,10 +544,19 @@ final class DatasetAnnotationTool {
             Mat outlineForegroundMask,
             LoosePieceDetectionPipeline.PieceSizeEstimate pieceSize,
             Path outputDirectory) throws IOException {
-        BoardPieceTracer.TraceResult result = new BoardPieceTracer().trace(board, foregroundMask, pieceSize);
+        // Tracing and outlining only read their inputs, so they run side by side.
+        ForkJoinTask<BoardPieceTracer.TraceResult> tracing = ForkJoinPool.commonPool().submit(
+                () -> new BoardPieceTracer().trace(board, foregroundMask, pieceSize));
         System.out.println("Outlining the placed pieces...");
         System.out.flush();
-        PlacedPieceOutliner.Result outlines = PlacedPieceOutliner.outline(board, outlineForegroundMask);
+        PlacedPieceOutliner.Result outlines;
+        try {
+            outlines = PlacedPieceOutliner.outline(board, outlineForegroundMask);
+        } finally {
+            // The caller releases the images, so the trace must have finished with them.
+            tracing.quietlyJoin();
+        }
+        BoardPieceTracer.TraceResult result = tracing.join();
         PuzzleProgress progress = outlines.columns() == 0 ? null : new PuzzleProgress(
                 outlines.columns(), outlines.rows(), outlines.totalPieces(), outlines.placedPieces());
         System.out.println(progress == null

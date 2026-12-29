@@ -8,6 +8,7 @@ import org.opencv.core.Size;
 import org.opencv.imgproc.Imgproc;
 
 import java.util.Arrays;
+import java.util.stream.IntStream;
 
 /**
  * Aligns the reference artwork to the board (homography, then optical flow), matches its Lab color distribution
@@ -20,6 +21,7 @@ final class BoardReferenceCalibration {
     private static final int MINIMUM_COLOR_SAMPLES = 100;
     private static final int MAXIMUM_MEDIAN_COLOR_ERROR = 40;
     private static final int LAB_CORRECTION_ROW_CHUNK_SIZE = 64;
+    private static final int LAB_CORRECTION_PIXEL_CHUNK_SIZE = 8192;
     private static final float MAXIMUM_LIGHTNESS_RESIDUAL = 20;
 
     private BoardReferenceCalibration() {
@@ -174,10 +176,7 @@ final class BoardReferenceCalibration {
                 } finally {
                     lightnessRows.release();
                 }
-                for (int offset = 0; offset < values.length; offset++) {
-                    values[offset] = mapping.map(offset % 3, values[offset])
-                            + (offset % 3 == 0 ? correction[offset / 3] : 0);
-                }
+                applyLabMapping(values, correction, mapping);
                 lab.put(0, 0, values);
                 Imgproc.cvtColor(lab, correctedBgrFloat, Imgproc.COLOR_Lab2BGR);
                 correctedBgrFloat.convertTo(correctedBgr, CvType.CV_8UC3, 255);
@@ -197,6 +196,21 @@ final class BoardReferenceCalibration {
                 imageRows.release();
             }
         }
+    }
+
+    static void applyLabMapping(float[] values, float[] correction, ColorMapping mapping) {
+        int pixels = values.length / 3;
+        int chunks = (pixels + LAB_CORRECTION_PIXEL_CHUNK_SIZE - 1) / LAB_CORRECTION_PIXEL_CHUNK_SIZE;
+        // Only Java arrays are accessed by workers; all OpenCV operations stay on the calling thread.
+        IntStream.range(0, chunks).parallel().forEach(chunk -> {
+            int firstPixel = chunk * LAB_CORRECTION_PIXEL_CHUNK_SIZE;
+            int start = firstPixel * 3;
+            int end = Math.min(pixels, firstPixel + LAB_CORRECTION_PIXEL_CHUNK_SIZE) * 3;
+            for (int offset = start; offset < end; offset++) {
+                values[offset] = mapping.map(offset % 3, values[offset])
+                        + (offset % 3 == 0 ? correction[offset / 3] : 0);
+            }
+        });
     }
 
     private static float[] toLab(Mat bgr) {
@@ -234,40 +248,114 @@ final class BoardReferenceCalibration {
     }
 
     /** Per-channel quantile lookup from reference Lab values to board Lab values. */
-    private record ColorMapping(float[][] source, float[][] target) {
+    record ColorMapping(ChannelLookup[] channels) {
         static ColorMapping fit(Samples samples) {
-            float[][] source = new float[3][samples.count()];
-            float[][] target = new float[3][samples.count()];
+            ChannelLookup[] channels = new ChannelLookup[3];
             for (int channel = 0; channel < 3; channel++) {
+                float[] source = new float[samples.count()];
+                float[] target = new float[samples.count()];
                 for (int sample = 0; sample < samples.count(); sample++) {
-                    source[channel][sample] = samples.reference()[sample * 3 + channel];
-                    target[channel][sample] = samples.board()[sample * 3 + channel];
+                    source[sample] = samples.reference()[sample * 3 + channel];
+                    target[sample] = samples.board()[sample * 3 + channel];
                 }
-                Arrays.sort(source[channel]);
-                Arrays.sort(target[channel]);
+                Arrays.sort(source);
+                Arrays.sort(target);
+                channels[channel] = ChannelLookup.of(source, target);
             }
-            return new ColorMapping(source, target);
+            return new ColorMapping(channels);
         }
 
         float map(int channel, float value) {
-            float[] sorted = source[channel];
-            // The middle of a run of equal values keeps flat areas from snapping to one end of the run.
-            int rank = (bound(sorted, value, false) + bound(sorted, value, true)) / 2;
-            return target[channel][Math.min(sorted.length - 1, rank)];
+            return channels[channel].map(value);
+        }
+    }
+
+    /**
+     * Quantile lookup with the answers precomputed per distinct source value. A value maps to the target at the
+     * middle rank of its run of equal source values, which keeps flat areas from snapping to one end of the run,
+     * or, if absent from the source, to the target at the rank where it would be inserted.
+     */
+    static final class ChannelLookup {
+        private final float[] values;
+        private final float[] atValue;
+        /** Entry i answers queries between values[i - 1] and values[i]. */
+        private final float[] between;
+        /** Index of the first distinct value in each equal-width bucket of the value range. */
+        private final int[] bucketStarts;
+        private final float scale;
+
+        private ChannelLookup(float[] values, float[] atValue, float[] between) {
+            this.values = values;
+            this.atValue = atValue;
+            this.between = between;
+            int buckets = Math.max(1, values.length);
+            float range = values.length == 0 ? 0 : values[values.length - 1] - values[0];
+            scale = range > 0 ? buckets / range : 0;
+            bucketStarts = new int[buckets + 1];
+            for (float value : values) {
+                bucketStarts[bucket(value) + 1]++;
+            }
+            for (int bucket = 0; bucket < buckets; bucket++) {
+                bucketStarts[bucket + 1] += bucketStarts[bucket];
+            }
         }
 
-        private static int bound(float[] sorted, float value, boolean upper) {
-            int low = 0;
-            int high = sorted.length;
+        /** Both arrays must be non-empty, equally long and ordered by {@link Arrays#sort(float[])}. */
+        static ChannelLookup of(float[] source, float[] target) {
+            // NaNs sort last and never compare below or equal to a query.
+            int numbers = source.length;
+            while (numbers > 0 && Float.isNaN(source[numbers - 1])) {
+                numbers--;
+            }
+            int distinct = 0;
+            for (int index = 0; index < numbers; index++) {
+                if (index == 0 || source[index] != source[index - 1]) {
+                    distinct++;
+                }
+            }
+            float[] values = new float[distinct];
+            float[] atValue = new float[distinct];
+            float[] between = new float[distinct + 1];
+            int start = 0;
+            for (int index = 0; index < distinct; index++) {
+                int end = start + 1;
+                while (end < numbers && source[end] == source[start]) {
+                    end++;
+                }
+                values[index] = source[start];
+                atValue[index] = target[(start + end) >>> 1];
+                between[index] = target[start];
+                start = end;
+            }
+            between[distinct] = target[Math.min(target.length - 1, numbers)];
+            return new ChannelLookup(values, atValue, between);
+        }
+
+        float map(float value) {
+            // The negated comparison also sends NaN to the lowest rank.
+            if (values.length == 0 || !(value >= values[0])) {
+                return between[0];
+            }
+            if (value > values[values.length - 1]) {
+                return between[values.length];
+            }
+            // bucket() is monotonic, so the insertion point can only lie within the query's own bucket.
+            int bucket = bucket(value);
+            int low = bucketStarts[bucket];
+            int high = bucketStarts[bucket + 1];
             while (low < high) {
                 int middle = (low + high) >>> 1;
-                if (sorted[middle] < value || (upper && sorted[middle] == value)) {
+                if (values[middle] < value) {
                     low = middle + 1;
                 } else {
                     high = middle;
                 }
             }
-            return low;
+            return values[low] == value ? atValue[low] : between[low];
+        }
+
+        private int bucket(float value) {
+            return Math.min(bucketStarts.length - 2, (int) ((value - values[0]) * scale));
         }
     }
 
