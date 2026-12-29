@@ -18,6 +18,7 @@ import java.util.List;
 import java.util.Map;
 
 import static org.junit.jupiter.api.Assertions.assertEquals;
+import static org.junit.jupiter.api.Assertions.assertFalse;
 import static org.junit.jupiter.api.Assertions.assertThrows;
 import static org.junit.jupiter.api.Assertions.assertTrue;
 
@@ -183,33 +184,13 @@ class JigsawSolverCliTest {
         assertEquals(0, report.get("suggestions").size());
         assertEquals(1, report.get("boardSlotSuggestions").size());
         assertEquals("piece-0001", report.get("boardSlotSuggestions").get(0).get("pieceId").asText());
-        assertTrue(java.nio.file.Files.isRegularFile(annotationDirectory.resolve("guidance-preview.jpg")));
+        assertFalse(java.nio.file.Files.exists(annotationDirectory.resolve("guidance-preview.jpg")));
         JsonNode slotReport = JSON.readTree(annotationDirectory.resolve("board-slot-matches.json").toFile());
         assertEquals(1, slotReport.get("slotCount").asInt());
         assertEquals(1, slotReport.get("matches").size());
         assertTrue(slotReport.get("matches").get(0).get("globallyAssigned").asBoolean());
         assertTrue(slotReport.get("colorAvailable").asBoolean());
-        assertTrue(java.nio.file.Files.isRegularFile(annotationDirectory.resolve("board-slot-matches.jpg")));
-        Mat boardPreview = OpenCvImages.readColor(annotationDirectory.resolve("board-region.jpg"));
-        Mat slotPreview = OpenCvImages.readColor(annotationDirectory.resolve("board-slot-matches.jpg"));
-        try {
-            boolean candidateVisible = false;
-            for (int row = 20; row < 28 && !candidateVisible; row++) {
-                for (int column = 12; column < 28; column++) {
-                    double[] boardPixel = boardPreview.get(row, column);
-                    double[] slotPixel = slotPreview.get(row, column);
-                    if (slotPixel[2] > boardPixel[2] + 8) {
-                        candidateVisible = true;
-                        break;
-                    }
-                }
-            }
-            assertTrue(candidateVisible,
-                    "The slot preview should show the predicted piece silhouette over the board.");
-        } finally {
-            boardPreview.release();
-            slotPreview.release();
-        }
+        assertFalse(java.nio.file.Files.exists(annotationDirectory.resolve("board-slot-matches.jpg")));
     }
 
     private static void writeSolidImage(Path path, int width, int height, Scalar color) throws IOException {

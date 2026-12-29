@@ -6,14 +6,11 @@ import com.fasterxml.jackson.databind.SerializationFeature;
 import com.jigsaw.solver.core.PieceMatch;
 import com.jigsaw.solver.core.PuzzlePiece;
 import com.jigsaw.solver.core.NormalizedBounds;
-import org.opencv.core.Core;
 import org.opencv.core.Mat;
 import org.opencv.core.MatOfPoint;
 import org.opencv.core.Point;
 import org.opencv.core.Rect;
-import org.opencv.core.Scalar;
 import org.opencv.imgcodecs.Imgcodecs;
-import org.opencv.imgproc.Imgproc;
 
 import java.io.IOException;
 import java.nio.file.Files;
@@ -153,16 +150,6 @@ public final class JigsawSolverCli {
                     writeBoardSlotMatches(annotationDirectory, referencePath, reference, pieces, canonicalPieces);
             List<BoardSlotMatcher.BoardSlotMatch> boardSlotSuggestions =
                     bestBoardSlotSuggestions(boardSlotReport.matches());
-            String emptyImageMatchMessage = boardSlotSuggestions.isEmpty()
-                    ? "No reliable image matches found"
-                    : "No artwork matches; see board-slot-matches.jpg for shape-ranked suggestions";
-            Mat preview = new GuidanceRenderer().render(
-                    workspace, reference, pieces, matches, emptyImageMatchMessage);
-            try {
-                OpenCvImages.writeImage(annotationDirectory.resolve("guidance-preview.jpg"), preview);
-            } finally {
-                preview.release();
-            }
 
             SolveReport report = new SolveReport(
                     workspacePath.toAbsolutePath().toString(),
@@ -183,12 +170,12 @@ public final class JigsawSolverCli {
                             + "confirmed placements or neighbor-edge-validated placements.");
             writeJson(annotationDirectory.resolve("matches.json"), report);
             System.out.printf("Artwork matches: %d of %d; shape-ranked slot suggestions: %d. "
-                            + "Review %s and %s%n",
+                            + "Reports: %s and %s%n",
                     matches.size(),
                     pieces.size(),
                     boardSlotSuggestions.size(),
-                    annotationDirectory.resolve("guidance-preview.jpg").toAbsolutePath(),
-                    annotationDirectory.resolve("board-slot-matches.jpg").toAbsolutePath());
+                    annotationDirectory.resolve("matches.json").toAbsolutePath(),
+                    annotationDirectory.resolve("board-slot-matches.json").toAbsolutePath());
             return 0;
         } finally {
             workspace.release();
@@ -238,14 +225,7 @@ public final class JigsawSolverCli {
                     result.note(),
                     result.matches());
             writeJson(annotationDirectory.resolve("board-slot-matches.json"), report);
-            Mat preview = renderBoardSlotPreview(
-                    board, gaps, result.matches(), pieces, canonicalPieces);
-            try {
-                OpenCvImages.writeImage(annotationDirectory.resolve("board-slot-matches.jpg"), preview);
-            } finally {
-                preview.release();
-            }
-            System.out.printf("Board-slot experiment: %d slots, %d ranked piece/angle candidates; %s%n",
+            System.out.printf("Board-slot matches: %d slots, %d ranked piece/angle candidates; %s%n",
                     result.slotCount(), result.matches().size(), result.note());
             return report;
         } finally {
@@ -320,167 +300,6 @@ public final class JigsawSolverCli {
             throw new IOException("Board-piece trace is missing an integer " + field + ".");
         }
         return value.asInt();
-    }
-
-    private static Mat renderBoardSlotPreview(
-            Mat board,
-            List<BoardPieceTracer.BoundaryTrace> gaps,
-            List<BoardSlotMatcher.BoardSlotMatch> matches,
-            List<PieceCandidate> pieces,
-            Map<String, Mat> canonicalPieces) {
-        Mat preview = board.clone();
-        boolean transferred = false;
-        try {
-            Map<String, BoardSlotMatcher.BoardSlotMatch> bestBySlot = new HashMap<>();
-            Map<String, PieceCandidate> piecesById = new HashMap<>();
-            for (PieceCandidate piece : pieces) {
-                if (piecesById.put(piece.piece().id(), piece) != null) {
-                    throw new IllegalArgumentException("Board-slot preview requires unique piece IDs.");
-                }
-            }
-            for (BoardSlotMatcher.BoardSlotMatch match : matches) {
-                if (match.globallyAssigned()) {
-                    bestBySlot.put(match.slotId(), match);
-                } else {
-                    bestBySlot.putIfAbsent(match.slotId(), match);
-                }
-            }
-            for (int index = 0; index < gaps.size(); index++) {
-                BoardPieceTracer.BoundaryTrace gap = gaps.get(index);
-                MatOfPoint polygon = new MatOfPoint(gap.polygon());
-                String slotId = String.format("slot-%04d", index + 1);
-                try {
-                    BoardSlotMatcher.BoardSlotMatch best = bestBySlot.get(slotId);
-                    if (best != null) {
-                        PieceCandidate candidate = piecesById.get(best.pieceId());
-                        if (candidate == null) {
-                            throw new IllegalStateException(
-                                    "Board-slot match refers to an unknown piece: " + best.pieceId());
-                        }
-                        drawCandidateShape(
-                                preview, gap, best, candidate, canonicalPieces.get(best.pieceId()));
-                    }
-                    Imgproc.polylines(preview, List.of(polygon), true,
-                            new Scalar(255, 255, 0), 3, Imgproc.LINE_AA);
-                    if (best != null) {
-                        Point labelPosition = new Point(
-                                gap.bounds().x,
-                                Math.max(18, gap.bounds().y - 5));
-                        Imgproc.putText(
-                                preview,
-                                best.pieceId() + " " + Math.round(best.rotationDegrees())
-                                        + " deg shape " + String.format(java.util.Locale.ROOT, "%.2f",
-                                        best.shapeOverlap()),
-                                labelPosition,
-                                Imgproc.FONT_HERSHEY_SIMPLEX,
-                                0.65,
-                                new Scalar(255, 0, 255),
-                                2,
-                                Imgproc.LINE_AA);
-                    }
-                } finally {
-                    polygon.release();
-                }
-            }
-            transferred = true;
-            return preview;
-        } finally {
-            if (!transferred) {
-                preview.release();
-            }
-        }
-    }
-
-    private static void drawCandidateShape(
-            Mat preview,
-            BoardPieceTracer.BoundaryTrace gap,
-            BoardSlotMatcher.BoardSlotMatch match,
-            PieceCandidate candidate,
-            Mat canonicalPiece) {
-        Rect sourceBounds;
-        List<Point[]> outlines;
-        if (canonicalPiece != null) {
-            if (canonicalPiece.empty() || canonicalPiece.channels() != 4) {
-                throw new IllegalArgumentException("Canonical piece must be a non-empty four-channel image.");
-            }
-            Mat alpha = new Mat();
-            Mat contourInput = new Mat();
-            Mat hierarchy = new Mat();
-            MatOfPoint nonZero = new MatOfPoint();
-            List<MatOfPoint> contours = new ArrayList<>();
-            try {
-                Core.extractChannel(canonicalPiece, alpha, 3);
-                Imgproc.threshold(alpha, alpha, 8, 255, Imgproc.THRESH_BINARY);
-                Core.findNonZero(alpha, nonZero);
-                if (nonZero.empty()) {
-                    throw new IllegalArgumentException("Canonical piece has an empty cutout mask.");
-                }
-                sourceBounds = Imgproc.boundingRect(nonZero);
-                alpha.copyTo(contourInput);
-                Imgproc.findContours(
-                        contourInput, contours, hierarchy, Imgproc.RETR_EXTERNAL, Imgproc.CHAIN_APPROX_SIMPLE);
-                if (contours.isEmpty()) {
-                    throw new IllegalArgumentException("Canonical piece has no external silhouette.");
-                }
-                outlines = contours.stream().map(MatOfPoint::toArray).toList();
-            } finally {
-                alpha.release();
-                contourInput.release();
-                hierarchy.release();
-                nonZero.release();
-                contours.forEach(MatOfPoint::release);
-            }
-        } else {
-            sourceBounds = candidate.pixelBounds();
-            outlines = List.<Point[]>of(candidate.contour().toArray());
-        }
-
-        double sourceMaximum = Math.max(sourceBounds.width, sourceBounds.height);
-        double gapMaximum = Math.max(gap.bounds().width, gap.bounds().height);
-        if (sourceMaximum <= 0 || gapMaximum <= 0) {
-            throw new IllegalArgumentException("Piece and slot outlines must have positive dimensions.");
-        }
-        double scale = gapMaximum / sourceMaximum;
-        double angle = Math.toRadians(match.rotationDegrees());
-        double cosine = Math.cos(angle);
-        double sine = Math.sin(angle);
-        double sourceCenterX = sourceBounds.x + (sourceBounds.width - 1) / 2.0;
-        double sourceCenterY = sourceBounds.y + (sourceBounds.height - 1) / 2.0;
-        double gapCenterX = gap.bounds().x + (gap.bounds().width - 1) / 2.0;
-        double gapCenterY = gap.bounds().y + (gap.bounds().height - 1) / 2.0;
-        List<MatOfPoint> predictedContours = new ArrayList<>();
-        try {
-            for (Point[] outline : outlines) {
-                Point[] transformed = new Point[outline.length];
-                for (int pointIndex = 0; pointIndex < outline.length; pointIndex++) {
-                    Point point = outline[pointIndex];
-                    double offsetX = (point.x - sourceCenterX) * scale;
-                    double offsetY = (point.y - sourceCenterY) * scale;
-                    transformed[pointIndex] = new Point(
-                            gapCenterX + cosine * offsetX + sine * offsetY,
-                            gapCenterY - sine * offsetX + cosine * offsetY);
-                }
-                predictedContours.add(new MatOfPoint(transformed));
-            }
-            if (predictedContours.isEmpty()) {
-                return;
-            }
-
-            Mat overlay = preview.clone();
-            Mat blended = new Mat();
-            try {
-                Imgproc.fillPoly(overlay, predictedContours, new Scalar(0, 0, 255));
-                Core.addWeighted(overlay, 0.22, preview, 0.78, 0, blended);
-                blended.copyTo(preview);
-                Imgproc.polylines(preview, predictedContours, true,
-                        new Scalar(255, 0, 255), 5, Imgproc.LINE_AA);
-            } finally {
-                overlay.release();
-                blended.release();
-            }
-        } finally {
-            predictedContours.forEach(MatOfPoint::release);
-        }
     }
 
     private static List<PieceCandidate> createCandidates(
