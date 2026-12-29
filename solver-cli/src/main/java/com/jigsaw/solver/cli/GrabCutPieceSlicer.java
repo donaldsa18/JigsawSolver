@@ -1,0 +1,674 @@
+package com.jigsaw.solver.cli;
+
+import org.opencv.core.Core;
+import org.opencv.core.CvType;
+import org.opencv.core.Mat;
+import org.opencv.core.MatOfFloat;
+import org.opencv.core.MatOfInt;
+import org.opencv.core.MatOfPoint;
+import org.opencv.core.MatOfPoint2f;
+import org.opencv.core.Point;
+import org.opencv.core.Rect;
+import org.opencv.core.RotatedRect;
+import org.opencv.core.Scalar;
+import org.opencv.core.Size;
+import org.opencv.imgproc.Imgproc;
+
+import java.util.ArrayList;
+import java.util.Arrays;
+import java.util.Comparator;
+import java.util.List;
+import java.util.Optional;
+import java.util.stream.IntStream;
+
+/**
+ * Cuts loose pieces out of a full-resolution photo of a warm-coloured (wooden) table: a table-colour first pass,
+ * splitting of touching pieces, then GrabCut, edge snapping and contour smoothing for each piece.
+ */
+final class GrabCutPieceSlicer {
+    // yellowness (Lab b over lightness) below which a table is not wood-like enough to be told from pieces
+    private static final double MINIMUM_TABLE_WARMTH = 0.2;
+    private static final int MINIMUM_PIECE_SIZE = 40;
+    private static final int MINIMUM_CALIBRATION_PIECES = 10;
+    private static final int HISTOGRAM_BINS = 100;
+    private static final double HISTOGRAM_START = 0.15;
+    private static final double HISTOGRAM_END = 0.65;
+    private static final Scalar ON = new Scalar(255);
+    private static final Scalar OFF = new Scalar(0);
+
+    private final Mat photo;
+    private double pieceWidth;
+    private double pieceHeight;
+    private double pieceArea;
+    // the tuned pixel radii are for pieces about 200x175
+    private double unit;
+    private double table;
+
+    private GrabCutPieceSlicer(Mat photo, LoosePieceDetectionPipeline.PieceSizeEstimate size) {
+        this.photo = photo;
+        setPieceSize(size.width(), size.height());
+    }
+
+    /**
+     * Returns the outlines of the pieces inside {@code region}, in photo coordinates, or empty when this method
+     * does not suit the photo (table not warm-coloured, or pieces too small). Inside {@code board} only small
+     * groups are considered, so the assembled puzzle is left alone.
+     */
+    static Optional<List<MatOfPoint>> slice(
+            Mat photo, Point[] region, Point[] board, LoosePieceDetectionPipeline.PieceSizeEstimate size) {
+        if (size == null || Math.min(size.width(), size.height()) < MINIMUM_PIECE_SIZE) {
+            return Optional.empty();
+        }
+        return new GrabCutPieceSlicer(photo, size).slice(region, board);
+    }
+
+    private Optional<List<MatOfPoint>> slice(Point[] region, Point[] board) {
+        MatOfPoint regionContour = new MatOfPoint(region);
+        Rect area = Imgproc.boundingRect(regionContour);
+        regionContour.release();
+        area = clip(area.x, area.y, area.x + area.width, area.y + area.height, photo.cols(), photo.rows());
+        Mat image = photo.submat(area);
+        Point[] localRegion = shift(region, area);
+        Mat regionMask = polygonMask(image.size(), localRegion);
+        Mat boardMask = polygonMask(image.size(), shift(board, area));
+        Mat warmth = warmth(image);
+        Mat foreground = new Mat();
+        Mat ridges = ridges(image);
+        List<Mat> passes = new ArrayList<>();
+        try {
+            table = tableWarmth(warmth, regionMask);
+            if (table < MINIMUM_TABLE_WARMTH) {
+                return Optional.empty();
+            }
+            Core.compare(warmth, new Scalar(0.6 * table), foreground, Core.CMP_LT);
+            Core.bitwise_and(foreground, regionMask, foreground);
+            morphology(foreground, Imgproc.MORPH_OPEN, 3);
+            calibrate(foreground, boardMask);
+            // small only: larger holes are table enclosed by pieces
+            fillHoles(foreground, 0.08 * pieceArea);
+
+            List<MatOfPoint> outlines = new ArrayList<>();
+            Mat outside = new Mat();
+            Core.subtract(foreground, boardMask, outside);
+            passes.add(outside);
+            outlines.addAll(outlinesOf(image, warmth, outside, ridges, Double.MAX_VALUE));
+            Mat inside = new Mat();
+            Core.bitwise_and(foreground, boardMask, inside);
+            passes.add(inside);
+            outlines.addAll(outlinesOf(image, warmth, inside, ridges, 4 * pieceArea));
+
+            Point offset = new Point(area.x, area.y);
+            return Optional.of(outlines.stream()
+                    .filter(outline -> isWithin(outline, localRegion))
+                    .map(outline -> translate(outline, offset))
+                    .toList());
+        } finally {
+            image.release();
+            regionMask.release();
+            boardMask.release();
+            warmth.release();
+            foreground.release();
+            ridges.release();
+            passes.forEach(Mat::release);
+        }
+    }
+
+    /**
+     * Replaces the estimated piece size with the one seen among the blobs off the board. Most of those are single
+     * pieces, and an estimate only a quarter too large already stops touching pieces from being split.
+     */
+    private void calibrate(Mat foreground, Mat boardMask) {
+        Mat outside = new Mat();
+        Core.subtract(foreground, boardMask, outside);
+        List<Blob> blobs = components(outside, new Point(), 0.4 * pieceArea, 4);
+        outside.release();
+        double[] areas = blobs.stream()
+                .mapToDouble(Blob::area)
+                .filter(blobArea -> blobArea <= 2 * pieceArea)
+                .sorted()
+                .toArray();
+        blobs.forEach(blob -> blob.mask().release());
+        if (areas.length < MINIMUM_CALIBRATION_PIECES) {
+            return;
+        }
+        double scale = Math.sqrt(areas[areas.length / 2] / pieceArea);
+        setPieceSize(pieceWidth * scale, pieceHeight * scale);
+    }
+
+    private void setPieceSize(double width, double height) {
+        pieceWidth = width;
+        pieceHeight = height;
+        pieceArea = 0.55 * width * height;
+        unit = Math.sqrt(width * height / (200.0 * 175));
+    }
+
+    private List<MatOfPoint> outlinesOf(
+            Mat image, Mat warmth, Mat foreground, Mat ridges, double maximumBlobArea) {
+        List<Blob> pieces = new ArrayList<>();
+        for (Blob blob : components(foreground, new Point(), 0.3 * pieceArea, 4)) {
+            if (blob.area() <= maximumBlobArea) {
+                pieces.addAll(split(blob, ridges, 0));
+            } else {
+                blob.mask().release();
+            }
+        }
+        Mat allPieces = Mat.zeros(image.size(), CvType.CV_8UC1);
+        try {
+            pieces.forEach(piece -> paint(allPieces, piece));
+            return IntStream.range(0, pieces.size())
+                    .parallel()
+                    .mapToObj(index -> refine(image, warmth, pieces.get(index), allPieces))
+                    .flatMap(Optional::stream)
+                    .toList();
+        } finally {
+            allPieces.release();
+            pieces.forEach(piece -> piece.mask().release());
+        }
+    }
+
+    /** Splits an oversized blob by eroding it until it falls apart, then watershedding along the dark seams. */
+    private List<Blob> split(Blob blob, Mat ridges, int depth) {
+        if (blob.area() < 1.4 * pieceArea || depth > 8) {
+            return List.of(blob);
+        }
+        int margin = 3;
+        Rect bounds = blob.bounds();
+        Rect roi = clip(bounds.x - margin, bounds.y - margin, bounds.x + bounds.width + margin,
+                bounds.y + bounds.height + margin, ridges.cols(), ridges.rows());
+        Mat mask = place(blob, roi);
+        Mat roiRidges = ridges.submat(roi);
+        Mat coreSource = mask.clone();
+        Mat strongRidges = new Mat();
+        Mat markers = new Mat(roi.size(), CvType.CV_32SC1, new Scalar(0));
+        Mat color = new Mat();
+        List<Blob> cores = List.of();
+        try {
+            Core.compare(roiRidges, new Scalar(45), strongRidges, Core.CMP_GT);
+            coreSource.setTo(OFF, strongRidges);
+            for (int radius = 3; radius < 46 && cores.size() < 2; radius += 2) {
+                cores.forEach(core -> core.mask().release());
+                Mat eroded = erode(coreSource, radius);
+                cores = components(eroded, new Point(), 0.06 * pieceArea, 4);
+                eroded.release();
+            }
+            if (cores.size() < 2) {
+                return List.of(blob);
+            }
+            for (int index = 0; index < cores.size(); index++) {
+                Mat region = markers.submat(cores.get(index).bounds());
+                region.setTo(new Scalar(index + 2), cores.get(index).mask());
+                region.release();
+            }
+            Mat background = new Mat();
+            Core.compare(mask, OFF, background, Core.CMP_EQ);
+            markers.setTo(new Scalar(1), background);
+            background.release();
+            Imgproc.cvtColor(roiRidges, color, Imgproc.COLOR_GRAY2BGR);
+            Imgproc.watershed(color, markers);
+
+            List<Mat> parts = new ArrayList<>();
+            for (int index = 0; index < cores.size(); index++) {
+                Mat part = new Mat();
+                Core.compare(markers, new Scalar(index + 2), part, Core.CMP_EQ);
+                Core.bitwise_and(part, mask, part);
+                parts.add(part);
+            }
+            List<Mat> large = new ArrayList<>(
+                    parts.stream().filter(part -> Core.countNonZero(part) > 0.5 * pieceArea).toList());
+            // a single large part means the cut only shaved off a tab
+            if (large.size() < 2) {
+                parts.forEach(Mat::release);
+                return List.of(blob);
+            }
+            parts.stream().filter(part -> !large.contains(part)).forEach(fragment -> {
+                merge(fragment, large);
+                fragment.release();
+            });
+
+            List<Blob> result = new ArrayList<>();
+            for (Mat part : large) {
+                for (Blob piece : components(part, new Point(roi.x, roi.y), 1, 8)) {
+                    result.addAll(split(piece, ridges, depth + 1));
+                }
+                part.release();
+            }
+            blob.mask().release();
+            return result;
+        } finally {
+            mask.release();
+            roiRidges.release();
+            coreSource.release();
+            strongRidges.release();
+            markers.release();
+            color.release();
+            cores.forEach(core -> core.mask().release());
+        }
+    }
+
+    /** Gives a fragment back to the part it touches most. */
+    private void merge(Mat fragment, List<Mat> parts) {
+        Mat ring = dilate(fragment, 3);
+        Mat overlap = new Mat();
+        Mat target = parts.stream()
+                .max(Comparator.comparingInt(part -> {
+                    Core.bitwise_and(ring, part, overlap);
+                    return Core.countNonZero(overlap);
+                }))
+                .orElseThrow();
+        Core.bitwise_or(target, fragment, target);
+        morphology(target, Imgproc.MORPH_CLOSE, 2);
+        ring.release();
+        overlap.release();
+    }
+
+    private Optional<MatOfPoint> refine(Mat image, Mat warmth, Blob piece, Mat allPieces) {
+        int margin = radius(60);
+        Rect bounds = piece.bounds();
+        Rect roi = clip(bounds.x - margin, bounds.y - margin, bounds.x + bounds.width + margin,
+                bounds.y + bounds.height + margin, image.cols(), image.rows());
+        List<Mat> mats = new ArrayList<>();
+        try {
+            Mat colors = track(mats, image.submat(roi));
+            Mat roiWarmth = track(mats, warmth.submat(roi));
+            Mat mask = track(mats, place(piece, roi));
+            Mat all = track(mats, allPieces.submat(roi));
+            Mat others = track(mats, new Mat());
+            Core.subtract(all, mask, others);
+
+            Mat labels = track(mats, grabCutLabels(roiWarmth, mask, others));
+            Mat seeds = track(mats, new Mat());
+            Core.compare(labels, new Scalar(Imgproc.GC_FGD), seeds, Core.CMP_EQ);
+            Mat background = track(mats, new Mat());
+            Core.inRange(labels, new Scalar(Imgproc.GC_BGD), new Scalar(Imgproc.GC_BGD), background);
+            Mat probableBackground = track(mats, new Mat());
+            Core.compare(labels, new Scalar(Imgproc.GC_PR_BGD), probableBackground, Core.CMP_EQ);
+            Core.bitwise_or(background, probableBackground, background);
+            if (Core.countNonZero(seeds) == 0 || Core.countNonZero(background) == 0) {
+                return smooth(mask).flatMap(outline -> plausible(outline, roi));
+            }
+
+            Mat features = track(mats, grabCutFeatures(colors, roiWarmth));
+            Mat backgroundModel = track(mats, new Mat());
+            Mat foregroundModel = track(mats, new Mat());
+            Core.setRNGSeed(0);
+            Imgproc.grabCut(features, labels, new Rect(), backgroundModel, foregroundModel, 4,
+                    Imgproc.GC_INIT_WITH_MASK);
+            Mat result = track(mats, new Mat());
+            Mat probable = track(mats, new Mat());
+            Core.compare(labels, new Scalar(Imgproc.GC_FGD), result, Core.CMP_EQ);
+            Core.compare(labels, new Scalar(Imgproc.GC_PR_FGD), probable, Core.CMP_EQ);
+            Core.bitwise_or(result, probable, result);
+            result.setTo(OFF, others);
+            morphology(result, Imgproc.MORPH_OPEN, 4);
+            Mat largest = largestFilled(result);
+            if (largest == null) {
+                return smooth(mask).flatMap(outline -> plausible(outline, roi));
+            }
+            track(mats, largest);
+
+            Mat snapped = track(mats, snap(colors, largest, others));
+            // drop hair-thin spurs and slits left by shadow edges; real necks are much wider
+            morphology(snapped, Imgproc.MORPH_CLOSE, 4);
+            morphology(snapped, Imgproc.MORPH_OPEN, 6);
+            Mat cleaned = largestFilled(snapped);
+            if (cleaned != null) {
+                track(mats, cleaned);
+            }
+            return smooth(cleaned == null ? largest : cleaned).flatMap(outline -> plausible(outline, roi));
+        } finally {
+            mats.forEach(Mat::release);
+        }
+    }
+
+    private Mat grabCutLabels(Mat warmth, Mat piece, Mat others) {
+        Mat labels = new Mat(piece.size(), CvType.CV_8UC1, new Scalar(Imgproc.GC_PR_BGD));
+        Mat near = dilate(piece, 6);
+        Mat outsidePiece = new Mat();
+        Mat woody = new Mat();
+        Mat selection = new Mat();
+        Mat reach = dilate(piece, 40);
+        Mat neighbours = erode(others, 7);
+        Mat core = erode(piece, 12);
+        try {
+            labels.setTo(new Scalar(Imgproc.GC_PR_FGD), near);
+            Core.compare(piece, OFF, outsidePiece, Core.CMP_EQ);
+            Core.compare(warmth, new Scalar(0.6 * table), woody, Core.CMP_GT);
+            Core.bitwise_and(woody, outsidePiece, selection);
+            labels.setTo(new Scalar(Imgproc.GC_PR_BGD), selection);
+            Core.compare(reach, OFF, selection, Core.CMP_EQ);
+            labels.setTo(new Scalar(Imgproc.GC_BGD), selection);
+            Core.compare(warmth, new Scalar(0.85 * table), selection, Core.CMP_GT);
+            labels.setTo(new Scalar(Imgproc.GC_BGD), selection);
+            labels.setTo(new Scalar(Imgproc.GC_BGD), neighbours);
+            Core.compare(warmth, new Scalar(0.6 * table), selection, Core.CMP_LT);
+            Core.bitwise_and(selection, core, selection);
+            labels.setTo(new Scalar(Imgproc.GC_FGD), selection);
+            return labels;
+        } finally {
+            near.release();
+            outsidePiece.release();
+            woody.release();
+            selection.release();
+            reach.release();
+            neighbours.release();
+            core.release();
+        }
+    }
+
+    private static Mat grabCutFeatures(Mat image, Mat warmth) {
+        Mat lab = new Mat();
+        Mat scaled = new Mat();
+        Mat features = new Mat();
+        List<Mat> channels = new ArrayList<>();
+        try {
+            Imgproc.cvtColor(image, lab, Imgproc.COLOR_BGR2Lab);
+            Core.split(lab, channels);
+            warmth.convertTo(scaled, CvType.CV_8U, 500, 60);
+            Core.merge(List.of(scaled, channels.get(2), channels.get(0)), features);
+            return features;
+        } finally {
+            lab.release();
+            scaled.release();
+            channels.forEach(Mat::release);
+        }
+    }
+
+    /** Marker watershed in a narrow band moves the outline onto the strongest image edge. */
+    private Mat snap(Mat image, Mat piece, Mat others) {
+        Mat outer = dilate(piece, 6);
+        Mat inner = erode(piece, 6);
+        Mat markers = new Mat(piece.size(), CvType.CV_32SC1, new Scalar(0));
+        Mat outside = new Mat();
+        Mat blurred = new Mat();
+        try {
+            Core.compare(outer, OFF, outside, Core.CMP_EQ);
+            markers.setTo(new Scalar(1), outside);
+            markers.setTo(new Scalar(1), others);
+            markers.setTo(new Scalar(2), inner);
+            Imgproc.GaussianBlur(image, blurred, new Size(3, 3), 0);
+            Imgproc.watershed(blurred, markers);
+            Mat snapped = new Mat();
+            Core.compare(markers, new Scalar(2), snapped, Core.CMP_EQ);
+            return snapped;
+        } finally {
+            outer.release();
+            inner.release();
+            markers.release();
+            outside.release();
+            blurred.release();
+        }
+    }
+
+    /** Gaussian-smooths the outer contour of a mask. */
+    private Optional<MatOfPoint> smooth(Mat mask) {
+        List<MatOfPoint> contours = contours(mask, Imgproc.RETR_EXTERNAL, Imgproc.CHAIN_APPROX_NONE);
+        try {
+            MatOfPoint contour = contours.stream()
+                    .max(Comparator.comparingDouble(Imgproc::contourArea))
+                    .orElse(null);
+            if (contour == null) {
+                return Optional.empty();
+            }
+            Point[] points = contour.toArray();
+            double sigma = Math.max(0.8, 3 * unit);
+            int half = (int) (3 * sigma);
+            double[] weights = IntStream.rangeClosed(-half, half)
+                    .mapToDouble(offset -> Math.exp(-offset * offset / (2 * sigma * sigma)))
+                    .toArray();
+            double total = Arrays.stream(weights).sum();
+            Point[] smoothed = new Point[points.length];
+            for (int index = 0; index < points.length; index++) {
+                double x = 0;
+                double y = 0;
+                for (int offset = -half; offset <= half; offset++) {
+                    Point point = points[Math.floorMod(index + offset, points.length)];
+                    x += weights[offset + half] * point.x;
+                    y += weights[offset + half] * point.y;
+                }
+                smoothed[index] = new Point(Math.round(x / total), Math.round(y / total));
+            }
+            return Optional.of(new MatOfPoint(smoothed));
+        } finally {
+            contours.forEach(MatOfPoint::release);
+        }
+    }
+
+    /** Rejects fragments and unsplit clusters; returns the outline moved from ROI to image coordinates. */
+    private Optional<MatOfPoint> plausible(MatOfPoint outline, Rect roi) {
+        MatOfPoint2f points = new MatOfPoint2f(outline.toArray());
+        MatOfInt hullIndexes = new MatOfInt();
+        MatOfPoint hull = new MatOfPoint();
+        try {
+            double area = Imgproc.contourArea(outline);
+            // wide range: perspective makes near pieces about twice the typical area
+            if (area < 0.55 * pieceArea || area > 2.4 * pieceArea) {
+                return Optional.empty();
+            }
+            RotatedRect box = Imgproc.minAreaRect(points);
+            Imgproc.convexHull(outline, hullIndexes);
+            Point[] all = outline.toArray();
+            hull.fromArray(Arrays.stream(hullIndexes.toArray()).mapToObj(i -> all[i]).toArray(Point[]::new));
+            boolean compact = Math.max(box.size.width, box.size.height) < 1.7 * Math.max(pieceWidth, pieceHeight)
+                    && area / Imgproc.contourArea(hull) > 0.55;
+            return compact ? Optional.of(translate(outline, new Point(roi.x, roi.y))) : Optional.empty();
+        } finally {
+            points.release();
+            hullIndexes.release();
+            hull.release();
+        }
+    }
+
+    private static Mat warmth(Mat image) {
+        Mat lab = new Mat();
+        Mat lightness = new Mat();
+        Mat yellowness = new Mat();
+        try {
+            Imgproc.cvtColor(image, lab, Imgproc.COLOR_BGR2Lab);
+            Core.extractChannel(lab, lightness, 0);
+            Core.extractChannel(lab, yellowness, 2);
+            Core.max(lightness, new Scalar(50), lightness);
+            yellowness.convertTo(yellowness, CvType.CV_32F, 1, -128);
+            lightness.convertTo(lightness, CvType.CV_32F);
+            Mat warmth = new Mat();
+            Core.divide(yellowness, lightness, warmth);
+            return warmth;
+        } finally {
+            lab.release();
+            lightness.release();
+            yellowness.release();
+        }
+    }
+
+    /** The most common warmth in the region, which is the table's. */
+    private static double tableWarmth(Mat warmth, Mat regionMask) {
+        Mat histogram = new Mat();
+        MatOfInt channels = new MatOfInt(0);
+        MatOfInt bins = new MatOfInt(HISTOGRAM_BINS);
+        MatOfFloat range = new MatOfFloat((float) HISTOGRAM_START, (float) HISTOGRAM_END);
+        try {
+            Imgproc.calcHist(List.of(warmth), channels, regionMask, histogram, bins, range);
+            Imgproc.blur(histogram, histogram, new Size(1, 5));
+            Core.MinMaxLocResult peak = Core.minMaxLoc(histogram);
+            // too few warm pixels for any of them to be the table
+            if (peak.maxVal < 0.005 * Core.countNonZero(regionMask)) {
+                return 0;
+            }
+            return HISTOGRAM_START + peak.maxLoc.y * (HISTOGRAM_END - HISTOGRAM_START) / HISTOGRAM_BINS;
+        } finally {
+            histogram.release();
+            channels.release();
+            bins.release();
+            range.release();
+        }
+    }
+
+    /** Thin dark lines, such as the seams between touching pieces. */
+    private Mat ridges(Mat image) {
+        Mat lab = new Mat();
+        Mat lightness = new Mat();
+        try {
+            Imgproc.cvtColor(image, lab, Imgproc.COLOR_BGR2Lab);
+            Core.extractChannel(lab, lightness, 0);
+            morphology(lightness, Imgproc.MORPH_BLACKHAT, 5);
+            Mat ridges = new Mat();
+            lightness.convertTo(ridges, CvType.CV_8U, 3);
+            return ridges;
+        } finally {
+            lab.release();
+            lightness.release();
+        }
+    }
+
+    private int radius(double pixels) {
+        return Math.max(1, (int) Math.round(pixels * unit));
+    }
+
+    private Mat disk(int pixels) {
+        int size = 2 * radius(pixels) + 1;
+        return Imgproc.getStructuringElement(Imgproc.MORPH_ELLIPSE, new Size(size, size));
+    }
+
+    private void morphology(Mat mask, int operation, int pixels) {
+        Mat kernel = disk(pixels);
+        Imgproc.morphologyEx(mask, mask, operation, kernel);
+        kernel.release();
+    }
+
+    private Mat dilate(Mat mask, int pixels) {
+        Mat result = mask.clone();
+        morphology(result, Imgproc.MORPH_DILATE, pixels);
+        return result;
+    }
+
+    private Mat erode(Mat mask, int pixels) {
+        Mat result = mask.clone();
+        morphology(result, Imgproc.MORPH_ERODE, pixels);
+        return result;
+    }
+
+    private static void fillHoles(Mat mask, double maximumArea) {
+        List<MatOfPoint> contours = new ArrayList<>();
+        Mat hierarchy = new Mat();
+        Imgproc.findContours(mask, contours, hierarchy, Imgproc.RETR_CCOMP, Imgproc.CHAIN_APPROX_SIMPLE);
+        for (int index = 0; index < contours.size(); index++) {
+            if (hierarchy.get(0, index)[3] >= 0 && Imgproc.contourArea(contours.get(index)) < maximumArea) {
+                Imgproc.drawContours(mask, contours, index, ON, Imgproc.FILLED);
+            }
+        }
+        hierarchy.release();
+        contours.forEach(MatOfPoint::release);
+    }
+
+    private static Mat largestFilled(Mat mask) {
+        List<MatOfPoint> contours = contours(mask, Imgproc.RETR_EXTERNAL, Imgproc.CHAIN_APPROX_SIMPLE);
+        try {
+            MatOfPoint largest = contours.stream()
+                    .max(Comparator.comparingDouble(Imgproc::contourArea))
+                    .orElse(null);
+            if (largest == null) {
+                return null;
+            }
+            Mat filled = Mat.zeros(mask.size(), CvType.CV_8UC1);
+            Imgproc.drawContours(filled, List.of(largest), 0, ON, Imgproc.FILLED);
+            return filled;
+        } finally {
+            contours.forEach(MatOfPoint::release);
+        }
+    }
+
+    private static List<MatOfPoint> contours(Mat mask, int mode, int method) {
+        List<MatOfPoint> contours = new ArrayList<>();
+        Mat hierarchy = new Mat();
+        Imgproc.findContours(mask, contours, hierarchy, mode, method);
+        hierarchy.release();
+        return contours;
+    }
+
+    private static List<Blob> components(Mat mask, Point offset, double minimumArea, int connectivity) {
+        Mat labels = new Mat();
+        Mat stats = new Mat();
+        Mat centroids = new Mat();
+        try {
+            int count = Imgproc.connectedComponentsWithStats(
+                    mask, labels, stats, centroids, connectivity, CvType.CV_32S);
+            List<Blob> blobs = new ArrayList<>();
+            int[] row = new int[5];
+            for (int label = 1; label < count; label++) {
+                stats.get(label, 0, row);
+                if (row[Imgproc.CC_STAT_AREA] < minimumArea) {
+                    continue;
+                }
+                Rect bounds = new Rect(row[0], row[1], row[2], row[3]);
+                Mat region = labels.submat(bounds);
+                Mat component = new Mat();
+                Core.compare(region, new Scalar(label), component, Core.CMP_EQ);
+                region.release();
+                blobs.add(new Blob(new Rect((int) (bounds.x + offset.x), (int) (bounds.y + offset.y),
+                        bounds.width, bounds.height), component, row[Imgproc.CC_STAT_AREA]));
+            }
+            return blobs;
+        } finally {
+            labels.release();
+            stats.release();
+            centroids.release();
+        }
+    }
+
+    private static void paint(Mat canvas, Blob blob) {
+        Mat region = canvas.submat(blob.bounds());
+        region.setTo(ON, blob.mask());
+        region.release();
+    }
+
+    /** A mask of the blob within {@code roi}, which must contain it. */
+    private static Mat place(Blob blob, Rect roi) {
+        Mat mask = Mat.zeros(roi.size(), CvType.CV_8UC1);
+        Rect bounds = blob.bounds();
+        Mat region = mask.submat(new Rect(bounds.x - roi.x, bounds.y - roi.y, bounds.width, bounds.height));
+        blob.mask().copyTo(region);
+        region.release();
+        return mask;
+    }
+
+    private static Mat track(List<Mat> mats, Mat mat) {
+        mats.add(mat);
+        return mat;
+    }
+
+    private static Rect clip(int left, int top, int right, int bottom, int width, int height) {
+        int x = Math.max(0, left);
+        int y = Math.max(0, top);
+        return new Rect(x, y, Math.min(width, right) - x, Math.min(height, bottom) - y);
+    }
+
+    private static Point[] shift(Point[] points, Rect origin) {
+        return Arrays.stream(points)
+                .map(point -> new Point(point.x - origin.x, point.y - origin.y))
+                .toArray(Point[]::new);
+    }
+
+    private static MatOfPoint translate(MatOfPoint contour, Point offset) {
+        return new MatOfPoint(Arrays.stream(contour.toArray())
+                .map(point -> new Point(point.x + offset.x, point.y + offset.y))
+                .toArray(Point[]::new));
+    }
+
+    private static Mat polygonMask(Size size, Point[] polygon) {
+        Mat mask = Mat.zeros(size, CvType.CV_8UC1);
+        MatOfPoint contour = new MatOfPoint(polygon);
+        Imgproc.fillPoly(mask, List.of(contour), ON);
+        contour.release();
+        return mask;
+    }
+
+    private static boolean isWithin(MatOfPoint outline, Point[] region) {
+        MatOfPoint2f polygon = new MatOfPoint2f(region);
+        boolean within = Arrays.stream(outline.toArray())
+                .allMatch(point -> Imgproc.pointPolygonTest(polygon, point, false) > 0);
+        polygon.release();
+        return within;
+    }
+
+    private record Blob(Rect bounds, Mat mask, int area) {
+    }
+}

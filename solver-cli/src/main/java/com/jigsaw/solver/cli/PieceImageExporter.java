@@ -97,7 +97,7 @@ final class PieceImageExporter {
         Mat alpha = new Mat();
         try {
             double perimeter = Imgproc.arcLength(source, true);
-            Imgproc.approxPolyDP(source, simplified, Math.max(0.5, perimeter * 0.004), true);
+            Imgproc.approxPolyDP(source, simplified, Math.max(0.5, Math.min(1, perimeter * 0.004)), true);
             Point[] points = simplified.toArray();
             if (points.length < 3) {
                 points = contour.toArray();
