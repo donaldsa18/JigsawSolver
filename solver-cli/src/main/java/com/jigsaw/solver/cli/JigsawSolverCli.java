@@ -6,6 +6,7 @@ import com.fasterxml.jackson.databind.SerializationFeature;
 import com.jigsaw.solver.core.PieceMatch;
 import com.jigsaw.solver.core.PuzzlePiece;
 import com.jigsaw.solver.core.NormalizedBounds;
+import org.opencv.core.Core;
 import org.opencv.core.Mat;
 import org.opencv.core.MatOfPoint;
 import org.opencv.core.Point;
@@ -258,6 +259,7 @@ public final class JigsawSolverCli {
                         reference.rows(),
                         detectedPieces,
                         matches,
+                        List.of(),
                         pieces.size() - matches.size(),
                         automaticReference,
                         manualRegions,
@@ -311,7 +313,15 @@ public final class JigsawSolverCli {
 
             List<PieceMatch> matches = new PieceMatcher().match(
                     workspace, reference, pieces, canonicalPieces);
-            Mat preview = new GuidanceRenderer().render(workspace, reference, pieces, matches);
+            BoardSlotReport boardSlotReport =
+                    writeBoardSlotMatches(annotationDirectory, referencePath, reference, pieces, canonicalPieces);
+            List<BoardSlotMatcher.BoardSlotMatch> boardSlotSuggestions =
+                    bestBoardSlotSuggestions(boardSlotReport.matches());
+            String emptyImageMatchMessage = boardSlotSuggestions.isEmpty()
+                    ? "No reliable image matches found"
+                    : "No artwork matches; see board-slot-matches.jpg for shape-ranked suggestions";
+            Mat preview = new GuidanceRenderer().render(
+                    workspace, reference, pieces, matches, emptyImageMatchMessage);
             try {
                 OpenCvImages.writeImage(annotationDirectory.resolve("guidance-preview.jpg"), preview);
             } finally {
@@ -327,18 +337,22 @@ public final class JigsawSolverCli {
                     reference.rows(),
                     pieces.stream().map(PieceCandidate::piece).toList(),
                     matches,
+                    boardSlotSuggestions,
                     pieces.size() - matches.size(),
                     false,
                     false,
                     null,
-                    "Suggestions reuse saved annotations and canonical piece cutouts. "
-                            + "Only matches supported by consistent image features are reported.");
+                    "Artwork matches use printed-face image features. Board-slot suggestions use traced gap shape "
+                            + "and a global one-piece-per-slot assignment; they are heuristic hypotheses, not "
+                            + "confirmed placements or neighbor-edge-validated placements.");
             writeJson(annotationDirectory.resolve("matches.json"), report);
-            writeBoardSlotMatches(annotationDirectory, referencePath, reference, pieces, canonicalPieces);
-            System.out.printf("Matched %d of %d annotated pieces. Review %s%n",
+            System.out.printf("Artwork matches: %d of %d; shape-ranked slot suggestions: %d. "
+                            + "Review %s and %s%n",
                     matches.size(),
                     pieces.size(),
-                    annotationDirectory.resolve("guidance-preview.jpg").toAbsolutePath());
+                    boardSlotSuggestions.size(),
+                    annotationDirectory.resolve("guidance-preview.jpg").toAbsolutePath(),
+                    annotationDirectory.resolve("board-slot-matches.jpg").toAbsolutePath());
             return 0;
         } finally {
             workspace.release();
@@ -350,7 +364,7 @@ public final class JigsawSolverCli {
         }
     }
 
-    private static void writeBoardSlotMatches(
+    private static BoardSlotReport writeBoardSlotMatches(
             Path annotationDirectory,
             Path referencePath,
             Mat reference,
@@ -368,11 +382,11 @@ public final class JigsawSolverCli {
         if (!missing.isEmpty()) {
             String note = "Board-slot matching was skipped because required annotation output is missing: "
                     + String.join(", ", missing.stream().map(Path::toString).toList());
-            writeJson(annotationDirectory.resolve("board-slot-matches.json"),
-                    new BoardSlotReport(null, referencePath.toAbsolutePath().toString(),
-                            0, false, note, List.of()));
+            BoardSlotReport report = new BoardSlotReport(
+                    null, referencePath.toAbsolutePath().toString(), 0, false, note, List.of());
+            writeJson(annotationDirectory.resolve("board-slot-matches.json"), report);
             System.out.println(note);
-            return;
+            return report;
         }
 
         Mat board = OpenCvImages.readColor(boardPath);
@@ -380,15 +394,16 @@ public final class JigsawSolverCli {
             List<BoardPieceTracer.BoundaryTrace> gaps = readBoardGaps(tracePath, board);
             BoardSlotMatcher.Result result = new BoardSlotMatcher().match(
                     board, reference, gaps, pieces, canonicalPieces);
-            writeJson(annotationDirectory.resolve("board-slot-matches.json"),
-                    new BoardSlotReport(
-                            boardPath.toAbsolutePath().toString(),
-                            referencePath.toAbsolutePath().toString(),
-                            result.slotCount(),
-                            result.colorAvailable(),
-                            result.note(),
-                            result.matches()));
-            Mat preview = renderBoardSlotPreview(board, gaps, result.matches());
+            BoardSlotReport report = new BoardSlotReport(
+                    boardPath.toAbsolutePath().toString(),
+                    referencePath.toAbsolutePath().toString(),
+                    result.slotCount(),
+                    result.colorAvailable(),
+                    result.note(),
+                    result.matches());
+            writeJson(annotationDirectory.resolve("board-slot-matches.json"), report);
+            Mat preview = renderBoardSlotPreview(
+                    board, gaps, result.matches(), pieces, canonicalPieces);
             try {
                 OpenCvImages.writeImage(annotationDirectory.resolve("board-slot-matches.jpg"), preview);
             } finally {
@@ -396,9 +411,18 @@ public final class JigsawSolverCli {
             }
             System.out.printf("Board-slot experiment: %d slots, %d ranked piece/angle candidates; %s%n",
                     result.slotCount(), result.matches().size(), result.note());
+            return report;
         } finally {
             board.release();
         }
+    }
+
+    private static List<BoardSlotMatcher.BoardSlotMatch> bestBoardSlotSuggestions(
+            List<BoardSlotMatcher.BoardSlotMatch> matches) {
+        return matches.stream()
+                .filter(BoardSlotMatcher.BoardSlotMatch::globallyAssigned)
+                .sorted(java.util.Comparator.comparing(BoardSlotMatcher.BoardSlotMatch::slotId))
+                .toList();
     }
 
     private static List<BoardPieceTracer.BoundaryTrace> readBoardGaps(Path tracePath, Mat board)
@@ -465,38 +489,162 @@ public final class JigsawSolverCli {
     private static Mat renderBoardSlotPreview(
             Mat board,
             List<BoardPieceTracer.BoundaryTrace> gaps,
-            List<BoardSlotMatcher.BoardSlotMatch> matches) {
+            List<BoardSlotMatcher.BoardSlotMatch> matches,
+            List<PieceCandidate> pieces,
+            Map<String, Mat> canonicalPieces) {
         Mat preview = board.clone();
-        Map<String, BoardSlotMatcher.BoardSlotMatch> bestBySlot = new HashMap<>();
-        for (BoardSlotMatcher.BoardSlotMatch match : matches) {
-            bestBySlot.putIfAbsent(match.slotId(), match);
-        }
-        for (int index = 0; index < gaps.size(); index++) {
-            BoardPieceTracer.BoundaryTrace gap = gaps.get(index);
-            MatOfPoint polygon = new MatOfPoint(gap.polygon());
-            String slotId = String.format("slot-%04d", index + 1);
-            try {
-                Imgproc.polylines(preview, List.of(polygon), true, new Scalar(0, 0, 255), 3, Imgproc.LINE_AA);
-                BoardSlotMatcher.BoardSlotMatch best = bestBySlot.get(slotId);
-                if (best != null) {
-                    Point labelPosition = new Point(
-                            gap.bounds().x,
-                            Math.max(18, gap.bounds().y - 5));
-                    Imgproc.putText(
-                            preview,
-                            best.pieceId() + " " + Math.round(best.rotationDegrees()) + " deg",
-                            labelPosition,
-                            Imgproc.FONT_HERSHEY_SIMPLEX,
-                            0.65,
-                            new Scalar(0, 0, 255),
-                            2,
-                            Imgproc.LINE_AA);
+        boolean transferred = false;
+        try {
+            Map<String, BoardSlotMatcher.BoardSlotMatch> bestBySlot = new HashMap<>();
+            Map<String, PieceCandidate> piecesById = new HashMap<>();
+            for (PieceCandidate piece : pieces) {
+                if (piecesById.put(piece.piece().id(), piece) != null) {
+                    throw new IllegalArgumentException("Board-slot preview requires unique piece IDs.");
                 }
-            } finally {
-                polygon.release();
+            }
+            for (BoardSlotMatcher.BoardSlotMatch match : matches) {
+                if (match.globallyAssigned()) {
+                    bestBySlot.put(match.slotId(), match);
+                } else {
+                    bestBySlot.putIfAbsent(match.slotId(), match);
+                }
+            }
+            for (int index = 0; index < gaps.size(); index++) {
+                BoardPieceTracer.BoundaryTrace gap = gaps.get(index);
+                MatOfPoint polygon = new MatOfPoint(gap.polygon());
+                String slotId = String.format("slot-%04d", index + 1);
+                try {
+                    BoardSlotMatcher.BoardSlotMatch best = bestBySlot.get(slotId);
+                    if (best != null) {
+                        PieceCandidate candidate = piecesById.get(best.pieceId());
+                        if (candidate == null) {
+                            throw new IllegalStateException(
+                                    "Board-slot match refers to an unknown piece: " + best.pieceId());
+                        }
+                        drawCandidateShape(
+                                preview, gap, best, candidate, canonicalPieces.get(best.pieceId()));
+                    }
+                    Imgproc.polylines(preview, List.of(polygon), true,
+                            new Scalar(255, 255, 0), 3, Imgproc.LINE_AA);
+                    if (best != null) {
+                        Point labelPosition = new Point(
+                                gap.bounds().x,
+                                Math.max(18, gap.bounds().y - 5));
+                        Imgproc.putText(
+                                preview,
+                                best.pieceId() + " " + Math.round(best.rotationDegrees())
+                                        + " deg shape " + String.format(java.util.Locale.ROOT, "%.2f",
+                                        best.shapeOverlap()),
+                                labelPosition,
+                                Imgproc.FONT_HERSHEY_SIMPLEX,
+                                0.65,
+                                new Scalar(255, 0, 255),
+                                2,
+                                Imgproc.LINE_AA);
+                    }
+                } finally {
+                    polygon.release();
+                }
+            }
+            transferred = true;
+            return preview;
+        } finally {
+            if (!transferred) {
+                preview.release();
             }
         }
-        return preview;
+    }
+
+    private static void drawCandidateShape(
+            Mat preview,
+            BoardPieceTracer.BoundaryTrace gap,
+            BoardSlotMatcher.BoardSlotMatch match,
+            PieceCandidate candidate,
+            Mat canonicalPiece) {
+        Rect sourceBounds;
+        List<Point[]> outlines;
+        if (canonicalPiece != null) {
+            if (canonicalPiece.empty() || canonicalPiece.channels() != 4) {
+                throw new IllegalArgumentException("Canonical piece must be a non-empty four-channel image.");
+            }
+            Mat alpha = new Mat();
+            Mat contourInput = new Mat();
+            Mat hierarchy = new Mat();
+            MatOfPoint nonZero = new MatOfPoint();
+            List<MatOfPoint> contours = new ArrayList<>();
+            try {
+                Core.extractChannel(canonicalPiece, alpha, 3);
+                Imgproc.threshold(alpha, alpha, 8, 255, Imgproc.THRESH_BINARY);
+                Core.findNonZero(alpha, nonZero);
+                if (nonZero.empty()) {
+                    throw new IllegalArgumentException("Canonical piece has an empty cutout mask.");
+                }
+                sourceBounds = Imgproc.boundingRect(nonZero);
+                alpha.copyTo(contourInput);
+                Imgproc.findContours(
+                        contourInput, contours, hierarchy, Imgproc.RETR_EXTERNAL, Imgproc.CHAIN_APPROX_SIMPLE);
+                if (contours.isEmpty()) {
+                    throw new IllegalArgumentException("Canonical piece has no external silhouette.");
+                }
+                outlines = contours.stream().map(MatOfPoint::toArray).toList();
+            } finally {
+                alpha.release();
+                contourInput.release();
+                hierarchy.release();
+                nonZero.release();
+                contours.forEach(MatOfPoint::release);
+            }
+        } else {
+            sourceBounds = candidate.pixelBounds();
+            outlines = List.<Point[]>of(candidate.contour().toArray());
+        }
+
+        double sourceMaximum = Math.max(sourceBounds.width, sourceBounds.height);
+        double gapMaximum = Math.max(gap.bounds().width, gap.bounds().height);
+        if (sourceMaximum <= 0 || gapMaximum <= 0) {
+            throw new IllegalArgumentException("Piece and slot outlines must have positive dimensions.");
+        }
+        double scale = gapMaximum / sourceMaximum;
+        double angle = Math.toRadians(match.rotationDegrees());
+        double cosine = Math.cos(angle);
+        double sine = Math.sin(angle);
+        double sourceCenterX = sourceBounds.x + (sourceBounds.width - 1) / 2.0;
+        double sourceCenterY = sourceBounds.y + (sourceBounds.height - 1) / 2.0;
+        double gapCenterX = gap.bounds().x + (gap.bounds().width - 1) / 2.0;
+        double gapCenterY = gap.bounds().y + (gap.bounds().height - 1) / 2.0;
+        List<MatOfPoint> predictedContours = new ArrayList<>();
+        try {
+            for (Point[] outline : outlines) {
+                Point[] transformed = new Point[outline.length];
+                for (int pointIndex = 0; pointIndex < outline.length; pointIndex++) {
+                    Point point = outline[pointIndex];
+                    double offsetX = (point.x - sourceCenterX) * scale;
+                    double offsetY = (point.y - sourceCenterY) * scale;
+                    transformed[pointIndex] = new Point(
+                            gapCenterX + cosine * offsetX + sine * offsetY,
+                            gapCenterY - sine * offsetX + cosine * offsetY);
+                }
+                predictedContours.add(new MatOfPoint(transformed));
+            }
+            if (predictedContours.isEmpty()) {
+                return;
+            }
+
+            Mat overlay = preview.clone();
+            Mat blended = new Mat();
+            try {
+                Imgproc.fillPoly(overlay, predictedContours, new Scalar(0, 0, 255));
+                Core.addWeighted(overlay, 0.22, preview, 0.78, 0, blended);
+                blended.copyTo(preview);
+                Imgproc.polylines(preview, predictedContours, true,
+                        new Scalar(255, 0, 255), 5, Imgproc.LINE_AA);
+            } finally {
+                overlay.release();
+                blended.release();
+            }
+        } finally {
+            predictedContours.forEach(MatOfPoint::release);
+        }
     }
 
     private static List<PieceCandidate> createCandidates(
@@ -591,7 +739,7 @@ public final class JigsawSolverCli {
                     Select image regions, detect pieces, and save polygons, cutouts, and rectified images.
                     -silent reuses saved regions from annotations.json without opening selection windows.
                   java -jar jigsaw-solver.jar solve <annotation-folder> [reference-image|choose]
-                    Match saved cutouts and write an experimental board-slot ranking when traces exist.
+                    Match printed-face artwork and include shape-ranked candidates for traced board slots.
                   java -jar jigsaw-solver.jar label-pieces <annotation-folder> [ground-truth.json]
                     Interactively confirm, reject, or add piece outlines for detector evaluation.
                   java -jar jigsaw-solver.jar evaluate-labels <annotation-folder> [ground-truth.json] [metrics.json]
@@ -602,7 +750,8 @@ public final class JigsawSolverCli {
                   solve puzzle-data
 
                 Board-slot ranking tests free-angle shape fit, spill outside the traced gap, and aligned artwork color.
-                Per-slot runner-up margins order the hypotheses but are not calibrated probabilities.
+                Suggestions use a global one-piece-per-slot assignment; runner-up margins are not calibrated
+                probabilities, and neighbor-edge compatibility is not yet included.
                 It is experimental and is not a complete jigsaw edge/shape assembly solver.
                 """);
     }
@@ -624,6 +773,7 @@ public final class JigsawSolverCli {
             int referenceHeight,
             List<PuzzlePiece> detectedPieces,
             List<PieceMatch> suggestions,
+            List<BoardSlotMatcher.BoardSlotMatch> boardSlotSuggestions,
             int piecesWithoutVisualMatch,
             boolean automaticReference,
             boolean manualRegions,

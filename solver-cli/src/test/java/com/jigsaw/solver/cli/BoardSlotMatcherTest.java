@@ -42,6 +42,8 @@ class BoardSlotMatcherTest {
             board.copyTo(reference);
             BoardPieceTracer.BoundaryTrace gap = new BoardPieceTracer.BoundaryTrace(
                     gapPolygon.toArray(), Imgproc.boundingRect(gapPolygon), 1);
+            double firstGapPointX = gap.polygon()[0].x;
+            double firstGapPointY = gap.polygon()[0].y;
 
             BoardSlotMatcher.Result result = new BoardSlotMatcher().match(
                     board,
@@ -60,6 +62,8 @@ class BoardSlotMatcherTest {
             assertTrue(Math.min(distanceToThirtySeven, distanceToThreeTwentyThree) <= 6,
                     "Expected the free-angle search to recover the non-quarter-turn orientation");
             assertTrue(result.matches().get(1).score() < top.score());
+            assertEquals(firstGapPointX, gap.polygon()[0].x);
+            assertEquals(firstGapPointY, gap.polygon()[0].y);
         } finally {
             correctCandidate.close();
             wrongCandidate.close();
@@ -96,6 +100,32 @@ class BoardSlotMatcherTest {
             canonicalPiece.release();
             gapPolygon.release();
         }
+    }
+
+    @Test
+    void globallyAssignsDistinctPiecesInsteadOfTakingEachSlotsLocalWinner() {
+        List<BoardSlotMatcher.BoardSlotMatch> ranked = BoardSlotMatcher.rankBySlotConfidence(List.of(
+                match("slot-0001", "piece-a", 0.90),
+                match("slot-0001", "piece-b", 0.80),
+                match("slot-0002", "piece-a", 0.85),
+                match("slot-0002", "piece-b", 0.20)));
+
+        assertTrue(isAssigned(ranked, "slot-0001", "piece-b"),
+                "The second-best local candidate should be selected when it improves the global assignment");
+        assertTrue(isAssigned(ranked, "slot-0002", "piece-a"));
+        assertEquals(2, ranked.stream().filter(BoardSlotMatcher.BoardSlotMatch::globallyAssigned).count());
+    }
+
+    private static BoardSlotMatcher.BoardSlotMatch match(String slotId, String pieceId, double score) {
+        return new BoardSlotMatcher.BoardSlotMatch(
+                slotId, pieceId, 0, score, 1 - score, null, score, 0, 0, false);
+    }
+
+    private static boolean isAssigned(
+            List<BoardSlotMatcher.BoardSlotMatch> matches, String slotId, String pieceId) {
+        return matches.stream().anyMatch(match -> match.slotId().equals(slotId)
+                && match.pieceId().equals(pieceId)
+                && match.globallyAssigned());
     }
 
     private static PieceCandidate candidate(String id) {

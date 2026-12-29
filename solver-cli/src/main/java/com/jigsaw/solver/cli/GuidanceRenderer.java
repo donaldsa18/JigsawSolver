@@ -16,6 +16,15 @@ final class GuidanceRenderer {
     private static final int MAX_PREVIEW_HEIGHT = 900;
 
     Mat render(Mat photo, Mat reference, List<PieceCandidate> pieces, List<PieceMatch> matches) {
+        return render(photo, reference, pieces, matches, "No reliable image matches found");
+    }
+
+    Mat render(
+            Mat photo,
+            Mat reference,
+            List<PieceCandidate> pieces,
+            List<PieceMatch> matches,
+            String emptyMatchMessage) {
         int previewHeight = Math.min(MAX_PREVIEW_HEIGHT, Math.max(photo.rows(), reference.rows()));
         double photoScale = (double) previewHeight / photo.rows();
         double referenceScale = (double) previewHeight / reference.rows();
@@ -56,7 +65,7 @@ final class GuidanceRenderer {
                         Imgproc.FONT_HERSHEY_SIMPLEX, 0.65, color, 2);
             }
             if (matches.isEmpty()) {
-                Imgproc.putText(combined, "No reliable image matches found",
+                Imgproc.putText(combined, emptyMatchMessage,
                         new Point(20, 40), Imgproc.FONT_HERSHEY_SIMPLEX, 0.8, new Scalar(0, 0, 255), 2);
             }
             return combined;

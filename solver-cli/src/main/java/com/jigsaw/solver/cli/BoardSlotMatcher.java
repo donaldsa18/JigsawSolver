@@ -22,8 +22,10 @@ import org.opencv.imgproc.Imgproc;
 import java.util.ArrayList;
 import java.util.Comparator;
 import java.util.HashMap;
+import java.util.HashSet;
 import java.util.List;
 import java.util.Map;
+import java.util.Set;
 
 final class BoardSlotMatcher {
     private static final int CANVAS_SIZE = 128;
@@ -318,7 +320,7 @@ final class BoardSlotMatcher {
             score *= 0.85 + 0.15 * slot.confidence();
             return new BoardSlotMatch(
                     slot.id(), piece.piece().id(), angle, shapeOverlap,
-                    1 - insideSlot, colorSimilarity, clamp01(score), 0, 0);
+                    1 - insideSlot, colorSimilarity, clamp01(score), 0, 0, false);
         } finally {
             transform.release();
             rotatedMask.release();
@@ -444,7 +446,7 @@ final class BoardSlotMatcher {
         return Math.max(0, Math.min(1, value));
     }
 
-    private static List<BoardSlotMatch> rankBySlotConfidence(List<BoardSlotMatch> matches) {
+    static List<BoardSlotMatch> rankBySlotConfidence(List<BoardSlotMatch> matches) {
         Map<String, List<BoardSlotMatch>> bySlot = new HashMap<>();
         for (BoardSlotMatch match : matches) {
             bySlot.computeIfAbsent(match.slotId(), ignored -> new ArrayList<>()).add(match);
@@ -468,14 +470,141 @@ final class BoardSlotMatcher {
                         match.colorSimilarity(),
                         match.score(),
                         index + 1,
-                        margin));
+                        margin,
+                        false));
             }
         }
         ranked.sort(Comparator.comparingDouble(BoardSlotMatch::slotMargin).reversed()
                 .thenComparingInt(BoardSlotMatch::rank)
                 .thenComparing(Comparator.comparingDouble(BoardSlotMatch::score).reversed())
                 .thenComparing(BoardSlotMatch::slotId));
-        return List.copyOf(ranked);
+
+        Set<MatchKey> assigned = globallyAssign(ranked);
+        return ranked.stream()
+                .map(match -> new BoardSlotMatch(
+                        match.slotId(),
+                        match.pieceId(),
+                        match.rotationDegrees(),
+                        match.shapeOverlap(),
+                        match.outsideSlotFraction(),
+                        match.colorSimilarity(),
+                        match.score(),
+                        match.rank(),
+                        match.slotMargin(),
+                        assigned.contains(new MatchKey(match.slotId(), match.pieceId()))))
+                .toList();
+    }
+
+    private static Set<MatchKey> globallyAssign(List<BoardSlotMatch> matches) {
+        List<String> slotIds = matches.stream()
+                .map(BoardSlotMatch::slotId)
+                .distinct()
+                .sorted()
+                .toList();
+        List<String> pieceIds = matches.stream()
+                .map(BoardSlotMatch::pieceId)
+                .distinct()
+                .sorted()
+                .toList();
+        if (slotIds.isEmpty() || pieceIds.isEmpty()) {
+            return Set.of();
+        }
+
+        Map<MatchKey, BoardSlotMatch> byPair = new HashMap<>();
+        for (BoardSlotMatch match : matches) {
+            byPair.put(new MatchKey(match.slotId(), match.pieceId()), match);
+        }
+
+        int rowCount = slotIds.size();
+        int pieceColumnCount = pieceIds.size();
+        int columnCount = pieceColumnCount + rowCount;
+        double[][] costs = new double[rowCount][columnCount];
+        for (int row = 0; row < rowCount; row++) {
+            String slotId = slotIds.get(row);
+            for (int column = 0; column < pieceColumnCount; column++) {
+                BoardSlotMatch match = byPair.get(new MatchKey(slotId, pieceIds.get(column)));
+                costs[row][column] = match == null ? 2 : 1 - match.score();
+            }
+            for (int column = pieceColumnCount; column < columnCount; column++) {
+                costs[row][column] = 1;
+            }
+        }
+
+        int[] assignedColumns = minimumCostAssignment(costs);
+        Set<MatchKey> assigned = new HashSet<>();
+        for (int row = 0; row < rowCount; row++) {
+            int column = assignedColumns[row];
+            if (column < pieceColumnCount) {
+                MatchKey key = new MatchKey(slotIds.get(row), pieceIds.get(column));
+                BoardSlotMatch match = byPair.get(key);
+                if (match != null && match.score() > 0) {
+                    assigned.add(key);
+                }
+            }
+        }
+        return Set.copyOf(assigned);
+    }
+
+    private static int[] minimumCostAssignment(double[][] costs) {
+        int rowCount = costs.length;
+        int columnCount = costs[0].length;
+        double[] rowPotentials = new double[rowCount + 1];
+        double[] columnPotentials = new double[columnCount + 1];
+        int[] matchedRow = new int[columnCount + 1];
+        int[] previousColumn = new int[columnCount + 1];
+
+        for (int row = 1; row <= rowCount; row++) {
+            matchedRow[0] = row;
+            double[] minimumReducedCost = new double[columnCount + 1];
+            java.util.Arrays.fill(minimumReducedCost, Double.POSITIVE_INFINITY);
+            boolean[] used = new boolean[columnCount + 1];
+            int currentColumn = 0;
+            do {
+                used[currentColumn] = true;
+                int currentRow = matchedRow[currentColumn];
+                double delta = Double.POSITIVE_INFINITY;
+                int nextColumn = 0;
+                for (int column = 1; column <= columnCount; column++) {
+                    if (used[column]) {
+                        continue;
+                    }
+                    double reducedCost = costs[currentRow - 1][column - 1]
+                            - rowPotentials[currentRow] - columnPotentials[column];
+                    if (reducedCost < minimumReducedCost[column]) {
+                        minimumReducedCost[column] = reducedCost;
+                        previousColumn[column] = currentColumn;
+                    }
+                    if (minimumReducedCost[column] < delta) {
+                        delta = minimumReducedCost[column];
+                        nextColumn = column;
+                    }
+                }
+                for (int column = 0; column <= columnCount; column++) {
+                    if (used[column]) {
+                        rowPotentials[matchedRow[column]] += delta;
+                        columnPotentials[column] -= delta;
+                    } else {
+                        minimumReducedCost[column] -= delta;
+                    }
+                }
+                currentColumn = nextColumn;
+            } while (matchedRow[currentColumn] != 0);
+
+            do {
+                int nextColumn = previousColumn[currentColumn];
+                matchedRow[currentColumn] = matchedRow[nextColumn];
+                currentColumn = nextColumn;
+            } while (currentColumn != 0);
+        }
+
+        int[] assignedColumns = new int[rowCount];
+        java.util.Arrays.fill(assignedColumns, -1);
+        for (int column = 1; column <= columnCount; column++) {
+            if (matchedRow[column] != 0) {
+                assignedColumns[matchedRow[column] - 1] = column - 1;
+            }
+        }
+        return assignedColumns;
     }
 
     record BoardSlotMatch(
@@ -487,7 +616,8 @@ final class BoardSlotMatcher {
             Double colorSimilarity,
             double score,
             int rank,
-            double slotMargin) {
+            double slotMargin,
+            boolean globallyAssigned) {
     }
 
     record Result(List<BoardSlotMatch> matches, int slotCount, boolean colorAvailable, String note) {
@@ -511,5 +641,8 @@ final class BoardSlotMatcher {
             mask.release();
             lab.release();
         }
+    }
+
+    private record MatchKey(String slotId, String pieceId) {
     }
 }

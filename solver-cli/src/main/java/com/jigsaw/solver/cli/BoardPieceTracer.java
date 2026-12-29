@@ -326,12 +326,20 @@ final class BoardPieceTracer {
 
     record BoundaryTrace(Point[] polygon, org.opencv.core.Rect bounds, double confidence) {
         BoundaryTrace {
-            polygon = polygon.clone();
+            polygon = copyPoints(polygon);
         }
 
         @Override
         public Point[] polygon() {
-            return polygon.clone();
+            return copyPoints(polygon);
+        }
+
+        private static Point[] copyPoints(Point[] points) {
+            Point[] copy = new Point[points.length];
+            for (int index = 0; index < points.length; index++) {
+                copy[index] = new Point(points[index].x, points[index].y);
+            }
+            return copy;
         }
     }
 
