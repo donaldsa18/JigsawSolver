@@ -11,6 +11,8 @@ import org.opencv.core.Scalar;
 import org.opencv.core.Size;
 import org.opencv.imgproc.Imgproc;
 
+import java.util.List;
+
 import static org.junit.jupiter.api.Assertions.assertEquals;
 import static org.junit.jupiter.api.Assertions.assertTrue;
 
@@ -151,6 +153,53 @@ class BoardForegroundRefinerTest {
         }
         mask.release();
         parent.release();
+    }
+
+    @Test
+    void parallelNormalizedBlurMatchesSequentialBits() throws Exception {
+        Mat image = new Mat(61, 79, CvType.CV_32FC3);
+        float[] pixels = new float[61 * 79 * 3];
+        for (int i = 0; i < pixels.length; i++) {
+            pixels[i] = (float) (Math.sin(i * 0.123) * 90);
+        }
+        image.put(0, 0, pixels);
+        Mat mask = Mat.zeros(image.size(), CvType.CV_8U);
+        var method = BoardForegroundRefiner.class.getDeclaredMethod("normalizedBlur", Mat.class, Mat.class,
+                double.class);
+        method.setAccessible(true);
+        for (boolean hasSamples : new boolean[] {false, true}) {
+            if (hasSamples) {
+                mask.submat(new Rect(3, 5, 40, 30)).setTo(new Scalar(255));
+                mask.submat(new Rect(50, 42, 15, 12)).setTo(new Scalar(127));
+            }
+            for (double sigma : new double[] {1.2, 6, 10}) {
+                Mat weight = new Mat();
+                mask.convertTo(weight, CvType.CV_32F, 1.0 / 255);
+                Mat weights = new Mat();
+                Core.merge(List.of(weight, weight, weight), weights);
+                Mat expected = new Mat();
+                Core.multiply(image, weights, expected);
+                Imgproc.GaussianBlur(expected, expected, new Size(), sigma);
+                Imgproc.GaussianBlur(weights, weights, new Size(), sigma);
+                Core.add(weights, new Scalar(1e-6, 1e-6, 1e-6), weights);
+                Core.divide(expected, weights, expected);
+                Mat actual = (Mat) method.invoke(null, image, mask, sigma);
+                float[] expectedPixels = new float[pixels.length];
+                float[] actualPixels = new float[pixels.length];
+                expected.get(0, 0, expectedPixels);
+                actual.get(0, 0, actualPixels);
+                for (int i = 0; i < pixels.length; i++) {
+                    assertEquals(Float.floatToRawIntBits(expectedPixels[i]), Float.floatToRawIntBits(actualPixels[i]),
+                            "pixel " + i + ", sigma " + sigma + ", samples " + hasSamples);
+                }
+                weight.release();
+                weights.release();
+                expected.release();
+                actual.release();
+            }
+        }
+        image.release();
+        mask.release();
     }
 
     private static double coverage(Mat mask, Rect region) {
