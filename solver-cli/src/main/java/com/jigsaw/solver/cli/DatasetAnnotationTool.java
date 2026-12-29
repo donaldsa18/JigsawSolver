@@ -131,6 +131,10 @@ final class DatasetAnnotationTool {
                 LoosePieceDetectionPipeline.PieceSizeEstimate size = looseDetection.pieceSize();
                 Optional<List<MatOfPoint>> outlines = GrabCutPieceSlicer.slice(
                         photo, looseCorners, boardCorners, photoPieceSize(size, rectified));
+                System.out.println(outlines.isPresent()
+                        ? "A warm background appears dominant; using the warm-table slicer. Review the piece outlines."
+                        : "Warm-table slicing was unsuitable or piece size was unavailable; using the "
+                                + "threshold detector instead. Review the piece outlines.");
                 List<PieceCandidate> candidates = new ArrayList<>();
                 try {
                     deletePieceImages(outputDirectory.resolve("pieces"));

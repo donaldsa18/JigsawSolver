@@ -110,6 +110,30 @@ class GrabCutPieceSlicerTest {
         }
     }
 
+    @Test
+    void declinesColdTableEvenWhenWarmArtworkIsPresent() {
+        Mat photo = table(new Scalar(180, 90, 40));
+        try {
+            Imgproc.rectangle(photo, new Point(700, 300), new Point(880, 480), WOOD, Imgproc.FILLED);
+            Imgproc.rectangle(photo, new Point(80, 100), new Point(180, 190), WOOD, Imgproc.FILLED);
+
+            assertTrue(slice(photo).isEmpty());
+        } finally {
+            photo.release();
+        }
+    }
+
+    @Test
+    void declinesWhenTheBoardCoversTheSamplingRegion() {
+        Mat photo = table(WOOD);
+        try {
+            assertTrue(GrabCutPieceSlicer.slice(photo, REGION, REGION,
+                    new LoosePieceDetectionPipeline.PieceSizeEstimate(100, 100)).isEmpty());
+        } finally {
+            photo.release();
+        }
+    }
+
     private static Optional<List<MatOfPoint>> slice(Mat photo) {
         return GrabCutPieceSlicer.slice(
                 photo, REGION, BOARD, new LoosePieceDetectionPipeline.PieceSizeEstimate(100, 100));
