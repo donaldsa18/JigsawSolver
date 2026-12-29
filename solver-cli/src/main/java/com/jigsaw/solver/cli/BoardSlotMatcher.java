@@ -29,10 +29,12 @@ import java.util.Set;
 
 final class BoardSlotMatcher {
     private static final int CANVAS_SIZE = 128;
+    private static final int ROTATION_CANVAS_SIZE = 184;
     private static final int MAXIMUM_PIECE_SIZE = 96;
     private static final int ROTATION_STEP_DEGREES = 5;
     private static final int LARGE_GRID_THRESHOLD = 32;
     private static final int FULL_ROTATION_CANDIDATES = 12;
+    private static final double UNKNOWN_ARTWORK_SCORE = 0.5;
     private static final double FEATURE_RATIO_TEST = 0.75;
     private static final int MINIMUM_REGISTRATION_INLIERS = 8;
     private static final double MINIMUM_REGISTRATION_INLIER_RATIO = 0.35;
@@ -83,7 +85,9 @@ final class BoardSlotMatcher {
                 }
             }
             List<BoardSlotMatch> rankedMatches = rankBySlotConfidence(matches);
-            String note = registration.note() + (shortlist
+            String note = registration.note()
+                    + " Flipped candidates are shape-only hypotheses; their hidden artwork is unknown."
+                    + (shortlist
                     ? " Large grid: the 12 best coarse candidates per slot receive a full rotation search."
                     : "");
             return new Result(rankedMatches, slots.size(), registration.colorAvailable(), note);
@@ -189,6 +193,7 @@ final class BoardSlotMatcher {
                 Mat rawMask = new Mat();
                 Mat rawColor = new Mat();
                 Mat normalizedMask = null;
+                Mat flippedMask = null;
                 Mat normalizedColor = null;
                 Mat lab = new Mat();
                 MatOfPoint nonZero = new MatOfPoint();
@@ -243,14 +248,20 @@ final class BoardSlotMatcher {
                         contentColor.release();
                     }
                     Imgproc.cvtColor(normalizedColor, lab, Imgproc.COLOR_BGR2Lab);
-                    pieces.add(new Piece(candidate.piece(), normalizedMask, lab));
+                    flippedMask = new Mat();
+                    Core.flip(normalizedMask, flippedMask, 1);
+                    pieces.add(new Piece(candidate.piece(), normalizedMask, flippedMask, lab));
                     normalizedMask = null;
+                    flippedMask = null;
                     lab = null;
                 } finally {
                     rawMask.release();
                     rawColor.release();
                     if (normalizedMask != null) {
                         normalizedMask.release();
+                    }
+                    if (flippedMask != null) {
+                        flippedMask.release();
                     }
                     if (normalizedColor != null) {
                         normalizedColor.release();
@@ -297,9 +308,15 @@ final class BoardSlotMatcher {
     }
 
     private static BoardSlotMatch bestRotation(Slot slot, Piece piece, boolean colorAvailable) {
+        BoardSlotMatch normal = bestRotation(slot, piece, colorAvailable, false);
+        BoardSlotMatch flipped = bestRotation(slot, piece, colorAvailable, true);
+        return flipped.score() > normal.score() ? flipped : normal;
+    }
+
+    private static BoardSlotMatch bestRotation(Slot slot, Piece piece, boolean colorAvailable, boolean flipped) {
         BoardSlotMatch best = null;
         for (int angle = 0; angle < 360; angle += ROTATION_STEP_DEGREES) {
-            BoardSlotMatch candidate = score(slot, piece, angle, colorAvailable);
+            BoardSlotMatch candidate = score(slot, piece, angle, colorAvailable, flipped);
             if (best == null || candidate.score() > best.score()) {
                 best = candidate;
             }
@@ -307,7 +324,7 @@ final class BoardSlotMatcher {
         int coarseAngle = (int) Math.round(best.rotationDegrees());
         for (int offset = -ROTATION_STEP_DEGREES; offset <= ROTATION_STEP_DEGREES; offset++) {
             int angle = Math.floorMod(coarseAngle + offset, 360);
-            BoardSlotMatch candidate = score(slot, piece, angle, colorAvailable);
+            BoardSlotMatch candidate = score(slot, piece, angle, colorAvailable, flipped);
             if (candidate.score() > best.score()) {
                 best = candidate;
             }
@@ -318,53 +335,91 @@ final class BoardSlotMatcher {
     private static BoardSlotMatch bestCoarseRotation(Slot slot, Piece piece, boolean colorAvailable) {
         BoardSlotMatch best = null;
         for (int angle = 0; angle < 360; angle += 30) {
-            BoardSlotMatch candidate = score(slot, piece, angle, colorAvailable);
-            if (best == null || candidate.score() > best.score()) {
-                best = candidate;
+            for (boolean flipped : new boolean[] {false, true}) {
+                BoardSlotMatch candidate = score(slot, piece, angle, colorAvailable, flipped);
+                if (best == null || candidate.score() > best.score()) {
+                    best = candidate;
+                }
             }
         }
         return best;
     }
 
-    private static BoardSlotMatch score(Slot slot, Piece piece, int angle, boolean colorAvailable) {
+    private static BoardSlotMatch score(Slot slot, Piece piece, int angle, boolean colorAvailable, boolean flipped) {
         Mat transform = Imgproc.getRotationMatrix2D(
                 new Point(CANVAS_SIZE / 2.0, CANVAS_SIZE / 2.0), angle, 1);
+        double padding = (ROTATION_CANVAS_SIZE - CANVAS_SIZE) / 2.0;
+        transform.put(0, 2, transform.get(0, 2)[0] + padding);
+        transform.put(1, 2, transform.get(1, 2)[0] + padding);
         Mat rotatedMask = new Mat();
         Mat rotatedLab = new Mat();
+        MatOfPoint nonzero = new MatOfPoint();
+        Mat normalizedMask = null;
+        Mat normalizedLab = null;
         Mat intersection = new Mat();
         Mat union = new Mat();
         Mat difference = new Mat();
         try {
             Imgproc.warpAffine(
-                    piece.mask(), rotatedMask, transform, new Size(CANVAS_SIZE, CANVAS_SIZE),
+                    flipped ? piece.flippedMask() : piece.mask(), rotatedMask, transform,
+                    new Size(ROTATION_CANVAS_SIZE, ROTATION_CANVAS_SIZE),
                     Imgproc.INTER_NEAREST, Core.BORDER_CONSTANT, new Scalar(0));
-            Imgproc.warpAffine(
-                    piece.lab(), rotatedLab, transform, new Size(CANVAS_SIZE, CANVAS_SIZE),
-                    Imgproc.INTER_LINEAR, Core.BORDER_CONSTANT, new Scalar(0, 0, 0));
-            Core.bitwise_and(rotatedMask, slot.mask(), intersection);
-            Core.bitwise_or(rotatedMask, slot.mask(), union);
-            int pieceArea = Core.countNonZero(rotatedMask);
+            Core.findNonZero(rotatedMask, nonzero);
+            if (nonzero.empty()) {
+                throw new IllegalStateException("Rotating a non-empty piece produced an empty silhouette.");
+            }
+            Rect bounds = Imgproc.boundingRect(nonzero);
+            Mat croppedMask = rotatedMask.submat(bounds);
+            try {
+                normalizedMask = normalize(croppedMask, Imgproc.INTER_NEAREST);
+            } finally {
+                croppedMask.release();
+            }
+            Core.bitwise_and(normalizedMask, slot.mask(), intersection);
+            Core.bitwise_or(normalizedMask, slot.mask(), union);
+            int pieceArea = Core.countNonZero(normalizedMask);
             int intersectionArea = Core.countNonZero(intersection);
             int unionArea = Core.countNonZero(union);
             double shapeOverlap = unionArea == 0 ? 0 : (double) intersectionArea / unionArea;
             double insideSlot = pieceArea == 0 ? 0 : (double) intersectionArea / pieceArea;
             Double colorSimilarity = null;
-            if (colorAvailable && intersectionArea > 0) {
-                Core.absdiff(rotatedLab, slot.lab(), difference);
+            if (!flipped && colorAvailable && intersectionArea > 0) {
+                Imgproc.warpAffine(
+                        piece.lab(), rotatedLab, transform, new Size(ROTATION_CANVAS_SIZE, ROTATION_CANVAS_SIZE),
+                        Imgproc.INTER_LINEAR, Core.BORDER_CONSTANT, new Scalar(0, 0, 0));
+                Mat croppedLab = rotatedLab.submat(bounds);
+                try {
+                    normalizedLab = normalize(croppedLab, Imgproc.INTER_LINEAR);
+                } finally {
+                    croppedLab.release();
+                }
+                Core.absdiff(normalizedLab, slot.lab(), difference);
                 Scalar meanDifference = Core.mean(difference, intersection);
                 colorSimilarity = clamp01(1 - (meanDifference.val[1] + meanDifference.val[2]) / 256);
             }
-            double score = colorSimilarity == null
-                    ? 0.75 * shapeOverlap + 0.25 * insideSlot
-                    : 0.55 * shapeOverlap + 0.20 * insideSlot + 0.25 * colorSimilarity;
+            double score;
+            if (flipped && colorAvailable && intersectionArea > 0) {
+                score = 0.55 * shapeOverlap + 0.20 * insideSlot + 0.25 * UNKNOWN_ARTWORK_SCORE;
+            } else {
+                score = colorSimilarity == null
+                        ? 0.75 * shapeOverlap + 0.25 * insideSlot
+                        : 0.55 * shapeOverlap + 0.20 * insideSlot + 0.25 * colorSimilarity;
+            }
             score *= 0.85 + 0.15 * slot.confidence();
             return new BoardSlotMatch(
                     slot.id(), piece.piece().id(), angle, shapeOverlap,
-                    1 - insideSlot, colorSimilarity, clamp01(score), 0, 0, false);
+                    1 - insideSlot, colorSimilarity, clamp01(score), 0, 0, false, flipped);
         } finally {
             transform.release();
             rotatedMask.release();
             rotatedLab.release();
+            nonzero.release();
+            if (normalizedMask != null) {
+                normalizedMask.release();
+            }
+            if (normalizedLab != null) {
+                normalizedLab.release();
+            }
             intersection.release();
             union.release();
             difference.release();
@@ -510,7 +565,8 @@ final class BoardSlotMatcher {
                         match.score(),
                         index + 1,
                         margin,
-                        false));
+                        false,
+                        match.flipped()));
             }
         }
         ranked.sort(Comparator.comparingDouble(BoardSlotMatch::slotMargin).reversed()
@@ -530,7 +586,8 @@ final class BoardSlotMatcher {
                         match.score(),
                         match.rank(),
                         match.slotMargin(),
-                        assigned.contains(new MatchKey(match.slotId(), match.pieceId()))))
+                        assigned.contains(new MatchKey(match.slotId(), match.pieceId())),
+                        match.flipped()))
                 .toList();
     }
 
@@ -658,13 +715,22 @@ final class BoardSlotMatcher {
             double slotMargin,
             boolean globallyAssigned,
             Double targetX,
-            Double targetY) {
+            Double targetY,
+            boolean flipped) {
         BoardSlotMatch(
                 String slotId, String pieceId, double rotationDegrees, double shapeOverlap,
                 double outsideSlotFraction, Double colorSimilarity, double score, int rank,
                 double slotMargin, boolean globallyAssigned) {
             this(slotId, pieceId, rotationDegrees, shapeOverlap, outsideSlotFraction, colorSimilarity,
-                    score, rank, slotMargin, globallyAssigned, null, null);
+                    score, rank, slotMargin, globallyAssigned, null, null, false);
+        }
+
+        BoardSlotMatch(
+                String slotId, String pieceId, double rotationDegrees, double shapeOverlap,
+                double outsideSlotFraction, Double colorSimilarity, double score, int rank,
+                double slotMargin, boolean globallyAssigned, boolean flipped) {
+            this(slotId, pieceId, rotationDegrees, shapeOverlap, outsideSlotFraction, colorSimilarity,
+                    score, rank, slotMargin, globallyAssigned, null, null, flipped);
         }
     }
 
@@ -684,9 +750,10 @@ final class BoardSlotMatcher {
         }
     }
 
-    private record Piece(PuzzlePiece piece, Mat mask, Mat lab) {
+    private record Piece(PuzzlePiece piece, Mat mask, Mat flippedMask, Mat lab) {
         void release() {
             mask.release();
+            flippedMask.release();
             lab.release();
         }
     }

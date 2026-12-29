@@ -252,6 +252,7 @@ class JigsawSolverCliTest {
                 correctedReport.get("referenceImage").asText());
         var suggested = correctedReport.get("boardSlotSuggestions").get(0);
         assertEquals("piece-0001", suggested.get("pieceId").asText());
+        assertTrue(suggested.has("flipped"));
         double targetX = suggested.get("targetX").asDouble();
         double targetY = suggested.get("targetY").asDouble();
         assertTrue(Math.abs(targetX - 20) > 2 || Math.abs(targetY - 20) > 2,

@@ -136,6 +136,51 @@ class SolveAnimationTest {
     }
 
     @Test
+    void flipsTheDisplayedBackWhileMovingToTheSuggestedPosition(@TempDir Path directory) throws Exception {
+        Mat workspace = new Mat(80, 230, CvType.CV_8UC3, new Scalar(80, 80, 80));
+        Mat board = new Mat(80, 60, CvType.CV_8UC3, new Scalar(80, 80, 80));
+        Mat canonical = new Mat(20, 20, CvType.CV_8UC4, new Scalar(0, 0, 240, 255));
+        Mat right = canonical.submat(new Rect(10, 0, 10, 20));
+        right.setTo(new Scalar(0, 220, 0, 255));
+        right.release();
+        Point[] points = {new Point(10, 10), new Point(29, 10), new Point(29, 29), new Point(10, 29)};
+        PieceCandidate candidate = new PieceCandidate(
+                new PuzzlePiece("piece-1", new NormalizedBounds(0.1, 0.125, 0.2, 0.25), 4, 1),
+                new MatOfPoint(points), new Rect(10, 10, 20, 20));
+        var bounds = new DatasetAnnotationTool.PixelBounds(10, 10, 20, 20);
+        var annotation = new DatasetAnnotationTool.PieceCandidateAnnotation(
+                "piece-1", bounds, List.of(), bounds, List.of(), 1, 4, "piece.png", 0);
+        var gap = new BoardPieceTracer.BoundaryTrace(points, new Rect(10, 10, 20, 20), 1);
+        var match = new BoardSlotMatcher.BoardSlotMatch(
+                "slot-0001", "piece-1", 0, 1, 0, null, 1, 1, 1, true, true);
+        try {
+            Path output = directory.resolve("flip.gif");
+            var size = new DatasetAnnotationTool.EstimatedPieceSize(20, 20);
+            SolveAnimation.write(output, workspace, board, List.of(gap),
+                    new PerspectiveCropper.WorkspaceMapping(112, 0, 1), size, size,
+                    List.of(candidate), List.of(annotation), Map.of("piece-1", canonical), List.of(match));
+            try (var stream = ImageIO.createImageInputStream(output.toFile())) {
+                var reader = ImageIO.getImageReaders(stream).next();
+                try {
+                    reader.setInput(stream);
+                    var first = reader.read(0);
+                    var last = reader.read(reader.getNumImages(true) - 1);
+                    assertTrue(new Color(first.getRGB(27, 62)).getRed() > 200);
+                    assertTrue(new Color(last.getRGB(149, 62)).getRed() > 200);
+                    assertTrue(new Color(last.getRGB(139, 62)).getGreen() > 150);
+                } finally {
+                    reader.dispose();
+                }
+            }
+        } finally {
+            candidate.close();
+            canonical.release();
+            workspace.release();
+            board.release();
+        }
+    }
+
+    @Test
     void noSuggestionsVideoKeepsHighResolutionWithin1080p(@TempDir Path directory) throws Exception {
         Mat workspace = new Mat(1800, 3000, CvType.CV_8UC3, new Scalar(80, 120, 160));
         Path output = directory.resolve("empty.mp4");

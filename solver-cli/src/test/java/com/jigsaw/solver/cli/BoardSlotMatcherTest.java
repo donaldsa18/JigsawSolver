@@ -61,8 +61,9 @@ class BoardSlotMatcherTest {
             BoardSlotMatcher.BoardSlotMatch top = result.matches().get(0);
             assertEquals("correct-piece", top.pieceId());
             assertTrue(top.colorSimilarity() > 0.95);
-            double distanceToThirtySeven = Math.abs(top.rotationDegrees() - 37);
-            double distanceToThreeTwentyThree = Math.abs(top.rotationDegrees() - 323);
+            double halfTurnAngle = top.rotationDegrees() % 180;
+            double distanceToThirtySeven = Math.abs(halfTurnAngle - 37);
+            double distanceToThreeTwentyThree = Math.abs(halfTurnAngle - 143);
             assertTrue(Math.min(distanceToThirtySeven, distanceToThreeTwentyThree) <= 6,
                     "Expected the free-angle search to recover the non-quarter-turn orientation");
             assertTrue(result.matches().get(1).score() < top.score());
@@ -75,6 +76,98 @@ class BoardSlotMatcherTest {
             reference.release();
             correctPiece.release();
             wrongPiece.release();
+            gapPolygon.release();
+        }
+    }
+
+    @Test
+    void matchesFlippedRotatedSilhouetteWithoutUsingBacksideColor() {
+        Mat board = new Mat(180, 180, CvType.CV_8UC3, new Scalar(25, 100, 220));
+        Mat piece = Mat.zeros(100, 100, CvType.CV_8UC4);
+        Point[] shape = {
+                new Point(12, 12), new Point(83, 12), new Point(83, 27), new Point(40, 27),
+                new Point(40, 44), new Point(58, 44), new Point(58, 67), new Point(12, 67)
+        };
+        MatOfPoint source = new MatOfPoint(shape);
+        PieceCandidate candidate = candidate("face-down");
+        PieceCandidate polygonCandidate = new PieceCandidate(
+                new PuzzlePiece("legacy", new NormalizedBounds(0, 0, 0.5, 0.5), 4, 1),
+                new MatOfPoint(shape), new Rect(0, 0, 100, 100));
+        Mat unavailableReference = new Mat(140, 160, CvType.CV_8UC3, new Scalar(255, 255, 255));
+        MatOfPoint mirroredGap = new MatOfPoint();
+        try {
+            Imgproc.fillPoly(piece, List.of(source), new Scalar(20, 20, 20, 255));
+            double angle = Math.toRadians(30);
+            Point[] target = new Point[shape.length];
+            for (int i = 0; i < shape.length; i++) {
+                double x = 99 - shape[i].x - 50;
+                double y = shape[i].y - 50;
+                target[i] = new Point(90 + x * Math.cos(angle) - y * Math.sin(angle),
+                        90 + x * Math.sin(angle) + y * Math.cos(angle));
+            }
+            mirroredGap.fromArray(target);
+            var gap = new BoardPieceTracer.BoundaryTrace(target, Imgproc.boundingRect(mirroredGap), 1);
+            var result = new BoardSlotMatcher().match(
+                    board, board, board, List.of(gap), List.of(candidate), Map.of("face-down", piece));
+
+            var match = result.matches().get(0);
+            assertTrue(match.flipped(), "The asymmetric silhouette must be mirrored before rotation");
+            assertNull(match.colorSimilarity(), "The visible back must not be compared to reference artwork");
+            assertTrue(match.shapeOverlap() > 0.85);
+            assertTrue(Math.abs(match.rotationDegrees() - 330) <= 5);
+            assertTrue(match.globallyAssigned());
+            assertTrue(result.note().contains("hidden artwork is unknown"));
+            var legacy = new BoardSlotMatcher().match(
+                    board, board, unavailableReference, List.of(gap), List.of(polygonCandidate), Map.of());
+            assertFalse(legacy.colorAvailable());
+            assertTrue(legacy.matches().get(0).flipped());
+            assertNull(legacy.matches().get(0).colorSimilarity());
+        } finally {
+            board.release();
+            piece.release();
+            source.release();
+            mirroredGap.release();
+            candidate.close();
+            polygonCandidate.close();
+            unavailableReference.release();
+        }
+    }
+
+    @Test
+    void largeGridShortlistAlsoConsidersFlippedPieces() {
+        Mat board = new Mat(180, 180, CvType.CV_8UC3, new Scalar(25, 100, 220));
+        Mat piece = Mat.zeros(100, 100, CvType.CV_8UC4);
+        Point[] shape = {
+                new Point(12, 12), new Point(83, 12), new Point(83, 27), new Point(40, 27),
+                new Point(40, 44), new Point(58, 44), new Point(58, 67), new Point(12, 67)
+        };
+        MatOfPoint source = new MatOfPoint(shape);
+        Point[] target = new Point[shape.length];
+        for (int i = 0; i < shape.length; i++) {
+            target[i] = new Point(40 + 99 - shape[i].x, 40 + shape[i].y);
+        }
+        MatOfPoint gapPolygon = new MatOfPoint(target);
+        List<PieceCandidate> candidates = new ArrayList<>();
+        Map<String, Mat> pieces = new java.util.HashMap<>();
+        try {
+            Imgproc.fillPoly(piece, List.of(source), new Scalar(20, 20, 20, 255));
+            for (int i = 0; i < 13; i++) {
+                String id = "piece-" + i;
+                candidates.add(candidate(id));
+                pieces.put(id, piece);
+            }
+            var gap = new BoardPieceTracer.BoundaryTrace(target, Imgproc.boundingRect(gapPolygon), 1);
+            var result = new BoardSlotMatcher().match(
+                    board, board, board, java.util.Collections.nCopies(33, gap), candidates, pieces);
+            assertEquals(33 * 13, result.matches().size());
+            assertTrue(result.note().contains("Large grid"));
+            assertTrue(result.matches().stream().allMatch(BoardSlotMatcher.BoardSlotMatch::flipped));
+            assertTrue(result.matches().stream().allMatch(match -> match.colorSimilarity() == null));
+        } finally {
+            candidates.forEach(PieceCandidate::close);
+            board.release();
+            piece.release();
+            source.release();
             gapPolygon.release();
         }
     }
@@ -133,7 +226,9 @@ class BoardSlotMatcherTest {
             assertTrue(result.colorAvailable());
             assertEquals("piece", result.matches().get(0).pieceId());
             assertTrue(result.matches().get(0).colorSimilarity() > 0.99);
-            assertTrue(result.matches().get(1).colorSimilarity() < 0.9);
+            assertTrue(result.matches().get(1).flipped()
+                    ? result.matches().get(1).colorSimilarity() == null
+                    : result.matches().get(1).colorSimilarity() < 0.9);
         } finally {
             candidate.close();
             otherCandidate.close();
@@ -318,6 +413,46 @@ class BoardSlotMatcherTest {
             candidate.close();
             canonical.release();
             foreground.release();
+        }
+    }
+
+    @Test
+    void fitsTheFlippedSilhouetteRatherThanTheVisibleBack() throws IOException {
+        var gap = rectangleGap(40, 40, 40, 40);
+        Mat foreground = new Mat(160, 160, CvType.CV_8UC1, new Scalar(255));
+        Mat image = Mat.zeros(30, 30, CvType.CV_8UC4);
+        Point[] points = {new Point(0, 0), new Point(29, 0), new Point(29, 8),
+                new Point(10, 8), new Point(10, 29), new Point(0, 29)};
+        MatOfPoint shape = new MatOfPoint(points);
+        Point[] mirrored = new Point[points.length];
+        for (int i = 0; i < points.length; i++) {
+            mirrored[i] = new Point(40 + 29 - points[i].x, 40 + points[i].y);
+        }
+        MatOfPoint opening = new MatOfPoint(mirrored);
+        PieceCandidate candidate = new PieceCandidate(
+                new PuzzlePiece("piece", new NormalizedBounds(0, 0, 0.1, 0.1), 4, 1),
+                new MatOfPoint(points), new Rect(0, 0, 30, 30));
+        try {
+            Imgproc.fillPoly(image, List.of(shape), new Scalar(80, 80, 80, 255));
+            Imgproc.fillPoly(foreground, List.of(opening), new Scalar(0));
+            var size = new DatasetAnnotationTool.EstimatedPieceSize(30, 30);
+            var normal = new BoardSlotMatcher.BoardSlotMatch(
+                    "slot-0001", "piece", 0, 1, 0, null, 1, 1, 0, true, false);
+            var flipped = new BoardSlotMatcher.BoardSlotMatch(
+                    "slot-0001", "piece", 0, 1, 0, null, 1, 1, 0, true, true);
+            var unflippedResult = BoardPlacementRefiner.refine(160, 160, 4, 4, List.of(gap), foreground,
+                    List.of(gap), size, size, List.of(candidate), Map.of("piece", image), List.of(normal));
+            var flippedResult = BoardPlacementRefiner.refine(160, 160, 4, 4, List.of(gap), foreground,
+                    List.of(gap), size, size, List.of(candidate), Map.of("piece", image), List.of(flipped));
+            assertFalse(unflippedResult.matches().get(0).globallyAssigned());
+            assertTrue(flippedResult.matches().get(0).globallyAssigned());
+            assertTrue(flippedResult.matches().get(0).flipped());
+        } finally {
+            foreground.release();
+            image.release();
+            shape.release();
+            opening.release();
+            candidate.close();
         }
     }
 

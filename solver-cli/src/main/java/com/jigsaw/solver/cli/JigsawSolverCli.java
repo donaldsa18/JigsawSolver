@@ -197,7 +197,8 @@ public final class JigsawSolverCli {
                     null,
                     "Board-slot suggestions use traced gap shape, available reference color, "
                             + "and a global one-piece-per-slot assignment; they are heuristic hypotheses, not "
-                            + "confirmed placements or neighbor-edge-validated placements.");
+                            + "confirmed placements or neighbor-edge-validated placements. Flipped candidates "
+                            + "use shape only; their hidden artwork is unknown.");
             writeJson(annotationDirectory.resolve("matches.json"), report);
             Path animationPath = annotationDirectory.resolve(gif ? "solve-suggestions.gif" : "solve-suggestions.mp4");
             Path boardPath = annotationDirectory.resolve("board-region.jpg");
