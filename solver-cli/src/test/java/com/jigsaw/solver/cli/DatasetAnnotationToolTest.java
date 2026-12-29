@@ -156,6 +156,73 @@ class DatasetAnnotationToolTest {
     }
 
     @Test
+    void excludesDetectedLoosePiecePolygonFromBoardTraceMask() {
+        Mat foregroundMask = new Mat(60, 60, CvType.CV_8UC1, new Scalar(255));
+        List<DatasetAnnotationTool.PixelPoint> loosePiece = List.of(
+                new DatasetAnnotationTool.PixelPoint(40, 40),
+                new DatasetAnnotationTool.PixelPoint(50, 40),
+                new DatasetAnnotationTool.PixelPoint(50, 50),
+                new DatasetAnnotationTool.PixelPoint(40, 50));
+        DatasetAnnotationTool.PieceCandidateAnnotation candidate =
+                new DatasetAnnotationTool.PieceCandidateAnnotation(
+                        "piece-on-board",
+                        new DatasetAnnotationTool.PixelBounds(40, 40, 11, 11),
+                        loosePiece,
+                        new DatasetAnnotationTool.PixelBounds(0, 0, 11, 11),
+                        loosePiece,
+                        0.6,
+                        4,
+                        "piece.png",
+                        0);
+        DatasetAnnotationTool.PieceCandidateAnnotation outsideCandidate =
+                new DatasetAnnotationTool.PieceCandidateAnnotation(
+                        "piece-outside-board",
+                        new DatasetAnnotationTool.PixelBounds(5, 5, 11, 11),
+                        List.of(
+                                new DatasetAnnotationTool.PixelPoint(5, 5),
+                                new DatasetAnnotationTool.PixelPoint(15, 5),
+                                new DatasetAnnotationTool.PixelPoint(15, 15),
+                                new DatasetAnnotationTool.PixelPoint(5, 15)),
+                        new DatasetAnnotationTool.PixelBounds(0, 0, 11, 11),
+                        loosePiece,
+                        0.6,
+                        4,
+                        "outside-piece.png",
+                        0);
+        Point[] boardCorners = {
+            new Point(20, 20),
+            new Point(80, 20),
+            new Point(80, 80),
+            new Point(20, 80)
+        };
+        try {
+            Mat puzzleMask = DatasetAnnotationTool.excludeLooseCandidatesFromBoardMask(
+                    foregroundMask, List.of(candidate, outsideCandidate), boardCorners);
+            Mat board = new Mat(60, 60, CvType.CV_8UC3, new Scalar(150, 130, 110));
+            try {
+                assertEquals(0, (int) puzzleMask.get(25, 25)[0],
+                        "The detected loose piece should be removed from the board trace mask");
+                assertEquals(255, (int) puzzleMask.get(10, 10)[0],
+                        "Unrelated solved-board pixels should remain in the trace mask");
+                assertEquals(255, (int) puzzleMask.get(5, 5)[0],
+                        "Candidates outside the board should not be projected into it");
+                Mat outline = BoardPieceTracer.createObservedGapOutline(board, puzzleMask, List.of());
+                try {
+                    assertEquals(0, (int) outline.get(25, 25)[3],
+                            "A removed loose piece should remain transparent in the gap outline");
+                } finally {
+                    outline.release();
+                }
+            } finally {
+                board.release();
+                puzzleMask.release();
+            }
+        } finally {
+            foregroundMask.release();
+        }
+    }
+
+    @Test
     void detectsPieceCandidatesOnTheBoardAsWellAsOutsideIt(@TempDir Path outputDirectory) throws Exception {
         Mat photo = new Mat(300, 400, CvType.CV_8UC3, new Scalar(255, 0, 0));
         Imgproc.circle(photo, new Point(75, 70), 18, new Scalar(255, 255, 255), Imgproc.FILLED);

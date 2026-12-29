@@ -11,6 +11,8 @@ import org.opencv.core.Rect;
 import org.opencv.core.Scalar;
 import org.opencv.imgproc.Imgproc;
 
+import java.util.List;
+
 import static org.junit.jupiter.api.Assertions.assertEquals;
 import static org.junit.jupiter.api.Assertions.assertTrue;
 
@@ -87,7 +89,7 @@ class BoardPieceTracerTest {
             assertTrue(gap.bounds().width > 140);
             assertTrue(gap.bounds().height > 100);
 
-            Mat outline = BoardPieceTracer.createObservedGapOutline(board, foregroundMask);
+            Mat outline = BoardPieceTracer.createObservedGapOutline(board, foregroundMask, List.of());
             try {
                 assertEquals(4, outline.channels());
                 assertEquals(0, outline.get(120, 160)[3], "The opening interior should remain transparent");
@@ -138,7 +140,7 @@ class BoardPieceTracerTest {
         Mat foregroundMask = new Mat(120, 160, CvType.CV_8UC1, new Scalar(255));
         Imgproc.rectangle(foregroundMask, new Rect(0, 35, 60, 50), new Scalar(0), Imgproc.FILLED);
         try {
-            Mat outline = BoardPieceTracer.createObservedGapOutline(board, foregroundMask);
+            Mat outline = BoardPieceTracer.createObservedGapOutline(board, foregroundMask, List.of());
             try {
                 double[] foregroundEdge = outline.get(60, 61);
                 assertEquals(255, (int) foregroundEdge[2], "The observed piece edge should be outlined in red");
@@ -153,6 +155,43 @@ class BoardPieceTracerTest {
             board.release();
             foregroundMask.release();
         }
+    }
+
+    @Test
+    void addsDetectedPieceEdgesWithoutOutliningUntracedObjects() {
+        Mat board = new Mat(180, 240, CvType.CV_8UC3, new Scalar(150, 130, 110));
+        Mat foregroundMask = new Mat(180, 240, CvType.CV_8UC1, new Scalar(255));
+        List<BoardPieceTracer.BoundaryTrace> traces = List.of(
+                rectangularTrace(new Rect(30, 30, 60, 120)),
+                rectangularTrace(new Rect(150, 30, 60, 120)));
+        try {
+            Mat outline = BoardPieceTracer.createObservedGapOutline(board, foregroundMask, traces);
+            try {
+                assertTrue(outline.get(90, 89)[2] > 200,
+                        "A detected placed-piece boundary should be added to the outline");
+                assertTrue(outline.get(90, 150)[2] > 200,
+                        "The other side of a gap should be added from its placed-piece trace");
+                assertEquals(110, (int) outline.get(60, 120)[2],
+                        "An untraced loose object should not add an outline inside the board");
+            } finally {
+                outline.release();
+            }
+        } finally {
+            board.release();
+            foregroundMask.release();
+        }
+    }
+
+    private static BoardPieceTracer.BoundaryTrace rectangularTrace(Rect bounds) {
+        return new BoardPieceTracer.BoundaryTrace(
+                new Point[] {
+                    new Point(bounds.x, bounds.y),
+                    new Point(bounds.x + bounds.width - 1, bounds.y),
+                    new Point(bounds.x + bounds.width - 1, bounds.y + bounds.height - 1),
+                    new Point(bounds.x, bounds.y + bounds.height - 1)
+                },
+                bounds,
+                1);
     }
 
     private static boolean traceCenterInside(BoardPieceTracer.BoundaryTrace trace, Rect bounds) {

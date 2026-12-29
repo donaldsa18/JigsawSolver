@@ -207,11 +207,13 @@ final class BoardPieceTracer {
         }
     }
 
-    static Mat createObservedGapOutline(Mat board, Mat foregroundMask) {
+    static Mat createObservedGapOutline(
+            Mat board, Mat foregroundMask, List<BoundaryTrace> pieceTraces) {
         if (board.empty() || board.channels() != 3 || foregroundMask.empty() || foregroundMask.channels() != 1
-                || board.rows() != foregroundMask.rows() || board.cols() != foregroundMask.cols()) {
+                || board.rows() != foregroundMask.rows() || board.cols() != foregroundMask.cols()
+                || pieceTraces == null) {
             throw new IllegalArgumentException(
-                    "Gap outlines require a color board and matching foreground mask.");
+                    "Gap outlines require a color board, matching foreground mask, and piece traces.");
         }
         Mat outline = new Mat();
         Mat original = new Mat();
@@ -249,6 +251,15 @@ final class BoardPieceTracer {
                     if (polygon != null) {
                         polygon.release();
                     }
+                }
+            }
+            for (BoundaryTrace trace : pieceTraces) {
+                MatOfPoint polygon = new MatOfPoint(trace.polygon());
+                try {
+                    Imgproc.polylines(
+                            outline, List.of(polygon), true, new Scalar(0, 0, 255, 255), 3, Imgproc.LINE_AA);
+                } finally {
+                    polygon.release();
                 }
             }
             Core.compare(foregroundMask, new Scalar(0), transparentMask, Core.CMP_EQ);

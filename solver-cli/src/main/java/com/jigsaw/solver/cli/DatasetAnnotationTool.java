@@ -223,7 +223,14 @@ final class DatasetAnnotationTool {
                 Mat boardForegroundMask = new Mat();
                 try {
                     Core.extractChannel(boardWithoutBackground, boardForegroundMask, 3);
-                    writeBoardPieceTraces(board, boardForegroundMask, boardPieceSize, outputDirectory);
+                    Mat puzzleForegroundMask = excludeLooseCandidatesFromBoardMask(
+                            boardForegroundMask, annotations.pieceCandidates(), boardCorners);
+                    try {
+                        writeBoardPieceTraces(
+                                board, boardForegroundMask, puzzleForegroundMask, boardPieceSize, outputDirectory);
+                    } finally {
+                        puzzleForegroundMask.release();
+                    }
                 } finally {
                     boardForegroundMask.release();
                 }
@@ -315,11 +322,13 @@ final class DatasetAnnotationTool {
     private void writeBoardPieceTraces(
             Mat board,
             Mat foregroundMask,
+            Mat outlineForegroundMask,
             LoosePieceDetectionPipeline.PieceSizeEstimate pieceSize,
             Path outputDirectory) throws IOException {
         BoardPieceTracer.TraceResult result = new BoardPieceTracer().trace(board, foregroundMask, pieceSize);
         Mat preview = board.clone();
-        Mat gapOutline = BoardPieceTracer.createObservedGapOutline(board, foregroundMask);
+        Mat gapOutline = BoardPieceTracer.createObservedGapOutline(
+                board, outlineForegroundMask, result.traces());
         List<BoardPieceTraceAnnotation> traces = new ArrayList<>();
         List<BoardPieceTraceAnnotation> gaps = new ArrayList<>();
         try {
@@ -372,6 +381,77 @@ final class DatasetAnnotationTool {
         } finally {
             preview.release();
             gapOutline.release();
+        }
+    }
+
+    static Mat excludeLooseCandidatesFromBoardMask(
+            Mat foregroundMask,
+            List<PieceCandidateAnnotation> candidates,
+            Point[] boardCorners) {
+        if (foregroundMask.empty() || foregroundMask.channels() != 1
+                || candidates == null || boardCorners == null || boardCorners.length != 4) {
+            throw new IllegalArgumentException(
+                    "Board-mask refinement requires a foreground mask, loose-piece candidates, and four board corners.");
+        }
+        if (candidates.isEmpty()) {
+            return foregroundMask.clone();
+        }
+
+        MatOfPoint2f sourceCorners = new MatOfPoint2f(boardCorners);
+        MatOfPoint2f boardCornersOutput = new MatOfPoint2f(
+                new Point(0, 0),
+                new Point(foregroundMask.cols() - 1, 0),
+                new Point(foregroundMask.cols() - 1, foregroundMask.rows() - 1),
+                new Point(0, foregroundMask.rows() - 1));
+        MatOfPoint2f boardSourceContour = new MatOfPoint2f(boardCorners);
+        Mat sourceToBoard = Imgproc.getPerspectiveTransform(sourceCorners, boardCornersOutput);
+        Mat exclusions = Mat.zeros(foregroundMask.rows(), foregroundMask.cols(), foregroundMask.type());
+        Mat includeMask = new Mat();
+        Mat puzzleMask = new Mat();
+        try {
+            for (PieceCandidateAnnotation candidate : candidates) {
+                if (candidate.polygon() == null || candidate.polygon().size() < 3) {
+                    throw new IllegalArgumentException(
+                            "Loose-piece candidate " + candidate.id() + " has no usable source polygon.");
+                }
+                Point[] sourcePoints = toOpenCvPoints(candidate.polygon());
+                double centerX = 0;
+                double centerY = 0;
+                for (Point point : sourcePoints) {
+                    centerX += point.x / sourcePoints.length;
+                    centerY += point.y / sourcePoints.length;
+                }
+                if (Imgproc.pointPolygonTest(boardSourceContour, new Point(centerX, centerY), false) < 0) {
+                    continue;
+                }
+                MatOfPoint2f sourcePolygon = new MatOfPoint2f(sourcePoints);
+                MatOfPoint2f boardPolygon = new MatOfPoint2f();
+                MatOfPoint exclusionPolygon = null;
+                try {
+                    Core.perspectiveTransform(sourcePolygon, boardPolygon, sourceToBoard);
+                    exclusionPolygon = new MatOfPoint(boardPolygon.toArray());
+                    Imgproc.fillPoly(exclusions, List.of(exclusionPolygon), new Scalar(255));
+                } finally {
+                    sourcePolygon.release();
+                    boardPolygon.release();
+                    if (exclusionPolygon != null) {
+                        exclusionPolygon.release();
+                    }
+                }
+            }
+            Core.bitwise_not(exclusions, includeMask);
+            Core.bitwise_and(foregroundMask, includeMask, puzzleMask);
+            return puzzleMask;
+        } catch (RuntimeException | Error exception) {
+            puzzleMask.release();
+            throw exception;
+        } finally {
+            sourceCorners.release();
+            boardCornersOutput.release();
+            boardSourceContour.release();
+            sourceToBoard.release();
+            exclusions.release();
+            includeMask.release();
         }
     }
 
