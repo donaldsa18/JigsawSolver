@@ -26,6 +26,8 @@ import java.util.HashSet;
 import java.util.List;
 import java.util.Map;
 import java.util.Set;
+import java.util.concurrent.atomic.AtomicReference;
+import java.util.stream.IntStream;
 
 final class BoardSlotMatcher {
     private static final int CANVAS_SIZE = 128;
@@ -55,13 +57,28 @@ final class BoardSlotMatcher {
                 board, gaps, registration.alignedReference(), registration.colorAvailable());
         List<Piece> pieces = normalizePieces(board, candidates, canonicalPieces);
         try {
-            List<BoardSlotMatch> matches = new ArrayList<>();
-            for (Slot slot : slots) {
-                for (Piece piece : pieces) {
-                    matches.add(bestRotation(slot, piece, registration.colorAvailable()));
+            int pieceCount = pieces.size();
+            BoardSlotMatch[] matches = new BoardSlotMatch[Math.multiplyExact(slots.size(), pieceCount)];
+            AtomicReference<Throwable> failure = new AtomicReference<>();
+            // Inputs are read-only; each task owns its output Mats. Join all tasks before releasing inputs.
+            IntStream.range(0, matches.length).parallel().forEach(index -> {
+                if (failure.get() == null) {
+                    try {
+                        matches[index] = bestRotation(
+                                slots.get(index / pieceCount), pieces.get(index % pieceCount),
+                                registration.colorAvailable());
+                    } catch (RuntimeException | Error exception) {
+                        failure.compareAndSet(null, exception);
+                    }
                 }
+            });
+            if (failure.get() instanceof RuntimeException exception) {
+                throw exception;
             }
-            List<BoardSlotMatch> rankedMatches = rankBySlotConfidence(matches);
+            if (failure.get() instanceof Error error) {
+                throw error;
+            }
+            List<BoardSlotMatch> rankedMatches = rankBySlotConfidence(List.of(matches));
             return new Result(rankedMatches, slots.size(), registration.colorAvailable(), registration.note());
         } finally {
             slots.forEach(Slot::release);

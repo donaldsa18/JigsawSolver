@@ -14,6 +14,7 @@ import org.opencv.core.Rect;
 import org.opencv.core.Scalar;
 import org.opencv.imgproc.Imgproc;
 
+import java.util.ArrayList;
 import java.util.List;
 import java.util.Map;
 
@@ -99,6 +100,50 @@ class BoardSlotMatcherTest {
             reference.release();
             canonicalPiece.release();
             gapPolygon.release();
+        }
+    }
+
+    @Test
+    void parallelScoringMatchesSequentialPairsAndPreservesOrder() {
+        Mat board = new Mat(180, 180, CvType.CV_8UC3, new Scalar(30, 170, 220));
+        Mat unalignedReference = new Mat(140, 160, CvType.CV_8UC3, new Scalar(255, 255, 255));
+        Mat samePiece = coloredPiece(new Scalar(30, 170, 220));
+        Mat otherPiece = coloredPiece(new Scalar(220, 30, 30));
+        List<MatOfPoint> polygons = List.of(rotatedPiecePolygon(0), rotatedPiecePolygon(23), rotatedPiecePolygon(67));
+        List<PieceCandidate> candidates = List.of(candidate("piece-z"), candidate("piece-a"), candidate("piece-b"));
+        Map<String, Mat> canonical = Map.of("piece-z", samePiece, "piece-a", samePiece, "piece-b", otherPiece);
+        try {
+            List<BoardPieceTracer.BoundaryTrace> gaps = polygons.stream()
+                    .map(polygon -> new BoardPieceTracer.BoundaryTrace(
+                            polygon.toArray(), Imgproc.boundingRect(polygon), 0.9))
+                    .toList();
+            BoardSlotMatcher matcher = new BoardSlotMatcher();
+            for (Mat reference : List.of(board, unalignedReference)) {
+                List<BoardSlotMatcher.BoardSlotMatch> sequential = new ArrayList<>();
+                for (int slot = 0; slot < gaps.size(); slot++) {
+                    for (PieceCandidate candidate : candidates) {
+                        BoardSlotMatcher.BoardSlotMatch pair = matcher.match(
+                                board, reference, List.of(gaps.get(slot)), List.of(candidate), canonical)
+                                .matches().get(0);
+                        sequential.add(new BoardSlotMatcher.BoardSlotMatch(
+                                String.format("slot-%04d", slot + 1), pair.pieceId(), pair.rotationDegrees(),
+                                pair.shapeOverlap(), pair.outsideSlotFraction(), pair.colorSimilarity(),
+                                pair.score(), 0, 0, false));
+                    }
+                }
+                assertEquals(sequential.get(0).score(), sequential.get(1).score());
+                List<BoardSlotMatcher.BoardSlotMatch> expected = BoardSlotMatcher.rankBySlotConfidence(sequential);
+                for (int repetition = 0; repetition < 2; repetition++) {
+                    assertEquals(expected, matcher.match(board, reference, gaps, candidates, canonical).matches());
+                }
+            }
+        } finally {
+            candidates.forEach(PieceCandidate::close);
+            polygons.forEach(Mat::release);
+            board.release();
+            unalignedReference.release();
+            samePiece.release();
+            otherPiece.release();
         }
     }
 
