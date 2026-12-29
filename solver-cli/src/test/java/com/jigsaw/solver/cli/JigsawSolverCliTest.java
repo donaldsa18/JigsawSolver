@@ -124,7 +124,7 @@ class JigsawSolverCliTest {
         Path piecesDirectory = annotationDirectory.resolve("pieces");
         java.nio.file.Files.createDirectories(piecesDirectory);
         writeSolidImage(annotationDirectory.resolve("loose-pieces-rectified.jpg"),
-                100, 80, new Scalar(30, 40, 50));
+                99, 80, new Scalar(30, 40, 50));
         Mat reference = new Mat(80, 60, CvType.CV_8UC3, new Scalar(245, 245, 245));
         try {
             for (int row = 5; row < 70; row += 12) {
@@ -166,12 +166,18 @@ class JigsawSolverCliTest {
                 new DatasetAnnotationTool.PieceCandidateAnnotation(
                         "piece-0001", bounds, polygon, bounds, polygon, 0.8, 4,
                         "pieces/piece-0001.png", -90);
+        List<DatasetAnnotationTool.PixelPoint> boardCorners = List.of(
+                new DatasetAnnotationTool.PixelPoint(30, 5), new DatasetAnnotationTool.PixelPoint(90, 5),
+                new DatasetAnnotationTool.PixelPoint(90, 85), new DatasetAnnotationTool.PixelPoint(30, 85));
+        List<DatasetAnnotationTool.PixelPoint> looseCorners = List.of(
+                new DatasetAnnotationTool.PixelPoint(0, 5), new DatasetAnnotationTool.PixelPoint(96, 5),
+                new DatasetAnnotationTool.PixelPoint(96, 81), new DatasetAnnotationTool.PixelPoint(0, 81));
         JSON.writeValue(annotationDirectory.resolve("annotations.json").toFile(),
                 new DatasetAnnotationTool.Annotations(
-                        "photo.jpg", 100, 80, polygon, polygon, null, null,
+                        "photo.jpg", 100, 100, boardCorners, looseCorners, null, null,
                         new DatasetAnnotationTool.EstimatedPieceSize(20, 20), List.of(candidate)));
 
-        Mat canonicalPiece = new Mat(20, 20, CvType.CV_8UC4, new Scalar(20, 30, 40, 255));
+        Mat canonicalPiece = new Mat(20, 20, CvType.CV_8UC4, new Scalar(20, 30, 220, 255));
         try {
             for (int row = 2; row < 18; row += 5) {
                 for (int column = 2; column < 18; column += 5) {
@@ -200,8 +206,10 @@ class JigsawSolverCliTest {
             try {
                 reader.setInput(stream);
                 assertTrue(reader.getNumImages(true) > 2);
-                assertTrue(new java.awt.Color(reader.read(reader.getNumImages(true) - 1)
-                        .getRGB(150, 62)).getRed() > 200);
+                var frame = reader.read(reader.getNumImages(true) - 1);
+                assertEquals(123, frame.getWidth());
+                assertTrue(new java.awt.Color(frame.getRGB(64, 64)).getRed() > 100);
+                assertTrue(new java.awt.Color(frame.getRGB(70, 69)).getRed() < 100);
             } finally {
                 reader.dispose();
             }
@@ -231,8 +239,9 @@ class JigsawSolverCliTest {
             var reader = javax.imageio.ImageIO.getImageReaders(stream).next();
             try {
                 reader.setInput(stream);
-                assertTrue(new java.awt.Color(reader.read(reader.getNumImages(true) - 1)
-                        .getRGB(150, 62)).getRed() > 200);
+                var frame = reader.read(reader.getNumImages(true) - 1);
+                assertTrue(new java.awt.Color(frame.getRGB(64, 64)).getRed() > 100);
+                assertTrue(new java.awt.Color(frame.getRGB(70, 69)).getRed() < 100);
             } finally {
                 reader.dispose();
             }

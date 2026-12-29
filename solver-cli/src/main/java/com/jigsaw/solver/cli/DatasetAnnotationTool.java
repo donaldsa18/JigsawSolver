@@ -2,7 +2,10 @@ package com.jigsaw.solver.cli;
 
 import com.fasterxml.jackson.databind.ObjectMapper;
 import com.fasterxml.jackson.databind.SerializationFeature;
+import com.jigsaw.solver.core.NormalizedBounds;
+import com.jigsaw.solver.core.PuzzlePiece;
 import org.opencv.core.Core;
+import org.opencv.core.CvType;
 import org.opencv.core.Mat;
 import org.opencv.core.MatOfPoint;
 import org.opencv.core.MatOfPoint2f;
@@ -13,10 +16,13 @@ import org.opencv.imgproc.Imgproc;
 
 import java.awt.image.BufferedImage;
 import java.io.IOException;
+import java.nio.file.DirectoryStream;
 import java.nio.file.Files;
 import java.nio.file.Path;
 import java.util.ArrayList;
+import java.util.Comparator;
 import java.util.List;
+import java.util.Optional;
 import java.util.concurrent.ForkJoinPool;
 import java.util.concurrent.ForkJoinTask;
 
@@ -122,61 +128,207 @@ final class DatasetAnnotationTool {
             try (LoosePieceDetectionPipeline.DetectionResult looseDetection =
                          new LoosePieceDetectionPipeline().detect(
                                  rectified.image(), rectified.excludedPolygon(), rectified.includedPolygon())) {
-                System.out.println("Checking the board area for loose pieces...");
+                System.out.println("Cutting out the pieces...");
                 System.out.flush();
-                try (LoosePieceDetectionPipeline.DetectionResult boardDetection =
-                             new LoosePieceDetectionPipeline().detect(
-                                     rectified.image(), null, rectified.excludedPolygon(),
-                                     looseDetection.pieceSize())) {
-                    List<PieceCandidate> detectedCandidates = new ArrayList<>(looseDetection.candidates());
-                    detectedCandidates.addAll(boardDetection.candidates());
-                    List<PieceCandidate> candidates = new ArrayList<>();
+                LoosePieceDetectionPipeline.PieceSizeEstimate size = looseDetection.pieceSize();
+                Optional<List<MatOfPoint>> outlines = GrabCutPieceSlicer.slice(
+                        photo, looseCorners, boardCorners, photoPieceSize(size, rectified));
+                List<PieceCandidate> candidates = new ArrayList<>();
+                try {
+                    deletePieceImages(outputDirectory.resolve("pieces"));
+                    List<PieceCandidateAnnotation> pieces = outlines.isPresent()
+                            ? exportSlicedPieces(photo, rectified, outlines.get(), candidates, outputDirectory)
+                            : exportDetectedPieces(photo, rectified, looseDetection, candidates, outputDirectory);
+                    Annotations processed = new Annotations(
+                            selection.photo(),
+                            selection.imageWidth(),
+                            selection.imageHeight(),
+                            selection.board(),
+                            selection.loosePieceRegion(),
+                            selection.referenceImage(),
+                            selection.referenceCorners(),
+                            size == null ? null : new EstimatedPieceSize(size.width(), size.height()),
+                            List.copyOf(pieces));
+                    Mat foregroundMask = PieceImageExporter.tracePiecesMask(rectified.image(), candidates);
                     try {
-                        PieceCandidateSplitter splitter = new PieceCandidateSplitter();
-                        for (int index = 0; index < detectedCandidates.size(); index++) {
-                            String id = String.format("piece-%04d", index + 1);
-                            candidates.addAll(splitter.split(
-                                    rectified.image(),
-                                    detectedCandidates.get(index),
-                                    looseDetection.pieceSize(),
-                                    id));
-                        }
-
-                        List<PieceCandidateAnnotation> pieces = new ArrayList<>();
-                        for (PieceCandidate candidate : candidates) {
-                            String id = candidate.piece().id();
-                            PieceImageExporter.Metadata image = PieceImageExporter.write(
-                                    rectified.image(), candidate, id, outputDirectory.resolve("pieces"));
-                            pieces.add(toAnnotation(
-                                    candidate,
-                                    id,
-                                    rectified.inverseTransform(),
-                                    photo.cols(),
-                                    photo.rows(),
-                                    image));
-                        }
-                        LoosePieceDetectionPipeline.PieceSizeEstimate size = looseDetection.pieceSize();
-                        Annotations processed = new Annotations(
-                                selection.photo(),
-                                selection.imageWidth(),
-                                selection.imageHeight(),
-                                selection.board(),
-                                selection.loosePieceRegion(),
-                                selection.referenceImage(),
-                                selection.referenceCorners(),
-                                size == null ? null : new EstimatedPieceSize(size.width(), size.height()),
-                                List.copyOf(pieces));
-                        Mat foregroundMask = PieceImageExporter.tracePiecesMask(rectified.image(), candidates);
-                        try {
-                            write(photo, processed, rectified, foregroundMask, outputDirectory);
-                        } finally {
-                            foregroundMask.release();
-                        }
-                        return processed;
+                        write(photo, processed, rectified, foregroundMask, outputDirectory);
                     } finally {
-                        candidates.forEach(PieceCandidate::close);
+                        foregroundMask.release();
                     }
+                    return processed;
+                } finally {
+                    candidates.forEach(PieceCandidate::close);
+                    outlines.ifPresent(list -> list.forEach(MatOfPoint::release));
                 }
+            }
+        }
+    }
+
+    /** Fallback for photos the GrabCut slicer declines: threshold detection on the workspace image. */
+    private static List<PieceCandidateAnnotation> exportDetectedPieces(
+            Mat photo,
+            PerspectiveCropper.RectifiedRegion rectified,
+            LoosePieceDetectionPipeline.DetectionResult looseDetection,
+            List<PieceCandidate> candidates,
+            Path outputDirectory) throws IOException {
+        System.out.println("Checking the board area for loose pieces...");
+        System.out.flush();
+        try (LoosePieceDetectionPipeline.DetectionResult boardDetection = new LoosePieceDetectionPipeline()
+                .detect(rectified.image(), null, rectified.excludedPolygon(), looseDetection.pieceSize())) {
+            List<PieceCandidate> detected = new ArrayList<>(looseDetection.candidates());
+            detected.addAll(boardDetection.candidates());
+            PieceCandidateSplitter splitter = new PieceCandidateSplitter();
+            for (int index = 0; index < detected.size(); index++) {
+                candidates.addAll(splitter.split(rectified.image(), detected.get(index),
+                        looseDetection.pieceSize(), String.format("piece-%04d", index + 1)));
+            }
+            List<PieceCandidateAnnotation> pieces = new ArrayList<>();
+            for (PieceCandidate candidate : candidates) {
+                String id = candidate.piece().id();
+                PieceImageExporter.Metadata image = PieceImageExporter.write(
+                        rectified.image(), candidate, id, outputDirectory.resolve("pieces"));
+                pieces.add(toAnnotation(
+                        candidate, id, rectified.inverseTransform(), photo.cols(), photo.rows(), image));
+            }
+            return pieces;
+        }
+    }
+
+    /**
+     * Turns outlines found on the photo into workspace candidates, saving each cutout perspective-corrected at
+     * the board's native resolution rather than the workspace's.
+     */
+    private static List<PieceCandidateAnnotation> exportSlicedPieces(
+            Mat photo,
+            PerspectiveCropper.RectifiedRegion rectified,
+            List<MatOfPoint> outlines,
+            List<PieceCandidate> candidates,
+            Path outputDirectory) throws IOException {
+        Mat toWorkspace = new Mat();
+        Mat enlarge = Mat.eye(3, 3, CvType.CV_64F);
+        Mat toNative = new Mat();
+        try {
+            Core.invert(rectified.inverseTransform(), toWorkspace);
+            enlarge.put(0, 0, 1 / rectified.scale());
+            enlarge.put(1, 1, 1 / rectified.scale());
+            Core.gemm(enlarge, toWorkspace, 1, new Mat(), 0, toNative);
+            List<MatOfPoint> ordered = outlines.stream()
+                    .sorted(Comparator.comparingInt((MatOfPoint outline) -> Imgproc.boundingRect(outline).y)
+                            .thenComparingInt(outline -> Imgproc.boundingRect(outline).x))
+                    .toList();
+            List<PieceCandidateAnnotation> pieces = new ArrayList<>();
+            for (MatOfPoint outline : ordered) {
+                String id = String.format("piece-%04d", candidates.size() + 1);
+                PieceCandidate candidate =
+                        workspaceCandidate(rectified.image(), transform(outline, toWorkspace), id);
+                candidates.add(candidate);
+                PieceImageExporter.Metadata image =
+                        writeNativeCutout(photo, outline, toNative, candidate.piece(), outputDirectory);
+                pieces.add(toAnnotation(
+                        candidate, id, rectified.inverseTransform(), photo.cols(), photo.rows(), image));
+            }
+            return pieces;
+        } finally {
+            toWorkspace.release();
+            enlarge.release();
+            toNative.release();
+        }
+    }
+
+    private static PieceCandidate workspaceCandidate(Mat workspace, MatOfPoint contour, String id) {
+        Rect bounds = Imgproc.boundingRect(contour);
+        double aspectScore =
+                1 - Math.min(1, Math.abs(Math.log((double) bounds.width / bounds.height)) / Math.log(2.5));
+        double rectangularity = Imgproc.contourArea(contour) / ((double) bounds.width * bounds.height);
+        PuzzlePiece piece = new PuzzlePiece(
+                id,
+                new NormalizedBounds(
+                        (double) bounds.x / workspace.cols(),
+                        (double) bounds.y / workspace.rows(),
+                        (double) bounds.width / workspace.cols(),
+                        (double) bounds.height / workspace.rows()),
+                contour.rows(),
+                Math.max(0, Math.min(1, 0.65 * (1 - rectangularity) + 0.35 * aspectScore)));
+        return new PieceCandidate(piece, contour, bounds);
+    }
+
+    private static PieceImageExporter.Metadata writeNativeCutout(
+            Mat photo, MatOfPoint outline, Mat toNative, PuzzlePiece piece, Path outputDirectory)
+            throws IOException {
+        MatOfPoint contour = transform(outline, toNative);
+        Mat shift = Mat.eye(3, 3, CvType.CV_64F);
+        Mat toCutout = new Mat();
+        Mat cutout = new Mat();
+        MatOfPoint local = null;
+        try {
+            Rect bounds = Imgproc.boundingRect(contour);
+            shift.put(0, 2, -bounds.x);
+            shift.put(1, 2, -bounds.y);
+            Core.gemm(shift, toNative, 1, new Mat(), 0, toCutout);
+            Imgproc.warpPerspective(photo, cutout, toCutout, bounds.size(), Imgproc.INTER_CUBIC);
+            local = new MatOfPoint(java.util.Arrays.stream(contour.toArray())
+                    .map(point -> new Point(point.x - bounds.x, point.y - bounds.y))
+                    .toArray(Point[]::new));
+            PieceCandidate candidate = new PieceCandidate(
+                    piece, local, new Rect(0, 0, bounds.width, bounds.height));
+            return PieceImageExporter.write(cutout, candidate, piece.id(), outputDirectory.resolve("pieces"));
+        } finally {
+            contour.release();
+            shift.release();
+            toCutout.release();
+            cutout.release();
+            if (local != null) {
+                local.release();
+            }
+        }
+    }
+
+    private static MatOfPoint transform(MatOfPoint contour, Mat homography) {
+        MatOfPoint2f source = new MatOfPoint2f(contour.toArray());
+        MatOfPoint2f target = new MatOfPoint2f();
+        try {
+            Core.perspectiveTransform(source, target, homography);
+            return new MatOfPoint(java.util.Arrays.stream(target.toArray())
+                    .map(point -> new Point(Math.round(point.x), Math.round(point.y)))
+                    .toArray(Point[]::new));
+        } finally {
+            source.release();
+            target.release();
+        }
+    }
+
+    /** The workspace piece size estimate expressed in photo pixels, measured around the board. */
+    private static LoosePieceDetectionPipeline.PieceSizeEstimate photoPieceSize(
+            LoosePieceDetectionPipeline.PieceSizeEstimate size, PerspectiveCropper.RectifiedRegion rectified) {
+        if (size == null) {
+            return null;
+        }
+        Point[] board = rectified.excludedPolygon();
+        double x = java.util.Arrays.stream(board).mapToDouble(point -> point.x).average().orElseThrow();
+        double y = java.util.Arrays.stream(board).mapToDouble(point -> point.y).average().orElseThrow();
+        MatOfPoint2f source = new MatOfPoint2f(
+                new Point(x, y), new Point(x + size.width(), y), new Point(x, y + size.height()));
+        MatOfPoint2f target = new MatOfPoint2f();
+        try {
+            Core.perspectiveTransform(source, target, rectified.inverseTransform());
+            Point[] points = target.toArray();
+            return new LoosePieceDetectionPipeline.PieceSizeEstimate(
+                    (int) Math.round(distance(points[0], points[1])),
+                    (int) Math.round(distance(points[0], points[2])));
+        } finally {
+            source.release();
+            target.release();
+        }
+    }
+
+    /** Removes cutouts left by an earlier run, which would otherwise look like current pieces. */
+    private static void deletePieceImages(Path directory) throws IOException {
+        if (!Files.isDirectory(directory)) {
+            return;
+        }
+        try (DirectoryStream<Path> images = Files.newDirectoryStream(directory, "piece-[0-9]*.png")) {
+            for (Path image : images) {
+                Files.delete(image);
             }
         }
     }
@@ -584,8 +736,8 @@ final class DatasetAnnotationTool {
         MatOfPoint2f simplified = new MatOfPoint2f();
         MatOfPoint2f sourceContour = new MatOfPoint2f();
         try {
-            double perimeter = Imgproc.arcLength(contour, true);
-            Imgproc.approxPolyDP(contour, simplified, Math.max(1, perimeter * 0.008), true);
+            // pieces are small in the workspace, so a coarser tolerance would flatten their tabs
+            Imgproc.approxPolyDP(contour, simplified, 1, true);
             Core.perspectiveTransform(simplified, sourceContour, inverseTransform);
             List<PixelPoint> rectifiedPolygon = toPixelPoints(simplified.toArray());
             List<PixelPoint> sourcePolygon = toPixelPoints(sourceContour.toArray());
@@ -659,7 +811,7 @@ final class DatasetAnnotationTool {
                 .toList();
     }
 
-    private static void validateCorners(
+    static void validateCorners(
             List<PixelPoint> points, int imageWidth, int imageHeight, String regionName) throws IOException {
         if (points == null || points.size() != 4
                 || points.stream().anyMatch(point -> point == null || point.x() < 0 || point.x() >= imageWidth
@@ -688,7 +840,7 @@ final class DatasetAnnotationTool {
         return new Rect(bounds.x(), bounds.y(), bounds.width(), bounds.height());
     }
 
-    private static Point[] toOpenCvPoints(List<PixelPoint> points) {
+    static Point[] toOpenCvPoints(List<PixelPoint> points) {
         return points.stream()
                 .map(point -> new Point(point.x(), point.y()))
                 .toArray(Point[]::new);
