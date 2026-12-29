@@ -11,7 +11,10 @@ import org.opencv.imgproc.Imgproc;
 
 import java.util.ArrayList;
 import java.util.Arrays;
+import java.util.Collections;
+import java.util.LinkedHashMap;
 import java.util.List;
+import java.util.Map;
 import java.util.PriorityQueue;
 import java.util.stream.IntStream;
 
@@ -332,15 +335,121 @@ final class PlacedPieceOutliner {
             List<Point[]> seams = new ArrayList<>();
             for (int row = 0; row <= rows; row++) {
                 for (int column = 0; column <= columns; column++) {
-                    if (column < columns && row > 0 && row < rows) {
+                    // An edge next to an empty cell is a gap edge, which the gap outline already draws.
+                    if (column < columns && row > 0 && row < rows
+                            && filled(row - 1, column) && filled(row, column)) {
                         traceEdge(corners[row][column], corners[row][column + 1], seams);
                     }
-                    if (row < rows && column > 0 && column < columns) {
+                    if (row < rows && column > 0 && column < columns
+                            && filled(row, column - 1) && filled(row, column)) {
                         traceEdge(corners[row][column], corners[row + 1][column], seams);
                     }
                 }
             }
+            joinAtBranches(seams);
+            seams.replaceAll(Tracer::smooth);
             return seams;
+        }
+
+        private boolean filled(int row, int column) {
+            Point first = corners[row][column];
+            Point opposite = corners[row + 1][column + 1];
+            int count = 0;
+            for (int j = 1; j < 4; j++) {
+                for (int i = 1; i < 4; i++) {
+                    int x = (int) (first.x + (opposite.x - first.x) * i / 4);
+                    int y = (int) (first.y + (opposite.y - first.y) * j / 4);
+                    count += grooves.solid[y * grooves.width + x] ? 1 : 0;
+                }
+            }
+            return count >= 5;
+        }
+
+        /**
+         * Paths leaving a corner often run together before splitting, which leaves hooks where the corner is off.
+         * Moves the junction to the split point.
+         */
+        private static void joinAtBranches(List<Point[]> seams) {
+            Map<Point, List<int[]>> ends = new LinkedHashMap<>();
+            for (int i = 0; i < seams.size(); i++) {
+                Point[] seam = seams.get(i);
+                ends.computeIfAbsent(seam[0], key -> new ArrayList<>()).add(new int[] {i, 0});
+                ends.computeIfAbsent(seam[seam.length - 1], key -> new ArrayList<>()).add(new int[] {i, 1});
+            }
+            for (List<int[]> incident : ends.values()) {
+                List<Point[]> paths = new ArrayList<>();
+                for (int[] end : incident) {
+                    Point[] path = seams.get(end[0]).clone();
+                    if (end[1] == 1) {
+                        Collections.reverse(Arrays.asList(path));
+                    }
+                    paths.add(path);
+                }
+                Point junction = null;
+                int longest = 2;
+                for (int a = 0; a < paths.size(); a++) {
+                    for (int b = a + 1; b < paths.size(); b++) {
+                        for (int i = longest + 1; i < Math.min(30, paths.get(a).length / 3); i++) {
+                            Point point = paths.get(a)[i];
+                            Point[] other = paths.get(b);
+                            if (distance(other[nearest(other, point, 45)], point) > 2.5) {
+                                break;
+                            }
+                            longest = i;
+                            junction = point;
+                        }
+                    }
+                }
+                if (junction == null) {
+                    continue;
+                }
+                for (int k = 0; k < paths.size(); k++) {
+                    Point[] path = paths.get(k);
+                    int from = nearest(path, junction, Math.min(45, path.length / 2));
+                    Point[] cut = Arrays.copyOfRange(path, from, path.length);
+                    cut[0] = junction;
+                    if (incident.get(k)[1] == 1) {
+                        Collections.reverse(Arrays.asList(cut));
+                    }
+                    seams.set(incident.get(k)[0], cut);
+                }
+            }
+        }
+
+        /** Index of the point closest to the target among the first {@code limit} points. */
+        private static int nearest(Point[] path, Point target, int limit) {
+            int best = 0;
+            for (int i = 1; i < Math.min(limit, path.length); i++) {
+                if (distance(path[i], target) < distance(path[best], target)) {
+                    best = i;
+                }
+            }
+            return best;
+        }
+
+        private static double distance(Point first, Point second) {
+            return Math.hypot(first.x - second.x, first.y - second.y);
+        }
+
+        /** Removes pixel-step jitter with a Gaussian that narrows toward the ends, which stay fixed. */
+        private static Point[] smooth(Point[] path) {
+            double sigma = 2.5;
+            int radius = (int) Math.ceil(3 * sigma);
+            Point[] result = new Point[path.length];
+            for (int i = 0; i < path.length; i++) {
+                int reach = Math.min(radius, Math.min(i, path.length - 1 - i));
+                double x = 0;
+                double y = 0;
+                double total = 0;
+                for (int k = -reach; k <= reach; k++) {
+                    double weight = Math.exp(-k * k / (2 * sigma * sigma));
+                    x += weight * path[i + k].x;
+                    y += weight * path[i + k].y;
+                    total += weight;
+                }
+                result[i] = new Point(x / total, y / total);
+            }
+            return result;
         }
 
         private void traceEdge(Point from, Point to, List<Point[]> seams) {
@@ -361,11 +470,7 @@ final class PlacedPieceOutliner {
                     || free.size() < 1.6 * Math.hypot(to.x - from.x, to.y - from.y)
                     && evidence(free) > evidence(shaped) + 0.05;
             List<Point> path = useFree ? free : shaped;
-            Point[] seam = new Point[(path.size() + 2) / 4 + 1];
-            for (int i = 0; i < seam.length; i++) {
-                seam[i] = path.get(Math.min(path.size() - 1, i * 4));
-            }
-            seams.add(seam);
+            seams.add(path.toArray(Point[]::new));
         }
 
         private boolean placed(Point from, Point to) {

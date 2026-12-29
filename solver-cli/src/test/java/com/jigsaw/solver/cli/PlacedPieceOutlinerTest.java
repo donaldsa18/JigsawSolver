@@ -48,6 +48,24 @@ class PlacedPieceOutlinerTest {
     }
 
     @Test
+    void leavesEdgesNextToAnEmptyCellToTheGapOutline() {
+        Mat board = puzzle(8, 6);
+        Mat mask = new Mat(board.size(), CvType.CV_8UC1, new Scalar(255));
+        // Slightly inside cell (3, 2), so the grid edges around it still lie on puzzle pixels.
+        Imgproc.rectangle(mask, new Rect(3 * PIECE_WIDTH + 8, 2 * PIECE_HEIGHT + 8,
+                PIECE_WIDTH - 16, PIECE_HEIGHT - 16), new Scalar(0), Imgproc.FILLED);
+        try {
+            PlacedPieceOutliner.Result result = PlacedPieceOutliner.outline(board, mask);
+
+            Point leftEdge = new Point(3 * PIECE_WIDTH, 2.5 * PIECE_HEIGHT);
+            assertTrue(distanceToSeam(result, leftEdge) > 15, "An edge of the empty cell was traced");
+        } finally {
+            board.release();
+            mask.release();
+        }
+    }
+
+    @Test
     void countsManyMorePiecesWithoutBeingToldHowMany() {
         Mat board = puzzle(17, 12);
         Mat mask = new Mat(board.size(), CvType.CV_8UC1, new Scalar(255));

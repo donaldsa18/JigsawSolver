@@ -11,6 +11,7 @@ import org.opencv.core.Size;
 import org.opencv.imgproc.Imgproc;
 
 import java.util.ArrayList;
+import java.util.Collections;
 import java.util.Comparator;
 import java.util.List;
 
@@ -18,6 +19,8 @@ final class BoardPieceTracer {
     private static final int MAXIMUM_ANALYSIS_DIMENSION = 1800;
     private static final int MAXIMUM_TRACES = 1500;
     private static final int ADAPTIVE_THRESHOLD_BLOCK_SIZE = 71;
+    private static final int MINIMUM_OUTLINE_POINTS = 40;
+    private static final int CONTOUR_FRACTION_BITS = 2;
 
     TraceResult trace(
             Mat board, Mat foregroundMask, LoosePieceDetectionPipeline.PieceSizeEstimate pieceSize) {
@@ -218,45 +221,34 @@ final class BoardPieceTracer {
         Mat outline = new Mat();
         Mat original = new Mat();
         Mat contourInput = new Mat();
-        Mat transparentMask = new Mat();
+        Mat seamLayer = null;
         Mat smoothingKernel = Imgproc.getStructuringElement(Imgproc.MORPH_ELLIPSE, new Size(3, 3));
         Mat hierarchy = new Mat();
         List<MatOfPoint> contours = new ArrayList<>();
+        List<MatOfPoint> edges = new ArrayList<>();
         try {
             Imgproc.cvtColor(board, outline, Imgproc.COLOR_BGR2BGRA);
             Core.insertChannel(foregroundMask, outline, 3);
             outline.copyTo(original);
+
             foregroundMask.copyTo(contourInput);
             Imgproc.morphologyEx(contourInput, contourInput, Imgproc.MORPH_CLOSE, smoothingKernel);
             Imgproc.morphologyEx(contourInput, contourInput, Imgproc.MORPH_OPEN, smoothingKernel);
             Imgproc.findContours(
                     contourInput, contours, hierarchy, Imgproc.RETR_LIST, Imgproc.CHAIN_APPROX_NONE);
             for (MatOfPoint contour : contours) {
-                MatOfPoint2f contourPoints = new MatOfPoint2f(contour.toArray());
-                MatOfPoint2f simplified = new MatOfPoint2f();
-                MatOfPoint polygon = null;
-                try {
-                    double perimeter = Imgproc.arcLength(contourPoints, true);
-                    Imgproc.approxPolyDP(
-                            contourPoints, simplified, Math.min(8, Math.max(1.5, perimeter * 0.0003)), true);
-                    if (simplified.rows() < 4) {
-                        continue;
-                    }
-                    polygon = new MatOfPoint(simplified.toArray());
-                    Imgproc.polylines(
-                            outline, List.of(polygon), true, new Scalar(0, 0, 255, 255), 3, Imgproc.LINE_AA);
-                } finally {
-                    contourPoints.release();
-                    simplified.release();
-                    if (polygon != null) {
-                        polygon.release();
-                    }
+                if (contour.rows() >= MINIMUM_OUTLINE_POINTS) {
+                    edges.add(smoothClosedContour(contour.toArray()));
                 }
             }
-            Core.compare(foregroundMask, new Scalar(0), transparentMask, Core.CMP_EQ);
-            original.copyTo(outline, transparentMask);
+            // The last argument is the number of fractional bits in the sub-pixel vertices.
+            Imgproc.polylines(outline, edges, true, new Scalar(0, 0, 255, 255), 3, Imgproc.LINE_AA,
+                    CONTOUR_FRACTION_BITS);
             clearBorderStrokes(original, outline);
-            drawSeams(outline, foregroundMask, seams);
+            // Seams are added last so they reach the outer edge, and only on puzzle pixels.
+            seamLayer = outline.clone();
+            drawSeams(seamLayer, foregroundMask, seams);
+            seamLayer.copyTo(outline, foregroundMask);
             return outline;
         } catch (RuntimeException | Error exception) {
             outline.release();
@@ -264,31 +256,148 @@ final class BoardPieceTracer {
         } finally {
             original.release();
             contourInput.release();
-            transparentMask.release();
+            if (seamLayer != null) {
+                seamLayer.release();
+            }
             smoothingKernel.release();
             hierarchy.release();
             contours.forEach(MatOfPoint::release);
+            edges.forEach(MatOfPoint::release);
         }
     }
 
-    /** Seams stop just short of gap edges, which the gap contours already outline. */
+    /** Gaussian-smooths the pixel staircase without cutting across tabs and blanks. */
+    private static MatOfPoint smoothClosedContour(Point[] contour) {
+        double sigma = 3;
+        int radius = (int) Math.ceil(3 * sigma);
+        int fraction = 1 << CONTOUR_FRACTION_BITS;
+        Point[] result = new Point[contour.length];
+        for (int i = 0; i < contour.length; i++) {
+            double x = 0;
+            double y = 0;
+            double total = 0;
+            for (int k = -radius; k <= radius; k++) {
+                double weight = Math.exp(-k * k / (2 * sigma * sigma));
+                Point point = contour[Math.floorMod(i + k, contour.length)];
+                x += weight * point.x;
+                y += weight * point.y;
+                total += weight;
+            }
+            result[i] = new Point(Math.round(x / total * fraction), Math.round(y / total * fraction));
+        }
+        return new MatOfPoint(result);
+    }
+
+    /**
+     * Stretches of seam that shadow a gap edge would double its outline, so they are dropped and each cut end
+     * is led straight to that edge.
+     */
     private static void drawSeams(Mat outline, Mat foregroundMask, List<Point[]> seams) {
-        Mat layer = outline.clone();
-        Mat interior = new Mat();
-        Mat kernel = Imgproc.getStructuringElement(Imgproc.MORPH_ELLIPSE, new Size(9, 9));
+        if (seams.isEmpty()) {
+            return;
+        }
+        // Seams join neighbouring grid corners, so their typical end-to-end length is the piece pitch.
+        double[] spans = seams.stream()
+                .mapToDouble(seam -> Math.hypot(
+                        seam[seam.length - 1].x - seam[0].x, seam[seam.length - 1].y - seam[0].y))
+                .sorted()
+                .toArray();
+        double pitch = spans[spans.length / 2];
+        Mat placed = new Mat();
+        Mat distance = new Mat();
         List<MatOfPoint> lines = new ArrayList<>();
         try {
+            Imgproc.threshold(foregroundMask, placed, 127, 255, Imgproc.THRESH_BINARY);
+            Imgproc.distanceTransform(placed, distance, Imgproc.DIST_L2, 5);
+            float[] away = new float[(int) distance.total()];
+            distance.get(0, 0, away);
+            GapDistance gapDistance = new GapDistance(away, distance.cols(), distance.rows());
             for (Point[] seam : seams) {
-                lines.add(new MatOfPoint(seam));
+                trimSeam(seam, gapDistance, 0.09 * pitch, 0.2 * pitch, lines);
             }
-            Imgproc.polylines(layer, lines, false, new Scalar(0, 0, 255, 255), 3, Imgproc.LINE_AA);
-            Imgproc.erode(foregroundMask, interior, kernel);
-            layer.copyTo(outline, interior);
+            Imgproc.polylines(outline, lines, false, new Scalar(0, 0, 255, 255), 3, Imgproc.LINE_AA);
         } finally {
-            layer.release();
-            interior.release();
-            kernel.release();
+            placed.release();
+            distance.release();
             lines.forEach(MatOfPoint::release);
+        }
+    }
+
+    private static void trimSeam(
+            Point[] seam, GapDistance gapDistance, double near, double shortest, List<MatOfPoint> lines) {
+        List<Point> dense = new ArrayList<>();
+        for (int i = 1; i < seam.length; i++) {
+            int steps = Math.max(1, (int) Math.ceil(
+                    Math.hypot(seam[i].x - seam[i - 1].x, seam[i].y - seam[i - 1].y)));
+            for (int step = 0; step < steps; step++) {
+                dense.add(new Point(seam[i - 1].x + (seam[i].x - seam[i - 1].x) * step / steps,
+                        seam[i - 1].y + (seam[i].y - seam[i - 1].y) * step / steps));
+            }
+        }
+        dense.add(seam[seam.length - 1]);
+
+        int start = 0;
+        for (int end = 0; end <= dense.size(); end++) {
+            if (end < dense.size() && gapDistance.at(dense.get(end)) >= near) {
+                continue;
+            }
+            boolean cutStart = start > 0;
+            boolean cutEnd = end < dense.size();
+            // A short stretch cut at both ends is a sliver between two gap edges.
+            if (end - start >= (cutStart && cutEnd ? shortest : 4)) {
+                List<Point> line = new ArrayList<>(dense.subList(start, end));
+                if (cutStart) {
+                    List<Point> lead = gapDistance.pathToGap(line.get(0));
+                    Collections.reverse(lead);
+                    line.addAll(0, lead);
+                }
+                if (cutEnd) {
+                    line.addAll(gapDistance.pathToGap(line.get(line.size() - 1)));
+                }
+                lines.add(new MatOfPoint(line.toArray(Point[]::new)));
+            }
+            start = end + 1;
+        }
+    }
+
+    /** Distance of each board pixel from the nearest gap. */
+    private record GapDistance(float[] data, int width, int height) {
+        float at(Point point) {
+            return at((int) point.x, (int) point.y);
+        }
+
+        private float at(int x, int y) {
+            return data[Math.max(0, Math.min(height - 1, y)) * width + Math.max(0, Math.min(width - 1, x))];
+        }
+
+        List<Point> pathToGap(Point from) {
+            List<Point> path = new ArrayList<>();
+            int x = (int) from.x;
+            int y = (int) from.y;
+            float current = at(x, y);
+            while (current > 0) {
+                int bestX = x;
+                int bestY = y;
+                float best = current;
+                for (int dy = -4; dy <= 4; dy++) {
+                    for (int dx = -4; dx <= 4; dx++) {
+                        float candidate = at(x + dx, y + dy);
+                        if (candidate < best) {
+                            best = candidate;
+                            bestX = x + dx;
+                            bestY = y + dy;
+                        }
+                    }
+                }
+                if (best >= current) {
+                    break;
+                }
+                x = bestX;
+                y = bestY;
+                current = best;
+                path.add(new Point(x, y));
+            }
+            return path;
         }
     }
 

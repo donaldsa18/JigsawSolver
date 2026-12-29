@@ -201,6 +201,28 @@ class BoardPieceTracerTest {
         }
     }
 
+    @Test
+    void replacesSeamsShadowingAGapEdgeWithTheGapOutline() {
+        Mat board = new Mat(400, 600, CvType.CV_8UC3, new Scalar(150, 130, 110));
+        Mat foregroundMask = new Mat(400, 600, CvType.CV_8UC1, new Scalar(255));
+        Imgproc.rectangle(foregroundMask, new Rect(200, 100, 200, 100), new Scalar(0), Imgproc.FILLED);
+        // Runs 8 px below the opening, within a small fraction of its 200 px piece pitch.
+        List<Point[]> seams = java.util.Collections.singletonList(
+                new Point[] {new Point(200, 207), new Point(400, 207)});
+        try {
+            Mat outline = BoardPieceTracer.createObservedGapOutline(board, foregroundMask, seams);
+            try {
+                assertEquals(255, (int) outline.get(200, 300)[2], "The gap edge should be red");
+                assertEquals(110, (int) outline.get(207, 300)[2], "The seam should not double the gap edge");
+            } finally {
+                outline.release();
+            }
+        } finally {
+            board.release();
+            foregroundMask.release();
+        }
+    }
+
     private static boolean traceCenterInside(BoardPieceTracer.BoundaryTrace trace, Rect bounds) {
         int centerX = trace.bounds().x + trace.bounds().width / 2;
         int centerY = trace.bounds().y + trace.bounds().height / 2;
