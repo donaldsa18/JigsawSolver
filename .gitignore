@@ -27,3 +27,4 @@ Desktop.ini
 /jigsaw-annotations*
 /jigsaw-output*
 /*.jpg
+/solver-cli/target*
