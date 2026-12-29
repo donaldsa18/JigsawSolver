@@ -11,6 +11,8 @@ import org.opencv.core.Mat;
 import org.opencv.core.Point;
 import org.opencv.core.Scalar;
 import org.opencv.imgproc.Imgproc;
+import org.opencv.videoio.VideoCapture;
+import org.opencv.videoio.Videoio;
 
 import java.io.IOException;
 import java.nio.file.Path;
@@ -45,6 +47,12 @@ class JigsawSolverCliTest {
         }
         assertThrows(IllegalArgumentException.class,
                 () -> JigsawSolverCli.run(new String[] {"annotate", "photo.png", "-unknown"}));
+        assertThrows(IllegalArgumentException.class,
+                () -> JigsawSolverCli.run(new String[] {"solve", "annotations", "-unknown"}));
+        assertThrows(IllegalArgumentException.class,
+                () -> JigsawSolverCli.run(new String[] {"solve", "annotations", "-gif", "-gif"}));
+        assertThrows(IllegalArgumentException.class,
+                () -> JigsawSolverCli.run(new String[] {"solve", "annotations", "one.png", "two.png"}));
     }
 
     @Test
@@ -198,28 +206,24 @@ class JigsawSolverCliTest {
         assertEquals(1, report.get("detectedPieces").size());
         assertFalse(report.has("suggestions"));
         assertFalse(report.has("piecesWithoutVisualMatch"));
-        assertEquals(1, report.get("boardSlotSuggestions").size());
-        assertEquals("piece-0001", report.get("boardSlotSuggestions").get(0).get("pieceId").asText());
-        try (var stream = javax.imageio.ImageIO.createImageInputStream(
-                annotationDirectory.resolve("solve-suggestions.gif").toFile())) {
-            var reader = javax.imageio.ImageIO.getImageReaders(stream).next();
-            try {
-                reader.setInput(stream);
-                assertTrue(reader.getNumImages(true) > 2);
-                var frame = reader.read(reader.getNumImages(true) - 1);
-                assertEquals(123, frame.getWidth());
-                assertTrue(new java.awt.Color(frame.getRGB(64, 64)).getRed() > 100);
-                assertTrue(new java.awt.Color(frame.getRGB(70, 69)).getRed() < 100);
-            } finally {
-                reader.dispose();
-            }
+        assertEquals(0, report.get("boardSlotSuggestions").size());
+        assertFalse(java.nio.file.Files.exists(annotationDirectory.resolve("solve-suggestions.gif")));
+        VideoCapture capture = new VideoCapture(annotationDirectory.resolve("solve-suggestions.mp4").toString());
+        Mat decoded = new Mat();
+        try {
+            assertTrue(capture.isOpened());
+            assertEquals(148, (int) capture.get(Videoio.CAP_PROP_FRAME_WIDTH));
+            assertEquals(30, capture.get(Videoio.CAP_PROP_FPS), 0.01);
+            assertTrue(capture.read(decoded));
+        } finally {
+            decoded.release();
+            capture.release();
         }
         assertFalse(java.nio.file.Files.exists(annotationDirectory.resolve("guidance-preview.jpg")));
         JsonNode slotReport = JSON.readTree(annotationDirectory.resolve("board-slot-matches.json").toFile());
-        assertEquals(1, slotReport.get("slotCount").asInt());
-        assertEquals(1, slotReport.get("matches").size());
-        assertTrue(slotReport.get("matches").get(0).get("globallyAssigned").asBoolean());
-        assertTrue(slotReport.get("colorAvailable").asBoolean());
+        assertEquals(0, slotReport.get("slotCount").asInt());
+        assertEquals(0, slotReport.get("matches").size());
+        assertTrue(slotReport.get("note").asText().contains("No saved grid"));
         assertFalse(java.nio.file.Files.exists(annotationDirectory.resolve("board-slot-matches.jpg")));
 
         Path correctedReferencePath = annotationDirectory.resolve("reference-image-board-corrected.jpg");
@@ -231,17 +235,52 @@ class JigsawSolverCliTest {
         traces.set("progress", JSON.valueToTree(Map.of("columns", 6, "rows", 8)));
         JSON.writeValue(annotationDirectory.resolve("board-piece-traces.json").toFile(), traces);
         assertEquals(0, JigsawSolverCli.run(new String[] {"solve", annotationDirectory.toString()}));
+        JsonNode missingMaskReport = JSON.readTree(annotationDirectory.resolve("board-slot-matches.json").toFile());
+        assertEquals(0, missingMaskReport.get("slotCount").asInt());
+        assertTrue(missingMaskReport.get("note").asText().contains("completed-puzzle outline is missing"));
+        Mat foreground = new Mat(80, 60, CvType.CV_8UC4, new Scalar(0, 0, 0, 255));
+        try {
+            Imgproc.rectangle(foreground, new org.opencv.core.Rect(10, 10, 20, 20),
+                    new Scalar(0, 0, 0, 0), Imgproc.FILLED);
+            OpenCvImages.writeImage(annotationDirectory.resolve("board-gap-outline.png"), foreground);
+        } finally {
+            foreground.release();
+        }
+        assertEquals(0, JigsawSolverCli.run(new String[] {"solve", annotationDirectory.toString()}));
         JsonNode correctedReport = JSON.readTree(annotationDirectory.resolve("matches.json").toFile());
         assertEquals(correctedReferencePath.toAbsolutePath().toString(),
                 correctedReport.get("referenceImage").asText());
+        var suggested = correctedReport.get("boardSlotSuggestions").get(0);
+        assertEquals("piece-0001", suggested.get("pieceId").asText());
+        double targetX = suggested.get("targetX").asDouble();
+        double targetY = suggested.get("targetY").asDouble();
+        assertTrue(Math.abs(targetX - 20) > 2 || Math.abs(targetY - 20) > 2,
+                "A four-cell opening must not be treated as one centered slot");
+        JsonNode gridReport = JSON.readTree(annotationDirectory.resolve("board-slot-matches.json").toFile());
+        assertEquals(4, gridReport.get("slotCount").asInt());
+        assertEquals(1, correctedReport.get("boardSlotSuggestions").size());
+        var mapping = PerspectiveCropper.boardToWorkspace(
+                DatasetAnnotationTool.toOpenCvPoints(boardCorners),
+                DatasetAnnotationTool.toOpenCvPoints(looseCorners), 60, 80, 99, 80);
+        int frameX = (int) Math.round(12 + mapping.x() + targetX * mapping.scale());
+        int frameY = (int) Math.round(42 + mapping.y() + targetY * mapping.scale());
+        assertEquals(0, JigsawSolverCli.run(new String[] {
+                "solve", annotationDirectory.toString(), "-gif", correctedReferencePath.toString()
+        }));
         try (var stream = javax.imageio.ImageIO.createImageInputStream(
                 annotationDirectory.resolve("solve-suggestions.gif").toFile())) {
             var reader = javax.imageio.ImageIO.getImageReaders(stream).next();
             try {
                 reader.setInput(stream);
                 var frame = reader.read(reader.getNumImages(true) - 1);
-                assertTrue(new java.awt.Color(frame.getRGB(64, 64)).getRed() > 100);
-                assertTrue(new java.awt.Color(frame.getRGB(70, 69)).getRed() < 100);
+                boolean redNearTarget = false;
+                for (int y = frameY - 3; y <= frameY + 3; y++) {
+                    for (int x = frameX - 3; x <= frameX + 3; x++) {
+                        var color = new java.awt.Color(frame.getRGB(x, y));
+                        redNearTarget |= color.getRed() > 120 && color.getRed() > color.getGreen() * 1.3;
+                    }
+                }
+                assertTrue(redNearTarget, "Animation must use the refined board position");
             } finally {
                 reader.dispose();
             }

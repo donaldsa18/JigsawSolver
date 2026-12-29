@@ -10,6 +10,8 @@ import org.opencv.core.Scalar;
 import org.opencv.core.Size;
 import org.opencv.imgproc.Imgproc;
 import org.opencv.photo.Photo;
+import org.opencv.videoio.VideoCapture;
+import org.opencv.videoio.VideoWriter;
 
 import javax.imageio.ImageIO;
 import javax.imageio.ImageTypeSpecifier;
@@ -26,8 +28,11 @@ import java.awt.RenderingHints;
 import java.awt.geom.Line2D;
 import java.awt.geom.Path2D;
 import java.awt.image.BufferedImage;
+import java.awt.image.DataBufferByte;
 import java.io.IOException;
+import java.nio.file.Files;
 import java.nio.file.Path;
+import java.nio.file.StandardCopyOption;
 import java.util.ArrayList;
 import java.util.HashMap;
 import java.util.Iterator;
@@ -40,7 +45,13 @@ final class SolveAnimation {
     private static final int MARGIN = 12;
     private static final int TOP = 42;
     private static final int STEPS = 8;
+    private static final int VIDEO_FPS = 30;
+    private static final int VIDEO_STEPS = 24;
     private static final double MAXIMUM_PIECE_SIZE_FACTOR = 1.25;
+
+    enum Format {
+        GIF, MP4
+    }
 
     private SolveAnimation() {
     }
@@ -52,12 +63,27 @@ final class SolveAnimation {
             DatasetAnnotationTool.EstimatedPieceSize workspacePieceSize,
             List<PieceCandidate> candidates, List<DatasetAnnotationTool.PieceCandidateAnnotation> annotations,
             Map<String, Mat> canonicalPieces, List<BoardSlotMatcher.BoardSlotMatch> matches) throws IOException {
+        write(output, workspace, board, gaps, boardMapping, boardPieceSize, workspacePieceSize,
+                candidates, annotations, canonicalPieces, matches, Format.GIF);
+    }
+
+    static void write(
+            Path output, Mat workspace, Mat board, List<BoardPieceTracer.BoundaryTrace> gaps,
+            PerspectiveCropper.WorkspaceMapping boardMapping,
+            DatasetAnnotationTool.EstimatedPieceSize boardPieceSize,
+            DatasetAnnotationTool.EstimatedPieceSize workspacePieceSize,
+            List<PieceCandidate> candidates, List<DatasetAnnotationTool.PieceCandidateAnnotation> annotations,
+            Map<String, Mat> canonicalPieces, List<BoardSlotMatcher.BoardSlotMatch> matches,
+            Format format) throws IOException {
         if ((boardPieceSize != null && (boardPieceSize.width() <= 0 || boardPieceSize.height() <= 0))
                 || (workspacePieceSize != null
                         && (workspacePieceSize.width() <= 0 || workspacePieceSize.height() <= 0))) {
             throw new IOException("Cannot animate with an invalid estimated piece size.");
         }
-        double workspaceScale = scale(workspace);
+        int uiScale = format == Format.MP4 ? 2 : 1;
+        int margin = MARGIN * uiScale;
+        int top = TOP * uiScale;
+        double workspaceScale = scale(workspace, format, margin, top);
         double boardScale = boardMapping == null ? 0 : boardMapping.scale() * workspaceScale;
         double typicalWorkspaceSize = workspacePieceSize != null
                 ? Math.max(workspacePieceSize.width(), workspacePieceSize.height())
@@ -98,38 +124,36 @@ final class SolveAnimation {
                         : spriteFromCanonical(canonical, annotation.canonicalRotationDegrees());
                 Rect source = candidate.pixelBounds();
                 Rect target = gaps.get(slotIndex).bounds();
-                double sourceFactor = canonical == null ? 1 : sourceScale(sprite, candidate);
-                double sourceX = MARGIN + (source.x + source.width / 2.0
+                double sourceFactor = canonical == null ? 1 : sourceScale(candidate, sprite.area());
+                double sourceX = margin + (source.x + source.width / 2.0
                         + sprite.sourceOffsetX() * sourceFactor) * workspaceScale;
-                double sourceY = TOP + (source.y + source.height / 2.0
+                double sourceY = top + (source.y + source.height / 2.0
                         + sprite.sourceOffsetY() * sourceFactor) * workspaceScale;
-                double targetWorkspaceX = boardMapping.x() + (target.x + target.width / 2.0) * boardMapping.scale();
-                double targetWorkspaceY = boardMapping.y() + (target.y + target.height / 2.0) * boardMapping.scale();
+                double targetBoardX = match.targetX() == null ? target.x + target.width / 2.0 : match.targetX();
+                double targetBoardY = match.targetY() == null ? target.y + target.height / 2.0 : match.targetY();
+                double targetWorkspaceX = boardMapping.x() + targetBoardX * boardMapping.scale();
+                double targetWorkspaceY = boardMapping.y() + targetBoardY * boardMapping.scale();
                 if (targetWorkspaceX < 0 || targetWorkspaceX >= workspace.cols()
                         || targetWorkspaceY < 0 || targetWorkspaceY >= workspace.rows()) {
                     throw new IOException("Suggested slot " + match.slotId()
                             + " is outside the saved workspace; select a loose-piece region covering the board.");
                 }
-                double targetX = MARGIN + targetWorkspaceX * workspaceScale;
-                double targetY = TOP + targetWorkspaceY * workspaceScale;
+                double targetX = margin + targetWorkspaceX * workspaceScale;
+                double targetY = top + targetWorkspaceY * workspaceScale;
                 double destinationScale = workspaceScale * sourceFactor;
                 if (boardPieceSize != null && typicalWorkspaceSize > 0) {
-                    double typicalBoardSize = Math.max(boardPieceSize.width(), boardPieceSize.height());
-                    double angle = Math.toRadians(match.rotationDegrees());
-                    double rotatedWidth = Math.abs(sprite.image().getWidth() * Math.cos(angle))
-                            + Math.abs(sprite.image().getHeight() * Math.sin(angle));
-                    double rotatedHeight = Math.abs(sprite.image().getWidth() * Math.sin(angle))
-                            + Math.abs(sprite.image().getHeight() * Math.cos(angle));
-                    destinationScale = boardScale * Math.min(typicalBoardSize / typicalWorkspaceSize * sourceFactor,
-                            MAXIMUM_PIECE_SIZE_FACTOR * typicalBoardSize / Math.max(rotatedWidth, rotatedHeight));
+                    destinationScale = boardScale * destinationScale(
+                            sprite.image().getWidth(), sprite.image().getHeight(), sourceFactor,
+                            Math.max(boardPieceSize.width(), boardPieceSize.height()), typicalWorkspaceSize,
+                            match.rotationDegrees());
                 }
                 pieces.add(new MovingPiece(sprite.image(), sourceX, sourceY, targetX, targetY,
                         workspaceScale * sourceFactor, destinationScale, sprite.sourceAngle(),
                         -Math.toRadians(match.rotationDegrees()),
-                        outline(candidate.contour().toArray(), workspaceScale, MARGIN, TOP),
+                        outline(candidate.contour().toArray(), workspaceScale, margin, top),
                         outline(gaps.get(slotIndex).polygon(), boardScale,
-                                MARGIN + boardMapping.x() * workspaceScale,
-                                TOP + boardMapping.y() * workspaceScale),
+                                margin + boardMapping.x() * workspaceScale,
+                                top + boardMapping.y() * workspaceScale),
                         Color.getHSBColor((float) ((pieces.size() * 0.61803398875) % 1), 0.9f, 1)));
             }
 
@@ -143,9 +167,13 @@ final class SolveAnimation {
                 Photo.inpaint(resizedWorkspace, resizedMask, cleanedWorkspace, 3, Photo.INPAINT_TELEA);
             }
             BufferedImage background = image(cleanedWorkspace);
-            int width = MARGIN * 2 + background.getWidth();
-            int height = TOP + background.getHeight() + MARGIN;
-            writeFrames(output, width, height, background, pieces);
+            int width = margin * 2 + background.getWidth();
+            int height = top + background.getHeight() + margin;
+            if (format == Format.MP4) {
+                writeVideo(output, (width + 1) & ~1, (height + 1) & ~1, background, pieces, uiScale);
+            } else {
+                writeFrames(output, width, height, background, pieces);
+            }
         } finally {
             mask.release();
             resizedWorkspace.release();
@@ -154,7 +182,7 @@ final class SolveAnimation {
         }
     }
 
-    private static double sourceScale(Sprite sprite, PieceCandidate candidate) throws IOException {
+    static double sourceScale(PieceCandidate candidate, int spriteArea) throws IOException {
         Rect bounds = candidate.pixelBounds();
         Point[] points = candidate.contour().toArray();
         for (Point point : points) {
@@ -170,11 +198,20 @@ final class SolveAnimation {
                 throw new IOException("Cannot animate a piece with an empty source silhouette: "
                         + candidate.piece().id());
             }
-            return Math.sqrt((double) area / sprite.area());
+            return Math.sqrt((double) area / spriteArea);
         } finally {
             contour.release();
             mask.release();
         }
+    }
+
+    static double destinationScale(
+            int width, int height, double sourceFactor, double boardSize, double workspaceSize, double degrees) {
+        double angle = Math.toRadians(degrees);
+        double rotatedWidth = Math.abs(width * Math.cos(angle)) + Math.abs(height * Math.sin(angle));
+        double rotatedHeight = Math.abs(width * Math.sin(angle)) + Math.abs(height * Math.cos(angle));
+        return Math.min(boardSize / workspaceSize * sourceFactor,
+                MAXIMUM_PIECE_SIZE_FACTOR * boardSize / Math.max(rotatedWidth, rotatedHeight));
     }
 
     private static Sprite spriteFromCanonical(Mat canonical, double rotationDegrees) throws IOException {
@@ -256,23 +293,83 @@ final class SolveAnimation {
         }
     }
 
+    private static void writeVideo(Path output, int width, int height, BufferedImage workspace,
+            List<MovingPiece> pieces, int uiScale) throws IOException {
+        Path absoluteOutput = output.toAbsolutePath();
+        Path temporary = Files.createTempFile(absoluteOutput.getParent(), ".solve-suggestions-", ".mp4");
+        try {
+            VideoWriter writer = new VideoWriter();
+            Mat pixels = new Mat(height, width, CvType.CV_8UC3);
+            BufferedImage videoFrame = new BufferedImage(width, height, BufferedImage.TYPE_3BYTE_BGR);
+            try {
+                if (!writer.open(temporary.toString(), VideoWriter.fourcc('m', 'p', '4', 'v'),
+                        VIDEO_FPS, new Size(width, height), true)) {
+                    throw new IOException("OpenCV could not open the MP4 video encoder (mp4v). "
+                            + "Install an OpenCV video backend with MP4 encoding support or use -gif.");
+                }
+                renderFrame(videoFrame, workspace, pieces, 0, 0, uiScale);
+                writeVideoFrame(writer, pixels, videoFrame, VIDEO_FPS);
+                for (int index = 0; index < pieces.size(); index++) {
+                    for (int step = 1; step <= VIDEO_STEPS; step++) {
+                        renderFrame(videoFrame, workspace, pieces, index, (double) step / VIDEO_STEPS, uiScale);
+                        writeVideoFrame(writer, pixels, videoFrame, 1);
+                    }
+                }
+                if (!pieces.isEmpty()) {
+                    renderFrame(videoFrame, workspace, pieces, pieces.size(), 0, uiScale);
+                    writeVideoFrame(writer, pixels, videoFrame, 2 * VIDEO_FPS);
+                }
+            } finally {
+                writer.release();
+                pixels.release();
+            }
+            VideoCapture capture = new VideoCapture(temporary.toString());
+            Mat decoded = new Mat();
+            try {
+                if (!capture.isOpened() || !capture.read(decoded) || decoded.cols() != width
+                        || decoded.rows() != height) {
+                    throw new IOException("OpenCV could not verify the encoded MP4: " + output);
+                }
+            } finally {
+                capture.release();
+                decoded.release();
+            }
+            Files.move(temporary, absoluteOutput, StandardCopyOption.REPLACE_EXISTING);
+        } finally {
+            Files.deleteIfExists(temporary);
+        }
+    }
+
+    private static void writeVideoFrame(VideoWriter writer, Mat pixels, BufferedImage frame, int count) {
+        pixels.put(0, 0, ((DataBufferByte) frame.getRaster().getDataBuffer()).getData());
+        for (int index = 0; index < count; index++) {
+            writer.write(pixels);
+        }
+    }
+
     private static BufferedImage frame(int width, int height, BufferedImage workspace,
             List<MovingPiece> pieces, int movingIndex, double progress) {
         BufferedImage frame = new BufferedImage(width, height, BufferedImage.TYPE_INT_RGB);
+        renderFrame(frame, workspace, pieces, movingIndex, progress, 1);
+        return frame;
+    }
+
+    private static void renderFrame(BufferedImage frame, BufferedImage workspace,
+            List<MovingPiece> pieces, int movingIndex, double progress, int uiScale) {
         Graphics2D graphics = frame.createGraphics();
         try {
             graphics.setRenderingHint(RenderingHints.KEY_INTERPOLATION, RenderingHints.VALUE_INTERPOLATION_BILINEAR);
             graphics.setColor(new Color(32, 32, 32));
-            graphics.fillRect(0, 0, width, height);
+            graphics.fillRect(0, 0, frame.getWidth(), frame.getHeight());
             graphics.setColor(Color.WHITE);
-            graphics.setFont(new Font(Font.SANS_SERIF, Font.BOLD, 13));
+            graphics.setFont(new Font(Font.SANS_SERIF, Font.BOLD, 13 * uiScale));
             graphics.drawString(pieces.isEmpty() ? "No board-slot suggestions available"
-                    : "Suggested placements - not confirmed", MARGIN, 19);
-            graphics.drawImage(workspace, MARGIN, TOP, null);
+                    : "Suggested placements - not confirmed", MARGIN * uiScale, 19 * uiScale);
+            graphics.drawImage(workspace, MARGIN * uiScale, TOP * uiScale, null);
             for (int index = 0; index < pieces.size(); index++) {
                 double position = index < movingIndex ? 1 : index == movingIndex ? progress : 0;
                 if (position > 0) {
-                    drawConnection(graphics, pieces.get(index), position);
+                    drawConnection(graphics, pieces.get(index), position, uiScale);
                 }
             }
             for (int index = 0; index < pieces.size(); index++) {
@@ -280,22 +377,21 @@ final class SolveAnimation {
                 drawPiece(graphics, pieces.get(index), position);
             }
             for (MovingPiece piece : pieces) {
-                drawOutlines(graphics, piece);
+                drawOutlines(graphics, piece, uiScale);
             }
         } finally {
             graphics.dispose();
         }
-        return frame;
     }
 
-    private static void drawConnection(Graphics2D graphics, MovingPiece piece, double progress) {
+    private static void drawConnection(Graphics2D graphics, MovingPiece piece, double progress, int uiScale) {
         Line2D line = new Line2D.Double(piece.sourceX(), piece.sourceY(),
                 interpolate(piece.sourceX(), piece.targetX(), progress),
                 interpolate(piece.sourceY(), piece.targetY(), progress));
-        graphics.setStroke(new BasicStroke(3, BasicStroke.CAP_ROUND, BasicStroke.JOIN_ROUND));
+        graphics.setStroke(new BasicStroke(3 * uiScale, BasicStroke.CAP_ROUND, BasicStroke.JOIN_ROUND));
         graphics.setColor(Color.BLACK);
         graphics.draw(line);
-        graphics.setStroke(new BasicStroke(1.5f, BasicStroke.CAP_ROUND, BasicStroke.JOIN_ROUND));
+        graphics.setStroke(new BasicStroke(1.5f * uiScale, BasicStroke.CAP_ROUND, BasicStroke.JOIN_ROUND));
         graphics.setColor(piece.outlineColor());
         graphics.draw(line);
     }
@@ -310,12 +406,12 @@ final class SolveAnimation {
         return path;
     }
 
-    private static void drawOutlines(Graphics2D graphics, MovingPiece piece) {
-        graphics.setStroke(new BasicStroke(3, BasicStroke.CAP_ROUND, BasicStroke.JOIN_ROUND));
+    private static void drawOutlines(Graphics2D graphics, MovingPiece piece, int uiScale) {
+        graphics.setStroke(new BasicStroke(3 * uiScale, BasicStroke.CAP_ROUND, BasicStroke.JOIN_ROUND));
         graphics.setColor(Color.BLACK);
         graphics.draw(piece.sourceOutline());
         graphics.draw(piece.targetOutline());
-        graphics.setStroke(new BasicStroke(1.5f, BasicStroke.CAP_ROUND, BasicStroke.JOIN_ROUND));
+        graphics.setStroke(new BasicStroke(1.5f * uiScale, BasicStroke.CAP_ROUND, BasicStroke.JOIN_ROUND));
         graphics.setColor(piece.outlineColor());
         graphics.draw(piece.sourceOutline());
         graphics.draw(piece.targetOutline());
@@ -367,8 +463,10 @@ final class SolveAnimation {
         return node;
     }
 
-    private static double scale(Mat image) {
-        return Math.min(1, Math.min((double) PANEL_WIDTH / image.cols(), (double) PANEL_HEIGHT / image.rows()));
+    private static double scale(Mat image, Format format, int margin, int top) {
+        int width = format == Format.MP4 ? 1920 - margin * 2 : PANEL_WIDTH;
+        int height = format == Format.MP4 ? 1080 - top - margin : PANEL_HEIGHT;
+        return Math.min(1, Math.min((double) width / image.cols(), (double) height / image.rows()));
     }
 
     private static int scaledWidth(Mat image, double scale) {

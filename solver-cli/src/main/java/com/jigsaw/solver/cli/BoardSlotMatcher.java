@@ -31,17 +31,20 @@ final class BoardSlotMatcher {
     private static final int CANVAS_SIZE = 128;
     private static final int MAXIMUM_PIECE_SIZE = 96;
     private static final int ROTATION_STEP_DEGREES = 5;
+    private static final int LARGE_GRID_THRESHOLD = 32;
+    private static final int FULL_ROTATION_CANDIDATES = 12;
     private static final double FEATURE_RATIO_TEST = 0.75;
     private static final int MINIMUM_REGISTRATION_INLIERS = 8;
     private static final double MINIMUM_REGISTRATION_INLIER_RATIO = 0.35;
 
     Result match(
             Mat board,
+            Mat workspace,
             Mat reference,
             List<BoardPieceTracer.BoundaryTrace> gaps,
             List<PieceCandidate> candidates,
             Map<String, Mat> canonicalPieces) {
-        validateInputs(board, reference, gaps, candidates, canonicalPieces);
+        validateInputs(board, workspace, reference, gaps, candidates, canonicalPieces);
         if (gaps.isEmpty() || candidates.isEmpty()) {
             return new Result(
                     List.of(),
@@ -51,18 +54,39 @@ final class BoardSlotMatcher {
                             : "No loose-piece candidates were available for slot matching.");
         }
         Registration registration = registerReference(board, reference);
-        List<Slot> slots = normalizeSlots(
-                board, gaps, registration.alignedReference(), registration.colorAvailable());
-        List<Piece> pieces = normalizePieces(board, candidates, canonicalPieces);
+        List<Slot> slots = new ArrayList<>();
+        List<Piece> pieces = new ArrayList<>();
         try {
+            slots.addAll(normalizeSlots(board, gaps, registration.alignedReference(), registration.colorAvailable()));
+            pieces.addAll(normalizePieces(workspace, candidates, canonicalPieces));
             List<BoardSlotMatch> matches = new ArrayList<>();
+            boolean shortlist = slots.size() > LARGE_GRID_THRESHOLD && pieces.size() > FULL_ROTATION_CANDIDATES;
             for (Slot slot : slots) {
-                for (Piece piece : pieces) {
-                    matches.add(bestRotation(slot, piece, registration.colorAvailable()));
+                if (shortlist) {
+                    List<RotationCandidate> coarse = new ArrayList<>();
+                    for (Piece piece : pieces) {
+                        coarse.add(new RotationCandidate(piece,
+                                bestCoarseRotation(slot, piece, registration.colorAvailable())));
+                    }
+                    coarse.sort(Comparator.comparingDouble((RotationCandidate candidate) ->
+                            candidate.match().score()).reversed().thenComparing(candidate -> candidate.match().pieceId()));
+                    for (int index = 0; index < coarse.size(); index++) {
+                        RotationCandidate candidate = coarse.get(index);
+                        matches.add(index < FULL_ROTATION_CANDIDATES
+                                ? bestRotation(slot, candidate.piece(), registration.colorAvailable())
+                                : candidate.match());
+                    }
+                } else {
+                    for (Piece piece : pieces) {
+                        matches.add(bestRotation(slot, piece, registration.colorAvailable()));
+                    }
                 }
             }
             List<BoardSlotMatch> rankedMatches = rankBySlotConfidence(matches);
-            return new Result(rankedMatches, slots.size(), registration.colorAvailable(), registration.note());
+            String note = registration.note() + (shortlist
+                    ? " Large grid: the 12 best coarse candidates per slot receive a full rotation search."
+                    : "");
+            return new Result(rankedMatches, slots.size(), registration.colorAvailable(), note);
         } finally {
             slots.forEach(Slot::release);
             pieces.forEach(Piece::release);
@@ -72,12 +96,15 @@ final class BoardSlotMatcher {
 
     private static void validateInputs(
             Mat board,
+            Mat workspace,
             Mat reference,
             List<BoardPieceTracer.BoundaryTrace> gaps,
             List<PieceCandidate> candidates,
             Map<String, Mat> canonicalPieces) {
-        if (board.empty() || board.channels() != 3 || reference.empty() || reference.channels() != 3) {
-            throw new IllegalArgumentException("Board-slot matching requires color board and reference images.");
+        if (board == null || board.empty() || board.channels() != 3
+                || workspace == null || workspace.empty() || workspace.channels() != 3
+                || reference == null || reference.empty() || reference.channels() != 3) {
+            throw new IllegalArgumentException("Board-slot matching requires color board, workspace, and reference images.");
         }
         if (gaps == null || candidates == null || canonicalPieces == null
                 || gaps.stream().anyMatch(java.util.Objects::isNull)
@@ -117,13 +144,15 @@ final class BoardSlotMatcher {
 
                     if (colorAvailable) {
                         Mat referenceCrop = alignedReference.submat(bounds);
-                        Mat normalizedColor = new Mat();
+                        Mat normalizedColor = null;
                         try {
                             normalizedColor = normalize(referenceCrop, Imgproc.INTER_LINEAR);
                             Imgproc.cvtColor(normalizedColor, normalizedLab, Imgproc.COLOR_BGR2Lab);
                         } finally {
                             referenceCrop.release();
-                            normalizedColor.release();
+                            if (normalizedColor != null) {
+                                normalizedColor.release();
+                            }
                         }
                     }
                     slots.add(new Slot(
@@ -152,7 +181,7 @@ final class BoardSlotMatcher {
     }
 
     private static List<Piece> normalizePieces(
-            Mat board, List<PieceCandidate> candidates, Map<String, Mat> canonicalPieces) {
+            Mat workspace, List<PieceCandidate> candidates, Map<String, Mat> canonicalPieces) {
         List<Piece> pieces = new ArrayList<>();
         try {
             for (PieceCandidate candidate : candidates) {
@@ -174,9 +203,9 @@ final class BoardSlotMatcher {
                     } else {
                         Rect bounds = candidate.pixelBounds();
                         if (bounds.x < 0 || bounds.y < 0 || bounds.width <= 0 || bounds.height <= 0
-                                || (long) bounds.x + bounds.width > board.cols()
-                                || (long) bounds.y + bounds.height > board.rows()) {
-                            throw new IllegalArgumentException("A piece candidate has invalid bounds.");
+                                || (long) bounds.x + bounds.width > workspace.cols()
+                                || (long) bounds.y + bounds.height > workspace.rows()) {
+                            throw new IllegalArgumentException("A piece candidate has invalid workspace bounds.");
                         }
                         rawMask.create(bounds.height, bounds.width, CvType.CV_8UC1);
                         rawMask.setTo(new Scalar(0));
@@ -191,7 +220,7 @@ final class BoardSlotMatcher {
                         } finally {
                             localContour.release();
                         }
-                        Mat colorCrop = board.submat(bounds);
+                        Mat colorCrop = workspace.submat(bounds);
                         try {
                             colorCrop.copyTo(rawColor);
                         } finally {
@@ -280,6 +309,17 @@ final class BoardSlotMatcher {
             int angle = Math.floorMod(coarseAngle + offset, 360);
             BoardSlotMatch candidate = score(slot, piece, angle, colorAvailable);
             if (candidate.score() > best.score()) {
+                best = candidate;
+            }
+        }
+        return best;
+    }
+
+    private static BoardSlotMatch bestCoarseRotation(Slot slot, Piece piece, boolean colorAvailable) {
+        BoardSlotMatch best = null;
+        for (int angle = 0; angle < 360; angle += 30) {
+            BoardSlotMatch candidate = score(slot, piece, angle, colorAvailable);
+            if (best == null || candidate.score() > best.score()) {
                 best = candidate;
             }
         }
@@ -616,7 +656,16 @@ final class BoardSlotMatcher {
             double score,
             int rank,
             double slotMargin,
-            boolean globallyAssigned) {
+            boolean globallyAssigned,
+            Double targetX,
+            Double targetY) {
+        BoardSlotMatch(
+                String slotId, String pieceId, double rotationDegrees, double shapeOverlap,
+                double outsideSlotFraction, Double colorSimilarity, double score, int rank,
+                double slotMargin, boolean globallyAssigned) {
+            this(slotId, pieceId, rotationDegrees, shapeOverlap, outsideSlotFraction, colorSimilarity,
+                    score, rank, slotMargin, globallyAssigned, null, null);
+        }
     }
 
     record Result(List<BoardSlotMatch> matches, int slotCount, boolean colorAvailable, String note) {
@@ -643,5 +692,8 @@ final class BoardSlotMatcher {
     }
 
     private record MatchKey(String slotId, String pieceId) {
+    }
+
+    private record RotationCandidate(Piece piece, BoardSlotMatch match) {
     }
 }

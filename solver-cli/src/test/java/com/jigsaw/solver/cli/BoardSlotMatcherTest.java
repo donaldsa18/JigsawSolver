@@ -14,12 +14,15 @@ import org.opencv.core.Rect;
 import org.opencv.core.Scalar;
 import org.opencv.imgproc.Imgproc;
 
+import java.io.IOException;
+import java.util.ArrayList;
 import java.util.List;
 import java.util.Map;
 
 import static org.junit.jupiter.api.Assertions.assertEquals;
 import static org.junit.jupiter.api.Assertions.assertFalse;
 import static org.junit.jupiter.api.Assertions.assertNull;
+import static org.junit.jupiter.api.Assertions.assertThrows;
 import static org.junit.jupiter.api.Assertions.assertTrue;
 
 class BoardSlotMatcherTest {
@@ -46,6 +49,7 @@ class BoardSlotMatcherTest {
             double firstGapPointY = gap.polygon()[0].y;
 
             BoardSlotMatcher.Result result = new BoardSlotMatcher().match(
+                    board,
                     board,
                     reference,
                     List.of(gap),
@@ -87,7 +91,7 @@ class BoardSlotMatcherTest {
             BoardPieceTracer.BoundaryTrace gap = new BoardPieceTracer.BoundaryTrace(
                     gapPolygon.toArray(), Imgproc.boundingRect(gapPolygon), 1);
             BoardSlotMatcher.Result result = new BoardSlotMatcher().match(
-                    board, reference, List.of(gap), List.of(candidate), Map.of("piece", canonicalPiece));
+                    board, board, reference, List.of(gap), List.of(candidate), Map.of("piece", canonicalPiece));
 
             assertEquals(1, result.matches().size());
             assertFalse(result.colorAvailable());
@@ -103,6 +107,43 @@ class BoardSlotMatcherTest {
     }
 
     @Test
+    void usesWorkspacePixelsForCandidatesWithoutCanonicalCutouts() {
+        Mat board = new Mat(100, 100, CvType.CV_8UC3, new Scalar(30, 170, 220));
+        Mat workspace = new Mat(100, 250, CvType.CV_8UC3, new Scalar(220, 30, 30));
+        Mat reference = board.clone();
+        Rect bounds = new Rect(160, 20, 40, 40);
+        Mat region = workspace.submat(bounds);
+        region.setTo(new Scalar(30, 170, 220));
+        region.release();
+        MatOfPoint contour = new MatOfPoint(new Point(160, 20), new Point(199, 20),
+                new Point(199, 59), new Point(160, 59));
+        PieceCandidate candidate = new PieceCandidate(
+                new PuzzlePiece("piece", new NormalizedBounds(0.64, 0.2, 0.16, 0.4), 4, 1),
+                contour, bounds);
+        MatOfPoint otherContour = new MatOfPoint(new Point(10, 20), new Point(49, 20),
+                new Point(49, 59), new Point(10, 59));
+        PieceCandidate otherCandidate = new PieceCandidate(
+                new PuzzlePiece("other", new NormalizedBounds(0.04, 0.2, 0.16, 0.4), 4, 1),
+                otherContour, new Rect(10, 20, 40, 40));
+        try {
+            BoardSlotMatcher.Result result = new BoardSlotMatcher().match(
+                    board, workspace, reference, List.of(rectangleGap(20, 20, 40, 40)),
+                    List.of(candidate, otherCandidate), Map.of());
+
+            assertTrue(result.colorAvailable());
+            assertEquals("piece", result.matches().get(0).pieceId());
+            assertTrue(result.matches().get(0).colorSimilarity() > 0.99);
+            assertTrue(result.matches().get(1).colorSimilarity() < 0.9);
+        } finally {
+            candidate.close();
+            otherCandidate.close();
+            board.release();
+            workspace.release();
+            reference.release();
+        }
+    }
+
+    @Test
     void globallyAssignsDistinctPiecesInsteadOfTakingEachSlotsLocalWinner() {
         List<BoardSlotMatcher.BoardSlotMatch> ranked = BoardSlotMatcher.rankBySlotConfidence(List.of(
                 match("slot-0001", "piece-a", 0.90),
@@ -114,6 +155,248 @@ class BoardSlotMatcherTest {
                 "The second-best local candidate should be selected when it improves the global assignment");
         assertTrue(isAssigned(ranked, "slot-0002", "piece-a"));
         assertEquals(2, ranked.stream().filter(BoardSlotMatcher.BoardSlotMatch::globallyAssigned).count());
+    }
+
+    @Test
+    void splitsConnectedOpeningIntoSavedGridCells() {
+        var gap = rectangleGap(40, 40, 80, 80);
+        Mat foreground = foregroundWithGap(160, 160, new Rect(40, 40, 80, 80));
+        try {
+            var slots = BoardGridSlots.split(160, 160, 4, 4, List.of(gap), foreground);
+            assertEquals(4, slots.size());
+            assertEquals(List.of(40, 80, 40, 80), slots.stream().map(slot -> slot.bounds().x).toList());
+            assertEquals(List.of(40, 40, 80, 80), slots.stream().map(slot -> slot.bounds().y).toList());
+            assertTrue(slots.stream().allMatch(slot -> slot.bounds().width <= 40 && slot.bounds().height <= 40));
+        } finally {
+            foreground.release();
+        }
+    }
+
+    @Test
+    void excludesInteriorCellsAndEmptyBoardsWithoutSolvedEdges() {
+        var gap = rectangleGap(40, 40, 120, 120);
+        Mat foreground = foregroundWithGap(200, 200, new Rect(40, 40, 120, 120));
+        Mat empty = Mat.zeros(200, 200, CvType.CV_8UC1);
+        try {
+            var slots = BoardGridSlots.split(200, 200, 5, 5, List.of(gap), foreground);
+            assertEquals(8, slots.size());
+            assertFalse(slots.stream().anyMatch(slot -> slot.bounds().x == 80 && slot.bounds().y == 80));
+            assertTrue(BoardGridSlots.split(200, 200, 5, 5, List.of(gap), empty).isEmpty());
+            assertThrows(IllegalArgumentException.class,
+                    () -> BoardGridSlots.split(200, 200, 5, 5, List.of(gap), null));
+        } finally {
+            foreground.release();
+            empty.release();
+        }
+    }
+
+    @Test
+    void rejectsPlacementsThatOnlyTouchAnUnconfirmedSuggestion() throws IOException {
+        var gap = rectangleGap(40, 40, 120, 80);
+        Mat foreground = Mat.zeros(160, 200, CvType.CV_8UC1);
+        Imgproc.rectangle(foreground, new Rect(0, 0, 40, 160), new Scalar(255), Imgproc.FILLED);
+        PieceCandidate first = squareCandidate("first", 40);
+        PieceCandidate second = squareCandidate("second", 40);
+        Mat image = new Mat(40, 40, CvType.CV_8UC4, new Scalar(0, 0, 200, 255));
+        try {
+            var slots = List.of(rectangleGap(40, 40, 40, 40), rectangleGap(80, 40, 40, 40));
+            var firstMatch = new BoardSlotMatcher.BoardSlotMatch(
+                    "slot-0001", "first", 0, 1, 0, 1.0, 1, 1, 0, true);
+            var secondMatch = new BoardSlotMatcher.BoardSlotMatch(
+                    "slot-0002", "second", 0, 1, 0, 1.0, 1, 1, 0, true);
+            var size = new DatasetAnnotationTool.EstimatedPieceSize(40, 40);
+            var result = BoardPlacementRefiner.refine(200, 160, 5, 4, List.of(gap), foreground, slots,
+                    size, size, List.of(first, second), Map.of("first", image, "second", image),
+                    List.of(firstMatch, secondMatch));
+            assertTrue(result.matches().get(0).globallyAssigned());
+            assertFalse(result.matches().get(1).globallyAssigned());
+            assertEquals(1, result.rejected());
+        } finally {
+            foreground.release();
+            first.close();
+            second.close();
+            image.release();
+        }
+    }
+
+    @Test
+    void fitsGridPlacementsAgainstCompletedPiecesAndEachOther() throws IOException {
+        var gap = rectangleGap(40, 40, 80, 80);
+        Mat foreground = foregroundWithGap(160, 160, new Rect(40, 40, 80, 80));
+        var slots = BoardGridSlots.split(160, 160, 4, 4, List.of(gap), foreground);
+        List<PieceCandidate> candidates = new ArrayList<>();
+        Map<String, Mat> pieces = new java.util.HashMap<>();
+        List<BoardSlotMatcher.BoardSlotMatch> matches = new ArrayList<>();
+        try {
+            for (int index = 0; index < 4; index++) {
+                String id = "piece-" + index;
+                candidates.add(squareCandidate(id, 30));
+                pieces.put(id, new Mat(30, 30, CvType.CV_8UC4, new Scalar(0, 0, 200, 255)));
+                matches.add(new BoardSlotMatcher.BoardSlotMatch(
+                        String.format("slot-%04d", index + 1), id, 0, 1, 0, 1.0, 1, 1, 0, true));
+            }
+            var size = new DatasetAnnotationTool.EstimatedPieceSize(30, 30);
+            var result = BoardPlacementRefiner.refine(160, 160, 4, 4, List.of(gap), foreground, slots,
+                    size, size, candidates, pieces, matches);
+
+            assertEquals(0, result.rejected());
+            assertEquals(4, result.matches().stream().filter(BoardSlotMatcher.BoardSlotMatch::globallyAssigned).count());
+            var first = result.matches().get(0);
+            assertTrue(first.targetX() >= 54 && first.targetX() <= 57);
+            assertTrue(first.targetY() >= 54 && first.targetY() <= 57);
+            boolean[][] occupied = new boolean[160][160];
+            for (int y = 0; y < 160; y++) {
+                for (int x = 0; x < 160; x++) {
+                    occupied[y][x] = x < 40 || x >= 120 || y < 40 || y >= 120;
+                }
+            }
+            var sprite = new java.awt.image.BufferedImage(30, 30, java.awt.image.BufferedImage.TYPE_INT_ARGB);
+            var spriteGraphics = sprite.createGraphics();
+            spriteGraphics.setColor(java.awt.Color.WHITE);
+            spriteGraphics.fillRect(0, 0, 30, 30);
+            spriteGraphics.dispose();
+            for (int i = 0; i < result.matches().size(); i++) {
+                var placed = result.matches().get(i);
+                assertTrue(placed.targetX() >= 54 && placed.targetX() <= 106);
+                assertTrue(placed.targetY() >= 54 && placed.targetY() <= 106);
+                var rendered = new java.awt.image.BufferedImage(160, 160, java.awt.image.BufferedImage.TYPE_INT_ARGB);
+                var graphics = rendered.createGraphics();
+                graphics.setRenderingHint(java.awt.RenderingHints.KEY_INTERPOLATION,
+                        java.awt.RenderingHints.VALUE_INTERPOLATION_BILINEAR);
+                var transform = new java.awt.geom.AffineTransform();
+                transform.translate(placed.targetX(), placed.targetY());
+                transform.rotate(-Math.toRadians(placed.rotationDegrees()));
+                transform.translate(-15, -15);
+                graphics.drawImage(sprite, transform, null);
+                graphics.dispose();
+                int area = 0;
+                int overlap = 0;
+                for (int y = 0; y < 160; y++) {
+                    for (int x = 0; x < 160; x++) {
+                        if ((rendered.getRGB(x, y) >>> 24) > 8) {
+                            area++;
+                            if (occupied[y][x]) {
+                                overlap++;
+                            }
+                            occupied[y][x] = true;
+                        }
+                    }
+                }
+                assertTrue(overlap <= area * 0.01,
+                        "Rendered piece overlaps occupied pixels by " + overlap + "/" + area);
+                for (int j = 0; j < i; j++) {
+                    var previous = result.matches().get(j);
+                    assertTrue(Math.abs(placed.targetX() - previous.targetX()) >= 28
+                            || Math.abs(placed.targetY() - previous.targetY()) >= 28);
+                }
+            }
+        } finally {
+            candidates.forEach(PieceCandidate::close);
+            pieces.values().forEach(Mat::release);
+            foreground.release();
+        }
+    }
+
+    @Test
+    void rejectsPieceThatCannotFitWithoutOverlappingBoard() throws IOException {
+        var gap = rectangleGap(40, 40, 40, 40);
+        Mat foreground = foregroundWithGap(160, 160, new Rect(40, 40, 40, 40));
+        var slots = BoardGridSlots.split(160, 160, 4, 4, List.of(gap), foreground);
+        PieceCandidate candidate = squareCandidate("piece", 50);
+        Mat canonical = new Mat(50, 50, CvType.CV_8UC4, new Scalar(0, 0, 200, 255));
+        try {
+            var match = new BoardSlotMatcher.BoardSlotMatch(
+                    "slot-0001", "piece", 0, 1, 0, 1.0, 1, 1, 0, true);
+            var size = new DatasetAnnotationTool.EstimatedPieceSize(50, 50);
+            var result = BoardPlacementRefiner.refine(160, 160, 4, 4, List.of(gap), foreground, slots,
+                    size, size, List.of(candidate), Map.of("piece", canonical), List.of(match));
+
+            assertEquals(1, result.rejected());
+            assertFalse(result.matches().get(0).globallyAssigned());
+            assertNull(result.matches().get(0).targetX());
+        } finally {
+            candidate.close();
+            canonical.release();
+            foreground.release();
+        }
+    }
+
+    @Test
+    void triesAnotherUnreservedPieceWhenAssignedPieceDoesNotFit() throws IOException {
+        var gap = rectangleGap(40, 40, 40, 40);
+        Mat foreground = foregroundWithGap(160, 160, new Rect(40, 40, 40, 40));
+        var slots = BoardGridSlots.split(160, 160, 4, 4, List.of(gap), foreground);
+        PieceCandidate large = squareCandidate("large", 50);
+        PieceCandidate small = squareCandidate("small", 30);
+        Mat largeImage = new Mat(50, 50, CvType.CV_8UC4, new Scalar(0, 0, 200, 255));
+        Mat smallImage = new Mat(30, 30, CvType.CV_8UC4, new Scalar(0, 0, 200, 255));
+        try {
+            var original = new BoardSlotMatcher.BoardSlotMatch(
+                    "slot-0001", "large", 0, 1, 0, 1.0, 1, 1, 0, true);
+            var alternative = new BoardSlotMatcher.BoardSlotMatch(
+                    "slot-0001", "small", 0, 0.9, 0, 1.0, 0.9, 2, 0, false);
+            var size = new DatasetAnnotationTool.EstimatedPieceSize(50, 50);
+            var result = BoardPlacementRefiner.refine(160, 160, 4, 4, List.of(gap), foreground, slots,
+                    size, size, List.of(large, small), Map.of("large", largeImage, "small", smallImage),
+                    List.of(original, alternative));
+
+            assertEquals(0, result.rejected());
+            assertFalse(result.matches().get(0).globallyAssigned());
+            assertTrue(result.matches().get(1).globallyAssigned());
+            assertTrue(result.matches().get(1).targetX() != null);
+        } finally {
+            large.close();
+            small.close();
+            largeImage.release();
+            smallImage.release();
+            foreground.release();
+        }
+    }
+
+    @Test
+    void foregroundMaskPreventsPlacementsOverAnOccupiedIslandInsideAGapContour() throws IOException {
+        var gap = rectangleGap(40, 40, 80, 80);
+        Mat foreground = new Mat(160, 160, CvType.CV_8UC1, new Scalar(255));
+        PieceCandidate candidate = squareCandidate("piece", 30);
+        Mat canonical = new Mat(30, 30, CvType.CV_8UC4, new Scalar(0, 0, 200, 255));
+        try {
+            Imgproc.rectangle(foreground, new Rect(40, 40, 80, 80), new Scalar(0), Imgproc.FILLED);
+            Imgproc.rectangle(foreground, new Rect(55, 55, 10, 10), new Scalar(255), Imgproc.FILLED);
+            var slots = BoardGridSlots.split(160, 160, 4, 4, List.of(gap), foreground);
+            var match = new BoardSlotMatcher.BoardSlotMatch(
+                    "slot-0001", "piece", 0, 1, 0, 1.0, 1, 1, 0, true);
+            var size = new DatasetAnnotationTool.EstimatedPieceSize(30, 30);
+            var result = BoardPlacementRefiner.refine(160, 160, 4, 4, List.of(gap), foreground, slots,
+                    size, size, List.of(candidate), Map.of("piece", canonical), List.of(match));
+
+            assertEquals(1, result.rejected());
+            assertFalse(result.matches().get(0).globallyAssigned());
+        } finally {
+            foreground.release();
+            candidate.close();
+            canonical.release();
+        }
+    }
+
+    private static Mat foregroundWithGap(int width, int height, Rect gap) {
+        Mat foreground = new Mat(height, width, CvType.CV_8UC1, new Scalar(255));
+        Imgproc.rectangle(foreground, gap, new Scalar(0), Imgproc.FILLED);
+        return foreground;
+    }
+
+    private static BoardPieceTracer.BoundaryTrace rectangleGap(int x, int y, int width, int height) {
+        Point[] points = {
+                new Point(x, y), new Point(x + width - 1, y),
+                new Point(x + width - 1, y + height - 1), new Point(x, y + height - 1)
+        };
+        return new BoardPieceTracer.BoundaryTrace(points, new Rect(x, y, width, height), 1);
+    }
+
+    private static PieceCandidate squareCandidate(String id, int size) {
+        MatOfPoint contour = new MatOfPoint(new Point(0, 0), new Point(size - 1, 0),
+                new Point(size - 1, size - 1), new Point(0, size - 1));
+        return new PieceCandidate(new PuzzlePiece(id, new NormalizedBounds(0, 0, 0.1, 0.1), 4, 1),
+                contour, new Rect(0, 0, size, size));
     }
 
     private static BoardSlotMatcher.BoardSlotMatch match(String slotId, String pieceId, double score) {

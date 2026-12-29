@@ -12,6 +12,8 @@ import org.opencv.core.MatOfPoint;
 import org.opencv.core.Point;
 import org.opencv.core.Rect;
 import org.opencv.core.Scalar;
+import org.opencv.videoio.VideoCapture;
+import org.opencv.videoio.Videoio;
 
 import javax.imageio.ImageIO;
 import java.awt.Color;
@@ -67,6 +69,43 @@ class SolveAnimationTest {
                     reader.dispose();
                 }
             }
+            Path video = directory.resolve("animation.mp4");
+            SolveAnimation.write(video, workspace, board, List.of(gap),
+                    new PerspectiveCropper.WorkspaceMapping(112, 0, 1),
+                    new DatasetAnnotationTool.EstimatedPieceSize(20, 20),
+                    new DatasetAnnotationTool.EstimatedPieceSize(20, 20), List.of(candidate),
+                    List.of(annotation), Map.of("piece-1", canonical), List.of(match), SolveAnimation.Format.MP4);
+            VideoCapture capture = new VideoCapture(video.toString());
+            Mat decoded = new Mat();
+            try {
+                assertTrue(capture.isOpened());
+                assertEquals(278, (int) capture.get(Videoio.CAP_PROP_FRAME_WIDTH));
+                assertEquals(188, (int) capture.get(Videoio.CAP_PROP_FRAME_HEIGHT));
+                assertEquals(30, capture.get(Videoio.CAP_PROP_FPS), 0.01);
+                assertEquals(114, (int) capture.get(Videoio.CAP_PROP_FRAME_COUNT));
+                for (int index = 0; index < 114; index++) {
+                    assertTrue(capture.read(decoded), "Missing video frame " + index);
+                    if (index == 0 || index == 41 || index == 113) {
+                        int x = index == 0 ? 44 : index == 41 ? 100 : 156;
+                        double[] color = decoded.get(107, x);
+                        assertTrue(color[2] > 170 && color[1] < 100,
+                                "Piece is not at the expected position in frame " + index
+                                        + ": " + java.util.Arrays.toString(color));
+                    }
+                    if (index == 41 || index == 113) {
+                        double[] trail = decoded.get(104, index == 41 ? 65 : 100);
+                        assertTrue(trail[2] > trail[1] + 60, "Missing placement trail in frame " + index);
+                    }
+                    if (index == 41) {
+                        double[] ahead = decoded.get(104, 130);
+                        assertTrue(Math.abs(ahead[2] - ahead[1]) < 40, "Trail extends beyond the moving piece");
+                    }
+                }
+                assertTrue(decoded.get(107, 44)[2] < 150);
+            } finally {
+                decoded.release();
+                capture.release();
+            }
             Path legacyOutput = directory.resolve("legacy.gif");
             SolveAnimation.write(legacyOutput, workspace, board, List.of(gap),
                     new PerspectiveCropper.WorkspaceMapping(112, 0, 1),
@@ -93,6 +132,49 @@ class SolveAnimationTest {
             board.release();
             canonical.release();
             candidate.close();
+        }
+    }
+
+    @Test
+    void noSuggestionsVideoKeepsHighResolutionWithin1080p(@TempDir Path directory) throws Exception {
+        Mat workspace = new Mat(1800, 3000, CvType.CV_8UC3, new Scalar(80, 120, 160));
+        Path output = directory.resolve("empty.mp4");
+        try {
+            SolveAnimation.write(output, workspace, null, List.of(), null, null, null,
+                    List.of(), List.of(), Map.of(), List.of(), SolveAnimation.Format.MP4);
+            VideoCapture capture = new VideoCapture(output.toString());
+            Mat decoded = new Mat();
+            try {
+                assertTrue(capture.isOpened());
+                assertTrue(capture.read(decoded));
+                assertEquals(1668, decoded.cols());
+                assertEquals(1080, decoded.rows());
+                assertEquals(30, capture.get(Videoio.CAP_PROP_FPS), 0.01);
+                assertEquals(30, (int) capture.get(Videoio.CAP_PROP_FRAME_COUNT));
+            } finally {
+                decoded.release();
+                capture.release();
+            }
+        } finally {
+            workspace.release();
+        }
+    }
+
+    @Test
+    void failedVideoReplacementKeepsExistingOutput(@TempDir Path directory) throws Exception {
+        Path output = java.nio.file.Files.createDirectory(directory.resolve("existing.mp4"));
+        Path existing = java.nio.file.Files.writeString(output.resolve("keep.txt"), "keep");
+        Mat workspace = new Mat(60, 100, CvType.CV_8UC3, new Scalar(80, 80, 80));
+        try {
+            assertThrows(java.io.IOException.class, () -> SolveAnimation.write(
+                    output, workspace, null, List.of(), null, null, null,
+                    List.of(), List.of(), Map.of(), List.of(), SolveAnimation.Format.MP4));
+            assertEquals("keep", java.nio.file.Files.readString(existing));
+            try (var files = java.nio.file.Files.list(directory)) {
+                assertEquals(List.of(output), files.toList());
+            }
+        } finally {
+            workspace.release();
         }
     }
 
