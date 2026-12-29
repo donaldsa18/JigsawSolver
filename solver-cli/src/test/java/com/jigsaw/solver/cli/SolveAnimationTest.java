@@ -6,6 +6,7 @@ import nu.pattern.OpenCV;
 import org.junit.jupiter.api.BeforeAll;
 import org.junit.jupiter.api.Test;
 import org.junit.jupiter.api.io.TempDir;
+import org.opencv.core.Core;
 import org.opencv.core.CvType;
 import org.opencv.core.Mat;
 import org.opencv.core.MatOfPoint;
@@ -17,6 +18,8 @@ import org.opencv.videoio.Videoio;
 
 import javax.imageio.ImageIO;
 import java.awt.Color;
+import java.awt.Font;
+import java.awt.image.BufferedImage;
 import java.nio.file.Path;
 import java.util.List;
 import java.util.Map;
@@ -29,6 +32,108 @@ class SolveAnimationTest {
     @BeforeAll
     static void loadOpenCv() {
         OpenCV.loadLocally();
+    }
+
+    @Test
+    void showsTheCurrentMatchScoreInGifAndVideo(@TempDir Path directory) throws Exception {
+        Mat workspace = new Mat(100, 400, CvType.CV_8UC3, new Scalar(80, 80, 80));
+        Mat board = new Mat(100, 200, CvType.CV_8UC3, new Scalar(80, 80, 80));
+        Mat canonical = new Mat(20, 20, CvType.CV_8UC4, new Scalar(0, 0, 240, 255));
+        Point[] firstPoints = {new Point(10, 10), new Point(29, 10), new Point(29, 29), new Point(10, 29)};
+        Point[] secondPoints = {new Point(40, 10), new Point(59, 10), new Point(59, 29), new Point(40, 29)};
+        PieceCandidate first = new PieceCandidate(
+                new PuzzlePiece("first", new NormalizedBounds(0.025, 0.1, 0.05, 0.2), 4, 1),
+                new MatOfPoint(firstPoints), new Rect(10, 10, 20, 20));
+        PieceCandidate second = new PieceCandidate(
+                new PuzzlePiece("second", new NormalizedBounds(0.1, 0.1, 0.05, 0.2), 4, 1),
+                new MatOfPoint(secondPoints), new Rect(40, 10, 20, 20));
+        var firstBounds = new DatasetAnnotationTool.PixelBounds(10, 10, 20, 20);
+        var secondBounds = new DatasetAnnotationTool.PixelBounds(40, 10, 20, 20);
+        var annotations = List.of(
+                new DatasetAnnotationTool.PieceCandidateAnnotation(
+                        "first", firstBounds, List.of(), firstBounds, List.of(), 1, 4, "first.png", 0),
+                new DatasetAnnotationTool.PieceCandidateAnnotation(
+                        "second", secondBounds, List.of(), secondBounds, List.of(), 1, 4, "second.png", 0));
+        var gaps = List.of(
+                new BoardPieceTracer.BoundaryTrace(firstPoints, new Rect(10, 10, 20, 20), 1),
+                new BoardPieceTracer.BoundaryTrace(secondPoints, new Rect(40, 10, 20, 20), 1));
+        var matches = List.of(
+                new BoardSlotMatcher.BoardSlotMatch("slot-0001", "first", 0, 1, 0, 1.0, 0.27, 1, 1, true),
+                new BoardSlotMatcher.BoardSlotMatch("slot-0002", "second", 0, 1, 0, 1.0, 0.83, 1, 1, true));
+        var mapping = new PerspectiveCropper.WorkspaceMapping(150, 0, 1);
+        var size = new DatasetAnnotationTool.EstimatedPieceSize(20, 20);
+        try {
+            Path gif = directory.resolve("scores.gif");
+            SolveAnimation.write(gif, workspace, board, gaps, mapping, size, size,
+                    List.of(first, second), annotations, Map.of("first", canonical, "second", canonical), matches);
+            try (var stream = ImageIO.createImageInputStream(gif.toFile())) {
+                var reader = ImageIO.getImageReaders(stream).next();
+                try {
+                    reader.setInput(stream);
+                    assertScoreLabel(reader.read(0), "Match score: 0.27");
+                    assertScoreLabel(reader.read(9), "Match score: 0.83");
+                    assertScoreLabel(reader.read(17), "Match score: 0.83");
+                } finally {
+                    reader.dispose();
+                }
+            }
+            Path video = directory.resolve("scores.mp4");
+            SolveAnimation.write(video, workspace, board, gaps, mapping, size, size,
+                    List.of(first, second), annotations, Map.of("first", canonical, "second", canonical),
+                    matches, SolveAnimation.Format.MP4);
+            VideoCapture capture = new VideoCapture(video.toString());
+            Mat frame = new Mat();
+            Mat firstLabel = null;
+            try {
+                assertTrue(capture.isOpened());
+                for (int index = 0; index <= 54; index++) {
+                    assertTrue(capture.read(frame), "Missing video frame " + index);
+                    if (index == 0) {
+                        Mat region = frame.submat(new Rect(24, 46, 250, 32));
+                        firstLabel = region.clone();
+                        region.release();
+                    }
+                }
+                Mat secondLabel = frame.submat(new Rect(24, 46, 250, 32));
+                try {
+                    assertTrue(Core.norm(firstLabel, secondLabel, Core.NORM_L1) > 1000,
+                            "The video score should change for the second piece");
+                } finally {
+                    secondLabel.release();
+                }
+            } finally {
+                if (firstLabel != null) {
+                    firstLabel.release();
+                }
+                frame.release();
+                capture.release();
+            }
+        } finally {
+            first.close();
+            second.close();
+            canonical.release();
+            board.release();
+            workspace.release();
+        }
+    }
+
+    private static void assertScoreLabel(BufferedImage actual, String label) {
+        BufferedImage expected = new BufferedImage(actual.getWidth(), 42, BufferedImage.TYPE_INT_RGB);
+        var graphics = expected.createGraphics();
+        try {
+            graphics.setColor(Color.WHITE);
+            graphics.setFont(new Font(Font.SANS_SERIF, Font.PLAIN, 11));
+            graphics.drawString(label, 12, 35);
+        } finally {
+            graphics.dispose();
+        }
+        for (int y = 24; y < 40; y++) {
+            for (int x = 12; x < 160; x++) {
+                boolean expectedText = (expected.getRGB(x, y) & 0xff) > 200;
+                boolean actualText = (actual.getRGB(x, y) & 0xff) > 200;
+                assertEquals(expectedText, actualText, "Score label pixel at " + x + "," + y);
+            }
+        }
     }
 
     @Test
