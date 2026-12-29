@@ -58,7 +58,7 @@ class SolveAnimationTest {
                     var last = reader.read(9);
                     assertTrue(new Color(first.getRGB(32, 62)).getRed() > 200);
                     assertTrue(new Color(last.getRGB(144, 62)).getRed() > 200);
-                    assertTrue(new Color(last.getRGB(32, 62)).getRed() < 150);
+                    assertTrue(new Color(last.getRGB(32, 65)).getRed() < 150);
                     assertTrue(new Color(middle.getRGB(88, 62)).getRed() > 200);
                 } finally {
                     reader.dispose();
@@ -182,7 +182,7 @@ class SolveAnimationTest {
     }
 
     @Test
-    void outlinesEachSourceAndDestinationInMatchingDistinctColors(@TempDir Path directory) throws Exception {
+    void connectsAndOutlinesEachMatchInDistinctColors(@TempDir Path directory) throws Exception {
         Mat workspace = new Mat(100, 100, CvType.CV_8UC3, new Scalar(80, 80, 80));
         Mat board = new Mat(100, 100, CvType.CV_8UC3, new Scalar(80, 80, 80));
         Mat canonical = new Mat(20, 20, CvType.CV_8UC4, new Scalar(80, 80, 80, 255));
@@ -216,7 +216,7 @@ class SolveAnimationTest {
                 var reader = ImageIO.getImageReaders(stream).next();
                 try {
                     reader.setInput(stream);
-                    for (int frameIndex : List.of(0, 4, 9, 17)) {
+                    for (int frameIndex : List.of(0, 4, 9, 13, 17)) {
                         var frame = reader.read(frameIndex);
                         int first = frame.getRGB(31, 52);
                         int second = frame.getRGB(81, 52);
@@ -224,6 +224,21 @@ class SolveAnimationTest {
                         assertEquals(second, frame.getRGB(193, 97));
                         assertTrue(first != second);
                         assertTrue(first != new Color(80, 80, 80).getRGB());
+                        if (frameIndex == 0) {
+                            assertTrue(first != frame.getRGB(88, 84) && first != frame.getRGB(88, 85));
+                            assertTrue(second != frame.getRGB(138, 84) && second != frame.getRGB(138, 85));
+                        } else if (frameIndex == 4) {
+                            assertTrue(first == frame.getRGB(60, 73) || first == frame.getRGB(60, 74));
+                            assertTrue(first != frame.getRGB(116, 95) && first != frame.getRGB(116, 96));
+                            assertTrue(second != frame.getRGB(138, 84) && second != frame.getRGB(138, 85));
+                        } else {
+                            assertTrue(first == frame.getRGB(88, 84) || first == frame.getRGB(88, 85));
+                            if (frameIndex == 9) {
+                                assertTrue(second != frame.getRGB(138, 84) && second != frame.getRGB(138, 85));
+                            } else {
+                                assertTrue(second == frame.getRGB(138, 84) || second == frame.getRGB(138, 85));
+                            }
+                        }
                     }
                 } finally {
                     reader.dispose();

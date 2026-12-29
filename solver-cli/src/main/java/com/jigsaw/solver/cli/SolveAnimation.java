@@ -23,6 +23,7 @@ import java.awt.Color;
 import java.awt.Font;
 import java.awt.Graphics2D;
 import java.awt.RenderingHints;
+import java.awt.geom.Line2D;
 import java.awt.geom.Path2D;
 import java.awt.image.BufferedImage;
 import java.io.IOException;
@@ -241,6 +242,12 @@ final class SolveAnimation {
             }
             for (int index = 0; index < pieces.size(); index++) {
                 double position = index < movingIndex ? 1 : index == movingIndex ? progress : 0;
+                if (position > 0) {
+                    drawConnection(graphics, pieces.get(index), position);
+                }
+            }
+            for (int index = 0; index < pieces.size(); index++) {
+                double position = index < movingIndex ? 1 : index == movingIndex ? progress : 0;
                 drawPiece(graphics, pieces.get(index), position);
             }
             for (MovingPiece piece : pieces) {
@@ -250,6 +257,18 @@ final class SolveAnimation {
             graphics.dispose();
         }
         return frame;
+    }
+
+    private static void drawConnection(Graphics2D graphics, MovingPiece piece, double progress) {
+        Line2D line = new Line2D.Double(piece.sourceX(), piece.sourceY(),
+                interpolate(piece.sourceX(), piece.targetX(), progress),
+                interpolate(piece.sourceY(), piece.targetY(), progress));
+        graphics.setStroke(new BasicStroke(3, BasicStroke.CAP_ROUND, BasicStroke.JOIN_ROUND));
+        graphics.setColor(Color.BLACK);
+        graphics.draw(line);
+        graphics.setStroke(new BasicStroke(1.5f, BasicStroke.CAP_ROUND, BasicStroke.JOIN_ROUND));
+        graphics.setColor(piece.outlineColor());
+        graphics.draw(line);
     }
 
     private static Path2D outline(Point[] points, double scale, int offsetX, int offsetY) {
