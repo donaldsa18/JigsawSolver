@@ -158,6 +158,28 @@ class BoardPieceTracerTest {
     }
 
     @Test
+    void leavesSolvedOuterEdgeUnmarkedButOutlinesGapsReachingIt() {
+        Mat board = new Mat(800, 1000, CvType.CV_8UC3, new Scalar(150, 130, 110));
+        Mat foregroundMask = new Mat(800, 1000, CvType.CV_8UC1, new Scalar(0));
+        Imgproc.rectangle(foregroundMask, new Rect(5, 5, 990, 790), new Scalar(255), Imgproc.FILLED);
+        Imgproc.rectangle(foregroundMask, new Rect(0, 300, 100, 100), new Scalar(0), Imgproc.FILLED);
+        try {
+            Mat outline = BoardPieceTracer.createObservedGapOutline(board, foregroundMask, List.of());
+            try {
+                assertEquals(110, (int) outline.get(600, 5)[2], "The solved left edge should not be red");
+                assertEquals(110, (int) outline.get(5, 500)[2], "The solved top edge should not be red");
+                assertEquals(255, (int) outline.get(350, 100)[2],
+                        "A gap in the outer edge should still be outlined");
+            } finally {
+                outline.release();
+            }
+        } finally {
+            board.release();
+            foregroundMask.release();
+        }
+    }
+
+    @Test
     void addsDetectedPieceEdgesWithoutOutliningUntracedObjects() {
         Mat board = new Mat(180, 240, CvType.CV_8UC3, new Scalar(150, 130, 110));
         Mat foregroundMask = new Mat(180, 240, CvType.CV_8UC1, new Scalar(255));

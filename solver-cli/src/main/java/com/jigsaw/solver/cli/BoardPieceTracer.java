@@ -264,6 +264,7 @@ final class BoardPieceTracer {
             }
             Core.compare(foregroundMask, new Scalar(0), transparentMask, Core.CMP_EQ);
             original.copyTo(outline, transparentMask);
+            clearBorderStrokes(original, outline);
             return outline;
         } catch (RuntimeException | Error exception) {
             outline.release();
@@ -275,6 +276,21 @@ final class BoardPieceTracer {
             smoothingKernel.release();
             hierarchy.release();
             contours.forEach(MatOfPoint::release);
+        }
+    }
+
+    /** The puzzle's own outer edge runs along the board crop border and does not border a gap. */
+    private static void clearBorderStrokes(Mat original, Mat outline) {
+        int margin = Math.max(2, (int) Math.round(Math.min(outline.rows(), outline.cols()) * 0.01));
+        Mat border = new Mat(outline.size(), CvType.CV_8UC1, new Scalar(255));
+        try {
+            Imgproc.rectangle(border,
+                    new Point(margin, margin),
+                    new Point(outline.cols() - 1 - margin, outline.rows() - 1 - margin),
+                    new Scalar(0), Imgproc.FILLED);
+            original.copyTo(outline, border);
+        } finally {
+            border.release();
         }
     }
 
