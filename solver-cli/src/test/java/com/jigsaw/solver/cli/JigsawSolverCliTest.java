@@ -145,6 +145,7 @@ class JigsawSolverCliTest {
                 Map.of(
                         "boardWidth", 60,
                         "boardHeight", 80,
+                        "estimatedPieceSize", Map.of("width", 10, "height", 10),
                         "gaps", List.of(Map.of(
                                 "id", "missing-slot-0001",
                                 "bounds", Map.of("x", 10, "y", 10, "width", 20, "height", 20),
@@ -189,9 +190,22 @@ class JigsawSolverCliTest {
 
         JsonNode report = JSON.readTree(annotationDirectory.resolve("matches.json").toFile());
         assertEquals(1, report.get("detectedPieces").size());
-        assertEquals(0, report.get("suggestions").size());
+        assertFalse(report.has("suggestions"));
+        assertFalse(report.has("piecesWithoutVisualMatch"));
         assertEquals(1, report.get("boardSlotSuggestions").size());
         assertEquals("piece-0001", report.get("boardSlotSuggestions").get(0).get("pieceId").asText());
+        try (var stream = javax.imageio.ImageIO.createImageInputStream(
+                annotationDirectory.resolve("solve-suggestions.gif").toFile())) {
+            var reader = javax.imageio.ImageIO.getImageReaders(stream).next();
+            try {
+                reader.setInput(stream);
+                assertTrue(reader.getNumImages(true) > 2);
+                assertTrue(new java.awt.Color(reader.read(reader.getNumImages(true) - 1)
+                        .getRGB(150, 62)).getRed() > 200);
+            } finally {
+                reader.dispose();
+            }
+        }
         assertFalse(java.nio.file.Files.exists(annotationDirectory.resolve("guidance-preview.jpg")));
         JsonNode slotReport = JSON.readTree(annotationDirectory.resolve("board-slot-matches.json").toFile());
         assertEquals(1, slotReport.get("slotCount").asInt());
@@ -203,10 +217,26 @@ class JigsawSolverCliTest {
         Path correctedReferencePath = annotationDirectory.resolve("reference-image-board-corrected.jpg");
         java.nio.file.Files.copy(
                 annotationDirectory.resolve("reference-image.jpg"), correctedReferencePath);
+        var traces = (com.fasterxml.jackson.databind.node.ObjectNode) JSON.readTree(
+                annotationDirectory.resolve("board-piece-traces.json").toFile());
+        traces.remove("estimatedPieceSize");
+        traces.set("progress", JSON.valueToTree(Map.of("columns", 6, "rows", 8)));
+        JSON.writeValue(annotationDirectory.resolve("board-piece-traces.json").toFile(), traces);
         assertEquals(0, JigsawSolverCli.run(new String[] {"solve", annotationDirectory.toString()}));
         JsonNode correctedReport = JSON.readTree(annotationDirectory.resolve("matches.json").toFile());
         assertEquals(correctedReferencePath.toAbsolutePath().toString(),
                 correctedReport.get("referenceImage").asText());
+        try (var stream = javax.imageio.ImageIO.createImageInputStream(
+                annotationDirectory.resolve("solve-suggestions.gif").toFile())) {
+            var reader = javax.imageio.ImageIO.getImageReaders(stream).next();
+            try {
+                reader.setInput(stream);
+                assertTrue(new java.awt.Color(reader.read(reader.getNumImages(true) - 1)
+                        .getRGB(150, 62)).getRed() > 200);
+            } finally {
+                reader.dispose();
+            }
+        }
     }
 
     private static void writeSolidImage(Path path, int width, int height, Scalar color) throws IOException {

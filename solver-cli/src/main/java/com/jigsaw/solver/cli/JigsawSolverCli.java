@@ -3,7 +3,6 @@ package com.jigsaw.solver.cli;
 import com.fasterxml.jackson.databind.ObjectMapper;
 import com.fasterxml.jackson.databind.JsonNode;
 import com.fasterxml.jackson.databind.SerializationFeature;
-import com.jigsaw.solver.core.PieceMatch;
 import com.jigsaw.solver.core.PuzzlePiece;
 import com.jigsaw.solver.core.NormalizedBounds;
 import org.opencv.core.Mat;
@@ -161,8 +160,6 @@ public final class JigsawSolverCli {
             pieces.addAll(createCandidates(annotations, workspace));
             loadCanonicalPieceImages(annotations, annotationDirectory, canonicalPieces);
 
-            List<PieceMatch> matches = new PieceMatcher().match(
-                    workspace, reference, pieces, canonicalPieces);
             BoardSlotReport boardSlotReport =
                     writeBoardSlotMatches(annotationDirectory, referencePath, reference, pieces, canonicalPieces);
             List<BoardSlotMatcher.BoardSlotMatch> boardSlotSuggestions =
@@ -176,23 +173,40 @@ public final class JigsawSolverCli {
                     reference.cols(),
                     reference.rows(),
                     pieces.stream().map(PieceCandidate::piece).toList(),
-                    matches,
                     boardSlotSuggestions,
-                    pieces.size() - matches.size(),
                     false,
                     false,
                     null,
-                    "Artwork matches use printed-face image features. Board-slot suggestions use traced gap shape "
+                    "Board-slot suggestions use traced gap shape, available reference color, "
                             + "and a global one-piece-per-slot assignment; they are heuristic hypotheses, not "
                             + "confirmed placements or neighbor-edge-validated placements.");
             writeJson(annotationDirectory.resolve("matches.json"), report);
-            System.out.printf("Artwork matches: %d of %d; shape-ranked slot suggestions: %d. "
-                            + "Reports: %s and %s%n",
-                    matches.size(),
-                    pieces.size(),
+            Path animationPath = annotationDirectory.resolve("solve-suggestions.gif");
+            Path boardPath = annotationDirectory.resolve("board-region.jpg");
+            Mat animationBoard = Files.isRegularFile(boardPath) ? OpenCvImages.readColor(boardPath) : null;
+            try {
+                BoardTraceData animationTraces = animationBoard == null
+                        || !Files.isRegularFile(annotationDirectory.resolve("board-piece-traces.json"))
+                        ? new BoardTraceData(List.of(), null)
+                        : readBoardTraces(annotationDirectory.resolve("board-piece-traces.json"), animationBoard);
+                if (!boardSlotSuggestions.isEmpty() && animationTraces.pieceSize() == null) {
+                    System.out.println("Board piece size is unavailable; animation preserves the displayed "
+                            + "workspace piece size instead.");
+                }
+                SolveAnimation.write(animationPath, workspace, animationBoard, animationTraces.gaps(),
+                        animationTraces.pieceSize(), annotations.estimatedPieceSize(),
+                        pieces, annotations.pieceCandidates(), canonicalPieces, boardSlotSuggestions);
+            } finally {
+                if (animationBoard != null) {
+                    animationBoard.release();
+                }
+            }
+            System.out.printf("Board-slot suggestions: %d. "
+                            + "Reports: %s and %s%nSuggestion animation: %s%n",
                     boardSlotSuggestions.size(),
                     annotationDirectory.resolve("matches.json").toAbsolutePath(),
-                    annotationDirectory.resolve("board-slot-matches.json").toAbsolutePath());
+                    annotationDirectory.resolve("board-slot-matches.json").toAbsolutePath(),
+                    animationPath.toAbsolutePath());
             printElapsed(started);
             return 0;
         } finally {
@@ -232,7 +246,7 @@ public final class JigsawSolverCli {
 
         Mat board = OpenCvImages.readColor(boardPath);
         try {
-            List<BoardPieceTracer.BoundaryTrace> gaps = readBoardGaps(tracePath, board);
+            List<BoardPieceTracer.BoundaryTrace> gaps = readBoardTraces(tracePath, board).gaps();
             BoardSlotMatcher.Result result = new BoardSlotMatcher().match(
                     board, reference, gaps, pieces, canonicalPieces);
             BoardSlotReport report = new BoardSlotReport(
@@ -259,7 +273,7 @@ public final class JigsawSolverCli {
                 .toList();
     }
 
-    private static List<BoardPieceTracer.BoundaryTrace> readBoardGaps(Path tracePath, Mat board)
+    private static BoardTraceData readBoardTraces(Path tracePath, Mat board)
             throws IOException {
         JsonNode report = JSON.readTree(tracePath.toFile());
         if (report == null || !report.path("boardWidth").canConvertToInt()
@@ -268,9 +282,31 @@ public final class JigsawSolverCli {
                 || report.path("boardHeight").asInt() != board.rows()) {
             throw new IOException("Board-piece trace dimensions do not match board-region.jpg.");
         }
+        DatasetAnnotationTool.EstimatedPieceSize pieceSize = null;
+        JsonNode sizeNode = report.get("estimatedPieceSize");
+        if (sizeNode != null && !sizeNode.isNull()) {
+            int width = requiredInt(sizeNode, "width");
+            int height = requiredInt(sizeNode, "height");
+            if (width <= 0 || height <= 0) {
+                throw new IOException("Board-piece trace contains an invalid estimated piece size.");
+            }
+            pieceSize = new DatasetAnnotationTool.EstimatedPieceSize(width, height);
+        } else {
+            JsonNode progress = report.path("progress");
+            if (progress.isObject()) {
+                int columns = requiredInt(progress, "columns");
+                int rows = requiredInt(progress, "rows");
+                if (columns <= 0 || rows <= 0 || columns > board.cols() || rows > board.rows()) {
+                    throw new IOException("Board-piece trace contains invalid grid dimensions.");
+                }
+                pieceSize = new DatasetAnnotationTool.EstimatedPieceSize(
+                        Math.max(1, (int) Math.round((double) board.cols() / columns)),
+                        Math.max(1, (int) Math.round((double) board.rows() / rows)));
+            }
+        }
         JsonNode gapsNode = report.get("gaps");
         if (gapsNode == null || gapsNode.isNull()) {
-            return List.of();
+            return new BoardTraceData(List.of(), pieceSize);
         }
         if (!gapsNode.isArray()) {
             throw new IOException("Board-piece trace gaps must be an array.");
@@ -309,7 +345,7 @@ public final class JigsawSolverCli {
             }
             gaps.add(new BoardPieceTracer.BoundaryTrace(polygon, new Rect(x, y, width, height), confidence));
         }
-        return List.copyOf(gaps);
+        return new BoardTraceData(List.copyOf(gaps), pieceSize);
     }
 
     private static int requiredInt(JsonNode object, String field) throws IOException {
@@ -408,7 +444,7 @@ public final class JigsawSolverCli {
                     Select image regions, detect pieces, and save polygons, cutouts, and rectified images.
                     -silent reuses saved regions from annotations.json without opening selection windows.
                   java -jar jigsaw-solver.jar solve <annotation-folder> [reference-image|choose]
-                    Match printed-face artwork and include shape-ranked candidates for traced board slots.
+                    Rank board-slot candidates and create a GIF of unconfirmed suggestions.
 
                 Workflow:
                   annotate photo.jpg puzzle-data
@@ -424,9 +460,7 @@ public final class JigsawSolverCli {
             int referenceWidth,
             int referenceHeight,
             List<PuzzlePiece> detectedPieces,
-            List<PieceMatch> suggestions,
             List<BoardSlotMatcher.BoardSlotMatch> boardSlotSuggestions,
-            int piecesWithoutVisualMatch,
             boolean automaticReference,
             boolean manualRegions,
             List<RegionPoint> excludedBoardRegion,
@@ -440,6 +474,10 @@ public final class JigsawSolverCli {
             boolean colorAvailable,
             String note,
             List<BoardSlotMatcher.BoardSlotMatch> matches) {
+    }
+
+    private record BoardTraceData(
+            List<BoardPieceTracer.BoundaryTrace> gaps, DatasetAnnotationTool.EstimatedPieceSize pieceSize) {
     }
 
     private record RegionPoint(int x, int y) {
