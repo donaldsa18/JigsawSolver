@@ -14,6 +14,7 @@ import org.opencv.core.Rect;
 import org.opencv.core.Scalar;
 import org.opencv.imgproc.Imgproc;
 
+import java.util.ArrayList;
 import java.util.List;
 import java.util.Map;
 
@@ -99,6 +100,60 @@ class BoardSlotMatcherTest {
             reference.release();
             canonicalPiece.release();
             gapPolygon.release();
+        }
+    }
+
+    @Test
+    void matchingSeveralSlotsAgreesWithIndividualMatchesAndPreservesTies() {
+        Mat board = new Mat(180, 180, CvType.CV_8UC3, new Scalar(30, 170, 220));
+        Mat reference = board.clone();
+        Mat noColorReference = new Mat(140, 160, CvType.CV_8UC3, new Scalar(0));
+        Mat identicalPiece = coloredPiece(new Scalar(30, 170, 220));
+        Mat otherPiece = coloredPiece(new Scalar(220, 30, 30));
+        List<MatOfPoint> polygons = List.of(rotatedPiecePolygon(0), rotatedPiecePolygon(37),
+                rotatedPiecePolygon(83));
+        List<PieceCandidate> candidates = List.of(candidate("piece-b"), candidate("piece-a"),
+                candidate("piece-c"));
+        Map<String, Mat> pieces = Map.of("piece-a", identicalPiece, "piece-b", identicalPiece,
+                "piece-c", otherPiece);
+        try {
+            List<BoardPieceTracer.BoundaryTrace> gaps = polygons.stream()
+                    .map(polygon -> new BoardPieceTracer.BoundaryTrace(
+                            polygon.toArray(), Imgproc.boundingRect(polygon), 1))
+                    .toList();
+            BoardSlotMatcher matcher = new BoardSlotMatcher();
+            for (Mat currentReference : List.of(reference, noColorReference)) {
+                BoardSlotMatcher.Result combined = matcher.match(board, currentReference, gaps, candidates, pieces);
+                List<BoardSlotMatcher.BoardSlotMatch> individual = new ArrayList<>();
+                for (int index = 0; index < gaps.size(); index++) {
+                    var single = matcher.match(board, currentReference, List.of(gaps.get(index)), candidates, pieces);
+                    String slotId = String.format("slot-%04d", index + 1);
+                    for (PieceCandidate candidate : candidates) {
+                        var match = single.matches().stream()
+                                .filter(item -> item.pieceId().equals(candidate.piece().id()))
+                                .findFirst().orElseThrow();
+                        individual.add(new BoardSlotMatcher.BoardSlotMatch(
+                                slotId, match.pieceId(), match.rotationDegrees(), match.shapeOverlap(),
+                                match.outsideSlotFraction(), match.colorSimilarity(), match.score(), 0, 0, false));
+                    }
+                    var tied = single.matches().stream()
+                            .filter(item -> !item.pieceId().equals("piece-c"))
+                            .toList();
+                    assertEquals(List.of("piece-a", "piece-b"),
+                            tied.stream().map(BoardSlotMatcher.BoardSlotMatch::pieceId).toList());
+                    assertEquals(tied.get(0).score(), tied.get(1).score());
+                }
+                assertEquals(BoardSlotMatcher.rankBySlotConfidence(individual), combined.matches());
+                assertEquals(currentReference == reference, combined.colorAvailable());
+            }
+        } finally {
+            candidates.forEach(PieceCandidate::close);
+            polygons.forEach(Mat::release);
+            board.release();
+            reference.release();
+            noColorReference.release();
+            identicalPiece.release();
+            otherPiece.release();
         }
     }
 
