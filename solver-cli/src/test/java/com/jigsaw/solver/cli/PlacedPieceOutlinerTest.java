@@ -31,10 +31,11 @@ class PlacedPieceOutlinerTest {
         Rect hole = new Rect(3 * PIECE_WIDTH, 2 * PIECE_HEIGHT, 2 * PIECE_WIDTH, 2 * PIECE_HEIGHT);
         Imgproc.rectangle(mask, hole, new Scalar(0), Imgproc.FILLED);
         try {
-            PlacedPieceOutliner.Result result = new PlacedPieceOutliner(48).outline(board, mask);
+            PlacedPieceOutliner.Result result = PlacedPieceOutliner.outline(board, mask);
 
             assertEquals(8, result.columns());
             assertEquals(6, result.rows());
+            assertEquals(44, result.placedPieces());
             // Tab tips of the seams under piece (1, 0) and right of piece (6, 1).
             assertNearSeam(result, new Point(150, PIECE_HEIGHT + 22));
             assertNearSeam(result, new Point(700 + 22, 135));
@@ -47,11 +48,27 @@ class PlacedPieceOutlinerTest {
     }
 
     @Test
+    void countsManyMorePiecesWithoutBeingToldHowMany() {
+        Mat board = puzzle(17, 12);
+        Mat mask = new Mat(board.size(), CvType.CV_8UC1, new Scalar(255));
+        try {
+            PlacedPieceOutliner.Result result = PlacedPieceOutliner.outline(board, mask);
+
+            assertEquals(17, result.columns());
+            assertEquals(12, result.rows());
+            assertEquals(204, result.placedPieces());
+        } finally {
+            board.release();
+            mask.release();
+        }
+    }
+
+    @Test
     void tracesNothingWhenTheBoardHasNoSeams() {
         Mat board = new Mat(540, 800, CvType.CV_8UC3, new Scalar(150, 130, 110));
         Mat mask = new Mat(540, 800, CvType.CV_8UC1, new Scalar(255));
         try {
-            assertTrue(new PlacedPieceOutliner(48).outline(board, mask).seams().isEmpty());
+            assertTrue(PlacedPieceOutliner.outline(board, mask).seams().isEmpty());
         } finally {
             board.release();
             mask.release();

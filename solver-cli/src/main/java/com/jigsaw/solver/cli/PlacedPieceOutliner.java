@@ -13,53 +13,53 @@ import java.util.ArrayList;
 import java.util.Arrays;
 import java.util.List;
 import java.util.PriorityQueue;
+import java.util.stream.IntStream;
 
 /**
  * Traces the seams between placed pieces on a board cropped to the puzzle's outer edges. The piece grid is
- * estimated first; each interior grid edge is then either the cheapest path along the seam groove or, where
+ * counted first; each interior grid edge is then either the cheapest path along the seam groove or, where
  * the image is weak, a standard tab shape snapped to the groove.
  */
 final class PlacedPieceOutliner {
     /** Working piece pitch in pixels; the filter sizes below are chosen for it. */
     private static final double WORK_PITCH = 100;
+    /** Long side of the image the grid is counted on; resolves puzzles of up to about 2000 pieces. */
+    private static final double COUNTING_SIZE = 2000;
+    private static final double SMALLEST_COUNTING_PITCH = 35;
+    private static final int SMALLEST_COUNT = 4;
     private static final double MINIMUM_GRID_EVIDENCE = 0.02;
     private static final int STRIPS = 12;
 
-    private final int assumedPieceCount;
-
-    PlacedPieceOutliner(int assumedPieceCount) {
-        this.assumedPieceCount = assumedPieceCount;
+    private PlacedPieceOutliner() {
     }
 
-    /** Seams are polylines in board pixels; columns and rows are zero when no grid was found. */
-    record Result(int columns, int rows, List<Point[]> seams) {
+    /**
+     * Seams are polylines in board pixels. Columns, rows and placed pieces are zero when no grid was found.
+     */
+    record Result(int columns, int rows, int placedPieces, List<Point[]> seams) {
+        int totalPieces() {
+            return columns * rows;
+        }
     }
 
-    Result outline(Mat board, Mat foregroundMask) {
+    private record Grid(int columns, int rows) {
+    }
+
+    static Result outline(Mat board, Mat foregroundMask) {
         if (board.empty() || board.channels() != 3 || foregroundMask.empty() || foregroundMask.channels() != 1
                 || board.rows() != foregroundMask.rows() || board.cols() != foregroundMask.cols()) {
             throw new IllegalArgumentException("Seam tracing requires a color board and matching foreground mask.");
         }
-        double scale = Math.min(1,
-                WORK_PITCH / Math.sqrt((double) board.cols() * board.rows() / assumedPieceCount));
+        Grid grid = countGrid(board, foregroundMask);
+        if (grid == null) {
+            return new Result(0, 0, 0, List.of());
+        }
+        double pitch = Math.sqrt((double) board.cols() * board.rows() / (grid.columns() * grid.rows()));
         Mat work = new Mat();
         Mat mask = new Mat();
         try {
-            Imgproc.resize(board, work, new Size(
-                    Math.round(board.cols() * scale), Math.round(board.rows() * scale)), 0, 0, Imgproc.INTER_AREA);
-            Imgproc.resize(foregroundMask, mask, work.size(), 0, 0, Imgproc.INTER_NEAREST);
-            Grooves grooves = Grooves.measure(work, mask);
-            int columns = grooves.pieceCount(true, (int) (WORK_PITCH * 0.65), (int) (WORK_PITCH * 1.45));
-            if (columns == 0) {
-                return new Result(0, 0, List.of());
-            }
-            double pitch = (double) grooves.width / columns;
-            // Pieces are close to square, which rules out harmonics of the true row pitch.
-            int rows = grooves.pieceCount(false, (int) (pitch * 0.75), (int) (pitch * 1.2));
-            if (rows == 0) {
-                return new Result(0, 0, List.of());
-            }
-            List<Point[]> seams = new Tracer(grooves, columns, rows).trace();
+            resize(board, foregroundMask, Math.min(1, WORK_PITCH / pitch), work, mask);
+            List<Point[]> seams = new Tracer(Grooves.measure(work, mask), grid.columns(), grid.rows()).trace();
             double scaleX = (double) board.cols() / work.cols();
             double scaleY = (double) board.rows() / work.rows();
             for (Point[] seam : seams) {
@@ -67,10 +67,61 @@ final class PlacedPieceOutliner {
                     seam[i] = new Point(seam[i].x * scaleX, seam[i].y * scaleY);
                 }
             }
-            return new Result(columns, rows, seams);
+            return new Result(grid.columns(), grid.rows(), placedPieces(foregroundMask, grid), seams);
         } finally {
             work.release();
             mask.release();
+        }
+    }
+
+    private static void resize(Mat board, Mat foregroundMask, double scale, Mat work, Mat mask) {
+        Imgproc.resize(board, work, new Size(
+                Math.round(board.cols() * scale), Math.round(board.rows() * scale)), 0, 0, Imgproc.INTER_AREA);
+        Imgproc.resize(foregroundMask, mask, work.size(), 0, 0, Imgproc.INTER_NEAREST);
+    }
+
+    /**
+     * The roughly-square-pieced grid whose seam lines stand out most, or null if none do. The board is cropped
+     * to the puzzle's edges, so each pitch must divide its length.
+     */
+    private static Grid countGrid(Mat board, Mat foregroundMask) {
+        Mat work = new Mat();
+        Mat mask = new Mat();
+        try {
+            double scale = Math.min(1, COUNTING_SIZE / Math.max(board.cols(), board.rows()));
+            resize(board, foregroundMask, scale, work, mask);
+            Grooves grooves = Grooves.measure(work, mask);
+            double[] across = grooves.prominence(true);
+            double[] down = grooves.prominence(false);
+            Grid best = null;
+            double bestScore = 0;
+            for (int columns = SMALLEST_COUNT; columns < across.length; columns++) {
+                for (int rows = SMALLEST_COUNT; rows < down.length; rows++) {
+                    double shape = ((double) work.cols() / columns) / ((double) work.rows() / rows);
+                    if (shape > 0.75 && shape < 1.33 && across[columns] > 0 && down[rows] > 0
+                            && across[columns] + down[rows] > bestScore) {
+                        bestScore = across[columns] + down[rows];
+                        best = new Grid(columns, rows);
+                    }
+                }
+            }
+            return best;
+        } finally {
+            work.release();
+            mask.release();
+        }
+    }
+
+    /** Grid cells that are mostly covered by puzzle. */
+    private static int placedPieces(Mat foregroundMask, Grid grid) {
+        Mat coverage = new Mat();
+        try {
+            Imgproc.resize(foregroundMask, coverage, new Size(grid.columns(), grid.rows()), 0, 0,
+                    Imgproc.INTER_AREA);
+            Imgproc.threshold(coverage, coverage, 127, 255, Imgproc.THRESH_BINARY);
+            return Core.countNonZero(coverage);
+        } finally {
+            coverage.release();
         }
     }
 
@@ -169,27 +220,33 @@ final class PlacedPieceOutliner {
         }
 
         /**
-         * Number of pieces across (or down) the board, or zero if no regular seam lines stand out. The board is
-         * cropped to the puzzle's edges, so the pitch must divide its length.
+         * For each number of pieces across (or down) the board, how far the seam evidence rises above that of
+         * similar counts, weighted by the number of seam lines. Half or double the true count scores lower.
          */
-        int pieceCount(boolean across, int smallestPitch, int largestPitch) {
+        double[] prominence(boolean across) {
             int length = across ? width : height;
             double[][] profiles = stripProfiles(across);
-            int best = 0;
-            double bestScore = MINIMUM_GRID_EVIDENCE;
-            for (int count = Math.max(2, (length + largestPitch - 1) / largestPitch);
-                    count <= length / Math.max(1, smallestPitch); count++) {
-                double pitch = (double) length / count;
-                double score = 0;
+            double[] evidence = new double[Math.max(0, (int) (length / SMALLEST_COUNTING_PITCH) + 1)];
+            for (int count = SMALLEST_COUNT - 1; count < evidence.length; count++) {
                 for (double[] profile : profiles) {
-                    score += bestPhase(profile, count, pitch) / profiles.length;
-                }
-                if (score > bestScore) {
-                    bestScore = score;
-                    best = count;
+                    evidence[count] += bestPhase(profile, count, (double) length / count) / profiles.length;
                 }
             }
-            return best;
+            double[] prominence = new double[evidence.length];
+            for (int count = SMALLEST_COUNT; count < evidence.length; count++) {
+                if (evidence[count] > MINIMUM_GRID_EVIDENCE) {
+                    int from = Math.max(SMALLEST_COUNT - 1, (int) (count * 0.75) - 2);
+                    int to = Math.min(evidence.length - 1, (int) (count * 1.25) + 2);
+                    int own = count;
+                    double[] similar = IntStream.rangeClosed(from, to)
+                            .filter(other -> other != own)
+                            .mapToDouble(other -> evidence[other])
+                            .sorted()
+                            .toArray();
+                    prominence[count] = (evidence[count] - similar[similar.length / 2]) * Math.sqrt(count - 1);
+                }
+            }
+            return prominence;
         }
 
         private static double bestPhase(double[] profile, int count, double pitch) {

@@ -387,11 +387,15 @@ final class DatasetAnnotationTool {
         BoardPieceTracer.TraceResult result = new BoardPieceTracer().trace(board, foregroundMask, pieceSize);
         System.out.println("Outlining the placed pieces...");
         System.out.flush();
-        PlacedPieceOutliner.Result outlines = new PlacedPieceOutliner(BoardForegroundRefiner.ASSUMED_PIECE_COUNT)
-                .outline(board, outlineForegroundMask);
-        System.out.println(outlines.columns() == 0
-                ? "No piece grid was found; only gap edges are outlined."
-                : "Outlined placed pieces on a " + outlines.columns() + " x " + outlines.rows() + " piece grid.");
+        PlacedPieceOutliner.Result outlines = PlacedPieceOutliner.outline(board, outlineForegroundMask);
+        PuzzleProgress progress = outlines.columns() == 0 ? null : new PuzzleProgress(
+                outlines.columns(), outlines.rows(), outlines.totalPieces(), outlines.placedPieces());
+        System.out.println(progress == null
+                ? "No piece grid was found; the piece count is unknown and only gap edges are outlined."
+                : String.format("Puzzle: about %d pieces (%d x %d). Placed: %d (%d%%), still to place: %d.",
+                        progress.totalPieces(), progress.columns(), progress.rows(), progress.placedPieces(),
+                        Math.round(100.0 * progress.placedPieces() / progress.totalPieces()),
+                        progress.totalPieces() - progress.placedPieces()));
         Mat gapOutline = BoardPieceTracer.createObservedGapOutline(
                 board, outlineForegroundMask, outlines.seams());
         List<BoardPieceTraceAnnotation> traces = new ArrayList<>();
@@ -426,6 +430,7 @@ final class DatasetAnnotationTool {
                             pieceSize == null ? null
                                     : new EstimatedPieceSize(pieceSize.width(), pieceSize.height()),
                             result.note(),
+                            progress,
                             List.copyOf(traces),
                             List.copyOf(gaps)));
         } finally {
@@ -702,8 +707,12 @@ final class DatasetAnnotationTool {
             int boardHeight,
             EstimatedPieceSize estimatedPieceSize,
             String note,
+            PuzzleProgress progress,
             List<BoardPieceTraceAnnotation> traces,
             List<BoardPieceTraceAnnotation> gaps) {
+    }
+
+    private record PuzzleProgress(int columns, int rows, int totalPieces, int placedPieces) {
     }
 
     private record BoardPieceTraceAnnotation(
