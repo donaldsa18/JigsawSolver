@@ -92,13 +92,15 @@ final class BoardForegroundRefiner {
         Core.bitwise_or(mask, restored, mask);
         // Lightly blurred so that narrow table gaps around loose pieces survive.
         Mat tableGaps = and(below(tableDistance, 14), above(difference, 14));
+        // A near-exact table color needs less disagreement with the reference; such slivers bridge loose pieces.
+        Core.bitwise_or(tableGaps, and(below(tableDistance, 6), above(difference, 8)), tableGaps);
         mask = minus(mask, largeComponents(tableGaps, 0.02 * pieceArea));
-
         // Floating pieces are at most joined to the puzzle by narrow bridges; assembled islands span several pieces.
-        int bridge = (int) Math.round(Math.sqrt(pieceArea) * 0.16) | 1;
-        Mat assembled = largeComponents(open(mask, bridge), 4 * pieceArea);
-        Imgproc.dilate(assembled, assembled, disk(bridge));
-        mask = and(mask, assembled);
+        double pieceSize = Math.sqrt(pieceArea);
+        mask = attached(mask, (int) Math.round(pieceSize * 0.16) | 1, pieceArea);
+        // A wider cut frees more floating pieces, but what it detaches below piece size is usually real puzzle.
+        Mat detached = minus(mask, attached(mask, (int) Math.round(pieceSize * 0.34) | 1, pieceArea));
+        mask = minus(mask, largeComponents(detached, 0.6 * pieceArea));
         Mat holes = new Mat();
         Core.bitwise_not(mask, holes);
         Core.bitwise_or(mask, minus(holes, largeComponents(holes, 0.25 * pieceArea)), mask);
@@ -109,6 +111,13 @@ final class BoardForegroundRefiner {
         frame.submat(rim, mask.rows() - rim, rim, mask.cols() - rim).setTo(new Scalar(0));
         mask = minus(mask, and(frame, below(tableDistance, 22), above(difference, 20)));
         return growGaps(boardLab, mask, pieceArea);
+    }
+
+    /** Keeps what stays joined to a large assembled area once bridges narrower than {@code bridge} are cut. */
+    private static Mat attached(Mat mask, int bridge, double pieceArea) {
+        Mat assembled = largeComponents(open(mask, bridge), 4 * pieceArea);
+        Imgproc.dilate(assembled, assembled, disk(bridge));
+        return and(mask, assembled);
     }
 
     /**

@@ -71,6 +71,48 @@ class BoardForegroundRefinerTest {
         assertTrue(coverage(refined, PUZZLE) > 0.95, "puzzle kept: " + coverage(refined, PUZZLE));
     }
 
+    @Test
+    void removesAPieceBridgedByTableThatTheReferenceNearlyExplains() {
+        Scalar artworkColor = new Scalar(150, 70, 40);
+        Rect bridge = new Rect(700, 260, 60, 30);
+        Rect piece = new Rect(760, 250, 50, 50);
+        Mat board = new Mat(600, 1000, CvType.CV_8UC3, TABLE);
+        board.submat(PUZZLE).setTo(artworkColor);
+        board.submat(piece).setTo(artworkColor);
+        Mat reference = board.clone();
+        reference.submat(piece).setTo(TABLE);
+        reference.submat(bridge).setTo(new Scalar(78, 112, 163));
+        Mat mask = Mat.zeros(board.size(), CvType.CV_8U);
+        for (Rect region : new Rect[] {PUZZLE, bridge, piece}) {
+            mask.submat(region).setTo(new Scalar(255));
+        }
+
+        Mat refined = BoardForegroundRefiner.classify(board, mask, reference, 100);
+
+        assertTrue(coverage(refined, piece) < 0.05, "loose: " + coverage(refined, piece));
+        assertTrue(coverage(refined, PUZZLE) > 0.95, "puzzle kept: " + coverage(refined, PUZZLE));
+    }
+
+    @Test
+    void removesPieceSizedAreasHangingByABridgeButKeepsSmallerOnes() {
+        Scalar artworkColor = new Scalar(150, 70, 40);
+        Rect pieceNeck = new Rect(700, 180, 40, 20);
+        Rect piece = new Rect(740, 155, 70, 70);
+        Rect tabNeck = new Rect(700, 390, 30, 20);
+        Rect tab = new Rect(730, 380, 40, 40);
+        Mat board = new Mat(600, 1000, CvType.CV_8UC3, TABLE);
+        Mat mask = Mat.zeros(board.size(), CvType.CV_8U);
+        for (Rect region : new Rect[] {PUZZLE, pieceNeck, piece, tabNeck, tab}) {
+            board.submat(region).setTo(artworkColor);
+            mask.submat(region).setTo(new Scalar(255));
+        }
+
+        Mat refined = BoardForegroundRefiner.classify(board, mask, board.clone(), 100);
+
+        assertTrue(coverage(refined, piece) < 0.05, "piece: " + coverage(refined, piece));
+        assertTrue(coverage(refined, tab) > 0.95, "tab kept: " + coverage(refined, tab));
+    }
+
     private static double coverage(Mat mask, Rect region) {
         return (double) Core.countNonZero(mask.submat(region)) / region.area();
     }
