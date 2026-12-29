@@ -196,9 +196,9 @@ Release gates and numeric targets should be set from a representative labeled da
 
 ## 10. Current prototype status
 
-The current Java/OpenCV project has manual/saved region annotation, perspective crops, piece candidates and canonical cutouts, an ORB-based artwork matcher, watershed-based occupied-piece traces, and an experimental piece-to-gap ranking.
+The current Java/OpenCV project has manual/saved region annotation, perspective crops, piece candidates and canonical cutouts, an ORB-based artwork matcher, watershed-based occupied-piece traces, and experimental piece-to-gap ranking. Slot suggestions now use a global one-piece-per-region assignment so a locally second-best match can be selected when it improves the complete assignment.
 
-The latest isolated sample run found 8 candidate gaps and ranked 912 piece/slot pairs. Reference alignment succeeded, but top-versus-runner-up margins were only 0.004-0.018 and the same piece could lead multiple slots. These results validate pipeline wiring, not placement accuracy. Automatic scene detection, robust seam-versus-art discrimination, global one-to-one solving, calibrated confidence, and live AR remain incomplete.
+The latest isolated sample run found 8 connected candidate gaps and ranked 912 piece/slot pairs. Reference alignment succeeded, but top-versus-runner-up margins were only 0.004-0.018, and some gap regions are larger than one piece. The global assignment prevents the same piece from being suggested for multiple regions, but it does not yet infer individual slots inside connected multi-piece openings or use neighbor-edge compatibility. These results validate pipeline wiring, not placement accuracy. Automatic scene detection, robust seam-versus-art discrimination, calibrated confidence, and live AR remain incomplete.
 
 ## 11. GitHub references
 
