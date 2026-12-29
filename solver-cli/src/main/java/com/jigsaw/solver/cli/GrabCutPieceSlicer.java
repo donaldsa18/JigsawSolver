@@ -73,12 +73,14 @@ final class GrabCutPieceSlicer {
         Point[] localRegion = shift(region, area);
         Mat regionMask = polygonMask(image.size(), localRegion);
         Mat boardMask = polygonMask(image.size(), shift(board, area));
+        Mat tableRegion = new Mat();
         Mat warmth = warmth(image);
         Mat foreground = new Mat();
         Mat ridges = ridges(image);
         List<Mat> passes = new ArrayList<>();
         try {
-            table = tableWarmth(warmth, regionMask);
+            Core.subtract(regionMask, boardMask, tableRegion);
+            table = tableWarmth(warmth, tableRegion);
             if (table < MINIMUM_TABLE_WARMTH) {
                 return Optional.empty();
             }
@@ -109,6 +111,7 @@ final class GrabCutPieceSlicer {
             image.release();
             regionMask.release();
             boardMask.release();
+            tableRegion.release();
             warmth.release();
             foreground.release();
             ridges.release();
@@ -610,12 +613,13 @@ final class GrabCutPieceSlicer {
         }
     }
 
-    /** The most common warmth in the region, which is the table's. */
+    /** A dominant warm background is required; the board is excluded from these samples. */
     private static double tableWarmth(Mat warmth, Mat regionMask) {
         Mat histogram = new Mat();
         MatOfInt channels = new MatOfInt(0);
         MatOfInt bins = new MatOfInt(HISTOGRAM_BINS);
         MatOfFloat range = new MatOfFloat((float) HISTOGRAM_START, (float) HISTOGRAM_END);
+        Mat warmPixels = new Mat();
         try {
             Imgproc.calcHist(List.of(warmth), channels, regionMask, histogram, bins, range);
             Imgproc.blur(histogram, histogram, new Size(1, 5));
@@ -624,12 +628,16 @@ final class GrabCutPieceSlicer {
             if (peak.maxVal < 0.005 * Core.countNonZero(regionMask)) {
                 return 0;
             }
-            return HISTOGRAM_START + peak.maxLoc.y * (HISTOGRAM_END - HISTOGRAM_START) / HISTOGRAM_BINS;
+            double table = HISTOGRAM_START + peak.maxLoc.y * (HISTOGRAM_END - HISTOGRAM_START) / HISTOGRAM_BINS;
+            Core.compare(warmth, new Scalar(0.6 * table), warmPixels, Core.CMP_GT);
+            Core.bitwise_and(warmPixels, regionMask, warmPixels);
+            return Core.countNonZero(warmPixels) >= 0.5 * Core.countNonZero(regionMask) ? table : 0;
         } finally {
             histogram.release();
             channels.release();
             bins.release();
             range.release();
+            warmPixels.release();
         }
     }
 

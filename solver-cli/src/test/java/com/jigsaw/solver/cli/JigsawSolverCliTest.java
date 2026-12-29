@@ -52,6 +52,8 @@ class JigsawSolverCliTest {
         assertThrows(IllegalArgumentException.class,
                 () -> JigsawSolverCli.run(new String[] {"solve", "annotations", "-gif", "-gif"}));
         assertThrows(IllegalArgumentException.class,
+                () -> JigsawSolverCli.run(new String[] {"solve", "annotations", "-no-flip", "-no-flip"}));
+        assertThrows(IllegalArgumentException.class,
                 () -> JigsawSolverCli.run(new String[] {"solve", "annotations", "one.png", "two.png"}));
     }
 
@@ -252,6 +254,7 @@ class JigsawSolverCliTest {
                 correctedReport.get("referenceImage").asText());
         var suggested = correctedReport.get("boardSlotSuggestions").get(0);
         assertEquals("piece-0001", suggested.get("pieceId").asText());
+        assertTrue(suggested.has("flipped"));
         double targetX = suggested.get("targetX").asDouble();
         double targetY = suggested.get("targetY").asDouble();
         assertTrue(Math.abs(targetX - 20) > 2 || Math.abs(targetY - 20) > 2,
@@ -265,8 +268,16 @@ class JigsawSolverCliTest {
         int frameX = (int) Math.round(12 + mapping.x() + targetX * mapping.scale());
         int frameY = (int) Math.round(42 + mapping.y() + targetY * mapping.scale());
         assertEquals(0, JigsawSolverCli.run(new String[] {
-                "solve", annotationDirectory.toString(), "-gif", correctedReferencePath.toString()
+                "solve", annotationDirectory.toString(), "-gif", correctedReferencePath.toString(), "-no-flip"
         }));
+        JsonNode noFlipReport = JSON.readTree(annotationDirectory.resolve("board-slot-matches.json").toFile());
+        assertTrue(noFlipReport.get("note").asText().contains("Flipped-piece matching is disabled"));
+        assertTrue(noFlipReport.get("matches").size() > 0);
+        for (JsonNode candidateMatch : noFlipReport.get("matches")) {
+            assertFalse(candidateMatch.get("flipped").asBoolean());
+        }
+        JsonNode noFlipSolve = JSON.readTree(annotationDirectory.resolve("matches.json").toFile());
+        assertTrue(noFlipSolve.get("note").asText().contains("Flipped-piece matching is disabled"));
         try (var stream = javax.imageio.ImageIO.createImageInputStream(
                 annotationDirectory.resolve("solve-suggestions.gif").toFile())) {
             var reader = javax.imageio.ImageIO.getImageReaders(stream).next();

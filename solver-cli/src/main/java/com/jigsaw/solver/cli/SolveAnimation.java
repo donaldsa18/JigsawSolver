@@ -154,7 +154,8 @@ final class SolveAnimation {
                         outline(gaps.get(slotIndex).polygon(), boardScale,
                                 margin + boardMapping.x() * workspaceScale,
                                 top + boardMapping.y() * workspaceScale),
-                        Color.getHSBColor((float) ((pieces.size() * 0.61803398875) % 1), 0.9f, 1)));
+                        Color.getHSBColor((float) ((pieces.size() * 0.61803398875) % 1), 0.9f, 1),
+                        match.flipped()));
             }
 
             Size workspaceSize = new Size(scaledWidth(workspace, workspaceScale),
@@ -364,7 +365,9 @@ final class SolveAnimation {
             graphics.setColor(Color.WHITE);
             graphics.setFont(new Font(Font.SANS_SERIF, Font.BOLD, 13 * uiScale));
             graphics.drawString(pieces.isEmpty() ? "No board-slot suggestions available"
-                    : "Suggested placements - not confirmed", MARGIN * uiScale, 19 * uiScale);
+                    : pieces.stream().anyMatch(MovingPiece::flipped)
+                            ? "Suggested placements - FLIP pieces have unknown artwork"
+                            : "Suggested placements - not confirmed", MARGIN * uiScale, 19 * uiScale);
             graphics.drawImage(workspace, MARGIN * uiScale, TOP * uiScale, null);
             for (int index = 0; index < pieces.size(); index++) {
                 double position = index < movingIndex ? 1 : index == movingIndex ? progress : 0;
@@ -415,6 +418,16 @@ final class SolveAnimation {
         graphics.setColor(piece.outlineColor());
         graphics.draw(piece.sourceOutline());
         graphics.draw(piece.targetOutline());
+        if (piece.flipped()) {
+            var bounds = piece.sourceOutline().getBounds2D();
+            graphics.setFont(new Font(Font.SANS_SERIF, Font.BOLD, 11 * uiScale));
+            int x = (int) Math.round(bounds.getX());
+            int y = Math.max(12 * uiScale, (int) Math.round(bounds.getY()) - 3 * uiScale);
+            graphics.setColor(Color.BLACK);
+            graphics.drawString("FLIP", x + uiScale, y + uiScale);
+            graphics.setColor(Color.WHITE);
+            graphics.drawString("FLIP", x, y);
+        }
     }
 
     private static void drawPiece(Graphics2D graphics, MovingPiece piece, double progress) {
@@ -426,7 +439,7 @@ final class SolveAnimation {
         java.awt.geom.AffineTransform transform = new java.awt.geom.AffineTransform();
         transform.translate(x, y);
         transform.rotate(piece.sourceAngle() + progress * delta);
-        transform.scale(size, size);
+        transform.scale(piece.flipped() ? size * (1 - 2 * progress) : size, size);
         transform.translate(-piece.image().getWidth() / 2.0, -piece.image().getHeight() / 2.0);
         graphics.drawImage(piece.image(), transform, null);
     }
@@ -504,6 +517,6 @@ final class SolveAnimation {
 
     private record MovingPiece(BufferedImage image, double sourceX, double sourceY, double targetX, double targetY,
             double sourceScale, double targetScale, double sourceAngle, double targetAngle,
-            Path2D sourceOutline, Path2D targetOutline, Color outlineColor) {
+            Path2D sourceOutline, Path2D targetOutline, Color outlineColor, boolean flipped) {
     }
 }

@@ -92,6 +92,9 @@ final class BoardPlacementRefiner {
                         throw new IOException("Cannot locate suggested piece " + option.pieceId() + ".");
                     }
                     try (PieceMask piece = pieceMask(candidate, canonicalPieces.get(option.pieceId()))) {
+                        if (option.flipped()) {
+                            Core.flip(piece.mask(), piece.mask(), 1);
+                        }
                         Placement placement = findPlacement(gapMask.pixels(), solvedEdges, piece, option.rotationDegrees(),
                                 Math.max(boardSize.width(), boardSize.height()), typicalWorkspaceSize,
                                 (gapMask.scaleX() + gapMask.scaleY()) / 2,
@@ -140,7 +143,8 @@ final class BoardPlacementRefiner {
             BoardSlotMatcher.BoardSlotMatch match, boolean assigned, Double x, Double y, double rotation) {
         return new BoardSlotMatcher.BoardSlotMatch(
                 match.slotId(), match.pieceId(), rotation, match.shapeOverlap(), match.outsideSlotFraction(),
-                match.colorSimilarity(), match.score(), match.rank(), match.slotMargin(), assigned, x, y);
+                match.colorSimilarity(), match.score(), match.rank(), match.slotMargin(), assigned, x, y,
+                match.flipped());
     }
 
     private static PieceMask pieceMask(PieceCandidate candidate, Mat canonical) throws IOException {
