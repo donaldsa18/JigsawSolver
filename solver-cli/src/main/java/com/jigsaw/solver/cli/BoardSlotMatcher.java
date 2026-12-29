@@ -331,7 +331,7 @@ final class BoardSlotMatcher {
         }
     }
 
-    private static Registration registerReference(Mat board, Mat reference) {
+    static Registration registerReference(Mat board, Mat reference) {
         if (board.cols() == reference.cols() && board.rows() == reference.rows()
                 && Core.norm(board, reference, Core.NORM_L1) == 0) {
             return new Registration(reference.clone(), true, "Reference and board dimensions match; using aligned pixels.");
@@ -626,7 +626,7 @@ final class BoardSlotMatcher {
         }
     }
 
-    private record Registration(Mat alignedReference, boolean colorAvailable, String note) {
+    record Registration(Mat alignedReference, boolean colorAvailable, String note) {
     }
 
     private record Slot(String id, Mat mask, Mat lab, double confidence) {

@@ -17,6 +17,7 @@ import java.nio.file.Path;
 import java.util.List;
 
 import static org.junit.jupiter.api.Assertions.assertEquals;
+import static org.junit.jupiter.api.Assertions.assertFalse;
 import static org.junit.jupiter.api.Assertions.assertThrows;
 import static org.junit.jupiter.api.Assertions.assertTrue;
 
@@ -91,7 +92,7 @@ class DatasetAnnotationToolTest {
                 assertEquals(board.cols(), boardGapOutline.cols());
                 assertEquals(board.rows(), boardGapOutline.rows());
                 assertTrue(Files.isRegularFile(outputDirectory.resolve("board-gap-outline.png")));
-                assertTrue(Files.isRegularFile(outputDirectory.resolve("board-piece-traces.jpg")));
+                assertFalse(Files.exists(outputDirectory.resolve("board-piece-traces.jpg")));
                 assertEquals(board.cols(), boardTraceReport.path("boardWidth").asInt());
                 assertEquals(board.rows(), boardTraceReport.path("boardHeight").asInt());
                 assertTrue(boardTraceReport.path("traces").isArray());

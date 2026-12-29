@@ -9,6 +9,7 @@ import org.opencv.core.MatOfPoint2f;
 import org.opencv.core.Point;
 import org.opencv.core.Rect;
 import org.opencv.core.Scalar;
+import org.opencv.imgcodecs.Imgcodecs;
 import org.opencv.imgproc.Imgproc;
 
 import java.awt.image.BufferedImage;
@@ -242,14 +243,29 @@ final class DatasetAnnotationTool {
         }
 
         if (annotations.referenceCorners() != null || annotations.referenceImage() != null) {
-            Mat reference = annotations.referenceCorners() == null
-                    ? photo.submat(toOpenCvRectangle(annotations.referenceImage()))
-                    : PerspectiveCropper.rectify(photo, toOpenCvPoints(annotations.referenceCorners()));
-            try {
-                OpenCvImages.writeImage(outputDirectory.resolve("reference-image.jpg"), reference);
-            } finally {
-                reference.release();
+            if (annotations.referenceCorners() == null) {
+                Mat reference = photo.submat(toOpenCvRectangle(annotations.referenceImage()));
+                try {
+                    OpenCvImages.writeImage(outputDirectory.resolve("reference-image.jpg"), reference);
+                } finally {
+                    reference.release();
+                }
+            } else {
+                CurvedReferenceRectifier.Result rectification = CurvedReferenceRectifier.rectify(
+                        photo, toOpenCvPoints(annotations.referenceCorners()));
+                try {
+                    System.out.println(rectification.dewarped()
+                            ? "Detected printed-artwork boundaries and aligned them to the crop edges."
+                            : "Printed-artwork boundary detection was uncertain; using perspective-corrected reference image.");
+                    OpenCvImages.writeImage(
+                            outputDirectory.resolve("reference-image.jpg"), rectification.image());
+                } finally {
+                    rectification.image().release();
+                }
             }
+        }
+        if (annotations.referenceCorners() != null || annotations.referenceImage() != null) {
+            writeBoardReferenceCorrection(outputDirectory);
         }
 
         Mat rectifiedLooseMask = polygonMask(
@@ -319,6 +335,61 @@ final class DatasetAnnotationTool {
         }
     }
 
+    private void writeBoardReferenceCorrection(Path outputDirectory) throws IOException {
+        Path boardPath = outputDirectory.resolve("board-region.jpg");
+        Path foregroundPath = outputDirectory.resolve("board-region-background-removed.png");
+        Path referencePath = outputDirectory.resolve("reference-image.jpg");
+        Mat board = OpenCvImages.readColor(boardPath);
+        Mat foreground = Imgcodecs.imread(foregroundPath.toAbsolutePath().toString(), Imgcodecs.IMREAD_UNCHANGED);
+        Mat reference = OpenCvImages.readColor(referencePath);
+        try {
+            if (foreground.empty()) {
+                throw new IOException("OpenCV could not read the board foreground image: " + foregroundPath);
+            }
+            BoardReferenceCalibration.Result calibration =
+                    BoardReferenceCalibration.correct(board, foreground, reference);
+            try {
+                if (!calibration.reliable()) {
+                    removeBoardReferenceCorrectionOutputs(outputDirectory);
+                    System.out.println("Board/reference correction was uncertain; keeping the original reference image. "
+                            + calibration.note());
+                    return;
+                }
+                OpenCvImages.writeImage(
+                        outputDirectory.resolve("reference-image-board-aligned.jpg"),
+                        calibration.alignedReference());
+                OpenCvImages.writeImage(
+                        outputDirectory.resolve("reference-image-board-corrected.jpg"),
+                        calibration.correctedReference());
+                OpenCvImages.writeImage(
+                        outputDirectory.resolve("board-region-reference-guided.png"),
+                        calibration.foregroundRgba());
+                System.out.println("Created board-aligned reference and reference-guided background-removal previews. "
+                        + calibration.note());
+            } finally {
+                if (calibration.alignedReference() != null) {
+                    calibration.alignedReference().release();
+                }
+                if (calibration.correctedReference() != null) {
+                    calibration.correctedReference().release();
+                }
+                if (calibration.foregroundRgba() != null) {
+                    calibration.foregroundRgba().release();
+                }
+            }
+        } finally {
+            board.release();
+            foreground.release();
+            reference.release();
+        }
+    }
+
+    private static void removeBoardReferenceCorrectionOutputs(Path outputDirectory) throws IOException {
+        Files.deleteIfExists(outputDirectory.resolve("reference-image-board-aligned.jpg"));
+        Files.deleteIfExists(outputDirectory.resolve("reference-image-board-corrected.jpg"));
+        Files.deleteIfExists(outputDirectory.resolve("board-region-reference-guided.png"));
+    }
+
     private void writeBoardPieceTraces(
             Mat board,
             Mat foregroundMask,
@@ -326,7 +397,6 @@ final class DatasetAnnotationTool {
             LoosePieceDetectionPipeline.PieceSizeEstimate pieceSize,
             Path outputDirectory) throws IOException {
         BoardPieceTracer.TraceResult result = new BoardPieceTracer().trace(board, foregroundMask, pieceSize);
-        Mat preview = board.clone();
         Mat gapOutline = BoardPieceTracer.createObservedGapOutline(
                 board, outlineForegroundMask, result.traces());
         List<BoardPieceTraceAnnotation> traces = new ArrayList<>();
@@ -334,13 +404,6 @@ final class DatasetAnnotationTool {
         try {
             for (int index = 0; index < result.traces().size(); index++) {
                 BoardPieceTracer.BoundaryTrace trace = result.traces().get(index);
-                MatOfPoint polygon = new MatOfPoint(trace.polygon());
-                try {
-                    Imgproc.polylines(preview, List.of(polygon), true,
-                            new Scalar(255, 255, 0), 3, Imgproc.LINE_AA);
-                } finally {
-                    polygon.release();
-                }
                 traces.add(new BoardPieceTraceAnnotation(
                         String.format("placed-piece-%04d", index + 1),
                         new PixelBounds(
@@ -351,13 +414,6 @@ final class DatasetAnnotationTool {
             }
             for (int index = 0; index < result.gaps().size(); index++) {
                 BoardPieceTracer.BoundaryTrace gap = result.gaps().get(index);
-                MatOfPoint polygon = new MatOfPoint(gap.polygon());
-                try {
-                    Imgproc.polylines(preview, List.of(polygon), true,
-                            new Scalar(0, 0, 255), 3, Imgproc.LINE_AA);
-                } finally {
-                    polygon.release();
-                }
                 gaps.add(new BoardPieceTraceAnnotation(
                         String.format("missing-slot-%04d", index + 1),
                         new PixelBounds(
@@ -367,7 +423,6 @@ final class DatasetAnnotationTool {
                         gap.confidence()));
             }
             Files.createDirectories(outputDirectory);
-            OpenCvImages.writeImage(outputDirectory.resolve("board-piece-traces.jpg"), preview);
             OpenCvImages.writeImage(outputDirectory.resolve("board-gap-outline.png"), gapOutline);
             JSON.writeValue(outputDirectory.resolve("board-piece-traces.json").toFile(),
                     new BoardPieceTraceReport(
@@ -379,7 +434,6 @@ final class DatasetAnnotationTool {
                             List.copyOf(traces),
                             List.copyOf(gaps)));
         } finally {
-            preview.release();
             gapOutline.release();
         }
     }
