@@ -8,6 +8,7 @@ import org.opencv.core.Size;
 import org.opencv.imgproc.Imgproc;
 
 import java.util.List;
+import java.util.concurrent.CompletableFuture;
 
 /**
  * Uses the corrected reference as the expected appearance of the board to find leftover table, loose pieces and
@@ -218,8 +219,13 @@ final class BoardForegroundRefiner {
         Core.merge(List.of(weight, weight, weight), weights);
         Mat values = new Mat();
         Core.multiply(image, weights, values);
-        Imgproc.GaussianBlur(values, values, new Size(), sigma);
-        Imgproc.GaussianBlur(weights, weights, new Size(), sigma);
+        CompletableFuture<Void> valuesBlur = CompletableFuture.runAsync(
+                () -> Imgproc.GaussianBlur(values, values, new Size(), sigma));
+        try {
+            Imgproc.GaussianBlur(weights, weights, new Size(), sigma);
+        } finally {
+            valuesBlur.join();
+        }
         Core.add(weights, new Scalar(1e-6, 1e-6, 1e-6), weights);
         Core.divide(values, weights, values);
         return values;
