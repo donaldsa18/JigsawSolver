@@ -67,7 +67,8 @@ public class BoardRefinementBenchmark {
 
     @Benchmark
     public int classifyForeground() {
-        Mat mask = BoardForegroundRefiner.classify(board, foreground, reference, 100);
+        // The piece count the refiner assumes in production, which sets the size of its blurs and cleanups.
+        Mat mask = BoardForegroundRefiner.classify(board, foreground, reference, 1000);
         try {
             return Core.countNonZero(mask);
         } finally {
