@@ -193,7 +193,19 @@ public final class JigsawSolverCli {
                     System.out.println("Board piece size is unavailable; animation preserves the displayed "
                             + "workspace piece size instead.");
                 }
+                PerspectiveCropper.WorkspaceMapping boardMapping = null;
+                if (!boardSlotSuggestions.isEmpty()) {
+                    DatasetAnnotationTool.validateCorners(annotations.board(),
+                            annotations.imageWidth(), annotations.imageHeight(), "board");
+                    DatasetAnnotationTool.validateCorners(annotations.loosePieceRegion(),
+                            annotations.imageWidth(), annotations.imageHeight(), "loose-piece area");
+                    boardMapping = PerspectiveCropper.boardToWorkspace(
+                            DatasetAnnotationTool.toOpenCvPoints(annotations.board()),
+                            DatasetAnnotationTool.toOpenCvPoints(annotations.loosePieceRegion()),
+                            animationBoard.cols(), animationBoard.rows(), workspace.cols(), workspace.rows());
+                }
                 SolveAnimation.write(animationPath, workspace, animationBoard, animationTraces.gaps(),
+                        boardMapping,
                         animationTraces.pieceSize(), annotations.estimatedPieceSize(),
                         pieces, annotations.pieceCandidates(), canonicalPieces, boardSlotSuggestions);
             } finally {

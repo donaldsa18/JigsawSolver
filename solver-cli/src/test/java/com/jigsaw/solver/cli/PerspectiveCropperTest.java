@@ -11,6 +11,7 @@ import org.opencv.core.Point;
 import org.opencv.core.Scalar;
 
 import static org.junit.jupiter.api.Assertions.assertEquals;
+import static org.junit.jupiter.api.Assertions.assertThrows;
 
 class PerspectiveCropperTest {
     @BeforeAll
@@ -55,5 +56,48 @@ class PerspectiveCropperTest {
         } finally {
             photo.release();
         }
+    }
+
+    @Test
+    void mapsBoardPixelsIntoRectifiedWorkspace() {
+        Mat photo = new Mat(240, 260, CvType.CV_8UC3, new Scalar(20, 30, 40));
+        Point[] board = {new Point(60, 55), new Point(190, 65),
+                new Point(205, 180), new Point(45, 170)};
+        Point[] loose = {new Point(15, 20), new Point(225, 15),
+                new Point(240, 220), new Point(10, 210)};
+        Mat boardImage = PerspectiveCropper.rectify(photo, board);
+        try (PerspectiveCropper.RectifiedRegion region = PerspectiveCropper.rectifyRegion(photo, board, loose)) {
+            var mapping = PerspectiveCropper.boardToWorkspace(board, loose, boardImage.cols(), boardImage.rows(),
+                    region.image().cols(), region.image().rows());
+            Point[] boardPixels = {new Point(0, 0), new Point(boardImage.cols() - 1, 0),
+                    new Point(boardImage.cols() - 1, boardImage.rows() - 1),
+                    new Point(0, boardImage.rows() - 1)};
+            for (int index = 0; index < boardPixels.length; index++) {
+                assertEquals(region.excludedPolygon()[index].x,
+                        mapping.x() + boardPixels[index].x * mapping.scale(), 0.01);
+                assertEquals(region.excludedPolygon()[index].y,
+                        mapping.y() + boardPixels[index].y * mapping.scale(), 0.01);
+            }
+            assertThrows(IllegalArgumentException.class, () -> PerspectiveCropper.boardToWorkspace(
+                    board, loose, boardImage.cols(), boardImage.rows(), region.image().cols() + 1,
+                    region.image().rows()));
+        } finally {
+            boardImage.release();
+            photo.release();
+        }
+    }
+
+    @Test
+    void mapsBoardPixelsIntoDownscaledWorkspace() {
+        Point[] board = {new Point(1000, 1000), new Point(5000, 1000),
+                new Point(5000, 3000), new Point(1000, 3000)};
+        Point[] loose = {new Point(0, 0), new Point(6000, 0),
+                new Point(6000, 4000), new Point(0, 4000)};
+        double scale = 3200.0 / 6003;
+        var mapping = PerspectiveCropper.boardToWorkspace(
+                board, loose, 4000, 2000, (int) Math.ceil(6003 * scale), (int) Math.ceil(4003 * scale));
+        assertEquals(scale, mapping.scale(), 1e-9);
+        assertEquals(1002 * scale, mapping.x(), 1e-9);
+        assertEquals(1002 * scale, mapping.y(), 1e-9);
     }
 }

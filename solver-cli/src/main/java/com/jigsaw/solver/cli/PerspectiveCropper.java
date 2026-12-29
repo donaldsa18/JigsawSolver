@@ -61,25 +61,10 @@ final class PerspectiveCropper {
         try {
             Core.perspectiveTransform(regionInput, transformedRegion, boardTransform);
             Point[] transformedRegionPoints = transformedRegion.toArray();
-            double minX = Double.POSITIVE_INFINITY;
-            double minY = Double.POSITIVE_INFINITY;
-            double maxX = Double.NEGATIVE_INFINITY;
-            double maxY = Double.NEGATIVE_INFINITY;
-            for (Point point : transformedRegionPoints) {
-                minX = Math.min(minX, point.x);
-                minY = Math.min(minY, point.y);
-                maxX = Math.max(maxX, point.x);
-                maxY = Math.max(maxY, point.y);
-            }
-
-            double left = Math.floor(minX) - REGION_PADDING;
-            double top = Math.floor(minY) - REGION_PADDING;
-            int unscaledWidth = Math.max(1, (int) Math.ceil(maxX) - (int) left + REGION_PADDING);
-            int unscaledHeight = Math.max(1, (int) Math.ceil(maxY) - (int) top + REGION_PADDING);
-            double scale = Math.min(1, (double) MAXIMUM_RECTIFIED_DIMENSION
-                    / Math.max(unscaledWidth, unscaledHeight));
-            int outputWidth = Math.max(1, (int) Math.ceil(unscaledWidth * scale));
-            int outputHeight = Math.max(1, (int) Math.ceil(unscaledHeight * scale));
+            RegionGeometry geometry = regionGeometry(transformedRegionPoints);
+            double left = geometry.left();
+            double top = geometry.top();
+            double scale = geometry.scale();
 
             Mat outputTransform = Mat.eye(3, 3, CvType.CV_64F);
             Mat empty = Mat.zeros(3, 3, CvType.CV_64F);
@@ -97,7 +82,7 @@ final class PerspectiveCropper {
 
             image = new Mat();
             Imgproc.warpPerspective(
-                    source, image, regionTransform, new Size(outputWidth, outputHeight),
+                    source, image, regionTransform, new Size(geometry.width(), geometry.height()),
                     Imgproc.INTER_LINEAR, Core.BORDER_CONSTANT, new org.opencv.core.Scalar(0, 0, 0));
             inverseTransform = new Mat();
             if (Core.invert(regionTransform, inverseTransform) == 0) {
@@ -109,7 +94,8 @@ final class PerspectiveCropper {
             try {
                 Core.perspectiveTransform(boardInput, transformedBoard, boardTransform);
                 Point[] outputBoard = transformToCrop(transformedBoard.toArray(), left, top, scale);
-                RectifiedRegion result = new RectifiedRegion(image, outputRegion, outputBoard, inverseTransform);
+                RectifiedRegion result =
+                        new RectifiedRegion(image, outputRegion, outputBoard, inverseTransform, scale);
                 image = null;
                 inverseTransform = null;
                 return result;
@@ -134,6 +120,70 @@ final class PerspectiveCropper {
         }
     }
 
+    static WorkspaceMapping boardToWorkspace(
+            Point[] boardCorners, Point[] regionCorners, int boardWidth, int boardHeight,
+            int workspaceWidth, int workspaceHeight) {
+        int expectedWidth = Math.max(1, (int) Math.round(Math.max(
+                distance(boardCorners[0], boardCorners[1]), distance(boardCorners[3], boardCorners[2]))));
+        int expectedHeight = Math.max(1, (int) Math.round(Math.max(
+                distance(boardCorners[0], boardCorners[3]), distance(boardCorners[1], boardCorners[2]))));
+        if (boardWidth != expectedWidth || boardHeight != expectedHeight) {
+            throw new IllegalArgumentException("Board image dimensions do not match the saved board corners.");
+        }
+        MatOfPoint2f boardInput = new MatOfPoint2f(boardCorners);
+        MatOfPoint2f boardOutput = new MatOfPoint2f(
+                new Point(0, 0), new Point(boardWidth - 1, 0),
+                new Point(boardWidth - 1, boardHeight - 1), new Point(0, boardHeight - 1));
+        MatOfPoint2f regionInput = new MatOfPoint2f(regionCorners);
+        MatOfPoint2f transformedRegion = new MatOfPoint2f();
+        Mat transform = Imgproc.getPerspectiveTransform(boardInput, boardOutput);
+        try {
+            Core.perspectiveTransform(regionInput, transformedRegion, transform);
+            RegionGeometry geometry = regionGeometry(transformedRegion.toArray());
+            if (workspaceWidth != geometry.width() || workspaceHeight != geometry.height()) {
+                throw new IllegalArgumentException(
+                        "Workspace image dimensions do not match the saved board and loose-piece regions: expected "
+                                + geometry.width() + "x" + geometry.height() + ", found "
+                                + workspaceWidth + "x" + workspaceHeight + ".");
+            }
+            return new WorkspaceMapping(-geometry.left() * geometry.scale(),
+                    -geometry.top() * geometry.scale(), geometry.scale());
+        } finally {
+            boardInput.release();
+            boardOutput.release();
+            regionInput.release();
+            transformedRegion.release();
+            transform.release();
+        }
+    }
+
+    private static RegionGeometry regionGeometry(Point[] transformedRegion) {
+        double minX = Double.POSITIVE_INFINITY;
+        double minY = Double.POSITIVE_INFINITY;
+        double maxX = Double.NEGATIVE_INFINITY;
+        double maxY = Double.NEGATIVE_INFINITY;
+        for (Point point : transformedRegion) {
+            minX = Math.min(minX, point.x);
+            minY = Math.min(minY, point.y);
+            maxX = Math.max(maxX, point.x);
+            maxY = Math.max(maxY, point.y);
+        }
+        double left = Math.floor(minX) - REGION_PADDING;
+        double top = Math.floor(minY) - REGION_PADDING;
+        int width = Math.max(1, (int) Math.ceil(maxX) - (int) left + REGION_PADDING);
+        int height = Math.max(1, (int) Math.ceil(maxY) - (int) top + REGION_PADDING);
+        double scale = Math.min(1, (double) MAXIMUM_RECTIFIED_DIMENSION / Math.max(width, height));
+        return new RegionGeometry(left, top, scale,
+                Math.max(1, (int) Math.ceil(width * scale)),
+                Math.max(1, (int) Math.ceil(height * scale)));
+    }
+
+    record WorkspaceMapping(double x, double y, double scale) {
+    }
+
+    private record RegionGeometry(double left, double top, double scale, int width, int height) {
+    }
+
     private static Point[] transformToCrop(Point[] points, double left, double top, double scale) {
         Point[] transformed = new Point[points.length];
         for (int index = 0; index < points.length; index++) {
@@ -150,12 +200,20 @@ final class PerspectiveCropper {
         private final Point[] excludedPolygon;
         private final Mat inverseTransform;
 
+        private final double scale;
+
         private RectifiedRegion(
-                Mat image, Point[] includedPolygon, Point[] excludedPolygon, Mat inverseTransform) {
+                Mat image, Point[] includedPolygon, Point[] excludedPolygon, Mat inverseTransform, double scale) {
             this.image = image;
             this.includedPolygon = includedPolygon;
             this.excludedPolygon = excludedPolygon;
             this.inverseTransform = inverseTransform;
+            this.scale = scale;
+        }
+
+        /** How much the workspace was shrunk from the board's native resolution. */
+        double scale() {
+            return scale;
         }
 
         Mat image() {

@@ -35,8 +35,8 @@ import java.util.List;
 import java.util.Map;
 
 final class SolveAnimation {
-    private static final int PANEL_WIDTH = 470;
-    private static final int PANEL_HEIGHT = 440;
+    private static final int PANEL_WIDTH = 960;
+    private static final int PANEL_HEIGHT = 600;
     private static final int MARGIN = 12;
     private static final int TOP = 42;
     private static final int STEPS = 8;
@@ -47,6 +47,7 @@ final class SolveAnimation {
 
     static void write(
             Path output, Mat workspace, Mat board, List<BoardPieceTracer.BoundaryTrace> gaps,
+            PerspectiveCropper.WorkspaceMapping boardMapping,
             DatasetAnnotationTool.EstimatedPieceSize boardPieceSize,
             DatasetAnnotationTool.EstimatedPieceSize workspacePieceSize,
             List<PieceCandidate> candidates, List<DatasetAnnotationTool.PieceCandidateAnnotation> annotations,
@@ -57,7 +58,7 @@ final class SolveAnimation {
             throw new IOException("Cannot animate with an invalid estimated piece size.");
         }
         double workspaceScale = scale(workspace);
-        double boardScale = board == null ? 0 : scale(board);
+        double boardScale = boardMapping == null ? 0 : boardMapping.scale() * workspaceScale;
         double typicalWorkspaceSize = workspacePieceSize != null
                 ? Math.max(workspacePieceSize.width(), workspacePieceSize.height())
                 : candidates.stream().mapToInt(candidate ->
@@ -85,7 +86,7 @@ final class SolveAnimation {
                 } catch (NumberFormatException exception) {
                     throw new IOException("Invalid animation slot ID: " + match.slotId(), exception);
                 }
-                if (candidate == null || annotation == null || board == null
+                if (candidate == null || annotation == null || board == null || boardMapping == null
                         || slotIndex < 0 || slotIndex >= gaps.size()) {
                     throw new IOException("Animation cannot locate a suggested piece or board slot: "
                             + match.pieceId() + ", " + match.slotId());
@@ -97,12 +98,21 @@ final class SolveAnimation {
                         : spriteFromCanonical(canonical, annotation.canonicalRotationDegrees());
                 Rect source = candidate.pixelBounds();
                 Rect target = gaps.get(slotIndex).bounds();
-                double sourceX = MARGIN + (source.x + source.width / 2.0 + sprite.sourceOffsetX()) * workspaceScale;
-                double sourceY = TOP + (source.y + source.height / 2.0 + sprite.sourceOffsetY()) * workspaceScale;
-                int boardX = MARGIN * 2 + scaledWidth(workspace, workspaceScale);
-                double targetX = boardX + (target.x + target.width / 2.0) * boardScale;
-                double targetY = TOP + (target.y + target.height / 2.0) * boardScale;
-                double destinationScale = workspaceScale;
+                double sourceFactor = canonical == null ? 1 : sourceScale(sprite, candidate);
+                double sourceX = MARGIN + (source.x + source.width / 2.0
+                        + sprite.sourceOffsetX() * sourceFactor) * workspaceScale;
+                double sourceY = TOP + (source.y + source.height / 2.0
+                        + sprite.sourceOffsetY() * sourceFactor) * workspaceScale;
+                double targetWorkspaceX = boardMapping.x() + (target.x + target.width / 2.0) * boardMapping.scale();
+                double targetWorkspaceY = boardMapping.y() + (target.y + target.height / 2.0) * boardMapping.scale();
+                if (targetWorkspaceX < 0 || targetWorkspaceX >= workspace.cols()
+                        || targetWorkspaceY < 0 || targetWorkspaceY >= workspace.rows()) {
+                    throw new IOException("Suggested slot " + match.slotId()
+                            + " is outside the saved workspace; select a loose-piece region covering the board.");
+                }
+                double targetX = MARGIN + targetWorkspaceX * workspaceScale;
+                double targetY = TOP + targetWorkspaceY * workspaceScale;
+                double destinationScale = workspaceScale * sourceFactor;
                 if (boardPieceSize != null && typicalWorkspaceSize > 0) {
                     double typicalBoardSize = Math.max(boardPieceSize.width(), boardPieceSize.height());
                     double angle = Math.toRadians(match.rotationDegrees());
@@ -110,14 +120,16 @@ final class SolveAnimation {
                             + Math.abs(sprite.image().getHeight() * Math.sin(angle));
                     double rotatedHeight = Math.abs(sprite.image().getWidth() * Math.sin(angle))
                             + Math.abs(sprite.image().getHeight() * Math.cos(angle));
-                    destinationScale = boardScale * Math.min(typicalBoardSize / typicalWorkspaceSize,
+                    destinationScale = boardScale * Math.min(typicalBoardSize / typicalWorkspaceSize * sourceFactor,
                             MAXIMUM_PIECE_SIZE_FACTOR * typicalBoardSize / Math.max(rotatedWidth, rotatedHeight));
                 }
                 pieces.add(new MovingPiece(sprite.image(), sourceX, sourceY, targetX, targetY,
-                        workspaceScale, destinationScale, sprite.sourceAngle(),
+                        workspaceScale * sourceFactor, destinationScale, sprite.sourceAngle(),
                         -Math.toRadians(match.rotationDegrees()),
                         outline(candidate.contour().toArray(), workspaceScale, MARGIN, TOP),
-                        outline(gaps.get(slotIndex).polygon(), boardScale, boardX, TOP),
+                        outline(gaps.get(slotIndex).polygon(), boardScale,
+                                MARGIN + boardMapping.x() * workspaceScale,
+                                TOP + boardMapping.y() * workspaceScale),
                         Color.getHSBColor((float) ((pieces.size() * 0.61803398875) % 1), 0.9f, 1)));
             }
 
@@ -131,17 +143,37 @@ final class SolveAnimation {
                 Photo.inpaint(resizedWorkspace, resizedMask, cleanedWorkspace, 3, Photo.INPAINT_TELEA);
             }
             BufferedImage background = image(cleanedWorkspace);
-            BufferedImage boardImage = board == null ? null : resizedImage(board, boardScale);
-            int width = MARGIN * 2 + background.getWidth()
-                    + (boardImage == null ? 0 : MARGIN + boardImage.getWidth());
-            int height = TOP + Math.max(background.getHeight(), boardImage == null ? 0 : boardImage.getHeight())
-                    + MARGIN;
-            writeFrames(output, width, height, background, boardImage, pieces);
+            int width = MARGIN * 2 + background.getWidth();
+            int height = TOP + background.getHeight() + MARGIN;
+            writeFrames(output, width, height, background, pieces);
         } finally {
             mask.release();
             resizedWorkspace.release();
             resizedMask.release();
             cleanedWorkspace.release();
+        }
+    }
+
+    private static double sourceScale(Sprite sprite, PieceCandidate candidate) throws IOException {
+        Rect bounds = candidate.pixelBounds();
+        Point[] points = candidate.contour().toArray();
+        for (Point point : points) {
+            point.x -= bounds.x;
+            point.y -= bounds.y;
+        }
+        MatOfPoint contour = new MatOfPoint(points);
+        Mat mask = Mat.zeros(bounds.height, bounds.width, CvType.CV_8UC1);
+        try {
+            Imgproc.fillPoly(mask, List.of(contour), new Scalar(255));
+            int area = Core.countNonZero(mask);
+            if (area == 0) {
+                throw new IOException("Cannot animate a piece with an empty source silhouette: "
+                        + candidate.piece().id());
+            }
+            return Math.sqrt((double) area / sprite.area());
+        } finally {
+            contour.release();
+            mask.release();
         }
     }
 
@@ -163,7 +195,7 @@ final class SolveAnimation {
             double dy = bounds.y + bounds.height / 2.0 - canonical.rows() / 2.0;
             double angle = Math.toRadians(rotationDegrees);
             return new Sprite(cropped, Math.cos(angle) * dx - Math.sin(angle) * dy,
-                    Math.sin(angle) * dx + Math.cos(angle) * dy, angle);
+                    Math.sin(angle) * dx + Math.cos(angle) * dy, angle, Core.countNonZero(binary));
         } finally {
             alpha.release();
             binary.release();
@@ -192,11 +224,11 @@ final class SolveAnimation {
         } finally {
             graphics.dispose();
         }
-        return new Sprite(sprite, 0, 0, 0);
+        return new Sprite(sprite, 0, 0, 0, 0);
     }
 
     private static void writeFrames(Path output, int width, int height, BufferedImage workspace,
-            BufferedImage board, List<MovingPiece> pieces) throws IOException {
+            List<MovingPiece> pieces) throws IOException {
         Iterator<ImageWriter> writers = ImageIO.getImageWritersByFormatName("gif");
         if (!writers.hasNext()) {
             throw new IOException("No GIF image writer is available.");
@@ -208,15 +240,15 @@ final class SolveAnimation {
             }
             writer.setOutput(stream);
             writer.prepareWriteSequence(null);
-            writeFrame(writer, frame(width, height, workspace, board, pieces, 0, 0), 100, true);
+            writeFrame(writer, frame(width, height, workspace, pieces, 0, 0), 100, true);
             for (int index = 0; index < pieces.size(); index++) {
                 for (int step = 1; step <= STEPS; step++) {
-                    writeFrame(writer, frame(width, height, workspace, board, pieces, index,
+                    writeFrame(writer, frame(width, height, workspace, pieces, index,
                             (double) step / STEPS), 10, false);
                 }
             }
             if (!pieces.isEmpty()) {
-                writeFrame(writer, frame(width, height, workspace, board, pieces, pieces.size(), 0), 200, false);
+                writeFrame(writer, frame(width, height, workspace, pieces, pieces.size(), 0), 200, false);
             }
             writer.endWriteSequence();
         } finally {
@@ -224,7 +256,7 @@ final class SolveAnimation {
         }
     }
 
-    private static BufferedImage frame(int width, int height, BufferedImage workspace, BufferedImage board,
+    private static BufferedImage frame(int width, int height, BufferedImage workspace,
             List<MovingPiece> pieces, int movingIndex, double progress) {
         BufferedImage frame = new BufferedImage(width, height, BufferedImage.TYPE_INT_RGB);
         Graphics2D graphics = frame.createGraphics();
@@ -237,9 +269,6 @@ final class SolveAnimation {
             graphics.drawString(pieces.isEmpty() ? "No board-slot suggestions available"
                     : "Suggested placements - not confirmed", MARGIN, 19);
             graphics.drawImage(workspace, MARGIN, TOP, null);
-            if (board != null) {
-                graphics.drawImage(board, MARGIN * 2 + workspace.getWidth(), TOP, null);
-            }
             for (int index = 0; index < pieces.size(); index++) {
                 double position = index < movingIndex ? 1 : index == movingIndex ? progress : 0;
                 if (position > 0) {
@@ -271,7 +300,7 @@ final class SolveAnimation {
         graphics.draw(line);
     }
 
-    private static Path2D outline(Point[] points, double scale, int offsetX, int offsetY) {
+    private static Path2D outline(Point[] points, double scale, double offsetX, double offsetY) {
         Path2D path = new Path2D.Double();
         path.moveTo(offsetX + points[0].x * scale, offsetY + points[0].y * scale);
         for (int index = 1; index < points.length; index++) {
@@ -350,16 +379,6 @@ final class SolveAnimation {
         return Math.max(1, (int) Math.round(image.rows() * scale));
     }
 
-    private static BufferedImage resizedImage(Mat source, double scale) {
-        Mat resized = new Mat();
-        try {
-            Imgproc.resize(source, resized, new Size(scaledWidth(source, scale), scaledHeight(source, scale)));
-            return image(resized);
-        } finally {
-            resized.release();
-        }
-    }
-
     private static BufferedImage image(Mat source) {
         int channels = source.channels();
         BufferedImage image = new BufferedImage(source.cols(), source.rows(),
@@ -381,7 +400,8 @@ final class SolveAnimation {
         return from + (to - from) * progress;
     }
 
-    private record Sprite(BufferedImage image, double sourceOffsetX, double sourceOffsetY, double sourceAngle) {
+    private record Sprite(
+            BufferedImage image, double sourceOffsetX, double sourceOffsetY, double sourceAngle, int area) {
     }
 
     private record MovingPiece(BufferedImage image, double sourceX, double sourceY, double targetX, double targetY,
