@@ -10,8 +10,11 @@ import org.opencv.core.Mat;
 import org.opencv.core.Rect;
 import org.opencv.core.Scalar;
 import org.opencv.core.Size;
+import org.opencv.core.TermCriteria;
 import org.opencv.imgcodecs.Imgcodecs;
 import org.opencv.imgproc.Imgproc;
+import org.opencv.video.DISOpticalFlow;
+import org.opencv.video.Video;
 
 import java.io.IOException;
 import java.nio.file.Files;
@@ -330,6 +333,783 @@ class ReferenceCorrectionExperimentTest {
         }
     }
 
+    @Test
+    void comparesLuminanceWeightedReinhard() throws IOException {
+        Path affinePath = configuredPath(
+                "referenceAffineImage", "target/reference-approaches/affine.png");
+        Path rawPath = configuredPath(
+                "referenceRawImage", "target/reference-approaches/raw-aligned.png");
+        Path boardPath = configuredPath(
+                "referenceBoardImage", "target/reference-dewarp-sample/board-region-background-removed.png");
+        Path outputDirectory = configuredPath(
+                "referenceOutputDirectory", "target/reference-luminance-experiments");
+        Files.createDirectories(outputDirectory);
+
+        Mat raw = Imgcodecs.imread(rawPath.toString(), Imgcodecs.IMREAD_COLOR);
+        Mat affine = Imgcodecs.imread(affinePath.toString(), Imgcodecs.IMREAD_COLOR);
+        Mat boardRgba = Imgcodecs.imread(boardPath.toString(), Imgcodecs.IMREAD_UNCHANGED);
+        Mat resizedBoard = new Mat();
+        try {
+            assertTrue(!raw.empty() && !affine.empty() && !boardRgba.empty(), "Missing experiment inputs.");
+            assertEquals(raw.size(), affine.size(), "Raw and affine reference sizes differ.");
+            assertEquals(4, boardRgba.channels(), "Board image must preserve its foreground alpha mask.");
+            Imgproc.resize(boardRgba, resizedBoard, raw.size(), 0, 0, Imgproc.INTER_AREA);
+            Mat alpha = new Mat();
+            Mat resizedAlpha = new Mat();
+            Core.extractChannel(boardRgba, alpha, 3);
+            Imgproc.resize(alpha, resizedAlpha, raw.size(), 0, 0, Imgproc.INTER_NEAREST);
+            Core.insertChannel(resizedAlpha, resizedBoard, 3);
+            resizedAlpha.release();
+            alpha.release();
+
+            int rows = raw.rows();
+            int columns = raw.cols();
+            int pixelCount = rows * columns;
+            byte[] rawBytes = new byte[pixelCount * 3];
+            byte[] affineBytes = new byte[pixelCount * 3];
+            byte[] boardRgbaBytes = new byte[pixelCount * 4];
+            raw.get(0, 0, rawBytes);
+            affine.get(0, 0, affineBytes);
+            resizedBoard.get(0, 0, boardRgbaBytes);
+            byte[] boardBytes = new byte[pixelCount * 3];
+            byte[] boardAlpha = new byte[pixelCount];
+            byte[] boardPreview = new byte[pixelCount * 3];
+            Arrays.fill(boardPreview, (byte) 255);
+            for (int pixel = 0; pixel < pixelCount; pixel++) {
+                System.arraycopy(boardRgbaBytes, pixel * 4, boardBytes, pixel * 3, 3);
+                boardAlpha[pixel] = boardRgbaBytes[pixel * 4 + 3];
+                if ((boardAlpha[pixel] & 0xff) >= MINIMUM_ALPHA) {
+                    System.arraycopy(boardRgbaBytes, pixel * 4, boardPreview, pixel * 3, 3);
+                }
+            }
+
+            PixelSplit split = splitPixels(rawBytes, boardAlpha, rows, columns, pixelCount);
+            float[] boardLab = toLab(boardBytes, rows, columns);
+            float[] affineLab = toLab(affineBytes, rows, columns);
+            byte[] spatial = applySmoothSpatialResidual(
+                    affineLab, boardLab, split.training(), rows, columns);
+            float[] spatialLab = toLab(spatial, rows, columns);
+
+            List<Candidate> candidates = new ArrayList<>();
+            candidates.add(candidate("Before: robust affine", "affine-baseline.png",
+                    affineBytes, boardLab, split.evaluation(), rows, columns));
+            for (int chromaPercent : new int[] {0, 20, 25, 30, 100}) {
+                double chromaWeight = chromaPercent / 100.0;
+                byte[] image = applyWeightedReinhardLab(affineLab, boardLab, split.training(),
+                        rows, columns, new double[] {1, chromaWeight, chromaWeight});
+                candidates.add(candidate("Affine + L, ab " + chromaPercent + "%",
+                        "affine-reinhard-ab-" + chromaPercent + ".png",
+                        image, boardLab, split.evaluation(), rows, columns));
+            }
+            candidates.add(candidate("Previous: affine + spatial", "affine-spatial.png",
+                    spatial, boardLab, split.evaluation(), rows, columns));
+            candidates.add(candidate("Previous + L, ab 25%", "affine-spatial-reinhard-ab-25.png",
+                    applyWeightedReinhardLab(spatialLab, boardLab, split.training(),
+                            rows, columns, new double[] {1, 0.25, 0.25}),
+                    boardLab, split.evaluation(), rows, columns));
+
+            double affineScore = candidates.get(0).meanDeltaE();
+            writeCandidates(candidates, outputDirectory);
+            writeMetrics(candidates, affineScore, split.evaluation().length,
+                    outputDirectory.resolve("luminance-metrics.csv"), "improvement_vs_affine_percent");
+            writeBeforeAfter(
+                    List.of(
+                            candidate("Board (target)", "board-target.png", boardPreview, boardLab,
+                                    split.evaluation(), rows, columns),
+                            candidates.get(0),
+                            candidates.get(3)),
+                    outputDirectory.resolve("luminance-before-after.jpg"));
+            writeComparison(candidates, affineScore, rows, columns,
+                    outputDirectory.resolve("luminance-all-weights.jpg"), "affine");
+
+            printScores(candidates, affineScore, "affine");
+            printToneStatistics("Board (target)", boardLab, split.evaluation());
+            for (Candidate result : candidates) {
+                printToneStatistics(result.name(), toLab(result.image(), rows, columns), split.evaluation());
+            }
+        } finally {
+            resizedBoard.release();
+            boardRgba.release();
+            affine.release();
+            raw.release();
+        }
+    }
+
+    @Test
+    void comparesDistributionMatchingForSaturation() throws IOException {
+        Path rawPath = configuredPath(
+                "referenceRawImage", "target/reference-approaches/raw-aligned.png");
+        Path affinePath = configuredPath(
+                "referenceAffineImage", "target/reference-approaches/affine.png");
+        Path boardPath = configuredPath(
+                "referenceBoardImage", "target/reference-dewarp-sample/board-region-background-removed.png");
+        Path outputDirectory = configuredPath(
+                "referenceOutputDirectory", "target/reference-saturation-experiments");
+        Files.createDirectories(outputDirectory);
+
+        Mat raw = Imgcodecs.imread(rawPath.toString(), Imgcodecs.IMREAD_COLOR);
+        Mat affine = Imgcodecs.imread(affinePath.toString(), Imgcodecs.IMREAD_COLOR);
+        Mat boardRgba = Imgcodecs.imread(boardPath.toString(), Imgcodecs.IMREAD_UNCHANGED);
+        Mat boardBgr = new Mat();
+        Mat alpha = new Mat();
+        try {
+            assertTrue(!raw.empty() && !affine.empty() && !boardRgba.empty(), "Missing experiment inputs.");
+            assertEquals(raw.size(), affine.size(), "Raw and affine reference sizes differ.");
+            assertEquals(4, boardRgba.channels(), "Board image must preserve its foreground alpha mask.");
+            Imgproc.cvtColor(boardRgba, boardBgr, Imgproc.COLOR_BGRA2BGR);
+            Core.extractChannel(boardRgba, alpha, 3);
+            Imgproc.resize(boardBgr, boardBgr, raw.size(), 0, 0, Imgproc.INTER_AREA);
+            Imgproc.resize(alpha, alpha, raw.size(), 0, 0, Imgproc.INTER_NEAREST);
+
+            int rows = raw.rows();
+            int columns = raw.cols();
+            int pixelCount = rows * columns;
+            byte[] rawBytes = new byte[pixelCount * 3];
+            byte[] affineBytes = new byte[pixelCount * 3];
+            byte[] boardBytes = new byte[pixelCount * 3];
+            byte[] boardAlpha = new byte[pixelCount];
+            raw.get(0, 0, rawBytes);
+            affine.get(0, 0, affineBytes);
+            boardBgr.get(0, 0, boardBytes);
+            alpha.get(0, 0, boardAlpha);
+
+            PixelSplit split = splitPixels(rawBytes, boardAlpha, rows, columns, pixelCount);
+            float[] boardLab = toLab(boardBytes, rows, columns);
+            float[] rawLab = toLab(rawBytes, rows, columns);
+            byte[] current = applySmoothSpatialResidual(
+                    toLab(affineBytes, rows, columns), boardLab, split.training(), rows, columns);
+            byte[] covariance = applyCovarianceTransfer(rawLab, boardLab, split.training(), rows, columns);
+
+            byte[] boardPreview = boardBytes.clone();
+            for (int pixel = 0; pixel < pixelCount; pixel++) {
+                if ((boardAlpha[pixel] & 0xff) < MINIMUM_ALPHA) {
+                    Arrays.fill(boardPreview, pixel * 3, pixel * 3 + 3, (byte) 255);
+                }
+            }
+            Candidate target = candidate("Board (target)", "board-target.png", boardPreview, boardLab,
+                    split.evaluation(), rows, columns);
+            List<Candidate> candidates = List.of(
+                    candidate("Previous: affine + spatial", "current.png",
+                            current, boardLab, split.evaluation(), rows, columns),
+                    candidate("BGR quantile match", "bgr-quantile.png",
+                            applyBgrQuantileMatching(rawBytes, boardBytes, split.training()),
+                            boardLab, split.evaluation(), rows, columns),
+                    candidate("Lab quantile match", "lab-quantile.png",
+                            applyLabHistogramMatching(rawLab, boardLab, split.training(), rows, columns),
+                            boardLab, split.evaluation(), rows, columns),
+                    candidate("Covariance transfer", "covariance.png",
+                            covariance, boardLab, split.evaluation(), rows, columns),
+                    candidate("Covariance + spatial", "covariance-spatial.png",
+                            applySmoothSpatialResidual(toLab(covariance, rows, columns),
+                                    boardLab, split.training(), rows, columns),
+                            boardLab, split.evaluation(), rows, columns));
+
+            writeCandidates(candidates, outputDirectory);
+            writeBeforeAfter(List.of(target, candidates.get(0), candidates.get(1)),
+                    outputDirectory.resolve("saturation-comparison-1.jpg"));
+            writeBeforeAfter(List.of(target, candidates.get(2), candidates.get(3), candidates.get(4)),
+                    outputDirectory.resolve("saturation-comparison-2.jpg"));
+
+            StringBuilder csv = new StringBuilder(
+                    "method,saturation,dark_l_p2,bright_l_p98,mean_a,mean_b,distribution_gap,delta_e00\n");
+            List<Candidate> measured = new ArrayList<>();
+            measured.add(target);
+            measured.addAll(candidates);
+            for (Candidate result : measured) {
+                csv.append(colorStatistics(result, boardLab, split.evaluation())).append('\n');
+            }
+            Files.writeString(outputDirectory.resolve("saturation-metrics.csv"), csv);
+            System.out.print(csv);
+        } finally {
+            alpha.release();
+            boardBgr.release();
+            boardRgba.release();
+            affine.release();
+            raw.release();
+        }
+    }
+
+    /**
+     * Crosses color methods with local alignment methods. The combined score is the average share of the
+     * uncorrected reference's error that is removed, measured by DeltaE00, per-tile and whole-image
+     * Lab Wasserstein distance on held-out pixels.
+     */
+    @Test
+    void scoresAlignmentAndBrightnessSuggestions() throws IOException {
+        Path rawPath = configuredPath(
+                "referenceRawImage", "target/reference-approaches/raw-aligned.png");
+        Path affinePath = configuredPath(
+                "referenceAffineImage", "target/reference-approaches/affine.png");
+        Path boardPath = configuredPath(
+                "referenceBoardImage", "target/reference-dewarp-sample/board-region-background-removed.png");
+        Path outputDirectory = configuredPath(
+                "referenceOutputDirectory", "target/reference-score-experiments");
+        Files.createDirectories(outputDirectory);
+
+        Mat raw = Imgcodecs.imread(rawPath.toString(), Imgcodecs.IMREAD_COLOR);
+        Mat affine = Imgcodecs.imread(affinePath.toString(), Imgcodecs.IMREAD_COLOR);
+        Mat boardRgba = Imgcodecs.imread(boardPath.toString(), Imgcodecs.IMREAD_UNCHANGED);
+        Mat boardBgr = new Mat();
+        Mat alpha = new Mat();
+        assertTrue(!raw.empty() && !affine.empty() && !boardRgba.empty(), "Missing experiment inputs.");
+        Imgproc.cvtColor(boardRgba, boardBgr, Imgproc.COLOR_BGRA2BGR);
+        Core.extractChannel(boardRgba, alpha, 3);
+        Imgproc.resize(boardBgr, boardBgr, raw.size(), 0, 0, Imgproc.INTER_AREA);
+        Imgproc.resize(alpha, alpha, raw.size(), 0, 0, Imgproc.INTER_NEAREST);
+
+        int rows = raw.rows();
+        int columns = raw.cols();
+        int pixelCount = rows * columns;
+        byte[] rawBytes = bytes(raw);
+        byte[] boardBytes = bytes(boardBgr);
+        byte[] boardAlpha = new byte[pixelCount];
+        alpha.get(0, 0, boardAlpha);
+        float[] boardLab = toLab(boardBytes, rows, columns);
+        PixelSplit split = splitPixels(rawBytes, boardAlpha, rows, columns, pixelCount);
+
+        float[] rawLab = toLab(rawBytes, rows, columns);
+        double[] anchor = errors(rawBytes, rawLab, boardLab, split.evaluation(), rows, columns);
+
+        Mat[] ecc = alignEcc(boardBgr, alpha, raw, affine);
+        Mat[] flow = alignFlow(boardBgr, alpha, raw, affine);
+        // Flow sees only the training tiles, so evaluation tiles behave like unsolved gaps.
+        Mat trainingAlpha = Mat.zeros(alpha.size(), alpha.type());
+        for (int tileY = 0; tileY < TILE_COUNT; tileY++) {
+            for (int tileX = tileY % 2; tileX < TILE_COUNT; tileX += 2) {
+                Rect tile = new Rect(tileX * columns / TILE_COUNT, tileY * rows / TILE_COUNT,
+                        columns / TILE_COUNT, rows / TILE_COUNT);
+                alpha.submat(tile).copyTo(trainingAlpha.submat(tile));
+            }
+        }
+        String[] alignmentNames = {"none", "ECC", "flow", "flow-heldout"};
+        Mat[][] alignments = {{raw, affine}, ecc, flow, alignFlow(boardBgr, trainingAlpha, raw, affine)};
+
+        StringBuilder csv = new StringBuilder(
+                "alignment,color,delta_e00,tile_gap,global_gap,chroma_ratio,combined_score,"
+                        + "pixel_heavy_score,color_heavy_score,edge_correlation\n");
+        List<Candidate> panels = new ArrayList<>();
+        List<String> panelScores = new ArrayList<>();
+        for (int alignment = 0; alignment < alignments.length; alignment++) {
+            byte[] source = bytes(alignments[alignment][0]);
+            float[] sourceLab = toLab(source, rows, columns);
+            PixelSplit training = splitPixels(source, boardAlpha, rows, columns, pixelCount);
+            byte[] previous = applySmoothSpatialResidual(
+                    toLab(bytes(alignments[alignment][1]), rows, columns),
+                    boardLab, training.training(), rows, columns);
+            byte[] quantile = applyLabHistogramMatching(sourceLab, boardLab, training.training(), rows, columns);
+            float[] quantileLab = toLab(quantile, rows, columns);
+            byte[] quadratic = lightnessOnly(quantileLab, toLab(applySmoothSpatialResidual(
+                    quantileLab, boardLab, training.training(), rows, columns), rows, columns), rows, columns);
+            byte[] local = applyLocalLightness(quantileLab, boardLab, training.training(), rows, columns);
+            String[] colorNames = {"previous affine+spatial", "quantile", "quantile+quadratic L",
+                    "quantile+local L"};
+            byte[][] images = {previous, quantile, quadratic, local};
+            double edges = edgeCorrelation(boardBgr, alpha, alignments[alignment][0]);
+            for (int color = 0; color < images.length; color++) {
+                float[] lab = toLab(images[color], rows, columns);
+                double[] error = errors(images[color], lab, boardLab, split.evaluation(), rows, columns);
+                double combined = combinedScore(error, anchor, 1, 1, 1);
+                csv.append(String.format(Locale.ROOT, "%s,%s,%.3f,%.3f,%.3f,%.3f,%.2f,%.2f,%.2f,%.4f%n",
+                        alignmentNames[alignment], colorNames[color], error[0], error[1], error[2], error[3],
+                        combined, combinedScore(error, anchor, 3, 1, 1),
+                        combinedScore(error, anchor, 1, 2, 2), edges));
+                String name = alignmentNames[alignment] + "-" + color;
+                if (List.of("none-0", "none-1", "none-3", "flow-1", "flow-3").contains(name)) {
+                    panels.add(new Candidate(
+                            (alignment == 0 ? "" : alignmentNames[alignment] + " + ") + colorNames[color],
+                            name + ".png", images[color], error[0], rows, columns));
+                    panelScores.add(String.format(Locale.ROOT, "score %.1f  dE00 %.2f", combined, error[0]));
+                }
+            }
+        }
+        writeCandidates(panels, outputDirectory);
+        writeScoreComparison(boardBytes, boardAlpha, boardLab, panels, panelScores,
+                outputDirectory.resolve("score-comparison.jpg"));
+        Files.writeString(outputDirectory.resolve("score-metrics.csv"), csv);
+        System.out.print(csv);
+    }
+
+    private static byte[] bytes(Mat image) {
+        byte[] result = new byte[Math.toIntExact(image.total()) * image.channels()];
+        image.get(0, 0, result);
+        return result;
+    }
+
+    private static Mat gray(Mat bgr) {
+        Mat result = new Mat();
+        Imgproc.cvtColor(bgr, result, Imgproc.COLOR_BGR2GRAY);
+        Imgproc.createCLAHE(2, new Size(8, 8)).apply(result, result);
+        return result;
+    }
+
+    /** Refines the global homography by maximizing the enhanced correlation coefficient. */
+    private static Mat[] alignEcc(Mat board, Mat alpha, Mat... images) {
+        Mat warp = Mat.eye(3, 3, CvType.CV_32F);
+        Video.findTransformECC(gray(images[0]), gray(board), warp, Video.MOTION_HOMOGRAPHY,
+                new TermCriteria(TermCriteria.COUNT + TermCriteria.EPS, 200, 1e-6), alpha);
+        Mat[] result = new Mat[images.length];
+        for (int index = 0; index < images.length; index++) {
+            result[index] = new Mat();
+            Imgproc.warpPerspective(images[index], result[index], warp, images[index].size(),
+                    Imgproc.INTER_CUBIC, Core.BORDER_CONSTANT);
+        }
+        return result;
+    }
+
+    /** DIS optical flow, smoothed over foreground pixels so it can only express gentle local distortion. */
+    private static Mat[] alignFlow(Mat board, Mat alpha, Mat... images) {
+        Mat foreground = new Mat();
+        Core.compare(alpha, new Scalar(MINIMUM_ALPHA), foreground, Core.CMP_GE);
+        Mat referenceGray = gray(images[0]);
+        Mat boardGray = gray(board);
+        Mat filled = referenceGray.clone();
+        boardGray.copyTo(filled, foreground);
+        Mat flow = new Mat();
+        DISOpticalFlow.create(DISOpticalFlow.PRESET_MEDIUM).calc(filled, referenceGray, flow);
+
+        Mat weight = new Mat();
+        foreground.convertTo(weight, CvType.CV_32F, 1.0 / 255);
+        Mat weights = new Mat();
+        Core.merge(List.of(weight, weight), weights);
+        Core.multiply(flow, weights, flow);
+        double sigma = images[0].cols() / 100.0;
+        Imgproc.GaussianBlur(flow, flow, new Size(), sigma);
+        Imgproc.GaussianBlur(weights, weights, new Size(), sigma);
+        Core.add(weights, new Scalar(1e-3, 1e-3), weights);
+        Core.divide(flow, weights, flow);
+
+        int columns = flow.cols();
+        float[] map = new float[Math.toIntExact(flow.total()) * 2];
+        flow.get(0, 0, map);
+        double total = 0;
+        double maximum = 0;
+        for (int offset = 0; offset < map.length; offset += 2) {
+            double length = Math.hypot(map[offset], map[offset + 1]);
+            total += length;
+            maximum = Math.max(maximum, length);
+            map[offset] += (offset / 2) % columns;
+            map[offset + 1] += (offset / 2) / columns;
+        }
+        System.out.printf(Locale.ROOT, "Flow shift in pixels: mean %.2f, max %.2f, image width %d%n",
+                total / flow.total(), maximum, columns);
+        flow.put(0, 0, map);
+        Mat[] result = new Mat[images.length];
+        for (int index = 0; index < images.length; index++) {
+            result[index] = new Mat();
+            Imgproc.remap(images[index], result[index], flow, new Mat(), Imgproc.INTER_CUBIC);
+        }
+        return result;
+    }
+
+    /** Correlation of gradient magnitudes: a color-independent check that alignment actually improved. */
+    private static double edgeCorrelation(Mat board, Mat alpha, Mat reference) {
+        float[][] gradients = new float[2][];
+        Mat[] images = {board, reference};
+        for (int index = 0; index < images.length; index++) {
+            Mat horizontal = new Mat();
+            Mat vertical = new Mat();
+            Mat image = gray(images[index]);
+            Imgproc.Sobel(image, horizontal, CvType.CV_32F, 1, 0);
+            Imgproc.Sobel(image, vertical, CvType.CV_32F, 0, 1);
+            Core.magnitude(horizontal, vertical, horizontal);
+            gradients[index] = new float[Math.toIntExact(horizontal.total())];
+            horizontal.get(0, 0, gradients[index]);
+        }
+        Mat inner = new Mat();
+        Core.compare(alpha, new Scalar(MINIMUM_ALPHA), inner, Core.CMP_GE);
+        // Keeps the artificial edges around board gaps out of the measurement.
+        Imgproc.erode(inner, inner, Imgproc.getStructuringElement(Imgproc.MORPH_RECT, new Size(9, 9)));
+        byte[] mask = bytes(inner);
+        double n = 0;
+        double x = 0;
+        double y = 0;
+        double xx = 0;
+        double yy = 0;
+        double xy = 0;
+        for (int pixel = 0; pixel < mask.length; pixel++) {
+            if (mask[pixel] == 0) {
+                continue;
+            }
+            double a = gradients[0][pixel];
+            double b = gradients[1][pixel];
+            n++;
+            x += a;
+            y += b;
+            xx += a * a;
+            yy += b * b;
+            xy += a * b;
+        }
+        return (n * xy - x * y) / Math.sqrt((n * xx - x * x) * (n * yy - y * y));
+    }
+
+    private static byte[] lightnessOnly(float[] base, float[] lightness, int rows, int columns) {
+        float[] result = base.clone();
+        for (int offset = 0; offset < result.length; offset += 3) {
+            result[offset] = lightness[offset];
+        }
+        return fromLab(result, rows, columns);
+    }
+
+    /** Adds the heavily blurred board-minus-reference lightness difference of the training pixels. */
+    private static byte[] applyLocalLightness(
+            float[] sourceLab, float[] targetLab, int[] trainingPixels, int rows, int columns) {
+        float[] residual = new float[rows * columns];
+        float[] weight = new float[rows * columns];
+        for (int pixel : trainingPixels) {
+            float difference = targetLab[pixel * 3] - sourceLab[pixel * 3];
+            residual[pixel] = Math.max(-20, Math.min(20, difference));
+            weight[pixel] = 1;
+        }
+        Mat residuals = new Mat(rows, columns, CvType.CV_32F);
+        Mat weights = new Mat(rows, columns, CvType.CV_32F);
+        residuals.put(0, 0, residual);
+        weights.put(0, 0, weight);
+        double sigma = columns / 24.0;
+        Imgproc.GaussianBlur(residuals, residuals, new Size(), sigma);
+        Imgproc.GaussianBlur(weights, weights, new Size(), sigma);
+        residuals.get(0, 0, residual);
+        weights.get(0, 0, weight);
+        float[] result = sourceLab.clone();
+        for (int pixel = 0; pixel < rows * columns; pixel++) {
+            result[pixel * 3] += residual[pixel] / (weight[pixel] + 1e-3f);
+        }
+        return fromLab(result, rows, columns);
+    }
+
+    /** Returns mean DeltaE00, 8x8 tile Lab distribution gap, whole-image gap and chroma ratio. */
+    private static double[] errors(
+            byte[] image, float[] lab, float[] boardLab, int[] pixels, int rows, int columns) {
+        List<List<Integer>> tiles = new ArrayList<>();
+        for (int tile = 0; tile < TILE_COUNT * TILE_COUNT; tile++) {
+            tiles.add(new ArrayList<>());
+        }
+        double deltaE = 0;
+        double chroma = 0;
+        double boardChroma = 0;
+        for (int pixel : pixels) {
+            int offset = pixel * 3;
+            deltaE += deltaE00(boardLab[offset], boardLab[offset + 1], boardLab[offset + 2],
+                    lab[offset], lab[offset + 1], lab[offset + 2]);
+            chroma += Math.hypot(lab[offset + 1], lab[offset + 2]);
+            boardChroma += Math.hypot(boardLab[offset + 1], boardLab[offset + 2]);
+            int tileX = Math.min(TILE_COUNT - 1, (pixel % columns) * TILE_COUNT / columns);
+            int tileY = Math.min(TILE_COUNT - 1, (pixel / columns) * TILE_COUNT / rows);
+            tiles.get(tileY * TILE_COUNT + tileX).add(pixel);
+        }
+        double tileGap = 0;
+        for (List<Integer> tile : tiles) {
+            if (!tile.isEmpty()) {
+                int[] members = tile.stream().mapToInt(Integer::intValue).toArray();
+                tileGap += distributionGap(lab, boardLab, members) * members.length;
+            }
+        }
+        return new double[] {deltaE / pixels.length, tileGap / pixels.length,
+                distributionGap(lab, boardLab, pixels), chroma / boardChroma};
+    }
+
+    private static double distributionGap(float[] lab, float[] boardLab, int[] pixels) {
+        double total = 0;
+        float[] candidate = new float[pixels.length];
+        float[] target = new float[pixels.length];
+        for (int channel = 0; channel < 3; channel++) {
+            for (int sample = 0; sample < pixels.length; sample++) {
+                candidate[sample] = lab[pixels[sample] * 3 + channel];
+                target[sample] = boardLab[pixels[sample] * 3 + channel];
+            }
+            Arrays.sort(candidate);
+            Arrays.sort(target);
+            for (int sample = 0; sample < pixels.length; sample++) {
+                total += Math.abs(candidate[sample] - target[sample]);
+            }
+        }
+        return total / (3.0 * pixels.length);
+    }
+
+    private static double combinedScore(
+            double[] error, double[] anchor, double pixelWeight, double tileWeight, double globalWeight) {
+        double[] weights = {pixelWeight, tileWeight, globalWeight};
+        double score = 0;
+        for (int index = 0; index < weights.length; index++) {
+            score += weights[index] * 100 * (1 - error[index] / anchor[index]);
+        }
+        return score / (pixelWeight + tileWeight + globalWeight);
+    }
+
+    /** Columns are board and candidates; rows are full image, zoom and DeltaE00 heatmap. */
+    private static void writeScoreComparison(
+            byte[] boardBytes,
+            byte[] boardAlpha,
+            float[] boardLab,
+            List<Candidate> panels,
+            List<String> scores,
+            Path outputFile) {
+        int rows = panels.get(0).rows();
+        int columns = panels.get(0).columns();
+        int width = 520;
+        int height = rows * width / columns;
+        Mat output = new Mat(60 + 3 * (height + 8), width * (panels.size() + 1), CvType.CV_8UC3,
+                new Scalar(255, 255, 255));
+        for (int index = 0; index <= panels.size(); index++) {
+            byte[] pixels = index == 0 ? boardBytes.clone() : panels.get(index - 1).image();
+            byte[] heat = new byte[rows * columns];
+            if (index == 0) {
+                for (int pixel = 0; pixel < heat.length; pixel++) {
+                    if ((boardAlpha[pixel] & 0xff) < MINIMUM_ALPHA) {
+                        Arrays.fill(pixels, pixel * 3, pixel * 3 + 3, (byte) 255);
+                    }
+                }
+            } else {
+                float[] lab = toLab(pixels, rows, columns);
+                for (int pixel = 0; pixel < heat.length; pixel++) {
+                    int offset = pixel * 3;
+                    if ((boardAlpha[pixel] & 0xff) >= MINIMUM_ALPHA) {
+                        heat[pixel] = (byte) clamp((int) (8 * deltaE00(
+                                boardLab[offset], boardLab[offset + 1], boardLab[offset + 2],
+                                lab[offset], lab[offset + 1], lab[offset + 2])));
+                    }
+                }
+            }
+            Mat image = new Mat(rows, columns, CvType.CV_8UC3);
+            image.put(0, 0, pixels);
+            Mat difference = new Mat(rows, columns, CvType.CV_8U);
+            difference.put(0, 0, heat);
+            Imgproc.applyColorMap(difference, difference, Imgproc.COLORMAP_INFERNO);
+            Mat[] cells = {image, image.submat(new Rect(0, rows * 2 / 3, columns / 3, rows / 3)), difference};
+            for (int row = 0; row < cells.length; row++) {
+                if (row == 2 && index == 0) {
+                    continue;
+                }
+                Mat resized = new Mat();
+                Imgproc.resize(cells[row], resized, new Size(width - 6, height), 0, 0, Imgproc.INTER_AREA);
+                resized.copyTo(output.submat(
+                        new Rect(index * width, 60 + row * (height + 8), width - 6, height)));
+            }
+            String[] labels = index == 0
+                    ? new String[] {"Board (target)", "bottom row: difference (bright = worse)"}
+                    : new String[] {panels.get(index - 1).name(), scores.get(index - 1)};
+            for (int line = 0; line < labels.length; line++) {
+                Imgproc.putText(output, labels[line],
+                        new org.opencv.core.Point(index * width + 8, 22 + line * 26),
+                        Imgproc.FONT_HERSHEY_SIMPLEX, 0.55, new Scalar(20, 20, 20), 1, Imgproc.LINE_AA);
+            }
+        }
+        assertTrue(Imgcodecs.imwrite(outputFile.toString(), output), "Could not write " + outputFile);
+    }
+
+    private static String colorStatistics(Candidate candidate, float[] boardLab, int[] pixels) {
+        float[] lab = toLab(candidate.image(), candidate.rows(), candidate.columns());
+        Mat bgr = new Mat(candidate.rows(), candidate.columns(), CvType.CV_8UC3);
+        Mat hsv = new Mat();
+        byte[] hsvBytes = new byte[candidate.image().length];
+        try {
+            bgr.put(0, 0, candidate.image());
+            Imgproc.cvtColor(bgr, hsv, Imgproc.COLOR_BGR2HSV);
+            hsv.get(0, 0, hsvBytes);
+        } finally {
+            hsv.release();
+            bgr.release();
+        }
+        double saturation = 0;
+        double[] means = new double[3];
+        for (int pixel : pixels) {
+            saturation += (hsvBytes[pixel * 3 + 1] & 0xff) / 255.0;
+            for (int channel = 0; channel < 3; channel++) {
+                means[channel] += lab[pixel * 3 + channel];
+            }
+        }
+        // Mean quantile distance per channel: compares color spread without requiring pixel alignment.
+        double gap = 0;
+        float[] lightness = null;
+        for (int channel = 0; channel < 3; channel++) {
+            float[] values = new float[pixels.length];
+            float[] target = new float[pixels.length];
+            for (int sample = 0; sample < pixels.length; sample++) {
+                values[sample] = lab[pixels[sample] * 3 + channel];
+                target[sample] = boardLab[pixels[sample] * 3 + channel];
+            }
+            Arrays.sort(values);
+            Arrays.sort(target);
+            double difference = 0;
+            for (int sample = 0; sample < pixels.length; sample++) {
+                difference += Math.abs(values[sample] - target[sample]);
+            }
+            gap += difference / pixels.length / 3;
+            if (channel == 0) {
+                lightness = values;
+            }
+        }
+        return String.format(Locale.ROOT, "\"%s\",%.3f,%.2f,%.2f,%.2f,%.2f,%.3f,%.3f",
+                candidate.name(),
+                saturation / pixels.length,
+                lightness[(int) (lightness.length * 0.02)],
+                lightness[(int) (lightness.length * 0.98)],
+                means[1] / pixels.length,
+                means[2] / pixels.length,
+                gap,
+                candidate.meanDeltaE());
+    }
+
+    private static byte[] applyBgrQuantileMatching(byte[] source, byte[] target, int[] trainingPixels) {
+        byte[] result = source.clone();
+        for (int channel = 0; channel < 3; channel++) {
+            double[] sourceCumulative = new double[256];
+            double[] targetCumulative = new double[256];
+            for (int pixel : trainingPixels) {
+                sourceCumulative[source[pixel * 3 + channel] & 0xff]++;
+                targetCumulative[target[pixel * 3 + channel] & 0xff]++;
+            }
+            for (int value = 1; value < 256; value++) {
+                sourceCumulative[value] += sourceCumulative[value - 1];
+                targetCumulative[value] += targetCumulative[value - 1];
+            }
+            int[] lookup = new int[256];
+            int match = 0;
+            for (int value = 0; value < 256; value++) {
+                while (match < 255 && targetCumulative[match] < sourceCumulative[value]) {
+                    match++;
+                }
+                lookup[value] = match;
+            }
+            for (int offset = channel; offset < result.length; offset += 3) {
+                result[offset] = (byte) lookup[source[offset] & 0xff];
+            }
+        }
+        return result;
+    }
+
+    // Monge-Kantorovitch linear transfer: matches the mean and full 3x3 color covariance.
+    private static byte[] applyCovarianceTransfer(
+            float[] sourceLab, float[] targetLab, int[] trainingPixels, int rows, int columns) {
+        Mat sourceMean = new Mat();
+        Mat targetMean = new Mat();
+        Mat sourceCovariance = covariance(sourceLab, trainingPixels, sourceMean);
+        Mat targetCovariance = covariance(targetLab, trainingPixels, targetMean);
+        Mat sourceRoot = symmetricPower(sourceCovariance, 0.5);
+        Mat inverseRoot = symmetricPower(sourceCovariance, -0.5);
+        Mat middle = new Mat();
+        Mat transform = new Mat();
+        Core.gemm(sourceRoot, targetCovariance, 1, new Mat(), 0, middle);
+        Core.gemm(middle, sourceRoot, 1, new Mat(), 0, middle);
+        Core.gemm(inverseRoot, symmetricPower(middle, 0.5), 1, new Mat(), 0, transform);
+        Core.gemm(transform, inverseRoot, 1, new Mat(), 0, transform);
+
+        Mat affine = new Mat(3, 4, CvType.CV_64F);
+        for (int row = 0; row < 3; row++) {
+            double offset = targetMean.get(0, row)[0];
+            for (int column = 0; column < 3; column++) {
+                double value = transform.get(row, column)[0];
+                affine.put(row, column, value);
+                offset -= value * sourceMean.get(0, column)[0];
+            }
+            affine.put(row, 3, offset);
+        }
+        Mat lab = new Mat(rows, columns, CvType.CV_32FC3);
+        lab.put(0, 0, sourceLab);
+        Core.transform(lab, lab, affine);
+        float[] corrected = new float[sourceLab.length];
+        lab.get(0, 0, corrected);
+        return fromLab(corrected, rows, columns);
+    }
+
+    private static Mat covariance(float[] lab, int[] pixels, Mat mean) {
+        Mat samples = new Mat(pixels.length, 3, CvType.CV_32F);
+        float[] values = new float[pixels.length * 3];
+        for (int sample = 0; sample < pixels.length; sample++) {
+            System.arraycopy(lab, pixels[sample] * 3, values, sample * 3, 3);
+        }
+        samples.put(0, 0, values);
+        Mat result = new Mat();
+        Core.calcCovarMatrix(samples, result, mean,
+                Core.COVAR_NORMAL | Core.COVAR_ROWS | Core.COVAR_SCALE, CvType.CV_64F);
+        samples.release();
+        return result;
+    }
+
+    private static Mat symmetricPower(Mat matrix, double exponent) {
+        Mat values = new Mat();
+        Mat vectors = new Mat();
+        Core.eigen(matrix, values, vectors);
+        Mat diagonal = Mat.zeros(3, 3, CvType.CV_64F);
+        for (int index = 0; index < 3; index++) {
+            diagonal.put(index, index, Math.pow(Math.max(1e-9, values.get(index, 0)[0]), exponent));
+        }
+        Mat result = new Mat();
+        Core.gemm(vectors.t(), diagonal, 1, new Mat(), 0, result);
+        Core.gemm(result, vectors, 1, new Mat(), 0, result);
+        return result;
+    }
+
+    private static void printToneStatistics(String name, float[] lab, int[] pixels) {
+        double lightness = 0;
+        double squaredLightness = 0;
+        double chroma = 0;
+        for (int pixel : pixels) {
+            double value = lab[pixel * 3];
+            lightness += value;
+            squaredLightness += value * value;
+            chroma += Math.hypot(lab[pixel * 3 + 1], lab[pixel * 3 + 2]);
+        }
+        double mean = lightness / pixels.length;
+        System.out.printf(Locale.ROOT, "%s: mean L %.2f, L contrast (std) %.2f, mean chroma %.2f%n",
+                name, mean, Math.sqrt(squaredLightness / pixels.length - mean * mean), chroma / pixels.length);
+    }
+
+    private static void writeBeforeAfter(List<Candidate> panels, Path outputFile) {
+        int panelWidth = 640;
+        int rows = panels.get(0).rows();
+        int columns = panels.get(0).columns();
+        int panelHeight = rows * panelWidth / columns;
+        int headerHeight = 40;
+        Mat output = new Mat(headerHeight + panelHeight * 2 + 10, panelWidth * panels.size(),
+                CvType.CV_8UC3, new Scalar(255, 255, 255));
+        try {
+            for (int index = 0; index < panels.size(); index++) {
+                Candidate panel = panels.get(index);
+                String label = index == 0
+                        ? panel.name()
+                        : String.format(Locale.ROOT, "%s | dE00 %.3f", panel.name(), panel.meanDeltaE());
+                Imgproc.putText(output, label, new org.opencv.core.Point(index * panelWidth + 10, 27),
+                        Imgproc.FONT_HERSHEY_SIMPLEX, 0.6, new Scalar(20, 20, 20), 1, Imgproc.LINE_AA);
+                Mat image = new Mat(rows, columns, CvType.CV_8UC3);
+                image.put(0, 0, panel.image());
+                // Bottom row is a 3x zoom of the lower-left, where the board is mostly assembled.
+                Mat crop = image.submat(new Rect(0, rows * 2 / 3, columns / 3, rows / 3));
+                Mat full = new Mat();
+                Mat zoom = new Mat();
+                Imgproc.resize(image, full, new Size(panelWidth - 6, panelHeight), 0, 0, Imgproc.INTER_AREA);
+                Imgproc.resize(crop, zoom, new Size(panelWidth - 6, panelHeight), 0, 0, Imgproc.INTER_CUBIC);
+                full.copyTo(output.submat(
+                        new Rect(index * panelWidth, headerHeight, panelWidth - 6, panelHeight)));
+                zoom.copyTo(output.submat(new Rect(
+                        index * panelWidth, headerHeight + panelHeight + 10, panelWidth - 6, panelHeight)));
+                zoom.release();
+                full.release();
+                crop.release();
+                image.release();
+            }
+            if (!Imgcodecs.imwrite(outputFile.toString(), output)) {
+                throw new IllegalStateException("Could not write " + outputFile);
+            }
+        } finally {
+            output.release();
+        }
+    }
+
+    private static byte[] applyWeightedReinhardLab(
+            float[] sourceLab,
+            float[] targetLab,
+            int[] trainingPixels,
+            int rows,
+            int columns,
+            double[] channelWeights) {
+        float[] transferred = transferReinhardLab(sourceLab, targetLab, trainingPixels);
+        float[] blended = sourceLab.clone();
+        for (int offset = 0; offset < blended.length; offset++) {
+            blended[offset] += (float) (channelWeights[offset % 3] * (transferred[offset] - sourceLab[offset]));
+        }
+        return fromLab(blended, rows, columns);
+    }
+
     private static void printScores(List<Candidate> candidates, double baselineScore, String baselineName) {
         for (Candidate result : candidates) {
             System.out.printf(
@@ -473,6 +1253,13 @@ class ReferenceCorrectionExperimentTest {
             int[] trainingPixels,
             int rows,
             int columns) {
+        return fromLab(transferReinhardLab(sourceLab, targetLab, trainingPixels), rows, columns);
+    }
+
+    private static float[] transferReinhardLab(
+            float[] sourceLab,
+            float[] targetLab,
+            int[] trainingPixels) {
         double[] sourceMeans = new double[3];
         double[] targetMeans = new double[3];
         for (int pixel : trainingPixels) {
@@ -513,7 +1300,7 @@ class ReferenceCorrectionExperimentTest {
                                 + targetMeans[channel]);
             }
         }
-        return fromLab(correctedLab, rows, columns);
+        return correctedLab;
     }
 
     private static byte[] applyLabHistogramMatching(

@@ -11,6 +11,9 @@ import org.opencv.core.Rect;
 import org.opencv.core.Scalar;
 import org.opencv.imgproc.Imgproc;
 
+import java.util.Arrays;
+import java.util.Random;
+
 import static org.junit.jupiter.api.Assertions.assertEquals;
 import static org.junit.jupiter.api.Assertions.assertNotNull;
 import static org.junit.jupiter.api.Assertions.assertTrue;
@@ -22,7 +25,7 @@ class BoardReferenceCalibrationTest {
     }
 
     @Test
-    void correctsAffineColorDifferencesWithoutChangingForegroundMask() {
+    void correctsColorDifferencesWithoutChangingForegroundMask() {
         Mat reference = new Mat(280, 360, CvType.CV_8UC3, new Scalar(35, 40, 50));
         Mat board = new Mat();
         Mat foreground = new Mat();
@@ -55,16 +58,8 @@ class BoardReferenceCalibrationTest {
                 assertNotNull(result.correctedReference());
                 assertTrue(result.correctedReference().cols() == board.cols());
                 assertTrue(result.correctedReference().rows() == board.rows());
-                assertTrue(result.colorGains().length == 3);
-                assertTrue(result.colorBiases().length == 3);
-                assertEquals(0.92, result.colorGains()[0], 0.15);
-                assertEquals(1.07, result.colorGains()[1], 0.15);
-                assertEquals(0.95, result.colorGains()[2], 0.15);
-                assertEquals(14, result.colorBiases()[0], 15);
-                assertEquals(-10, result.colorBiases()[1], 15);
-                assertEquals(8, result.colorBiases()[2], 15);
                 assertTrue(Core.norm(board, result.correctedReference(), Core.NORM_L1)
-                        < Core.norm(board, reference, Core.NORM_L1));
+                        < Core.norm(board, reference, Core.NORM_L1) * 0.5);
                 assertTrue(foreground.get(130, 155)[3] == 0);
             } finally {
                 if (result.correctedReference() != null) {
@@ -83,77 +78,50 @@ class BoardReferenceCalibrationTest {
     }
 
     @Test
-    void correctsSmoothSpatialLabDriftAfterAffineCalibration() {
-        Mat reference = new Mat(280, 360, CvType.CV_8UC3, new Scalar(35, 40, 50));
-        Mat affineBoard = new Mat();
-        Mat board = new Mat();
-        Mat foreground = new Mat();
-        try {
-            for (int index = 0; index < 24; index++) {
-                int x = 20 + (index % 6) * 55;
-                int y = 20 + (index / 6) * 60;
-                Imgproc.circle(reference, new Point(x, y), 12 + index % 7,
-                        new Scalar(45 + index * 7, 220 - index * 5, 65 + index * 6), Imgproc.FILLED);
-                Imgproc.line(reference, new Point(x - 15, y + 20), new Point(x + 25, y + 32),
-                        new Scalar(220 - index * 5, 30 + index * 7, 180), 3);
-            }
-
-            double[] gains = {0.92, 1.07, 0.95};
-            double[] biases = {14, -10, 8};
-            applyAffineTransform(reference, affineBoard, gains, biases);
-            applySmoothLabDrift(affineBoard, board);
-            Imgproc.cvtColor(board, foreground, Imgproc.COLOR_BGR2BGRA);
-
-            BoardReferenceCalibration.Result result =
-                    BoardReferenceCalibration.correct(board, foreground, reference);
-            try {
-                assertTrue(result.reliable(), result.note());
-                assertTrue(result.spatialApplied(), result.note());
-                assertTrue(
-                        Core.norm(board, result.correctedReference(), Core.NORM_L1)
-                                < Core.norm(board, affineBoard, Core.NORM_L1) * 0.8,
-                        "Spatial correction should improve over the global affine transform.");
-            } finally {
-                if (result.correctedReference() != null) {
-                    result.correctedReference().release();
-                }
-            }
-        } finally {
-            foreground.release();
-            board.release();
-            affineBoard.release();
-            reference.release();
+    void removesLocalDistortionAndUnevenLightingWithoutBlackBorders() {
+        Mat reference = new Mat(300, 400, CvType.CV_8UC3, new Scalar(90, 100, 110));
+        Random random = new Random(7);
+        for (int index = 0; index < 500; index++) {
+            Imgproc.circle(reference, new Point(random.nextInt(400), random.nextInt(300)), 3 + random.nextInt(9),
+                    new Scalar(30 + random.nextInt(200), 30 + random.nextInt(200), 30 + random.nextInt(200)),
+                    Imgproc.FILLED);
         }
+        float[] map = new float[400 * 300 * 2];
+        float[] shade = new float[400 * 300 * 3];
+        for (int y = 0; y < 300; y++) {
+            for (int x = 0; x < 400; x++) {
+                int pixel = y * 400 + x;
+                map[pixel * 2] = (float) (x + 4 * Math.sin(Math.PI * y / 150));
+                map[pixel * 2 + 1] = (float) (y + 4 * Math.sin(Math.PI * x / 200));
+                Arrays.fill(shade, pixel * 3, pixel * 3 + 3, 0.7f + 0.6f * x / 399);
+            }
+        }
+        Mat distortion = new Mat(300, 400, CvType.CV_32FC2);
+        distortion.put(0, 0, map);
+        Mat lighting = new Mat(300, 400, CvType.CV_32FC3);
+        lighting.put(0, 0, shade);
+        Mat board = new Mat();
+        Imgproc.remap(reference, board, distortion, new Mat(), Imgproc.INTER_LINEAR, Core.BORDER_REFLECT);
+        Core.multiply(board, lighting, board, 1, CvType.CV_8UC3);
+        Mat foreground = new Mat();
+        Imgproc.cvtColor(board, foreground, Imgproc.COLOR_BGR2BGRA);
+
+        BoardReferenceCalibration.Result result = BoardReferenceCalibration.correct(board, foreground, reference);
+
+        assertTrue(result.reliable(), result.note());
+        double error = Core.norm(board, result.correctedReference(), Core.NORM_L1) / (400 * 300 * 3);
+        double uncorrected = Core.norm(board, reference, Core.NORM_L1) / (400 * 300 * 3);
+        assertTrue(error < uncorrected * 0.45, "Mean channel error " + error + " from " + uncorrected);
+        // The homography may not cover the board edge; flow must not enlarge that uncovered area.
+        Mat homographyOnly = BoardSlotMatcher.registerReference(board, reference).alignedReference();
+        assertTrue(blackPixels(result.correctedReference()) <= blackPixels(homographyOnly),
+                blackPixels(result.correctedReference()) + " > " + blackPixels(homographyOnly));
     }
 
-    private static void applySmoothLabDrift(Mat source, Mat destination) {
-        Mat bgrFloat = new Mat();
-        Mat lab = new Mat();
-        Mat correctedBgrFloat = new Mat();
-        try {
-            source.convertTo(bgrFloat, CvType.CV_32FC3, 1.0 / 255.0);
-            Imgproc.cvtColor(bgrFloat, lab, Imgproc.COLOR_BGR2Lab);
-            float[] values = new float[Math.toIntExact(source.total()) * 3];
-            lab.get(0, 0, values);
-            for (int y = 0; y < source.rows(); y++) {
-                double normalizedY = 2.0 * y / (source.rows() - 1) - 1;
-                for (int x = 0; x < source.cols(); x++) {
-                    double normalizedX = 2.0 * x / (source.cols() - 1) - 1;
-                    int offset = (y * source.cols() + x) * 3;
-                    values[offset] += (float) (
-                            7 * normalizedX + 4 * normalizedY + 2 * normalizedX * normalizedY);
-                    values[offset + 1] += (float) (1.5 * normalizedX - normalizedY);
-                    values[offset + 2] += (float) (-normalizedX + 2 * normalizedY);
-                }
-            }
-            lab.put(0, 0, values);
-            Imgproc.cvtColor(lab, correctedBgrFloat, Imgproc.COLOR_Lab2BGR);
-            correctedBgrFloat.convertTo(destination, CvType.CV_8UC3, 255);
-        } finally {
-            correctedBgrFloat.release();
-            lab.release();
-            bgrFloat.release();
-        }
+    private static int blackPixels(Mat image) {
+        Mat black = new Mat();
+        Core.inRange(image, new Scalar(0, 0, 0), new Scalar(3, 3, 3), black);
+        return Core.countNonZero(black);
     }
 
     private static void applyAffineTransform(

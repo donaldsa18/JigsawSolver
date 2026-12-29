@@ -3,23 +3,24 @@ package com.jigsaw.solver.cli;
 import org.opencv.core.Core;
 import org.opencv.core.CvType;
 import org.opencv.core.Mat;
+import org.opencv.core.Scalar;
 import org.opencv.core.Size;
 import org.opencv.imgproc.Imgproc;
 
 import java.util.Arrays;
 
+/**
+ * Aligns the reference artwork to the board (homography, then optical flow), matches its Lab color distribution
+ * to the visible board pixels and follows uneven board lighting.
+ * Quantile matching is used instead of a per-pixel regression because the reference is softer than the board and
+ * not perfectly aligned, which makes regression fits pull colors toward a muted average.
+ */
 final class BoardReferenceCalibration {
     private static final int COLOR_SAMPLE_MAXIMUM_DIMENSION = 1200;
     private static final int MINIMUM_COLOR_SAMPLES = 100;
     private static final int MAXIMUM_MEDIAN_COLOR_ERROR = 40;
-    private static final int MAXIMUM_COLOR_BIAS = 45;
-    private static final double MINIMUM_COLOR_GAIN = 0.25;
-    private static final double MAXIMUM_COLOR_GAIN = 2.0;
-    private static final int ROBUST_FIT_ITERATIONS = 5;
-    private static final double FIT_RETAINED_FRACTION = 0.8;
-    private static final int SPATIAL_TILE_COUNT = 8;
     private static final int LAB_CORRECTION_ROW_CHUNK_SIZE = 64;
-    private static final double MINIMUM_SPATIAL_VALIDATION_IMPROVEMENT = 0.01;
+    private static final float MAXIMUM_LIGHTNESS_RESIDUAL = 20;
 
     private BoardReferenceCalibration() {
     }
@@ -30,593 +31,185 @@ final class BoardReferenceCalibration {
         Mat alignedReference = registration.alignedReference();
         if (!registration.colorAvailable()) {
             alignedReference.release();
-            return new Result(false, null, registration.note(), new double[0], new double[0], false);
+            return new Result(false, null, registration.note());
         }
 
         Mat alpha = new Mat();
+        Mat boardSample = new Mat();
+        Mat foregroundSample = new Mat();
+        Mat referenceSample = new Mat();
+        Mat flowAligned = null;
+        Mat lightness = null;
+        boolean transferred = false;
         try {
             Core.extractChannel(foregroundRgba, alpha, 3);
-            ColorEstimate estimate = estimateAffineColorTransform(board, alignedReference, alpha);
-            if (!estimate.reliable()) {
-                return new Result(
-                        false, null, estimate.note(), estimate.gains(), estimate.biases(), false);
-            }
+            double scale = Math.min(1,
+                    (double) COLOR_SAMPLE_MAXIMUM_DIMENSION / Math.max(board.cols(), board.rows()));
+            Size sampleSize = new Size(
+                    Math.max(1, Math.round(board.cols() * scale)),
+                    Math.max(1, Math.round(board.rows() * scale)));
+            Imgproc.resize(board, boardSample, sampleSize, 0, 0, Imgproc.INTER_AREA);
+            Imgproc.resize(alpha, foregroundSample, sampleSize, 0, 0, Imgproc.INTER_NEAREST);
+            Imgproc.threshold(foregroundSample, foregroundSample, 199, 255, Imgproc.THRESH_BINARY);
 
-            SpatialEstimate spatialEstimate = estimateSpatialLabResidual(
-                    board, alignedReference, alpha, estimate.gains(), estimate.biases());
-            applyAffineColorTransform(alignedReference, estimate.gains(), estimate.biases());
-            if (spatialEstimate.applied()) {
-                applySpatialLabCorrection(alignedReference, spatialEstimate.coefficients());
+            flowAligned = ReferenceFlowAligner.align(boardSample, foregroundSample, alignedReference);
+            Imgproc.resize(flowAligned, referenceSample, sampleSize, 0, 0, Imgproc.INTER_AREA);
+            Samples samples = collectSamples(boardSample, referenceSample, foregroundSample);
+            if (samples.count() < MINIMUM_COLOR_SAMPLES) {
+                return new Result(false, null, "Too few overlapping puzzle pixels for color correction.");
             }
-            Mat transferredReference = alignedReference;
-            alignedReference = null;
-            return new Result(
-                    true,
-                    transferredReference,
-                    registration.note() + " Applied BGR color gains " + Arrays.toString(estimate.gains())
-                            + " and biases " + Arrays.toString(estimate.biases()) + ". "
-                            + spatialEstimate.note(),
-                    estimate.gains(),
-                    estimate.biases(),
-                    spatialEstimate.applied());
+            ColorMapping mapping = ColorMapping.fit(samples);
+            lightness = localLightnessCorrection(samples, mapping, sampleSize);
+            if (medianError(samples, mapping, lightness) > MAXIMUM_MEDIAN_COLOR_ERROR) {
+                return new Result(false, null, "Board/reference pixels do not align closely enough for correction.");
+            }
+            Imgproc.resize(lightness, lightness, board.size(), 0, 0, Imgproc.INTER_LINEAR);
+            apply(flowAligned, mapping, lightness);
+            transferred = true;
+            return new Result(true, flowAligned, registration.note()
+                    + " Refined with optical flow, then matched the board's Lab color distribution and local lightness.");
         } finally {
-            if (alignedReference != null) {
-                alignedReference.release();
+            if (!transferred && flowAligned != null) {
+                flowAligned.release();
             }
+            if (lightness != null) {
+                lightness.release();
+            }
+            referenceSample.release();
+            foregroundSample.release();
+            boardSample.release();
             alpha.release();
+            alignedReference.release();
         }
     }
 
-    private static ColorEstimate estimateAffineColorTransform(Mat board, Mat alignedReference, Mat alpha) {
-        double scale = Math.min(1, (double) COLOR_SAMPLE_MAXIMUM_DIMENSION
-                / Math.max(board.cols(), board.rows()));
-        Size sampleSize = new Size(
-                Math.max(1, Math.round(board.cols() * scale)),
-                Math.max(1, Math.round(board.rows() * scale)));
-        Mat boardSmall = new Mat();
-        Mat referenceSmall = new Mat();
-        Mat alphaSmall = new Mat();
-        try {
-            Imgproc.resize(board, boardSmall, sampleSize, 0, 0, Imgproc.INTER_AREA);
-            Imgproc.resize(alignedReference, referenceSmall, sampleSize, 0, 0, Imgproc.INTER_AREA);
-            Imgproc.resize(alpha, alphaSmall, sampleSize, 0, 0, Imgproc.INTER_NEAREST);
-            int pixels = (int) (boardSmall.total());
-            byte[] boardBytes = new byte[pixels * 3];
-            byte[] referenceBytes = new byte[pixels * 3];
-            byte[] alphaBytes = new byte[pixels];
-            int[] sampleOffsets = new int[pixels];
-            boardSmall.get(0, 0, boardBytes);
-            referenceSmall.get(0, 0, referenceBytes);
-            alphaSmall.get(0, 0, alphaBytes);
+    private static Samples collectSamples(Mat board, Mat reference, Mat foreground) {
+        int pixels = Math.toIntExact(board.total());
+        byte[] referenceBytes = new byte[pixels * 3];
+        byte[] foregroundBytes = new byte[pixels];
+        reference.get(0, 0, referenceBytes);
+        foreground.get(0, 0, foregroundBytes);
+        float[] boardLab = toLab(board);
+        float[] referenceLab = toLab(reference);
 
-            double[] gains = new double[3];
-            double[] biases = new double[3];
-            int sampleCount = 0;
-            for (int pixel = 0; pixel < pixels; pixel++) {
-                if ((alphaBytes[pixel] & 0xff) < 200) {
-                    continue;
-                }
-                int offset = pixel * 3;
-                if (isEmptyReference(referenceBytes, offset)) {
-                    continue;
-                }
-                sampleOffsets[sampleCount++] = offset;
-            }
-            if (sampleCount < MINIMUM_COLOR_SAMPLES) {
-                return ColorEstimate.failure("Too few overlapping puzzle pixels for affine color correction.");
-            }
-            for (int channel = 0; channel < 3; channel++) {
-                AffineFit fit = fitRobustAffine(
-                        boardBytes, referenceBytes, sampleOffsets, sampleCount, channel);
-                if (fit == null || !Double.isFinite(fit.gain()) || !Double.isFinite(fit.bias())
-                        || fit.gain() < MINIMUM_COLOR_GAIN || fit.gain() > MAXIMUM_COLOR_GAIN
-                        || Math.abs(fit.bias()) > MAXIMUM_COLOR_BIAS) {
-                    return ColorEstimate.failure("Could not estimate a safe affine color transform.");
-                }
-                gains[channel] = fit.gain();
-                biases[channel] = fit.bias();
-            }
-
-            double[] errors = new double[sampleCount];
-            for (int sample = 0; sample < sampleCount; sample++) {
-                int offset = sampleOffsets[sample];
-                double pixelError = 0;
-                for (int channel = 0; channel < 3; channel++) {
-                    int expected = boardBytes[offset + channel] & 0xff;
-                    int actual = clampToByte(Math.round(
-                            gains[channel] * (referenceBytes[offset + channel] & 0xff) + biases[channel]));
-                    pixelError += Math.abs(expected - actual);
-                }
-                errors[sample] = pixelError / 3;
-            }
-            Arrays.sort(errors);
-            double medianError = median(errors, sampleCount);
-            if (medianError > MAXIMUM_MEDIAN_COLOR_ERROR) {
-                return ColorEstimate.failure("Board/reference pixels do not align closely enough for correction.");
-            }
-            return new ColorEstimate(true, gains, biases, medianError, "");
-        } finally {
-            boardSmall.release();
-            referenceSmall.release();
-            alphaSmall.release();
-        }
-    }
-
-    private static AffineFit fitRobustAffine(
-            byte[] board,
-            byte[] reference,
-            int[] sampleOffsets,
-            int sampleCount,
-            int channel) {
-        AffineFit fit = fitAffine(board, reference, sampleOffsets, sampleCount, channel,
-                null, Double.POSITIVE_INFINITY);
-        if (fit == null) {
-            return null;
-        }
-
-        for (int iteration = 0; iteration < ROBUST_FIT_ITERATIONS; iteration++) {
-            double[] residuals = new double[sampleCount];
-            for (int sample = 0; sample < sampleCount; sample++) {
-                int offset = sampleOffsets[sample];
-                double observed = board[offset + channel] & 0xff;
-                double predicted = fit.gain() * (reference[offset + channel] & 0xff) + fit.bias();
-                residuals[sample] = Math.abs(observed - predicted);
-            }
-            Arrays.sort(residuals);
-            int percentileIndex = Math.min(
-                    sampleCount - 1, (int) Math.floor(FIT_RETAINED_FRACTION * sampleCount));
-            fit = fitAffine(
-                    board,
-                    reference,
-                    sampleOffsets,
-                    sampleCount,
-                    channel,
-                    fit,
-                    residuals[percentileIndex]);
-            if (fit == null) {
-                return null;
-            }
-        }
-        return fit;
-    }
-
-    private static AffineFit fitAffine(
-            byte[] board,
-            byte[] reference,
-            int[] sampleOffsets,
-            int sampleCount,
-            int channel,
-            AffineFit previousFit,
-            double maximumResidual) {
-        int retained = 0;
-        double sumReference = 0;
-        double sumBoard = 0;
-        double sumReferenceSquared = 0;
-        double sumReferenceBoard = 0;
-        for (int sample = 0; sample < sampleCount; sample++) {
-            int offset = sampleOffsets[sample];
-            double source = reference[offset + channel] & 0xff;
-            double target = board[offset + channel] & 0xff;
-            if (previousFit != null) {
-                double residual = Math.abs(
-                        target - (previousFit.gain() * source + previousFit.bias()));
-                if (residual > maximumResidual) {
-                    continue;
-                }
-            }
-            retained++;
-            sumReference += source;
-            sumBoard += target;
-            sumReferenceSquared += source * source;
-            sumReferenceBoard += source * target;
-        }
-        if (retained < MINIMUM_COLOR_SAMPLES) {
-            return null;
-        }
-
-        double denominator = retained * sumReferenceSquared - sumReference * sumReference;
-        if (denominator <= 0) {
-            return null;
-        }
-        double gain = (retained * sumReferenceBoard - sumReference * sumBoard) / denominator;
-        double bias = (sumBoard - gain * sumReference) / retained;
-        return new AffineFit(gain, bias);
-    }
-
-    private static void applyAffineColorTransform(Mat image, double[] gains, double[] biases) {
-        int pixels = Math.toIntExact(image.total());
-        byte[] imageBytes = new byte[pixels * 3];
-        image.get(0, 0, imageBytes);
-        applyAffineColorTransform(imageBytes, gains, biases);
-        image.put(0, 0, imageBytes);
-    }
-
-    private static void applyAffineColorTransform(byte[] imageBytes, double[] gains, double[] biases) {
-        int pixels = imageBytes.length / 3;
+        float[] boardSamples = new float[pixels * 3];
+        float[] referenceSamples = new float[pixels * 3];
+        int[] positions = new int[pixels];
+        int count = 0;
         for (int pixel = 0; pixel < pixels; pixel++) {
-            int offset = pixel * 3;
-            for (int channel = 0; channel < 3; channel++) {
-                int transformed = (int) Math.round(
-                        gains[channel] * (imageBytes[offset + channel] & 0xff) + biases[channel]);
-                imageBytes[offset + channel] = (byte) clampToByte(transformed);
+            if (foregroundBytes[pixel] == 0 || isEmptyReference(referenceBytes, pixel * 3)) {
+                continue;
             }
+            System.arraycopy(boardLab, pixel * 3, boardSamples, count * 3, 3);
+            System.arraycopy(referenceLab, pixel * 3, referenceSamples, count * 3, 3);
+            positions[count] = pixel;
+            count++;
         }
+        return new Samples(boardSamples, referenceSamples, positions, count);
     }
 
-    private static SpatialEstimate estimateSpatialLabResidual(
-            Mat board,
-            Mat rawReference,
-            Mat alpha,
-            double[] gains,
-            double[] biases) {
-        double scale = Math.min(1, (double) COLOR_SAMPLE_MAXIMUM_DIMENSION
-                / Math.max(board.cols(), board.rows()));
-        Size sampleSize = new Size(
-                Math.max(1, Math.round(board.cols() * scale)),
-                Math.max(1, Math.round(board.rows() * scale)));
-        Mat boardSmall = new Mat();
-        Mat referenceSmall = new Mat();
-        Mat alphaSmall = new Mat();
+    /** Heavily blurred board-minus-reference lightness, which follows uneven lighting but not artwork detail. */
+    private static Mat localLightnessCorrection(Samples samples, ColorMapping mapping, Size size) {
+        int width = (int) size.width;
+        float[] residual = new float[width * (int) size.height];
+        float[] weight = new float[residual.length];
+        for (int sample = 0; sample < samples.count(); sample++) {
+            float difference = samples.board()[sample * 3] - mapping.map(0, samples.reference()[sample * 3]);
+            residual[samples.positions()[sample]] =
+                    Math.max(-MAXIMUM_LIGHTNESS_RESIDUAL, Math.min(MAXIMUM_LIGHTNESS_RESIDUAL, difference));
+            weight[samples.positions()[sample]] = 1;
+        }
+        Mat residuals = new Mat(size, CvType.CV_32F);
+        Mat weights = new Mat(size, CvType.CV_32F);
         try {
-            Imgproc.resize(board, boardSmall, sampleSize, 0, 0, Imgproc.INTER_AREA);
-            Imgproc.resize(rawReference, referenceSmall, sampleSize, 0, 0, Imgproc.INTER_AREA);
-            Imgproc.resize(alpha, alphaSmall, sampleSize, 0, 0, Imgproc.INTER_NEAREST);
-            int rows = boardSmall.rows();
-            int columns = boardSmall.cols();
-            int pixels = Math.toIntExact(boardSmall.total());
-            byte[] boardBytes = new byte[pixels * 3];
-            byte[] referenceBytes = new byte[pixels * 3];
-            byte[] alphaBytes = new byte[pixels];
-            boardSmall.get(0, 0, boardBytes);
-            referenceSmall.get(0, 0, referenceBytes);
-            alphaSmall.get(0, 0, alphaBytes);
-
-            int[] validPixels = new int[pixels];
-            int validCount = 0;
-            for (int pixel = 0; pixel < pixels; pixel++) {
-                int offset = pixel * 3;
-                if ((alphaBytes[pixel] & 0xff) >= 200 && !isEmptyReference(referenceBytes, offset)) {
-                    validPixels[validCount++] = pixel;
-                }
-            }
-            if (validCount < MINIMUM_COLOR_SAMPLES) {
-                return SpatialEstimate.notApplied(
-                        "Skipped the spatial Lab residual: too few overlapping foreground pixels.");
-            }
-            validPixels = Arrays.copyOf(validPixels, validCount);
-
-            applyAffineColorTransform(referenceBytes, gains, biases);
-            float[] boardLab = convertBgrToLab(boardBytes, rows, columns);
-            float[] referenceLab = convertBgrToLab(referenceBytes, rows, columns);
-            PixelSplit split = splitSpatialPixels(validPixels, rows, columns);
-            if (split.training().length < MINIMUM_COLOR_SAMPLES
-                    || split.evaluation().length < MINIMUM_COLOR_SAMPLES) {
-                return SpatialEstimate.notApplied(
-                        "Skipped the spatial Lab residual: insufficient spatial coverage to validate it.");
-            }
-
-            double[][] validationCoefficients = fitRobustSpatialResidual(
-                    boardLab, referenceLab, split.training(), rows, columns);
-            if (validationCoefficients == null) {
-                return SpatialEstimate.notApplied(
-                        "Skipped the spatial Lab residual: the training region was not spatially stable.");
-            }
-            double baselineError = meanLabResidualSquared(
-                    boardLab, referenceLab, split.evaluation(), rows, columns, null);
-            double correctedError = meanLabResidualSquared(
-                    boardLab, referenceLab, split.evaluation(), rows, columns, validationCoefficients);
-            if (!Double.isFinite(correctedError)
-                    || correctedError >= baselineError * (1 - MINIMUM_SPATIAL_VALIDATION_IMPROVEMENT)) {
-                return SpatialEstimate.notApplied(
-                        "Skipped the spatial Lab residual: it did not improve held-out foreground pixels.");
-            }
-
-            double[][] coefficients = fitRobustSpatialResidual(
-                    boardLab, referenceLab, validPixels, rows, columns);
-            if (coefficients == null) {
-                return SpatialEstimate.notApplied(
-                        "Skipped the spatial Lab residual: the full-region fit was unreliable.");
-            }
-            return SpatialEstimate.applied(coefficients);
+            residuals.put(0, 0, residual);
+            weights.put(0, 0, weight);
+            double sigma = size.width / 24.0;
+            Imgproc.GaussianBlur(residuals, residuals, new Size(), sigma);
+            Imgproc.GaussianBlur(weights, weights, new Size(), sigma);
+            Core.add(weights, new Scalar(1e-3), weights);
+            Core.divide(residuals, weights, residuals);
+            return residuals;
         } finally {
-            alphaSmall.release();
-            referenceSmall.release();
-            boardSmall.release();
+            weights.release();
         }
     }
 
-    private static PixelSplit splitSpatialPixels(int[] validPixels, int rows, int columns) {
-        int[] training = new int[validPixels.length];
-        int[] evaluation = new int[validPixels.length];
-        int trainingCount = 0;
-        int evaluationCount = 0;
-        for (int pixel : validPixels) {
-            int x = pixel % columns;
-            int y = pixel / columns;
-            int tileX = Math.min(SPATIAL_TILE_COUNT - 1, x * SPATIAL_TILE_COUNT / columns);
-            int tileY = Math.min(SPATIAL_TILE_COUNT - 1, y * SPATIAL_TILE_COUNT / rows);
-            if ((tileX + tileY) % 2 == 0) {
-                training[trainingCount++] = pixel;
-            } else {
-                evaluation[evaluationCount++] = pixel;
-            }
-        }
-        return new PixelSplit(
-                Arrays.copyOf(training, trainingCount),
-                Arrays.copyOf(evaluation, evaluationCount));
-    }
-
-    private static double[][] fitRobustSpatialResidual(
-            float[] boardLab,
-            float[] referenceLab,
-            int[] pixels,
-            int rows,
-            int columns) {
-        int[] activePixels = pixels.clone();
-        double[][] coefficients = null;
-        for (int iteration = 0; iteration < ROBUST_FIT_ITERATIONS; iteration++) {
-            coefficients = fitSpatialResidual(boardLab, referenceLab, activePixels, rows, columns);
-            if (coefficients == null) {
-                return null;
-            }
-            if (iteration == ROBUST_FIT_ITERATIONS - 1) {
-                break;
-            }
-
-            double[] residuals = new double[activePixels.length];
-            double[] basis = new double[6];
-            for (int sample = 0; sample < activePixels.length; sample++) {
-                int pixel = activePixels[sample];
-                fillSpatialBasis(pixel, rows, columns, basis);
-                double squaredError = 0;
-                int offset = pixel * 3;
-                for (int channel = 0; channel < 3; channel++) {
-                    double observed = boardLab[offset + channel] - referenceLab[offset + channel];
-                    double difference = observed - dot(coefficients[channel], basis);
-                    squaredError += difference * difference;
-                }
-                residuals[sample] = Math.sqrt(squaredError);
-            }
-            double[] sortedResiduals = residuals.clone();
-            Arrays.sort(sortedResiduals);
-            double cutoff = sortedResiduals[Math.min(
-                    sortedResiduals.length - 1,
-                    (int) (FIT_RETAINED_FRACTION * sortedResiduals.length))];
-            int retained = 0;
-            for (double residual : residuals) {
-                if (residual <= cutoff) {
-                    retained++;
-                }
-            }
-            if (retained < MINIMUM_COLOR_SAMPLES) {
-                return null;
-            }
-            int[] trimmedPixels = new int[retained];
-            int output = 0;
-            for (int sample = 0; sample < activePixels.length; sample++) {
-                if (residuals[sample] <= cutoff) {
-                    trimmedPixels[output++] = activePixels[sample];
-                }
-            }
-            activePixels = trimmedPixels;
-        }
-        return coefficients;
-    }
-
-    private static double[][] fitSpatialResidual(
-            float[] boardLab,
-            float[] referenceLab,
-            int[] pixels,
-            int rows,
-            int columns) {
-        double[][] coefficients = new double[3][6];
-        double[][] normal = new double[6][6];
-        double[][] right = new double[3][6];
-        double[] basis = new double[6];
-        for (int pixel : pixels) {
-            fillSpatialBasis(pixel, rows, columns, basis);
-            int offset = pixel * 3;
-            for (int row = 0; row < basis.length; row++) {
-                for (int channel = 0; channel < 3; channel++) {
-                    right[channel][row] += basis[row]
-                            * (boardLab[offset + channel] - referenceLab[offset + channel]);
-                }
-                for (int column = 0; column < basis.length; column++) {
-                    normal[row][column] += basis[row] * basis[column];
-                }
-            }
-        }
-        for (int channel = 0; channel < 3; channel++) {
-            double[] channelCoefficients = solveLinearSystem(normal, right[channel]);
-            if (channelCoefficients == null) {
-                return null;
-            }
-            coefficients[channel] = channelCoefficients;
-            for (double coefficient : coefficients[channel]) {
-                if (!Double.isFinite(coefficient)) {
-                    return null;
-                }
-            }
-        }
-        return coefficients;
-    }
-
-    private static double meanLabResidualSquared(
-            float[] boardLab,
-            float[] referenceLab,
-            int[] pixels,
-            int rows,
-            int columns,
-            double[][] coefficients) {
-        double sum = 0;
-        double[] basis = coefficients == null ? null : new double[6];
-        for (int pixel : pixels) {
-            int offset = pixel * 3;
-            if (coefficients != null) {
-                fillSpatialBasis(pixel, rows, columns, basis);
-            }
+    /** Median mean-absolute Lab difference after correction; rejects references that show different content. */
+    private static double medianError(Samples samples, ColorMapping mapping, Mat lightness) {
+        float[] correction = new float[Math.toIntExact(lightness.total())];
+        lightness.get(0, 0, correction);
+        double[] errors = new double[samples.count()];
+        for (int sample = 0; sample < errors.length; sample++) {
             for (int channel = 0; channel < 3; channel++) {
-                double residual = boardLab[offset + channel] - referenceLab[offset + channel];
-                if (coefficients != null) {
-                    residual -= dot(coefficients[channel], basis);
-                }
-                sum += residual * residual;
+                int offset = sample * 3 + channel;
+                float corrected = mapping.map(channel, samples.reference()[offset])
+                        + (channel == 0 ? correction[samples.positions()[sample]] : 0);
+                errors[sample] += Math.abs(samples.board()[offset] - corrected) / 3.0;
             }
         }
-        return sum / pixels.length;
+        Arrays.sort(errors);
+        return errors[errors.length / 2];
     }
 
-    private static float[] convertBgrToLab(byte[] bgrBytes, int rows, int columns) {
-        Mat bgr = new Mat(rows, columns, CvType.CV_8UC3);
-        Mat bgrFloat = new Mat();
-        Mat lab = new Mat();
-        try {
-            bgr.put(0, 0, bgrBytes);
-            bgr.convertTo(bgrFloat, CvType.CV_32FC3, 1.0 / 255.0);
-            Imgproc.cvtColor(bgrFloat, lab, Imgproc.COLOR_BGR2Lab);
-            float[] result = new float[rows * columns * 3];
-            lab.get(0, 0, result);
-            return result;
-        } finally {
-            lab.release();
-            bgrFloat.release();
-            bgr.release();
-        }
-    }
-
-    private static void applySpatialLabCorrection(Mat image, double[][] coefficients) {
-        int rows = image.rows();
+    private static void apply(Mat image, ColorMapping mapping, Mat lightness) {
         int columns = image.cols();
-        for (int firstRow = 0; firstRow < rows; firstRow += LAB_CORRECTION_ROW_CHUNK_SIZE) {
-            int lastRow = Math.min(rows, firstRow + LAB_CORRECTION_ROW_CHUNK_SIZE);
-            Mat imageRows = image.rowRange(firstRow, lastRow);
-            Mat bgrFloat = new Mat();
-            Mat lab = new Mat();
+        for (int firstRow = 0; firstRow < image.rows(); firstRow += LAB_CORRECTION_ROW_CHUNK_SIZE) {
+            Mat imageRows = image.rowRange(
+                    firstRow, Math.min(image.rows(), firstRow + LAB_CORRECTION_ROW_CHUNK_SIZE));
+            Mat lab = new Mat(imageRows.rows(), columns, CvType.CV_32FC3);
             Mat correctedBgrFloat = new Mat();
             Mat correctedBgr = new Mat();
             try {
-                imageRows.convertTo(bgrFloat, CvType.CV_32FC3, 1.0 / 255.0);
-                Imgproc.cvtColor(bgrFloat, lab, Imgproc.COLOR_BGR2Lab);
-                float[] labValues = new float[(lastRow - firstRow) * columns * 3];
-                lab.get(0, 0, labValues);
-                for (int y = firstRow; y < lastRow; y++) {
-                    double normalizedY = 2.0 * y / Math.max(1, rows - 1) - 1;
-                    for (int x = 0; x < columns; x++) {
-                        double normalizedX = 2.0 * x / Math.max(1, columns - 1) - 1;
-                        int offset = ((y - firstRow) * columns + x) * 3;
-                        for (int channel = 0; channel < 3; channel++) {
-                            labValues[offset + channel] += (float) evaluateSpatialCorrection(
-                                    coefficients[channel], normalizedX, normalizedY);
-                        }
-                    }
+                float[] values = toLab(imageRows);
+                byte[] original = new byte[values.length];
+                imageRows.get(0, 0, original);
+                float[] correction = new float[values.length / 3];
+                lightness.rowRange(firstRow, firstRow + imageRows.rows()).get(0, 0, correction);
+                for (int offset = 0; offset < values.length; offset++) {
+                    values[offset] = mapping.map(offset % 3, values[offset])
+                            + (offset % 3 == 0 ? correction[offset / 3] : 0);
                 }
-                lab.put(0, 0, labValues);
+                lab.put(0, 0, values);
                 Imgproc.cvtColor(lab, correctedBgrFloat, Imgproc.COLOR_Lab2BGR);
                 correctedBgrFloat.convertTo(correctedBgr, CvType.CV_8UC3, 255);
-                correctedBgr.copyTo(imageRows);
+                byte[] corrected = new byte[values.length];
+                correctedBgr.get(0, 0, corrected);
+                // Pixels outside the warped reference stay black.
+                for (int offset = 0; offset < corrected.length; offset += 3) {
+                    if (isEmptyReference(original, offset)) {
+                        System.arraycopy(original, offset, corrected, offset, 3);
+                    }
+                }
+                imageRows.put(0, 0, corrected);
             } finally {
                 correctedBgr.release();
                 correctedBgrFloat.release();
                 lab.release();
-                bgrFloat.release();
                 imageRows.release();
             }
         }
     }
 
-    private static void fillSpatialBasis(
-            int pixel,
-            int rows,
-            int columns,
-            double[] basis) {
-        double normalizedX = 2.0 * (pixel % columns) / Math.max(1, columns - 1) - 1;
-        double normalizedY = 2.0 * (pixel / columns) / Math.max(1, rows - 1) - 1;
-        fillSpatialBasis(normalizedX, normalizedY, basis);
-    }
-
-    private static void fillSpatialBasis(double normalizedX, double normalizedY, double[] basis) {
-        basis[0] = 1;
-        basis[1] = normalizedX;
-        basis[2] = normalizedY;
-        basis[3] = normalizedX * normalizedX;
-        basis[4] = normalizedX * normalizedY;
-        basis[5] = normalizedY * normalizedY;
-    }
-
-    private static double evaluateSpatialCorrection(
-            double[] coefficients,
-            double normalizedX,
-            double normalizedY) {
-        return coefficients[0]
-                + coefficients[1] * normalizedX
-                + coefficients[2] * normalizedY
-                + coefficients[3] * normalizedX * normalizedX
-                + coefficients[4] * normalizedX * normalizedY
-                + coefficients[5] * normalizedY * normalizedY;
-    }
-
-    private static double[] solveLinearSystem(double[][] matrix, double[] vector) {
-        int size = vector.length;
-        double[][] augmented = new double[size][size + 1];
-        for (int row = 0; row < size; row++) {
-            System.arraycopy(matrix[row], 0, augmented[row], 0, size);
-            augmented[row][size] = vector[row];
+    private static float[] toLab(Mat bgr) {
+        Mat bgrFloat = new Mat();
+        Mat lab = new Mat();
+        try {
+            bgr.convertTo(bgrFloat, CvType.CV_32FC3, 1.0 / 255.0);
+            Imgproc.cvtColor(bgrFloat, lab, Imgproc.COLOR_BGR2Lab);
+            float[] result = new float[Math.toIntExact(lab.total()) * 3];
+            lab.get(0, 0, result);
+            return result;
+        } finally {
+            lab.release();
+            bgrFloat.release();
         }
-        for (int column = 0; column < size; column++) {
-            int pivot = column;
-            for (int row = column + 1; row < size; row++) {
-                if (Math.abs(augmented[row][column]) > Math.abs(augmented[pivot][column])) {
-                    pivot = row;
-                }
-            }
-            if (Math.abs(augmented[pivot][column]) < 1e-10) {
-                return null;
-            }
-            double[] swap = augmented[column];
-            augmented[column] = augmented[pivot];
-            augmented[pivot] = swap;
-            double divisor = augmented[column][column];
-            for (int index = column; index <= size; index++) {
-                augmented[column][index] /= divisor;
-            }
-            for (int row = 0; row < size; row++) {
-                if (row == column) {
-                    continue;
-                }
-                double factor = augmented[row][column];
-                for (int index = column; index <= size; index++) {
-                    augmented[row][index] -= factor * augmented[column][index];
-                }
-            }
-        }
-        double[] result = new double[size];
-        for (int row = 0; row < size; row++) {
-            result[row] = augmented[row][size];
-        }
-        return result;
-    }
-
-    private static double dot(double[] left, double[] right) {
-        double result = 0;
-        for (int index = 0; index < left.length; index++) {
-            result += left[index] * right[index];
-        }
-        return result;
-    }
-
-    private static int clampToByte(long value) {
-        return (int) Math.max(0, Math.min(255, value));
     }
 
     private static boolean isEmptyReference(byte[] image, int offset) {
         return (image[offset] & 0xff) <= 3
                 && (image[offset + 1] & 0xff) <= 3
                 && (image[offset + 2] & 0xff) <= 3;
-    }
-
-    private static double median(double[] sorted, int count) {
-        int middle = count / 2;
-        return count % 2 == 0 ? (sorted[middle - 1] + sorted[middle]) / 2 : sorted[middle];
     }
 
     private static void validate(Mat board, Mat foregroundRgba, Mat reference) {
@@ -629,39 +222,47 @@ final class BoardReferenceCalibration {
         }
     }
 
-    private record AffineFit(double gain, double bias) {
+    private record Samples(float[] board, float[] reference, int[] positions, int count) {
     }
 
-    private record PixelSplit(int[] training, int[] evaluation) {
-    }
-
-    private record SpatialEstimate(boolean applied, double[][] coefficients, String note) {
-        static SpatialEstimate applied(double[][] coefficients) {
-            return new SpatialEstimate(true, coefficients, "Applied robust smooth spatial Lab residual.");
+    /** Per-channel quantile lookup from reference Lab values to board Lab values. */
+    private record ColorMapping(float[][] source, float[][] target) {
+        static ColorMapping fit(Samples samples) {
+            float[][] source = new float[3][samples.count()];
+            float[][] target = new float[3][samples.count()];
+            for (int channel = 0; channel < 3; channel++) {
+                for (int sample = 0; sample < samples.count(); sample++) {
+                    source[channel][sample] = samples.reference()[sample * 3 + channel];
+                    target[channel][sample] = samples.board()[sample * 3 + channel];
+                }
+                Arrays.sort(source[channel]);
+                Arrays.sort(target[channel]);
+            }
+            return new ColorMapping(source, target);
         }
 
-        static SpatialEstimate notApplied(String note) {
-            return new SpatialEstimate(false, new double[0][0], note);
+        float map(int channel, float value) {
+            float[] sorted = source[channel];
+            // The middle of a run of equal values keeps flat areas from snapping to one end of the run.
+            int rank = (bound(sorted, value, false) + bound(sorted, value, true)) / 2;
+            return target[channel][Math.min(sorted.length - 1, rank)];
+        }
+
+        private static int bound(float[] sorted, float value, boolean upper) {
+            int low = 0;
+            int high = sorted.length;
+            while (low < high) {
+                int middle = (low + high) >>> 1;
+                if (sorted[middle] < value || (upper && sorted[middle] == value)) {
+                    low = middle + 1;
+                } else {
+                    high = middle;
+                }
+            }
+            return low;
         }
     }
 
-    private record ColorEstimate(
-            boolean reliable,
-            double[] gains,
-            double[] biases,
-            double medianError,
-            String note) {
-        static ColorEstimate failure(String note) {
-            return new ColorEstimate(false, new double[0], new double[0], Double.POSITIVE_INFINITY, note);
-        }
-    }
-
-    record Result(
-            boolean reliable,
-            Mat correctedReference,
-            String note,
-            double[] colorGains,
-            double[] colorBiases,
-            boolean spatialApplied) {
+    record Result(boolean reliable, Mat correctedReference, String note) {
     }
 }
