@@ -6,13 +6,13 @@ Status: target product and technical behavior. This document describes the inten
 
 Given a photo of a partially assembled physical jigsaw puzzle, its loose pieces, and an image of the completed puzzle artwork, automatically:
 
-1. detect the puzzle board, reference artwork, and loose pieces;
-2. correct camera perspective and image rotation;
-3. produce clean board, reference, and piece images with usable masks;
-4. trace completed piece seams and identify candidate unfilled slots;
-5. compare each candidate piece with each slot using shape, overlap, orientation, and artwork;
-6. rank useful placement suggestions from strongest to weakest; and
-7. let the user correct detections, confirm placements, and take another photo to update the solve.
+1. Detect the puzzle board, reference artwork, and loose pieces; reference artwork is optional. Ask the user that everything is correct
+2. Correct camera perspective and image rotation based on the puzzle board
+3. Produce clean board and reference images
+4. Create piece images with usable masks using curved lines to avoid jagged or wrong edges 
+5. Trace the gaps in the board using curved lines
+6. Match the pieces to the board's edges, using shape, overlap, and orientation
+7. Rank useful placement suggestions from strongest to weakest; and
 
 Normal use must not require the user to draw regions or label pieces. A correction workflow is always available when automatic detection is uncertain.
 
