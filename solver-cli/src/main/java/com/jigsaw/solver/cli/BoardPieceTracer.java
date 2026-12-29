@@ -21,6 +21,7 @@ final class BoardPieceTracer {
     private static final int ADAPTIVE_THRESHOLD_BLOCK_SIZE = 71;
     private static final int MINIMUM_OUTLINE_POINTS = 40;
     private static final int CONTOUR_FRACTION_BITS = 2;
+    private static final int GRID_GUIDE_ALPHA = 120;
 
     TraceResult trace(
             Mat board, Mat foregroundMask, LoosePieceDetectionPipeline.PieceSizeEstimate pieceSize) {
@@ -211,10 +212,11 @@ final class BoardPieceTracer {
     }
 
     static Mat createObservedGapOutline(
-            Mat board, Mat foregroundMask, List<Point[]> seams) {
+            Mat board, Mat foregroundMask, List<Point[]> seams, int columns, int rows) {
         if (board.empty() || board.channels() != 3 || foregroundMask.empty() || foregroundMask.channels() != 1
                 || board.rows() != foregroundMask.rows() || board.cols() != foregroundMask.cols()
-                || seams == null) {
+                || seams == null || columns < 0 || rows < 0 || (columns == 0) != (rows == 0)
+                || columns > board.cols() || rows > board.rows()) {
             throw new IllegalArgumentException(
                     "Gap outlines require a color board, matching foreground mask, and piece seams.");
         }
@@ -249,6 +251,9 @@ final class BoardPieceTracer {
             seamLayer = outline.clone();
             drawSeams(seamLayer, foregroundMask, seams);
             seamLayer.copyTo(outline, foregroundMask);
+            if (columns > 0) {
+                drawGapGrid(outline, columns, rows);
+            }
             return outline;
         } catch (RuntimeException | Error exception) {
             outline.release();
@@ -263,6 +268,38 @@ final class BoardPieceTracer {
             hierarchy.release();
             contours.forEach(MatOfPoint::release);
             edges.forEach(MatOfPoint::release);
+        }
+    }
+
+    private static void drawGapGrid(Mat outline, int columns, int rows) {
+        double pitch = Math.min((double) outline.cols() / columns, (double) outline.rows() / rows);
+        int radius = Math.max(1, (int) Math.round(pitch * 0.022));
+        int spacing = Math.max(radius * 3 + 2, (int) Math.round(pitch * 0.11));
+        Mat dots = Mat.zeros(outline.size(), CvType.CV_8UC1);
+        Mat alpha = new Mat();
+        Mat transparent = new Mat();
+        try {
+            for (int column = 1; column < columns; column++) {
+                int x = (int) Math.round((double) column * outline.cols() / columns);
+                for (int y = 0; y < outline.rows(); y += spacing) {
+                    Imgproc.circle(dots, new Point(x, y), radius, new Scalar(255), Imgproc.FILLED);
+                }
+            }
+            for (int row = 1; row < rows; row++) {
+                int y = (int) Math.round((double) row * outline.rows() / rows);
+                for (int x = 0; x < outline.cols(); x += spacing) {
+                    Imgproc.circle(dots, new Point(x, y), radius, new Scalar(255), Imgproc.FILLED);
+                }
+            }
+            Core.extractChannel(outline, alpha, 3);
+            Core.compare(alpha, new Scalar(0), transparent, Core.CMP_EQ);
+            Core.bitwise_and(dots, transparent, dots);
+            // The solver treats alpha <= 127 as empty, including these visual guides.
+            outline.setTo(new Scalar(0, 0, 255, GRID_GUIDE_ALPHA), dots);
+        } finally {
+            dots.release();
+            alpha.release();
+            transparent.release();
         }
     }
 

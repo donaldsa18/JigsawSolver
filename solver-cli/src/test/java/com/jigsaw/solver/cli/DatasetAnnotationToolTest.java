@@ -207,7 +207,7 @@ class DatasetAnnotationToolTest {
                         "Unrelated solved-board pixels should remain in the trace mask");
                 assertEquals(255, (int) puzzleMask.get(5, 5)[0],
                         "Candidates outside the board should not be projected into it");
-                Mat outline = BoardPieceTracer.createObservedGapOutline(board, puzzleMask, List.of());
+                Mat outline = BoardPieceTracer.createObservedGapOutline(board, puzzleMask, List.of(), 0, 0);
                 try {
                     assertEquals(0, (int) outline.get(25, 25)[3],
                             "A removed loose piece should remain transparent in the gap outline");

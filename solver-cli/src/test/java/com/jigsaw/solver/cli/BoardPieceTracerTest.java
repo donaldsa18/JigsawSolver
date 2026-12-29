@@ -3,6 +3,7 @@ package com.jigsaw.solver.cli;
 import nu.pattern.OpenCV;
 import org.junit.jupiter.api.BeforeAll;
 import org.junit.jupiter.api.Test;
+import org.opencv.core.Core;
 import org.opencv.core.CvType;
 import org.opencv.core.Mat;
 import org.opencv.core.MatOfPoint2f;
@@ -89,7 +90,7 @@ class BoardPieceTracerTest {
             assertTrue(gap.bounds().width > 140);
             assertTrue(gap.bounds().height > 100);
 
-            Mat outline = BoardPieceTracer.createObservedGapOutline(board, foregroundMask, List.of());
+            Mat outline = BoardPieceTracer.createObservedGapOutline(board, foregroundMask, List.of(), 0, 0);
             try {
                 assertEquals(4, outline.channels());
                 assertEquals(0, outline.get(120, 160)[3], "The opening interior should remain transparent");
@@ -102,6 +103,64 @@ class BoardPieceTracerTest {
         } finally {
             board.release();
             foregroundMask.release();
+        }
+    }
+
+    @Test
+    void drawsDottedSharedGridLinesOnlyInsideTransparentGaps() {
+        Mat board = new Mat(160, 160, CvType.CV_8UC3, new Scalar(150, 130, 110));
+        Mat foreground = new Mat(160, 160, CvType.CV_8UC1, new Scalar(255));
+        Imgproc.rectangle(foreground, new Rect(40, 40, 80, 80), new Scalar(0), Imgproc.FILLED);
+        Mat original = BoardPieceTracer.createObservedGapOutline(board, foreground, List.of(), 0, 0);
+        Mat guided = BoardPieceTracer.createObservedGapOutline(board, foreground, List.of(), 4, 4);
+        Mat originalAlpha = new Mat();
+        Mat guidedAlpha = new Mat();
+        Mat difference = new Mat();
+        try {
+            int verticalDots = 0;
+            int verticalSpaces = 0;
+            int horizontalDots = 0;
+            int horizontalSpaces = 0;
+            for (int position = 50; position < 70; position++) {
+                if (guided.get(position, 80)[3] > 0) {
+                    verticalDots++;
+                } else {
+                    verticalSpaces++;
+                }
+                if (guided.get(80, position)[3] > 0) {
+                    horizontalDots++;
+                } else {
+                    horizontalSpaces++;
+                }
+            }
+            assertTrue(verticalDots > 0 && verticalSpaces > 0, "Vertical grid edges should be dotted");
+            assertTrue(horizontalDots > 0 && horizontalSpaces > 0, "Horizontal grid edges should be dotted");
+            for (int y = 0; y < board.rows(); y++) {
+                for (int x = 0; x < board.cols(); x++) {
+                    double[] before = original.get(y, x);
+                    double[] after = guided.get(y, x);
+                    if (before[3] != after[3]) {
+                        assertEquals(0, before[3], "Guides must not alter existing outlines");
+                        assertEquals(0, foreground.get(y, x)[0], "Guides must stay in transparent areas");
+                        assertTrue(after[3] > 0 && after[3] <= 127, "Guides must remain empty to the solver");
+                        assertEquals(255, after[2], "Guides should be red");
+                    }
+                }
+            }
+            Core.extractChannel(original, originalAlpha, 3);
+            Core.extractChannel(guided, guidedAlpha, 3);
+            Imgproc.threshold(originalAlpha, originalAlpha, 127, 255, Imgproc.THRESH_BINARY);
+            Imgproc.threshold(guidedAlpha, guidedAlpha, 127, 255, Imgproc.THRESH_BINARY);
+            Core.compare(originalAlpha, guidedAlpha, difference, Core.CMP_NE);
+            assertEquals(0, Core.countNonZero(difference), "Guides must not change solver occupancy");
+        } finally {
+            original.release();
+            guided.release();
+            originalAlpha.release();
+            guidedAlpha.release();
+            difference.release();
+            board.release();
+            foreground.release();
         }
     }
 
@@ -140,7 +199,7 @@ class BoardPieceTracerTest {
         Mat foregroundMask = new Mat(120, 160, CvType.CV_8UC1, new Scalar(255));
         Imgproc.rectangle(foregroundMask, new Rect(0, 35, 60, 50), new Scalar(0), Imgproc.FILLED);
         try {
-            Mat outline = BoardPieceTracer.createObservedGapOutline(board, foregroundMask, List.of());
+            Mat outline = BoardPieceTracer.createObservedGapOutline(board, foregroundMask, List.of(), 0, 0);
             try {
                 double[] foregroundEdge = outline.get(60, 61);
                 assertEquals(255, (int) foregroundEdge[2], "The observed piece edge should be outlined in red");
@@ -164,7 +223,7 @@ class BoardPieceTracerTest {
         Imgproc.rectangle(foregroundMask, new Rect(5, 5, 990, 790), new Scalar(255), Imgproc.FILLED);
         Imgproc.rectangle(foregroundMask, new Rect(0, 300, 100, 100), new Scalar(0), Imgproc.FILLED);
         try {
-            Mat outline = BoardPieceTracer.createObservedGapOutline(board, foregroundMask, List.of());
+            Mat outline = BoardPieceTracer.createObservedGapOutline(board, foregroundMask, List.of(), 0, 0);
             try {
                 assertEquals(110, (int) outline.get(600, 5)[2], "The solved left edge should not be red");
                 assertEquals(110, (int) outline.get(5, 500)[2], "The solved top edge should not be red");
@@ -187,7 +246,7 @@ class BoardPieceTracerTest {
         List<Point[]> seams = java.util.Collections.singletonList(
                 new Point[] {new Point(0, 200), new Point(599, 200)});
         try {
-            Mat outline = BoardPieceTracer.createObservedGapOutline(board, foregroundMask, seams);
+            Mat outline = BoardPieceTracer.createObservedGapOutline(board, foregroundMask, seams, 0, 0);
             try {
                 assertEquals(255, (int) outline.get(200, 100)[2], "The seam should be red");
                 assertEquals(255, (int) outline.get(200, 1)[2], "Seams should reach the outer edge");
@@ -210,7 +269,7 @@ class BoardPieceTracerTest {
         List<Point[]> seams = java.util.Collections.singletonList(
                 new Point[] {new Point(200, 207), new Point(400, 207)});
         try {
-            Mat outline = BoardPieceTracer.createObservedGapOutline(board, foregroundMask, seams);
+            Mat outline = BoardPieceTracer.createObservedGapOutline(board, foregroundMask, seams, 0, 0);
             try {
                 assertEquals(255, (int) outline.get(200, 300)[2], "The gap edge should be red");
                 assertEquals(110, (int) outline.get(207, 300)[2], "The seam should not double the gap edge");

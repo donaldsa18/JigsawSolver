@@ -549,7 +549,7 @@ final class DatasetAnnotationTool {
                         Math.round(100.0 * progress.placedPieces() / progress.totalPieces()),
                         progress.totalPieces() - progress.placedPieces()));
         Mat gapOutline = BoardPieceTracer.createObservedGapOutline(
-                board, outlineForegroundMask, outlines.seams());
+                board, outlineForegroundMask, outlines.seams(), outlines.columns(), outlines.rows());
         List<BoardPieceTraceAnnotation> traces = new ArrayList<>();
         List<BoardPieceTraceAnnotation> gaps = new ArrayList<>();
         try {
