@@ -94,6 +94,7 @@ mvn -f solver-cli\pom.xml -Pbenchmarks exec:exec "-Dexec.executable=java" "-Dexe
 ```
 
 `BoardRefinementBenchmark` and `BoardSlotMatcherBenchmark` cover the most expensive steps of `annotate` and `solve` and run the same way.
+`FillHolesBenchmark` compares the original and optimized contour drawing on synthetic masks with 100 and 900 holes.
 
 `NearestLabelBenchmark` compares the nearest-label search with the original pixel-by-pixel implementation across sparse and dense synthetic masks. Its setup verifies that both implementations select the same label.
 

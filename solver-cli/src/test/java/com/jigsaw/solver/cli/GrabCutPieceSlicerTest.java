@@ -13,9 +13,11 @@ import org.opencv.core.Rect;
 import org.opencv.core.Scalar;
 import org.opencv.imgproc.Imgproc;
 
+import java.util.ArrayList;
 import java.util.Comparator;
 import java.util.List;
 import java.util.Optional;
+import java.util.Random;
 
 import static org.junit.jupiter.api.Assertions.assertEquals;
 import static org.junit.jupiter.api.Assertions.assertTrue;
@@ -31,6 +33,84 @@ class GrabCutPieceSlicerTest {
     @BeforeAll
     static void loadOpenCv() {
         OpenCV.loadLocally();
+    }
+
+    @Test
+    void fillsHolesLikeOriginalAtAreaBoundaryWithNestedIslands() {
+        Mat mask = Mat.zeros(180, 240, CvType.CV_8UC1);
+        List<MatOfPoint> contours = new ArrayList<>();
+        Mat hierarchy = new Mat();
+        try {
+            Imgproc.rectangle(mask, new Point(5, 5), new Point(230, 170), new Scalar(255), Imgproc.FILLED);
+            Imgproc.rectangle(mask, new Point(20, 20), new Point(50, 50), new Scalar(0), Imgproc.FILLED);
+            Imgproc.rectangle(mask, new Point(80, 20), new Point(180, 150), new Scalar(0), Imgproc.FILLED);
+            Imgproc.rectangle(mask, new Point(100, 40), new Point(160, 130), new Scalar(255), Imgproc.FILLED);
+            Imgproc.circle(mask, new Point(130, 80), 12, new Scalar(0), Imgproc.FILLED);
+            Imgproc.findContours(mask, contours, hierarchy, Imgproc.RETR_CCOMP, Imgproc.CHAIN_APPROX_SIMPLE);
+            double boundary = contours.stream()
+                    .filter(contour -> Imgproc.boundingRect(contour).contains(new Point(20, 20)))
+                    .mapToDouble(Imgproc::contourArea).min().orElseThrow();
+            for (double threshold : new double[] {0, Math.nextDown(boundary), boundary, Math.nextUp(boundary), 1e9}) {
+                assertMatchesOriginal(mask, threshold);
+            }
+            Mat exact = mask.clone();
+            Mat above = mask.clone();
+            try {
+                GrabCutPieceSlicer.fillHoles(exact, boundary);
+                GrabCutPieceSlicer.fillHoles(above, Math.nextUp(boundary));
+                assertEquals(0, exact.get(30, 30)[0]);
+                assertEquals(255, above.get(30, 30)[0]);
+            } finally {
+                exact.release();
+                above.release();
+            }
+        } finally {
+            contours.forEach(MatOfPoint::release);
+            hierarchy.release();
+            mask.release();
+        }
+    }
+
+    @Test
+    void fillsVariedMasksLikeOriginal() {
+        Random random = new Random(9821);
+        for (int sample = 0; sample < 30; sample++) {
+            Mat mask = Mat.zeros(150, 200, CvType.CV_8UC1);
+            try {
+                for (int shape = 0; shape < 90; shape++) {
+                    Point center = new Point(random.nextInt(mask.cols()), random.nextInt(mask.rows()));
+                    Imgproc.circle(mask, center, 1 + random.nextInt(20),
+                            new Scalar(random.nextBoolean() ? 255 : 0), Imgproc.FILLED);
+                }
+                for (double threshold : new double[] {0, 40, 200, 1200, 1e9}) {
+                    assertMatchesOriginal(mask, threshold);
+                }
+            } finally {
+                mask.release();
+            }
+        }
+    }
+
+    private static void assertMatchesOriginal(Mat input, double maximumArea) {
+        Mat expected = input.clone();
+        Mat actual = input.clone();
+        List<MatOfPoint> contours = new ArrayList<>();
+        Mat hierarchy = new Mat();
+        try {
+            Imgproc.findContours(expected, contours, hierarchy, Imgproc.RETR_CCOMP, Imgproc.CHAIN_APPROX_SIMPLE);
+            for (int index = 0; index < contours.size(); index++) {
+                if (hierarchy.get(0, index)[3] >= 0 && Imgproc.contourArea(contours.get(index)) < maximumArea) {
+                    Imgproc.drawContours(expected, contours, index, new Scalar(255), Imgproc.FILLED);
+                }
+            }
+            GrabCutPieceSlicer.fillHoles(actual, maximumArea);
+            assertEquals(0.0, Core.norm(expected, actual, Core.NORM_INF), "threshold " + maximumArea);
+        } finally {
+            contours.forEach(MatOfPoint::release);
+            hierarchy.release();
+            expected.release();
+            actual.release();
+        }
     }
 
     @Test

@@ -685,13 +685,14 @@ final class GrabCutPieceSlicer {
         return result;
     }
 
-    private static void fillHoles(Mat mask, double maximumArea) {
+    static void fillHoles(Mat mask, double maximumArea) {
         List<MatOfPoint> contours = new ArrayList<>();
         Mat hierarchy = new Mat();
         Imgproc.findContours(mask, contours, hierarchy, Imgproc.RETR_CCOMP, Imgproc.CHAIN_APPROX_SIMPLE);
         for (int index = 0; index < contours.size(); index++) {
             if (hierarchy.get(0, index)[3] >= 0 && Imgproc.contourArea(contours.get(index)) < maximumArea) {
-                Imgproc.drawContours(mask, contours, index, ON, Imgproc.FILLED);
+                // The Java binding converts the entire supplied list even when drawing one contour.
+                Imgproc.drawContours(mask, List.of(contours.get(index)), 0, ON, Imgproc.FILLED);
             }
         }
         hierarchy.release();
