@@ -86,22 +86,35 @@ final class PieceBoundaryProposer {
         }
     }
 
-    private static int nearestLabel(Mat labels, Point seed, int radius) {
+    static int nearestLabel(Mat labels, Point seed, int radius) {
         int centerX = (int) Math.round(seed.x);
         int centerY = (int) Math.round(seed.y);
-        int bestLabel = 0;
-        double bestDistance = Double.POSITIVE_INFINITY;
-        for (int y = Math.max(0, centerY - radius); y <= Math.min(labels.rows() - 1, centerY + radius); y++) {
-            for (int x = Math.max(0, centerX - radius); x <= Math.min(labels.cols() - 1, centerX + radius); x++) {
-                int label = (int) labels.get(y, x)[0];
-                double distance = Math.hypot(seed.x - x, seed.y - y);
-                if (label > 0 && distance < bestDistance) {
+        int left = Math.max(0, centerX - radius);
+        int top = Math.max(0, centerY - radius);
+        int right = Math.min(labels.cols() - 1, centerX + radius);
+        int bottom = Math.min(labels.rows() - 1, centerY + radius);
+        Mat region = labels.submat(new Rect(left, top, right - left + 1, bottom - top + 1));
+        Mat positive = new Mat();
+        MatOfPoint points = new MatOfPoint();
+        try {
+            Core.compare(region, new Scalar(0), positive, Core.CMP_GT);
+            Core.findNonZero(positive, points);
+            Point best = null;
+            double bestDistance = Double.POSITIVE_INFINITY;
+            for (Point point : points.toArray()) {
+                double distance = Math.hypot(seed.x - (point.x + left), seed.y - (point.y + top));
+                if (distance < bestDistance || (distance == bestDistance && best != null
+                        && (point.y < best.y || (point.y == best.y && point.x < best.x)))) {
                     bestDistance = distance;
-                    bestLabel = label;
+                    best = point;
                 }
             }
+            return best == null ? 0 : (int) labels.get((int) best.y + top, (int) best.x + left)[0];
+        } finally {
+            points.release();
+            positive.release();
+            region.release();
         }
-        return bestLabel;
     }
 
     private static Mat grabCutMask(Mat image, Point seed, int pieceWidth, int pieceHeight) {

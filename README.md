@@ -95,6 +95,8 @@ mvn -f solver-cli\pom.xml -Pbenchmarks exec:exec "-Dexec.executable=java" "-Dexe
 
 `BoardRefinementBenchmark` and `BoardSlotMatcherBenchmark` cover the most expensive steps of `annotate` and `solve` and run the same way.
 
+`NearestLabelBenchmark` compares the nearest-label search with the original pixel-by-pixel implementation across sparse and dense synthetic masks. Its setup verifies that both implementations select the same label.
+
 `EndToEndBenchmark` times `annotate -silent` and `solve` on a real photo with saved selections, and records a hash of every output file and each console line. Pass an earlier manifest as the last argument to fail if the output changed:
 
 ```powershell
