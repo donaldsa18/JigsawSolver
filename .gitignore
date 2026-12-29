@@ -28,3 +28,4 @@ Desktop.ini
 /jigsaw-output*
 /*.jpg
 /solver-cli/target*
+/scripts
