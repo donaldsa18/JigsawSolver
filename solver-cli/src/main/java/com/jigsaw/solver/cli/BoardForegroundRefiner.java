@@ -17,6 +17,7 @@ final class BoardForegroundRefiner {
     private static final int WORK_WIDTH = 2600;
     private static final int ASSUMED_PIECE_COUNT = 1000;
     private static final int ITERATIONS = 2;
+    private static final int GAP_GROWTH_STEPS = 4;
 
     private BoardForegroundRefiner() {
     }
@@ -106,7 +107,28 @@ final class BoardForegroundRefiner {
         int rim = (int) Math.round(Math.sqrt(pieceArea) * 0.25);
         Mat frame = new Mat(mask.size(), CvType.CV_8U, new Scalar(255));
         frame.submat(rim, mask.rows() - rim, rim, mask.cols() - rim).setTo(new Scalar(0));
-        return minus(mask, and(frame, below(tableDistance, 22), above(difference, 20)));
+        mask = minus(mask, and(frame, below(tableDistance, 22), above(difference, 20)));
+        return growGaps(boardLab, mask, pieceArea);
+    }
+
+    /**
+     * Removes pixels next to a detected gap that have the gap's color. Needed where the artwork expected there
+     * resembles the table, so the reference cannot tell them apart.
+     */
+    private static Mat growGaps(Mat boardLab, Mat mask, double pieceArea) {
+        double pieceSize = Math.sqrt(pieceArea);
+        int step = (int) Math.round(pieceSize * 0.4) | 1;
+        for (int iteration = 0; iteration < GAP_GROWTH_STEPS; iteration++) {
+            Mat gaps = new Mat();
+            Core.bitwise_not(mask, gaps);
+            Mat samples = new Mat();
+            Imgproc.erode(gaps, samples, disk(3));
+            Mat gapDistance = distance(boardLab, normalizedBlur(boardLab, samples, pieceSize / 4));
+            Mat reach = new Mat();
+            Imgproc.dilate(gaps, reach, disk(step));
+            mask = minus(mask, open(and(mask, reach, below(gapDistance, 6)), 5));
+        }
+        return mask;
     }
 
     /** Watershed moves the outline onto the strongest nearby image edge; returns a full-resolution mask. */

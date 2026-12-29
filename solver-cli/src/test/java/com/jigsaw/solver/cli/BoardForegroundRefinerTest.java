@@ -51,6 +51,26 @@ class BoardForegroundRefinerTest {
         assertTrue(coverage(refined, LOOSE_PIECE) < 0.05, "loose: " + coverage(refined, LOOSE_PIECE));
     }
 
+    @Test
+    void removesTheWholeGapWhenTheReferenceExplainsOnlyPartOfItAsArtwork() {
+        Scalar artworkColor = new Scalar(150, 70, 40);
+        Rect gap = new Rect(300, 250, 90, 60);
+        Rect matchedByReference = new Rect(300, 250, 45, 60);
+        Mat board = new Mat(600, 1000, CvType.CV_8UC3, TABLE);
+        board.submat(PUZZLE).setTo(artworkColor);
+        board.submat(gap).setTo(TABLE);
+        Mat reference = board.clone();
+        reference.submat(gap).setTo(artworkColor);
+        reference.submat(matchedByReference).setTo(TABLE);
+        Mat mask = Mat.zeros(board.size(), CvType.CV_8U);
+        mask.submat(PUZZLE).setTo(new Scalar(255));
+
+        Mat refined = BoardForegroundRefiner.classify(board, mask, reference, 100);
+
+        assertTrue(coverage(refined, gap) < 0.1, "gap: " + coverage(refined, gap));
+        assertTrue(coverage(refined, PUZZLE) > 0.95, "puzzle kept: " + coverage(refined, PUZZLE));
+    }
+
     private static double coverage(Mat mask, Rect region) {
         return (double) Core.countNonZero(mask.submat(region)) / region.area();
     }
