@@ -14,6 +14,7 @@ import org.opencv.imgproc.Imgproc;
 import java.util.Arrays;
 import java.util.Random;
 
+import static org.junit.jupiter.api.Assertions.assertArrayEquals;
 import static org.junit.jupiter.api.Assertions.assertEquals;
 import static org.junit.jupiter.api.Assertions.assertNotNull;
 import static org.junit.jupiter.api.Assertions.assertTrue;
@@ -22,6 +23,35 @@ class BoardReferenceCalibrationTest {
     @BeforeAll
     static void loadOpenCv() {
         OpenCV.loadLocally();
+    }
+
+    @Test
+    void parallelLabMappingMatchesSequentialAcrossChunkBoundaries() {
+        BoardReferenceCalibration.ColorMapping mapping = new BoardReferenceCalibration.ColorMapping(
+                new float[][] {{-10, 0, 0, 25, 100}, {-30, -1, 0, 1, 30}, {-20, 2, 2, 2, 20}},
+                new float[][] {{0, 12, 35, 70, 100}, {-50, -20, 0, 20, 50}, {-40, -10, 0, 10, 40}});
+        Random random = new Random(17);
+        for (int pixels : new int[] {1, 8192, 8193, 32785}) {
+            float[] original = new float[pixels * 3];
+            float[] correction = new float[pixels];
+            for (int pixel = 0; pixel < pixels; pixel++) {
+                correction[pixel] = random.nextFloat() * 40 - 20;
+                for (int channel = 0; channel < 3; channel++) {
+                    original[pixel * 3 + channel] = pixel % 3 == 0
+                            ? mapping.source()[channel][pixel % 5] : random.nextFloat() * 240 - 120;
+                }
+            }
+            float[] expected = original.clone();
+            for (int offset = 0; offset < expected.length; offset++) {
+                expected[offset] = mapping.map(offset % 3, expected[offset])
+                        + (offset % 3 == 0 ? correction[offset / 3] : 0);
+            }
+            for (int repetition = 0; repetition < 3; repetition++) {
+                float[] actual = original.clone();
+                BoardReferenceCalibration.applyLabMapping(actual, correction, mapping);
+                assertArrayEquals(expected, actual);
+            }
+        }
     }
 
     @Test

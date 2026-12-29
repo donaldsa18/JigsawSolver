@@ -8,6 +8,7 @@ import org.opencv.core.Size;
 import org.opencv.imgproc.Imgproc;
 
 import java.util.Arrays;
+import java.util.stream.IntStream;
 
 /**
  * Aligns the reference artwork to the board (homography, then optical flow), matches its Lab color distribution
@@ -20,6 +21,7 @@ final class BoardReferenceCalibration {
     private static final int MINIMUM_COLOR_SAMPLES = 100;
     private static final int MAXIMUM_MEDIAN_COLOR_ERROR = 40;
     private static final int LAB_CORRECTION_ROW_CHUNK_SIZE = 64;
+    private static final int LAB_CORRECTION_PIXEL_CHUNK_SIZE = 8192;
     private static final float MAXIMUM_LIGHTNESS_RESIDUAL = 20;
 
     private BoardReferenceCalibration() {
@@ -166,10 +168,7 @@ final class BoardReferenceCalibration {
                 imageRows.get(0, 0, original);
                 float[] correction = new float[values.length / 3];
                 lightness.rowRange(firstRow, firstRow + imageRows.rows()).get(0, 0, correction);
-                for (int offset = 0; offset < values.length; offset++) {
-                    values[offset] = mapping.map(offset % 3, values[offset])
-                            + (offset % 3 == 0 ? correction[offset / 3] : 0);
-                }
+                applyLabMapping(values, correction, mapping);
                 lab.put(0, 0, values);
                 Imgproc.cvtColor(lab, correctedBgrFloat, Imgproc.COLOR_Lab2BGR);
                 correctedBgrFloat.convertTo(correctedBgr, CvType.CV_8UC3, 255);
@@ -189,6 +188,21 @@ final class BoardReferenceCalibration {
                 imageRows.release();
             }
         }
+    }
+
+    static void applyLabMapping(float[] values, float[] correction, ColorMapping mapping) {
+        int pixels = values.length / 3;
+        int chunks = (pixels + LAB_CORRECTION_PIXEL_CHUNK_SIZE - 1) / LAB_CORRECTION_PIXEL_CHUNK_SIZE;
+        // Only Java arrays are accessed by workers; all OpenCV operations stay on the calling thread.
+        IntStream.range(0, chunks).parallel().forEach(chunk -> {
+            int firstPixel = chunk * LAB_CORRECTION_PIXEL_CHUNK_SIZE;
+            int start = firstPixel * 3;
+            int end = Math.min(pixels, firstPixel + LAB_CORRECTION_PIXEL_CHUNK_SIZE) * 3;
+            for (int offset = start; offset < end; offset++) {
+                values[offset] = mapping.map(offset % 3, values[offset])
+                        + (offset % 3 == 0 ? correction[offset / 3] : 0);
+            }
+        });
     }
 
     private static float[] toLab(Mat bgr) {
@@ -226,7 +240,7 @@ final class BoardReferenceCalibration {
     }
 
     /** Per-channel quantile lookup from reference Lab values to board Lab values. */
-    private record ColorMapping(float[][] source, float[][] target) {
+    record ColorMapping(float[][] source, float[][] target) {
         static ColorMapping fit(Samples samples) {
             float[][] source = new float[3][samples.count()];
             float[][] target = new float[3][samples.count()];
