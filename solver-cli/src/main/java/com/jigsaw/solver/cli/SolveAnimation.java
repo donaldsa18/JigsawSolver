@@ -37,6 +37,7 @@ import java.util.ArrayList;
 import java.util.HashMap;
 import java.util.Iterator;
 import java.util.List;
+import java.util.Locale;
 import java.util.Map;
 
 final class SolveAnimation {
@@ -155,7 +156,7 @@ final class SolveAnimation {
                                 margin + boardMapping.x() * workspaceScale,
                                 top + boardMapping.y() * workspaceScale),
                         Color.getHSBColor((float) ((pieces.size() * 0.61803398875) % 1), 0.9f, 1),
-                        match.flipped()));
+                        match.flipped(), match.score()));
             }
 
             Size workspaceSize = new Size(scaledWidth(workspace, workspaceScale),
@@ -368,6 +369,12 @@ final class SolveAnimation {
                     : pieces.stream().anyMatch(MovingPiece::flipped)
                             ? "Suggested placements - FLIP pieces have unknown artwork"
                             : "Suggested placements - not confirmed", MARGIN * uiScale, 19 * uiScale);
+            if (!pieces.isEmpty()) {
+                MovingPiece current = pieces.get(Math.min(movingIndex, pieces.size() - 1));
+                graphics.setFont(new Font(Font.SANS_SERIF, Font.PLAIN, 11 * uiScale));
+                graphics.drawString(String.format(Locale.ROOT, "Match score: %.2f", current.score()),
+                        MARGIN * uiScale, 35 * uiScale);
+            }
             graphics.drawImage(workspace, MARGIN * uiScale, TOP * uiScale, null);
             for (int index = 0; index < pieces.size(); index++) {
                 double position = index < movingIndex ? 1 : index == movingIndex ? progress : 0;
@@ -517,6 +524,6 @@ final class SolveAnimation {
 
     private record MovingPiece(BufferedImage image, double sourceX, double sourceY, double targetX, double targetY,
             double sourceScale, double targetScale, double sourceAngle, double targetAngle,
-            Path2D sourceOutline, Path2D targetOutline, Color outlineColor, boolean flipped) {
+            Path2D sourceOutline, Path2D targetOutline, Color outlineColor, boolean flipped, double score) {
     }
 }
