@@ -5,8 +5,10 @@ import org.junit.jupiter.api.BeforeAll;
 import org.junit.jupiter.api.Test;
 import org.opencv.core.CvType;
 import org.opencv.core.Mat;
+import org.opencv.core.Point;
 import org.opencv.core.Rect;
 import org.opencv.core.Scalar;
+import org.opencv.imgproc.Imgproc;
 
 import static org.junit.jupiter.api.Assertions.assertEquals;
 
@@ -17,21 +19,42 @@ class BoardBackgroundRemoverTest {
     }
 
     @Test
-    void makesTableBackgroundTransparentAndKeepsBoardForeground() {
-        Mat board = new Mat(1000, 1800, CvType.CV_8UC3, new Scalar(20, 70, 150));
-        Mat foreground = board.submat(new Rect(100, 80, 1600, 840));
+    void keepsSolvedPixelsAtBoardCornersAndRemovesTableColoredGaps() {
+        Mat source = new Mat(1000, 1200, CvType.CV_8UC3, new Scalar(20, 70, 150));
+        Mat foreground = source.submat(new Rect(200, 150, 800, 700));
+        Point[] boardCorners = {
+            new Point(200, 150),
+            new Point(999, 150),
+            new Point(999, 849),
+            new Point(200, 849)
+        };
+        Mat board = null;
         Mat rgba = null;
         try {
             foreground.setTo(new Scalar(220, 80, 30));
-            rgba = new BoardBackgroundRemover().remove(board);
+            Imgproc.rectangle(source, new Rect(450, 400, 100, 80),
+                    new Scalar(20, 70, 150), Imgproc.FILLED);
+            Imgproc.rectangle(source, new Rect(470, 415, 60, 50),
+                    new Scalar(220, 80, 30), Imgproc.FILLED);
+            Imgproc.rectangle(source, new Rect(650, 400, 90, 70),
+                    new Scalar(25, 73, 153), Imgproc.FILLED);
+            board = PerspectiveCropper.rectify(source, boardCorners);
+            rgba = new BoardBackgroundRemover().remove(
+                    board, source, boardCorners,
+                    new LoosePieceDetectionPipeline.PieceSizeEstimate(80, 60));
             assertEquals(4, rgba.channels());
             assertEquals(board.cols(), rgba.cols());
             assertEquals(board.rows(), rgba.rows());
-            assertEquals(0, (int) rgba.get(2, 2)[3]);
-            assertEquals(255, (int) rgba.get(500, 900)[3]);
+            assertEquals(255, (int) rgba.get(2, 2)[3]);
+            assertEquals(255, (int) rgba.get(200, 200)[3]);
+            assertEquals(0, (int) rgba.get(290, 290)[3]);
+            assertEquals(0, (int) rgba.get(285, 495)[3]);
         } finally {
             foreground.release();
-            board.release();
+            source.release();
+            if (board != null) {
+                board.release();
+            }
             if (rgba != null) {
                 rgba.release();
             }

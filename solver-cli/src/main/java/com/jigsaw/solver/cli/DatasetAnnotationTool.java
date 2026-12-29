@@ -84,6 +84,32 @@ final class DatasetAnnotationTool {
                 List.of());
     }
 
+    Annotations annotateSavedRegions(Mat photo, Path photoPath, Path outputDirectory) throws IOException {
+        Path annotationPath = outputDirectory.resolve("annotations.json");
+        InitialRegions initial = loadExistingRegions(annotationPath, photoPath, photo.cols(), photo.rows());
+        if (initial == null) {
+            throw new IOException("Silent annotation requires existing regions in " + annotationPath);
+        }
+        List<PixelPoint> referenceCorners = initial.referenceCorners();
+        if (referenceCorners == null && initial.referenceImage() != null) {
+            referenceCorners = cornersOf(initial.referenceImage());
+        }
+        if (referenceCorners == null) {
+            throw new IOException("Silent annotation requires saved reference-artwork coordinates in "
+                    + annotationPath);
+        }
+        return new Annotations(
+                photoPath.toAbsolutePath().toString(),
+                photo.cols(),
+                photo.rows(),
+                initial.board(),
+                initial.loosePieceRegion(),
+                initial.referenceImage(),
+                referenceCorners,
+                null,
+                List.of());
+    }
+
     Annotations process(Mat photo, Annotations selection, Path outputDirectory) throws IOException {
         Point[] boardCorners = toOpenCvPoints(selection.board());
         Point[] looseCorners = toOpenCvPoints(selection.loosePieceRegion());
@@ -100,39 +126,54 @@ final class DatasetAnnotationTool {
                              new LoosePieceDetectionPipeline().detect(
                                      rectified.image(), null, rectified.excludedPolygon(),
                                      looseDetection.pieceSize())) {
-                    List<PieceCandidate> candidates = new ArrayList<>(looseDetection.candidates());
-                    candidates.addAll(boardDetection.candidates());
-                    List<PieceCandidateAnnotation> pieces = new ArrayList<>();
-                    for (int index = 0; index < candidates.size(); index++) {
-                        pieces.add(toAnnotation(
-                                candidates.get(index),
-                                String.format("piece-%04d", index + 1),
-                                rectified.inverseTransform(),
-                                photo.cols(),
-                                photo.rows()));
-                    }
-                    LoosePieceDetectionPipeline.PieceSizeEstimate size = looseDetection.pieceSize();
-                    Annotations processed = new Annotations(
-                            selection.photo(),
-                            selection.imageWidth(),
-                            selection.imageHeight(),
-                            selection.board(),
-                            selection.loosePieceRegion(),
-                            selection.referenceImage(),
-                            selection.referenceCorners(),
-                            size == null ? null : new EstimatedPieceSize(size.width(), size.height()),
-                            List.copyOf(pieces));
-                    Mat foregroundMask = new Mat();
+                    List<PieceCandidate> detectedCandidates = new ArrayList<>(looseDetection.candidates());
+                    detectedCandidates.addAll(boardDetection.candidates());
+                    List<PieceCandidate> candidates = new ArrayList<>();
                     try {
-                        Core.bitwise_or(
-                                looseDetection.foregroundMask(),
-                                boardDetection.foregroundMask(),
-                                foregroundMask);
-                        write(photo, processed, rectified, foregroundMask, outputDirectory);
+                        PieceCandidateSplitter splitter = new PieceCandidateSplitter();
+                        for (int index = 0; index < detectedCandidates.size(); index++) {
+                            String id = String.format("piece-%04d", index + 1);
+                            candidates.addAll(splitter.split(
+                                    rectified.image(),
+                                    detectedCandidates.get(index),
+                                    looseDetection.pieceSize(),
+                                    id));
+                        }
+
+                        List<PieceCandidateAnnotation> pieces = new ArrayList<>();
+                        for (PieceCandidate candidate : candidates) {
+                            String id = candidate.piece().id();
+                            PieceImageExporter.Metadata image = PieceImageExporter.write(
+                                    rectified.image(), candidate, id, outputDirectory.resolve("pieces"));
+                            pieces.add(toAnnotation(
+                                    candidate,
+                                    id,
+                                    rectified.inverseTransform(),
+                                    photo.cols(),
+                                    photo.rows(),
+                                    image));
+                        }
+                        LoosePieceDetectionPipeline.PieceSizeEstimate size = looseDetection.pieceSize();
+                        Annotations processed = new Annotations(
+                                selection.photo(),
+                                selection.imageWidth(),
+                                selection.imageHeight(),
+                                selection.board(),
+                                selection.loosePieceRegion(),
+                                selection.referenceImage(),
+                                selection.referenceCorners(),
+                                size == null ? null : new EstimatedPieceSize(size.width(), size.height()),
+                                List.copyOf(pieces));
+                        Mat foregroundMask = PieceImageExporter.tracePiecesMask(rectified.image(), candidates);
+                        try {
+                            write(photo, processed, rectified, foregroundMask, outputDirectory);
+                        } finally {
+                            foregroundMask.release();
+                        }
+                        return processed;
                     } finally {
-                        foregroundMask.release();
+                        candidates.forEach(PieceCandidate::close);
                     }
-                    return processed;
                 }
             }
         }
@@ -170,12 +211,22 @@ final class DatasetAnnotationTool {
         System.out.flush();
         Point[] boardCorners = toOpenCvPoints(annotations.board());
         Mat board = PerspectiveCropper.rectify(photo, boardCorners);
+        LoosePieceDetectionPipeline.PieceSizeEstimate boardPieceSize = boardPieceSize(
+                board, rectified.excludedPolygon(), annotations.estimatedPieceSize());
         try {
-            Mat boardWithoutBackground = new BoardBackgroundRemover().remove(board);
+            Mat boardWithoutBackground = new BoardBackgroundRemover()
+                    .remove(board, photo, boardCorners, boardPieceSize);
             try {
                 OpenCvImages.writeImage(outputDirectory.resolve("board-region.jpg"), board);
                 OpenCvImages.writeImage(
                         outputDirectory.resolve("board-region-background-removed.png"), boardWithoutBackground);
+                Mat boardForegroundMask = new Mat();
+                try {
+                    Core.extractChannel(boardWithoutBackground, boardForegroundMask, 3);
+                    writeBoardPieceTraces(board, boardForegroundMask, boardPieceSize, outputDirectory);
+                } finally {
+                    boardForegroundMask.release();
+                }
             } finally {
                 boardWithoutBackground.release();
             }
@@ -231,16 +282,7 @@ final class DatasetAnnotationTool {
             for (PieceCandidateAnnotation piece : annotations.pieceCandidates()) {
                 MatOfPoint polygon = scaledContour(piece.polygon(), scaleX, scaleY);
                 try {
-                    Imgproc.polylines(preview, List.of(polygon), true, new Scalar(0, 220, 0), 2);
-                    PixelBounds bounds = piece.bounds();
-                    Imgproc.putText(
-                            preview,
-                            String.format("%s (%.2f)", piece.id(), piece.confidence()),
-                            new Point(bounds.x() * scaleX, Math.max(12, bounds.y() * scaleY - 4)),
-                            Imgproc.FONT_HERSHEY_SIMPLEX,
-                            0.6,
-                            new Scalar(0, 220, 0),
-                            2);
+                    Imgproc.polylines(preview, List.of(polygon), true, new Scalar(0, 220, 0), 1);
                 } finally {
                     polygon.release();
                 }
@@ -268,6 +310,89 @@ final class DatasetAnnotationTool {
             loosePhoto.release();
             preview.release();
         }
+    }
+
+    private void writeBoardPieceTraces(
+            Mat board,
+            Mat foregroundMask,
+            LoosePieceDetectionPipeline.PieceSizeEstimate pieceSize,
+            Path outputDirectory) throws IOException {
+        BoardPieceTracer.TraceResult result = new BoardPieceTracer().trace(board, foregroundMask, pieceSize);
+        Mat preview = board.clone();
+        List<BoardPieceTraceAnnotation> traces = new ArrayList<>();
+        List<BoardPieceTraceAnnotation> gaps = new ArrayList<>();
+        try {
+            for (int index = 0; index < result.traces().size(); index++) {
+                BoardPieceTracer.BoundaryTrace trace = result.traces().get(index);
+                MatOfPoint polygon = new MatOfPoint(trace.polygon());
+                try {
+                    Imgproc.polylines(preview, List.of(polygon), true,
+                            new Scalar(255, 255, 0), 3, Imgproc.LINE_AA);
+                } finally {
+                    polygon.release();
+                }
+                traces.add(new BoardPieceTraceAnnotation(
+                        String.format("placed-piece-%04d", index + 1),
+                        new PixelBounds(
+                                trace.bounds().x, trace.bounds().y,
+                                trace.bounds().width, trace.bounds().height),
+                        toPixelPoints(trace.polygon()),
+                        trace.confidence()));
+            }
+            for (int index = 0; index < result.gaps().size(); index++) {
+                BoardPieceTracer.BoundaryTrace gap = result.gaps().get(index);
+                MatOfPoint polygon = new MatOfPoint(gap.polygon());
+                try {
+                    Imgproc.polylines(preview, List.of(polygon), true,
+                            new Scalar(0, 0, 255), 3, Imgproc.LINE_AA);
+                } finally {
+                    polygon.release();
+                }
+                gaps.add(new BoardPieceTraceAnnotation(
+                        String.format("missing-slot-%04d", index + 1),
+                        new PixelBounds(
+                                gap.bounds().x, gap.bounds().y,
+                                gap.bounds().width, gap.bounds().height),
+                        toPixelPoints(gap.polygon()),
+                        gap.confidence()));
+            }
+            Files.createDirectories(outputDirectory);
+            OpenCvImages.writeImage(outputDirectory.resolve("board-piece-traces.jpg"), preview);
+            JSON.writeValue(outputDirectory.resolve("board-piece-traces.json").toFile(),
+                    new BoardPieceTraceReport(
+                            board.cols(),
+                            board.rows(),
+                            pieceSize == null ? null
+                                    : new EstimatedPieceSize(pieceSize.width(), pieceSize.height()),
+                            result.note(),
+                            List.copyOf(traces),
+                            List.copyOf(gaps)));
+        } finally {
+            preview.release();
+        }
+    }
+
+    private static LoosePieceDetectionPipeline.PieceSizeEstimate boardPieceSize(
+            Mat board,
+            Point[] boardInWorkspace,
+            EstimatedPieceSize workspacePieceSize) {
+        if (workspacePieceSize == null) {
+            return null;
+        }
+        double workspaceWidth = (distance(boardInWorkspace[0], boardInWorkspace[1])
+                + distance(boardInWorkspace[3], boardInWorkspace[2])) / 2;
+        double workspaceHeight = (distance(boardInWorkspace[0], boardInWorkspace[3])
+                + distance(boardInWorkspace[1], boardInWorkspace[2])) / 2;
+        if (workspaceWidth <= 0 || workspaceHeight <= 0) {
+            return null;
+        }
+        return new LoosePieceDetectionPipeline.PieceSizeEstimate(
+                Math.max(1, (int) Math.round(workspacePieceSize.width() * board.cols() / workspaceWidth)),
+                Math.max(1, (int) Math.round(workspacePieceSize.height() * board.rows() / workspaceHeight)));
+    }
+
+    private static double distance(Point first, Point second) {
+        return Math.hypot(first.x - second.x, first.y - second.y);
     }
 
     private static Mat polygonMask(
@@ -301,7 +426,12 @@ final class DatasetAnnotationTool {
     }
 
     private static PieceCandidateAnnotation toAnnotation(
-            PieceCandidate candidate, String id, Mat inverseTransform, int sourceWidth, int sourceHeight) {
+            PieceCandidate candidate,
+            String id,
+            Mat inverseTransform,
+            int sourceWidth,
+            int sourceHeight,
+            PieceImageExporter.Metadata image) {
         MatOfPoint2f contour = new MatOfPoint2f(candidate.contour().toArray());
         MatOfPoint2f simplified = new MatOfPoint2f();
         MatOfPoint2f sourceContour = new MatOfPoint2f();
@@ -321,7 +451,9 @@ final class DatasetAnnotationTool {
                             rectifiedBounds.x, rectifiedBounds.y, rectifiedBounds.width, rectifiedBounds.height),
                     rectifiedPolygon,
                     candidate.piece().shapeConfidence(),
-                    candidate.piece().contourPointCount());
+                    candidate.piece().contourPointCount(),
+                    image.imageFile(),
+                    image.canonicalRotationDegrees());
         } finally {
             contour.release();
             simplified.release();
@@ -433,6 +565,22 @@ final class DatasetAnnotationTool {
             List<PieceCandidateAnnotation> pieceCandidates) {
     }
 
+    private record BoardPieceTraceReport(
+            int boardWidth,
+            int boardHeight,
+            EstimatedPieceSize estimatedPieceSize,
+            String note,
+            List<BoardPieceTraceAnnotation> traces,
+            List<BoardPieceTraceAnnotation> gaps) {
+    }
+
+    private record BoardPieceTraceAnnotation(
+            String id,
+            PixelBounds bounds,
+            List<PixelPoint> polygon,
+            double confidence) {
+    }
+
     record EstimatedPieceSize(int width, int height) {
     }
 
@@ -443,7 +591,9 @@ final class DatasetAnnotationTool {
             PixelBounds rectifiedBounds,
             List<PixelPoint> rectifiedPolygon,
             double confidence,
-            int contourPointCount) {
+            int contourPointCount,
+            String imageFile,
+            double canonicalRotationDegrees) {
     }
 
     record PixelPoint(int x, int y) {

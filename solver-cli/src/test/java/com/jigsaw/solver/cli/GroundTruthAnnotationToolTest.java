@@ -129,7 +129,8 @@ class GroundTruthAnnotationToolTest {
                 new DatasetAnnotationTool.PixelPoint(30, 10),
                 new DatasetAnnotationTool.PixelPoint(30, 30),
                 new DatasetAnnotationTool.PixelPoint(10, 30));
-        return new DatasetAnnotationTool.PieceCandidateAnnotation(id, bounds, points, bounds, points, 0.8, 4);
+        return new DatasetAnnotationTool.PieceCandidateAnnotation(
+                id, bounds, points, bounds, points, 0.8, 4, null, 0);
     }
 
     private static GroundTruthAnnotationTool.Outline outline(

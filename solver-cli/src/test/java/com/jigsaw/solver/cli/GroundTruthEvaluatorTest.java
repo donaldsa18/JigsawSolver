@@ -74,6 +74,6 @@ class GroundTruthEvaluatorTest {
                 new DatasetAnnotationTool.PixelPoint(20, 20),
                 new DatasetAnnotationTool.PixelPoint(1, 20));
         return new DatasetAnnotationTool.PieceCandidateAnnotation(
-                id, bounds, polygon, bounds, polygon, 0.5, 4);
+                id, bounds, polygon, bounds, polygon, 0.5, 4, null, 0);
     }
 }

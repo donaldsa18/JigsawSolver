@@ -8,12 +8,15 @@ import org.junit.jupiter.api.Test;
 import org.junit.jupiter.api.io.TempDir;
 import org.opencv.core.CvType;
 import org.opencv.core.Mat;
+import org.opencv.core.Point;
 import org.opencv.core.Scalar;
+import org.opencv.imgproc.Imgproc;
 
 import java.awt.GraphicsEnvironment;
 import java.io.IOException;
 import java.nio.file.Path;
 import java.util.List;
+import java.util.Map;
 
 import static org.junit.jupiter.api.Assertions.assertEquals;
 import static org.junit.jupiter.api.Assertions.assertThrows;
@@ -31,11 +34,14 @@ class JigsawSolverCliTest {
     @Test
     void rejectsMissingAndUnknownCommands() throws Exception {
         assertEquals(2, JigsawSolverCli.run(new String[0]));
+        assertEquals(0, JigsawSolverCli.run(new String[] {"help"}));
         IllegalArgumentException exception = assertThrows(
                 IllegalArgumentException.class, () -> JigsawSolverCli.run(new String[] {"unknown"}));
         assertTrue(exception.getMessage().contains("Unknown command"));
         assertThrows(IllegalArgumentException.class,
                 () -> JigsawSolverCli.run(new String[] {"analyze"}));
+        assertThrows(IllegalArgumentException.class,
+                () -> JigsawSolverCli.run(new String[] {"annotate", "photo.png", "-unknown"}));
     }
 
     @Test
@@ -72,6 +78,69 @@ class JigsawSolverCliTest {
     }
 
     @Test
+    void annotateSilentReusesSavedCoordinatesWithoutShowingSelectionWindows(@TempDir Path directory)
+            throws Exception {
+        Path photoPath = directory.resolve("photo.png");
+        Path outputDirectory = directory.resolve("annotations");
+        java.nio.file.Files.createDirectories(outputDirectory);
+        Mat photo = new Mat(160, 200, CvType.CV_8UC3, new Scalar(20, 70, 150));
+        try {
+            Imgproc.rectangle(photo, new org.opencv.core.Rect(40, 30, 121, 101),
+                    new Scalar(220, 80, 30), Imgproc.FILLED);
+            OpenCvImages.writeImage(photoPath, photo);
+        } finally {
+            photo.release();
+        }
+        List<DatasetAnnotationTool.PixelPoint> board = List.of(
+                new DatasetAnnotationTool.PixelPoint(40, 30),
+                new DatasetAnnotationTool.PixelPoint(160, 30),
+                new DatasetAnnotationTool.PixelPoint(160, 130),
+                new DatasetAnnotationTool.PixelPoint(40, 130));
+        List<DatasetAnnotationTool.PixelPoint> looseRegion = List.of(
+                new DatasetAnnotationTool.PixelPoint(10, 10),
+                new DatasetAnnotationTool.PixelPoint(190, 10),
+                new DatasetAnnotationTool.PixelPoint(190, 150),
+                new DatasetAnnotationTool.PixelPoint(10, 150));
+        List<DatasetAnnotationTool.PixelPoint> referenceCorners = List.of(
+                new DatasetAnnotationTool.PixelPoint(60, 50),
+                new DatasetAnnotationTool.PixelPoint(120, 50),
+                new DatasetAnnotationTool.PixelPoint(120, 90),
+                new DatasetAnnotationTool.PixelPoint(60, 90));
+        JSON.writeValue(outputDirectory.resolve("annotations.json").toFile(),
+                new DatasetAnnotationTool.Annotations(
+                        photoPath.toAbsolutePath().toString(),
+                        200,
+                        160,
+                        board,
+                        looseRegion,
+                        new DatasetAnnotationTool.PixelBounds(60, 50, 61, 41),
+                        referenceCorners,
+                        null,
+                        List.of()));
+
+        assertEquals(0, JigsawSolverCli.run(new String[] {
+                "annotate", photoPath.toString(), outputDirectory.toString(), "-silent"
+        }));
+
+        JsonNode annotations = JSON.readTree(outputDirectory.resolve("annotations.json").toFile());
+        assertEquals(JSON.valueToTree(board), annotations.get("board"));
+        assertEquals(JSON.valueToTree(referenceCorners), annotations.get("referenceCorners"));
+        assertTrue(java.nio.file.Files.isRegularFile(outputDirectory.resolve("annotations-preview.jpg")));
+    }
+
+    @Test
+    void annotateSilentRequiresExistingSavedCoordinates(@TempDir Path directory) throws Exception {
+        Path photoPath = directory.resolve("photo.png");
+        Path outputDirectory = directory.resolve("annotations");
+        writeSolidImage(photoPath, 100, 80, new Scalar(100, 100, 100));
+
+        IOException exception = assertThrows(IOException.class, () -> JigsawSolverCli.run(new String[] {
+                "annotate", photoPath.toString(), outputDirectory.toString(), "-silent"
+        }));
+        assertTrue(exception.getMessage().contains("Silent annotation requires existing regions"));
+    }
+
+    @Test
     void evaluateLabelsWritesMetricsAndRejectsOutputCollisions(@TempDir Path directory) throws Exception {
         DatasetAnnotationTool.PixelBounds bounds = new DatasetAnnotationTool.PixelBounds(1, 1, 20, 20);
         List<DatasetAnnotationTool.PixelPoint> polygon = List.of(
@@ -81,7 +150,7 @@ class JigsawSolverCliTest {
                 new DatasetAnnotationTool.PixelPoint(1, 20));
         DatasetAnnotationTool.PieceCandidateAnnotation candidate =
                 new DatasetAnnotationTool.PieceCandidateAnnotation(
-                        "piece-0001", bounds, polygon, bounds, polygon, 0.9, 4);
+                        "piece-0001", bounds, polygon, bounds, polygon, 0.9, 4, null, 0);
         Path annotationDirectory = directory.resolve("annotations");
         java.nio.file.Files.createDirectories(annotationDirectory);
         JSON.writeValue(annotationDirectory.resolve("annotations.json").toFile(),
@@ -123,6 +192,86 @@ class JigsawSolverCliTest {
         IOException exception = assertThrows(IOException.class, () ->
                 JigsawSolverCli.run(new String[] {"analyze", photoPath.toString(), "manual"}));
         assertTrue(exception.getMessage().contains("desktop"));
+    }
+
+    @Test
+    void solveReusesCanonicalPieceImagesAndSavedPolygons(@TempDir Path directory) throws Exception {
+        Path annotationDirectory = directory.resolve("annotations");
+        Path piecesDirectory = annotationDirectory.resolve("pieces");
+        java.nio.file.Files.createDirectories(piecesDirectory);
+        writeSolidImage(annotationDirectory.resolve("loose-pieces-rectified.jpg"),
+                100, 80, new Scalar(30, 40, 50));
+        Mat reference = new Mat(80, 60, CvType.CV_8UC3, new Scalar(245, 245, 245));
+        try {
+            for (int row = 5; row < 70; row += 12) {
+                for (int column = 5; column < 50; column += 12) {
+                    Imgproc.rectangle(reference,
+                            new Point(column, row), new Point(column + 5, row + 5),
+                            new Scalar((row + column) % 2 == 0 ? 10 : 80, 20, 200), Imgproc.FILLED);
+                }
+            }
+            OpenCvImages.writeImage(annotationDirectory.resolve("reference-image.jpg"), reference);
+        } finally {
+            reference.release();
+        }
+        java.nio.file.Files.copy(
+                annotationDirectory.resolve("reference-image.jpg"),
+                annotationDirectory.resolve("board-region.jpg"));
+        JSON.writeValue(annotationDirectory.resolve("board-piece-traces.json").toFile(),
+                Map.of(
+                        "boardWidth", 60,
+                        "boardHeight", 80,
+                        "gaps", List.of(Map.of(
+                                "id", "missing-slot-0001",
+                                "bounds", Map.of("x", 10, "y", 10, "width", 20, "height", 20),
+                                "polygon", List.of(
+                                        Map.of("x", 10, "y", 10),
+                                        Map.of("x", 29, "y", 10),
+                                        Map.of("x", 29, "y", 29),
+                                        Map.of("x", 10, "y", 29)),
+                                "confidence", 1.0))));
+
+        DatasetAnnotationTool.PixelBounds bounds = new DatasetAnnotationTool.PixelBounds(10, 10, 20, 20);
+        List<DatasetAnnotationTool.PixelPoint> polygon = List.of(
+                new DatasetAnnotationTool.PixelPoint(10, 10),
+                new DatasetAnnotationTool.PixelPoint(30, 10),
+                new DatasetAnnotationTool.PixelPoint(30, 30),
+                new DatasetAnnotationTool.PixelPoint(10, 30));
+        DatasetAnnotationTool.PieceCandidateAnnotation candidate =
+                new DatasetAnnotationTool.PieceCandidateAnnotation(
+                        "piece-0001", bounds, polygon, bounds, polygon, 0.8, 4,
+                        "pieces/piece-0001.png", -90);
+        JSON.writeValue(annotationDirectory.resolve("annotations.json").toFile(),
+                new DatasetAnnotationTool.Annotations(
+                        "photo.jpg", 100, 80, polygon, polygon, null, null,
+                        new DatasetAnnotationTool.EstimatedPieceSize(20, 20), List.of(candidate)));
+
+        Mat canonicalPiece = new Mat(20, 20, CvType.CV_8UC4, new Scalar(20, 30, 40, 255));
+        try {
+            for (int row = 2; row < 18; row += 5) {
+                for (int column = 2; column < 18; column += 5) {
+                    Imgproc.rectangle(canonicalPiece,
+                            new Point(column, row), new Point(column + 2, row + 2),
+                            new Scalar((row + column) % 2 == 0 ? 200 : 40, 180, 10, 255),
+                            Imgproc.FILLED);
+                }
+            }
+            OpenCvImages.writeImage(piecesDirectory.resolve("piece-0001.png"), canonicalPiece);
+        } finally {
+            canonicalPiece.release();
+        }
+
+        assertEquals(0, JigsawSolverCli.run(new String[] {"solve", annotationDirectory.toString()}));
+
+        JsonNode report = JSON.readTree(annotationDirectory.resolve("matches.json").toFile());
+        assertEquals(1, report.get("detectedPieces").size());
+        assertEquals(0, report.get("suggestions").size());
+        assertTrue(java.nio.file.Files.isRegularFile(annotationDirectory.resolve("guidance-preview.jpg")));
+        JsonNode slotReport = JSON.readTree(annotationDirectory.resolve("board-slot-matches.json").toFile());
+        assertEquals(1, slotReport.get("slotCount").asInt());
+        assertEquals(1, slotReport.get("matches").size());
+        assertTrue(slotReport.get("colorAvailable").asBoolean());
+        assertTrue(java.nio.file.Files.isRegularFile(annotationDirectory.resolve("board-slot-matches.jpg")));
     }
 
     private static void writeSolidImage(Path path, int width, int height, Scalar color) throws IOException {

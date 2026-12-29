@@ -20,6 +20,7 @@ import org.opencv.features2d.ORB;
 
 import java.util.ArrayList;
 import java.util.List;
+import java.util.Map;
 
 final class PieceMatcher {
     private static final float RATIO_TEST = 0.75f;
@@ -29,6 +30,11 @@ final class PieceMatcher {
     private final SuggestionRanker ranker = new SuggestionRanker();
 
     List<PieceMatch> match(Mat photo, Mat reference, List<PieceCandidate> pieces) {
+        return match(photo, reference, pieces, Map.of());
+    }
+
+    List<PieceMatch> match(
+            Mat photo, Mat reference, List<PieceCandidate> pieces, Map<String, Mat> canonicalPieces) {
         Mat grayReference = new Mat();
         Mat referenceMask = new Mat();
         MatOfKeyPoint referenceKeypoints = new MatOfKeyPoint();
@@ -45,7 +51,7 @@ final class PieceMatcher {
             List<PieceMatch> matches = new ArrayList<>();
             for (PieceCandidate candidate : pieces) {
                 PieceMatch match = matchPiece(candidate, reference, referenceDescriptors, referenceKeypoints,
-                        matcher, orb, photo);
+                        matcher, orb, photo, canonicalPieces.get(candidate.piece().id()));
                 if (match != null) {
                     matches.add(match);
                 }
@@ -66,27 +72,35 @@ final class PieceMatcher {
             MatOfKeyPoint referenceKeypoints,
             BFMatcher matcher,
             ORB orb,
-            Mat photo) {
+            Mat photo,
+            Mat canonicalPiece) {
         org.opencv.core.Rect bounds = candidate.pixelBounds();
         Mat pieceImage = new Mat();
-        Mat pieceMask = Mat.zeros(bounds.height, bounds.width, org.opencv.core.CvType.CV_8UC1);
+        Mat pieceMask = canonicalPiece == null
+                ? Mat.zeros(bounds.height, bounds.width, org.opencv.core.CvType.CV_8UC1)
+                : new Mat();
         MatOfPoint shiftedContour = new MatOfPoint();
         MatOfKeyPoint pieceKeypoints = new MatOfKeyPoint();
         Mat pieceDescriptors = new Mat();
         List<MatOfDMatch> knnMatches = new ArrayList<>();
         try {
-            Point[] shifted = candidate.contour().toArray();
-            for (Point point : shifted) {
-                point.x -= bounds.x;
-                point.y -= bounds.y;
-            }
-            shiftedContour.fromArray(shifted);
-            Imgproc.drawContours(pieceMask, List.of(shiftedContour), 0, new Scalar(255), Imgproc.FILLED);
-            Mat photoRegion = photo.submat(bounds);
-            try {
-                photoRegion.copyTo(pieceImage);
-            } finally {
-                photoRegion.release();
+            if (canonicalPiece == null) {
+                Point[] shifted = candidate.contour().toArray();
+                for (Point point : shifted) {
+                    point.x -= bounds.x;
+                    point.y -= bounds.y;
+                }
+                shiftedContour.fromArray(shifted);
+                Imgproc.drawContours(pieceMask, List.of(shiftedContour), 0, new Scalar(255), Imgproc.FILLED);
+                Mat photoRegion = photo.submat(bounds);
+                try {
+                    photoRegion.copyTo(pieceImage);
+                } finally {
+                    photoRegion.release();
+                }
+            } else {
+                Imgproc.cvtColor(canonicalPiece, pieceImage, Imgproc.COLOR_BGRA2BGR);
+                Core.extractChannel(canonicalPiece, pieceMask, 3);
             }
             Mat grayPiece = new Mat();
             try {
@@ -137,7 +151,7 @@ final class PieceMatcher {
                     return null;
                 }
                 MatOfPoint2f pieceCenter = new MatOfPoint2f(
-                        new Point(bounds.width / 2.0, bounds.height / 2.0));
+                        new Point(pieceImage.cols() / 2.0, pieceImage.rows() / 2.0));
                 MatOfPoint2f targetCenter = new MatOfPoint2f();
                 try {
                     Core.perspectiveTransform(pieceCenter, targetCenter, homography);

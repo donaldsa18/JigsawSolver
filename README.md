@@ -2,6 +2,8 @@
 
 A Java 17+ project with a pure-Java matching core and an OpenCV-backed Windows command-line prototype. The core is kept free of OpenCV native dependencies so an Android app can reuse its models and ranking logic.
 
+See [SOLVER_SPEC.md](SOLVER_SPEC.md) for the target product workflow, requirements, processing pipeline, validation plan, and GitHub prior art.
+
 ## Build
 
 Install a JDK and Maven, then run:
@@ -13,7 +15,7 @@ mvn package
 
 The CLI is packaged as `solver-cli\target\solver-cli-0.1.0-SNAPSHOT.jar`.
 
-From Windows, `make.bat` builds the packaged CLI without running tests, and `test.bat` runs a clean build, all tests, and JaCoCo coverage reports.
+From Windows, `make.bat` builds the packaged CLI without running tests, and `test.bat` runs a clean, headless build, all tests, and JaCoCo coverage reports.
 
 ## Extract reference candidates
 
@@ -65,9 +67,17 @@ To create an initial machine-readable example from a photo, run:
 java -jar solver-cli\target\solver-cli-0.1.0-SNAPSHOT.jar annotate path\to\progress.jpg jigsaw-annotations
 ```
 
+To rerun detection without opening selection windows or changing the saved coordinates, add `-silent`:
+
+```powershell
+java -jar solver-cli\target\solver-cli-0.1.0-SNAPSHOT.jar annotate path\to\progress.jpg jigsaw-annotations -silent
+```
+
+Silent mode requires an existing `annotations.json` for the same photo and dimensions. It reuses the saved reference, board, and loose-piece regions, then regenerates the detection results and previews.
+
 The first window asks you to draw a rough box around the reference artwork, then move its four numbered corner handles onto the artwork's corners. The crop is perspective-corrected. Then mark the board with a rough rectangle and move its four numbered corner handles onto the board corners. **Auto-fix corners** can snap the board edges toward nearby image gradients; inspect the proposal, undo it, or drag the handles before submitting. This is a best-effort estimate, not a guarantee. In the next window, mark a four-corner region containing all loose pieces, including pieces resting on the board, leaving some margin around them. Existing reference, board, and loose-area selections from `annotations.json` are loaded when the folder belongs to the same photo and dimensions, so you can adjust rather than redraw them. Detection runs separately outside and inside the board, using the outside estimate of typical piece size to filter the board pass. This also lets the review window show the actual board pixels instead of a gray masked area.
 
-The output folder contains `annotations.json` with the four reference-artwork corners (and a bounding box for compatibility), board and loose-region coordinates, estimated piece size, detected source/rectified polygons and bounds, and each cutout’s filename and canonical rotation; `reference-image.jpg` is the perspective-corrected artwork crop; `annotations-preview.jpg` overlays the regions and detected polygons with thin, unlabeled outlines; `board-region.jpg` is the perspective-corrected board; `board-region-background-removed.png` is the board crop with a GrabCut transparency mask; `loose-pieces-rectified.jpg` shows the selected workspace, including the board; `loose-pieces-excluding-board.jpg` is a downscaled preview of the selected region in the original photo with the board masked; and `loose-pieces-background-removed.png` contains traced, smoothed piece silhouettes with transparency. Each detected piece also gets its own antialiased, transparent, silhouette-oriented image under `pieces\piece-####.png`. The canonical angle aligns the piece’s principal silhouette axis; a symmetric piece may still have 180-degree ambiguity. Older annotation files containing only a reference rectangle are still loaded and converted to four initial corners. Board-area candidates can include seams from already assembled pieces, so review and reject false proposals. Segmentation and piece detection remain best-effort: similar colors, shadows, glare, merged pieces, or poor region selections can cause misses or false detections.
+The output folder contains `annotations.json` with the four reference-artwork corners (and a bounding box for compatibility), board and loose-region coordinates, estimated piece size, detected source/rectified polygons and bounds, and each cutout’s filename and canonical rotation; `reference-image.jpg` is the perspective-corrected artwork crop; `annotations-preview.jpg` overlays the regions and detected polygons with thin, unlabeled outlines; `board-region.jpg` is the perspective-corrected board; `board-region-background-removed.png` is a best-effort GrabCut preview seeded from a context band outside the selected board corners and Lab colors similar to its table samples, with isolated foreground components smaller than about one estimated piece removed; `board-piece-traces.jpg` and `board-piece-traces.json` contain experimental watershed traces of likely occupied piece regions plus piece-sized internal transparent gaps in board coordinates; `loose-pieces-rectified.jpg` shows the selected workspace, including the board; `loose-pieces-excluding-board.jpg` is a downscaled preview of the selected region in the original photo with the board masked; and `loose-pieces-background-removed.png` contains traced, smoothed piece silhouettes with transparency. Traces and gaps are not merged into loose-piece candidates and remain incomplete and noisy; watershed and background removal can split artwork details or miss real seams, so review them rather than treating them as confirmed piece boundaries. Small disconnected solved groups may also be removed if they fall below the isolated-component size threshold. Each resulting piece candidate gets its own antialiased, transparent, silhouette-oriented image under `pieces\piece-####.png`; when size and shape cues suggest a merged candidate, an OpenCV watershed pass attempts to split it into separately annotated pieces (with `-part-##` suffixes). The canonical angle aligns the piece’s principal silhouette axis; a symmetric piece may still have 180-degree ambiguity. Older annotation files containing only a reference rectangle are still loaded and converted to four initial corners. Board-area candidates can include seams from already assembled pieces, so review and reject false proposals. Segmentation and piece detection remain best-effort: similar colors, shadows, glare, merged pieces, or poor region selections can cause misses or false detections.
 
 To solve from those saved candidates instead of detecting the photo again:
 
@@ -75,7 +85,7 @@ To solve from those saved candidates instead of detecting the photo again:
 java -jar solver-cli\target\solver-cli-0.1.0-SNAPSHOT.jar solve jigsaw-annotations
 ```
 
-By default, `solve` uses that folder’s `reference-image.jpg`; pass a different reference-image path or `choose` to select another. It loads `annotations.json`, the rectified workspace, and the canonical piece cutouts, then writes `matches.json` and `guidance-preview.jpg` back into the annotation folder. Older annotation files without individual cutouts can still be matched from their saved polygons and rectified workspace.
+By default, `solve` uses that folder’s `reference-image.jpg`; pass a different reference-image path or `choose` to select another. It loads `annotations.json`, the rectified workspace, and the canonical piece cutouts, then writes `matches.json` and `guidance-preview.jpg` back into the annotation folder. When board traces are present, it also writes `board-slot-matches.json` and `board-slot-matches.jpg`: candidate piece/gap pairs are ranked by silhouette overlap, spill outside the gap, free-angle rotation, and reference-artwork color after feature-based board/reference alignment. Each slot reports a top-versus-runner-up score margin so clearer hypotheses can be reviewed first; these heuristic margins are not calibrated probabilities. If the images cannot be aligned, color is marked unavailable and the report says so. This is an experimental independent ranking (it does not enforce that different slots use different pieces); it is not yet a complete global solver. Older annotation files without individual cutouts can still be matched from their saved polygons and rectified workspace.
 
 ## Review candidates and measure detection
 

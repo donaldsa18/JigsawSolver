@@ -1,0 +1,146 @@
+package com.jigsaw.solver.cli;
+
+import com.jigsaw.solver.core.NormalizedBounds;
+import com.jigsaw.solver.core.PuzzlePiece;
+import nu.pattern.OpenCV;
+import org.junit.jupiter.api.BeforeAll;
+import org.junit.jupiter.api.Test;
+import org.opencv.core.Core;
+import org.opencv.core.CvType;
+import org.opencv.core.Mat;
+import org.opencv.core.MatOfPoint;
+import org.opencv.core.Point;
+import org.opencv.core.Rect;
+import org.opencv.core.Scalar;
+import org.opencv.imgproc.Imgproc;
+
+import java.util.List;
+import java.util.Map;
+
+import static org.junit.jupiter.api.Assertions.assertEquals;
+import static org.junit.jupiter.api.Assertions.assertFalse;
+import static org.junit.jupiter.api.Assertions.assertNull;
+import static org.junit.jupiter.api.Assertions.assertTrue;
+
+class BoardSlotMatcherTest {
+    @BeforeAll
+    static void loadOpenCv() {
+        OpenCV.loadLocally();
+    }
+
+    @Test
+    void ranksTheCorrectlyRotatedAndColoredPieceFirst() {
+        Mat board = Mat.zeros(180, 180, CvType.CV_8UC3);
+        Mat reference = new Mat();
+        Mat correctPiece = coloredPiece(new Scalar(30, 170, 220));
+        Mat wrongPiece = coloredPiece(new Scalar(220, 30, 30));
+        MatOfPoint gapPolygon = rotatedPiecePolygon(37);
+        PieceCandidate correctCandidate = candidate("correct-piece");
+        PieceCandidate wrongCandidate = candidate("wrong-piece");
+        try {
+            Imgproc.fillPoly(board, List.of(gapPolygon), new Scalar(30, 170, 220));
+            board.copyTo(reference);
+            BoardPieceTracer.BoundaryTrace gap = new BoardPieceTracer.BoundaryTrace(
+                    gapPolygon.toArray(), Imgproc.boundingRect(gapPolygon), 1);
+
+            BoardSlotMatcher.Result result = new BoardSlotMatcher().match(
+                    board,
+                    reference,
+                    List.of(gap),
+                    List.of(correctCandidate, wrongCandidate),
+                    Map.of("correct-piece", correctPiece, "wrong-piece", wrongPiece));
+
+            assertEquals(2, result.matches().size());
+            assertTrue(result.colorAvailable());
+            BoardSlotMatcher.BoardSlotMatch top = result.matches().get(0);
+            assertEquals("correct-piece", top.pieceId());
+            assertTrue(top.colorSimilarity() > 0.95);
+            double distanceToThirtySeven = Math.abs(top.rotationDegrees() - 37);
+            double distanceToThreeTwentyThree = Math.abs(top.rotationDegrees() - 323);
+            assertTrue(Math.min(distanceToThirtySeven, distanceToThreeTwentyThree) <= 6,
+                    "Expected the free-angle search to recover the non-quarter-turn orientation");
+            assertTrue(result.matches().get(1).score() < top.score());
+        } finally {
+            correctCandidate.close();
+            wrongCandidate.close();
+            board.release();
+            reference.release();
+            correctPiece.release();
+            wrongPiece.release();
+            gapPolygon.release();
+        }
+    }
+
+    @Test
+    void continuesWithShapeRankingWhenReferenceColorCannotBeAligned() {
+        Mat board = new Mat(180, 180, CvType.CV_8UC3, new Scalar(0, 0, 0));
+        Mat reference = new Mat(140, 160, CvType.CV_8UC3, new Scalar(255, 255, 255));
+        Mat canonicalPiece = coloredPiece(new Scalar(30, 170, 220));
+        MatOfPoint gapPolygon = new MatOfPoint(
+                new Point(45, 45), new Point(115, 45), new Point(115, 115), new Point(45, 115));
+        PieceCandidate candidate = candidate("piece");
+        try {
+            BoardPieceTracer.BoundaryTrace gap = new BoardPieceTracer.BoundaryTrace(
+                    gapPolygon.toArray(), Imgproc.boundingRect(gapPolygon), 1);
+            BoardSlotMatcher.Result result = new BoardSlotMatcher().match(
+                    board, reference, List.of(gap), List.of(candidate), Map.of("piece", canonicalPiece));
+
+            assertEquals(1, result.matches().size());
+            assertFalse(result.colorAvailable());
+            assertNull(result.matches().get(0).colorSimilarity());
+            assertTrue(result.note().contains("reference image") || result.note().contains("color alignment"));
+        } finally {
+            candidate.close();
+            board.release();
+            reference.release();
+            canonicalPiece.release();
+            gapPolygon.release();
+        }
+    }
+
+    private static PieceCandidate candidate(String id) {
+        MatOfPoint contour = new MatOfPoint(
+                new Point(20, 20), new Point(100, 20), new Point(100, 100), new Point(20, 100));
+        PuzzlePiece piece = new PuzzlePiece(
+                id, new NormalizedBounds(0.1, 0.1, 0.5, 0.5), 4, 0.9);
+        return new PieceCandidate(piece, contour, new Rect(10, 10, 100, 100));
+    }
+
+    private static Mat coloredPiece(Scalar color) {
+        Mat image = new Mat(100, 100, CvType.CV_8UC4, new Scalar(color.val[0], color.val[1], color.val[2], 0));
+        MatOfPoint polygon = new MatOfPoint(
+                new Point(25, 25), new Point(75, 25), new Point(75, 40),
+                new Point(88, 50), new Point(75, 60), new Point(75, 75),
+                new Point(25, 75), new Point(25, 60), new Point(12, 50), new Point(25, 40));
+        Mat alpha = new Mat(100, 100, CvType.CV_8UC1, new Scalar(0));
+        try {
+            Imgproc.fillPoly(alpha, List.of(polygon), new Scalar(255));
+            Core.insertChannel(alpha, image, 3);
+            return image;
+        } catch (RuntimeException | Error exception) {
+            image.release();
+            throw exception;
+        } finally {
+            polygon.release();
+            alpha.release();
+        }
+    }
+
+    private static MatOfPoint rotatedPiecePolygon(double degrees) {
+        Point[] base = {
+                new Point(25, 25), new Point(75, 25), new Point(75, 40),
+                new Point(88, 50), new Point(75, 60), new Point(75, 75),
+                new Point(25, 75), new Point(25, 60), new Point(12, 50), new Point(25, 40)
+        };
+        double radians = Math.toRadians(degrees);
+        Point[] rotated = new Point[base.length];
+        for (int index = 0; index < base.length; index++) {
+            double x = base[index].x - 50;
+            double y = base[index].y - 50;
+            rotated[index] = new Point(
+                    90 + x * Math.cos(radians) - y * Math.sin(radians),
+                    90 + x * Math.sin(radians) + y * Math.cos(radians));
+        }
+        return new MatOfPoint(rotated);
+    }
+}

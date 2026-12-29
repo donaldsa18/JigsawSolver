@@ -63,6 +63,8 @@ class DatasetAnnotationToolTest {
             Mat transparent = Imgcodecs.imread(
                     outputDirectory.resolve("loose-pieces-background-removed.png").toString(),
                     Imgcodecs.IMREAD_UNCHANGED);
+            var boardTraceReport = new ObjectMapper().readTree(
+                    outputDirectory.resolve("board-piece-traces.json").toFile());
             try {
                 assertEquals(100, board.cols());
                 assertEquals(80, board.rows());
@@ -76,6 +78,10 @@ class DatasetAnnotationToolTest {
                 assertTrue(Files.isRegularFile(outputDirectory.resolve("loose-pieces-background-removed.png")));
                 assertTrue(Files.isRegularFile(
                         outputDirectory.resolve("board-region-background-removed.png")));
+                assertTrue(Files.isRegularFile(outputDirectory.resolve("board-piece-traces.jpg")));
+                assertEquals(board.cols(), boardTraceReport.path("boardWidth").asInt());
+                assertEquals(board.rows(), boardTraceReport.path("boardHeight").asInt());
+                assertTrue(boardTraceReport.path("traces").isArray());
                 assertPixelNear(loosePieces.get(90, 75), 255, 255, 255);
                 assertPixelNear(loosePieces.get(10, 10), 127, 127, 127);
                 assertPixelNear(loosePieces.get(140, 200), 127, 127, 127);
@@ -163,6 +169,10 @@ class DatasetAnnotationToolTest {
             assertTrue(annotations.pieceCandidates().stream().anyMatch(candidate ->
                     Math.abs(candidate.bounds().x() + candidate.bounds().width() / 2.0 - 200) < 5
                             && Math.abs(candidate.bounds().y() + candidate.bounds().height() / 2.0 - 140) < 5));
+            assertTrue(annotations.pieceCandidates().stream().allMatch(candidate ->
+                    candidate.imageFile() != null
+                            && Files.isRegularFile(outputDirectory.resolve(candidate.imageFile()))
+                            && Double.isFinite(candidate.canonicalRotationDegrees())));
         } finally {
             photo.release();
         }
