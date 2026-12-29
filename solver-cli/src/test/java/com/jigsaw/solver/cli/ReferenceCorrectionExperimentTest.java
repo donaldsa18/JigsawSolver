@@ -29,6 +29,8 @@ class ReferenceCorrectionExperimentTest {
     private static final int TILE_COUNT = 8;
     private static final int MINIMUM_ALPHA = 200;
     private static final int EMPTY_REFERENCE_THRESHOLD = 3;
+    private static final int HUE_BIN_COUNT = 12;
+    private static final double MINIMUM_CHROMA_FOR_GAIN = 5;
     private static final int COMPARISON_COLUMNS = 3;
     private static final int CELL_WIDTH = 600;
     private static final int CELL_HEIGHT = 500;
@@ -132,20 +134,191 @@ class ReferenceCorrectionExperimentTest {
 
             double affineScore = candidates.get(1).meanDeltaE();
             writeCandidates(candidates, outputDirectory);
-            writeMetrics(candidates, affineScore, split.evaluation().length, outputDirectory);
-            writeComparison(candidates, affineScore, rows, columns, outputDirectory);
+            writeMetrics(
+                    candidates,
+                    affineScore,
+                    split.evaluation().length,
+                    outputDirectory.resolve("metrics.csv"),
+                    "improvement_vs_affine_percent");
+            writeComparison(
+                    candidates,
+                    affineScore,
+                    rows,
+                    columns,
+                    outputDirectory.resolve("reference-sequential-comparison.jpg"),
+                    "affine");
 
             System.out.printf(Locale.ROOT, "Held-out pixels: %d%n", split.evaluation().length);
-            for (Candidate result : candidates) {
-                System.out.printf(
-                        Locale.ROOT,
-                        "%s: mean DeltaE00 %.6f, change vs affine %+.2f%%%n",
-                        result.name(),
-                        result.meanDeltaE(),
-                        improvementPercent(affineScore, result.meanDeltaE()));
-            }
+            printScores(candidates, affineScore, "affine");
             System.out.println("Comparison: " + outputDirectory.resolve("reference-sequential-comparison.jpg"));
             System.out.println("Metrics: " + outputDirectory.resolve("metrics.csv"));
+
+            float[] spatialLab = toLab(spatial, rows, columns);
+            List<Candidate> stackedCandidates = new ArrayList<>();
+            stackedCandidates.add(candidates.get(1));
+            Candidate spatialBaseline = candidates.get(candidates.size() - 1);
+            stackedCandidates.add(spatialBaseline);
+
+            byte[] stackedMedian = applyMedianResidual(
+                    spatial, boardBytes, split.training(), pixelCount);
+            stackedCandidates.add(candidate(
+                    "Affine + spatial + median BGR",
+                    "spatial-median-bgr.png",
+                    stackedMedian,
+                    boardLab,
+                    split.evaluation(),
+                    rows,
+                    columns));
+
+            byte[] stackedReinhard = applyReinhardLab(
+                    spatialLab, boardLab, split.training(), rows, columns);
+            stackedCandidates.add(candidate(
+                    "Affine + spatial + Reinhard Lab",
+                    "spatial-reinhard-lab.png",
+                    stackedReinhard,
+                    boardLab,
+                    split.evaluation(),
+                    rows,
+                    columns));
+
+            byte[] stackedHistogram = applyLabHistogramMatching(
+                    spatialLab, boardLab, split.training(), rows, columns);
+            stackedCandidates.add(candidate(
+                    "Affine + spatial + Lab histogram",
+                    "spatial-histogram-lab.png",
+                    stackedHistogram,
+                    boardLab,
+                    split.evaluation(),
+                    rows,
+                    columns));
+
+            double spatialScore = spatialBaseline.meanDeltaE();
+            writeCandidates(stackedCandidates, outputDirectory);
+            writeMetrics(
+                    stackedCandidates,
+                    spatialScore,
+                    split.evaluation().length,
+                    outputDirectory.resolve("stacked-metrics.csv"),
+                    "improvement_vs_spatial_percent");
+            writeComparison(
+                    stackedCandidates,
+                    spatialScore,
+                    rows,
+                    columns,
+                    outputDirectory.resolve("reference-stacked-comparison.jpg"),
+                    "spatial");
+            printScores(stackedCandidates, spatialScore, "spatial");
+            System.out.println("Stacked comparison: "
+                    + outputDirectory.resolve("reference-stacked-comparison.jpg"));
+            System.out.println("Stacked metrics: " + outputDirectory.resolve("stacked-metrics.csv"));
+
+            ChromaCorrection globalChroma = applyLabChromaGain(
+                    spatialLab, boardLab, split.training(), rows, columns);
+            ChromaCorrection hueChroma = applyHueBinnedLabChromaGain(
+                    spatialLab, boardLab, split.training(), rows, columns);
+            LinearRgbCorrection linearRgb = applyLinearRgbCorrectionMatrix(
+                    spatial, boardBytes, split.training(), pixelCount);
+            Candidate linearRgbCandidate = candidate(
+                    "Affine + spatial + linear RGB matrix",
+                    "spatial-linear-rgb-matrix.png",
+                    linearRgb.image(),
+                    boardLab,
+                    split.evaluation(),
+                    rows,
+                    columns);
+            List<Candidate> chromaCandidates = new ArrayList<>();
+            chromaCandidates.add(candidates.get(1));
+            chromaCandidates.add(spatialBaseline);
+            chromaCandidates.add(stackedCandidates.get(2));
+            chromaCandidates.add(candidate(
+                    "Affine + spatial + global LCh chroma",
+                    "spatial-global-lch-chroma.png",
+                    globalChroma.image(),
+                    boardLab,
+                    split.evaluation(),
+                    rows,
+                    columns));
+            chromaCandidates.add(candidate(
+                    "Affine + spatial + hue-binned LCh",
+                    "spatial-hue-binned-lch.png",
+                    hueChroma.image(),
+                    boardLab,
+                    split.evaluation(),
+                    rows,
+                    columns));
+            chromaCandidates.add(linearRgbCandidate);
+            writeCandidates(chromaCandidates, outputDirectory);
+            writeMetrics(
+                    chromaCandidates,
+                    spatialScore,
+                    split.evaluation().length,
+                    outputDirectory.resolve("chroma-metrics.csv"),
+                    "improvement_vs_spatial_percent");
+            writeComparison(
+                    chromaCandidates,
+                    spatialScore,
+                    rows,
+                    columns,
+                    outputDirectory.resolve("reference-chroma-comparison.jpg"),
+                    "spatial");
+            printScores(chromaCandidates, spatialScore, "spatial");
+            System.out.printf(
+                    Locale.ROOT,
+                    "Global chroma gain %.4f; hue-binned gains %s; linear RGB matrix %s%n",
+                    globalChroma.globalGain(),
+                    Arrays.toString(hueChroma.hueGains()),
+                    Arrays.deepToString(linearRgb.coefficients()));
+            System.out.println("Chroma comparison: "
+                    + outputDirectory.resolve("reference-chroma-comparison.jpg"));
+            System.out.println("Chroma metrics: " + outputDirectory.resolve("chroma-metrics.csv"));
+
+            RootPolynomialCorrection rootPolynomial2 = applyRootPolynomialCorrection(
+                    spatial, boardBytes, split.training(), pixelCount, 2);
+            RootPolynomialCorrection rootPolynomial3 = applyRootPolynomialCorrection(
+                    spatial, boardBytes, split.training(), pixelCount, 3);
+            List<Candidate> polynomialCandidates = new ArrayList<>();
+            polynomialCandidates.add(spatialBaseline);
+            polynomialCandidates.add(linearRgbCandidate);
+            polynomialCandidates.add(candidate(
+                    "Root-polynomial degree 2",
+                    "spatial-root-polynomial-degree-2.png",
+                    rootPolynomial2.image(),
+                    boardLab,
+                    split.evaluation(),
+                    rows,
+                    columns));
+            polynomialCandidates.add(candidate(
+                    "Root-polynomial degree 3",
+                    "spatial-root-polynomial-degree-3.png",
+                    rootPolynomial3.image(),
+                    boardLab,
+                    split.evaluation(),
+                    rows,
+                    columns));
+            writeCandidates(polynomialCandidates, outputDirectory);
+            writeMetrics(
+                    polynomialCandidates,
+                    spatialScore,
+                    split.evaluation().length,
+                    outputDirectory.resolve("root-polynomial-metrics.csv"),
+                    "improvement_vs_spatial_percent");
+            writeComparison(
+                    polynomialCandidates,
+                    spatialScore,
+                    rows,
+                    columns,
+                    outputDirectory.resolve("reference-root-polynomial-comparison.jpg"),
+                    "spatial");
+            printScores(polynomialCandidates, spatialScore, "spatial");
+            System.out.printf(
+                    Locale.ROOT,
+                    "Root-polynomial degree 2 coefficients %s; degree 3 coefficients %s%n",
+                    Arrays.deepToString(rootPolynomial2.coefficients()),
+                    Arrays.deepToString(rootPolynomial3.coefficients()));
+            System.out.println("Root-polynomial comparison: "
+                    + outputDirectory.resolve("reference-root-polynomial-comparison.jpg"));
+            System.out.println("Root-polynomial metrics: "
+                    + outputDirectory.resolve("root-polynomial-metrics.csv"));
         } finally {
             alignedBoardAlpha.release();
             alignedBoardBgr.release();
@@ -154,6 +327,18 @@ class ReferenceCorrectionExperimentTest {
             boardRgba.release();
             affine.release();
             raw.release();
+        }
+    }
+
+    private static void printScores(List<Candidate> candidates, double baselineScore, String baselineName) {
+        for (Candidate result : candidates) {
+            System.out.printf(
+                    Locale.ROOT,
+                    "%s: mean DeltaE00 %.6f, change vs %s %+.2f%%%n",
+                    result.name(),
+                    result.meanDeltaE(),
+                    baselineName,
+                    improvementPercent(baselineScore, result.meanDeltaE()));
         }
     }
 
@@ -365,6 +550,391 @@ class ReferenceCorrectionExperimentTest {
             }
         }
         return fromLab(correctedLab, rows, columns);
+    }
+
+    private static ChromaCorrection applyLabChromaGain(
+            float[] sourceLab,
+            float[] targetLab,
+            int[] trainingPixels,
+            int rows,
+            int columns) {
+        double gain = estimateChromaGain(sourceLab, targetLab, trainingPixels);
+        float[] correctedLab = sourceLab.clone();
+        for (int offset = 0; offset < correctedLab.length; offset += 3) {
+            correctedLab[offset + 1] = (float) (sourceLab[offset + 1] * gain);
+            correctedLab[offset + 2] = (float) (sourceLab[offset + 2] * gain);
+        }
+        return new ChromaCorrection(fromLab(correctedLab, rows, columns), gain, new double[0]);
+    }
+
+    private static LinearRgbCorrection applyLinearRgbCorrectionMatrix(
+            byte[] sourceBgr,
+            byte[] targetBgr,
+            int[] trainingPixels,
+            int pixelCount) {
+        int[] activePixels = trainingPixels.clone();
+        double[][] coefficients = null;
+        for (int iteration = 0; iteration < 5; iteration++) {
+            coefficients = fitLinearRgbMatrix(sourceBgr, targetBgr, activePixels);
+            if (iteration == 4) {
+                break;
+            }
+            double[] residuals = new double[activePixels.length];
+            double[] basis = new double[4];
+            for (int sample = 0; sample < activePixels.length; sample++) {
+                int pixel = activePixels[sample];
+                fillLinearRgbBasis(sourceBgr, pixel, basis);
+                int offset = pixel * 3;
+                double squaredError = 0;
+                for (int outputChannel = 0; outputChannel < 3; outputChannel++) {
+                    double predicted = dot(coefficients[outputChannel], basis);
+                    double actual = srgbToLinear(targetBgr[offset + 2 - outputChannel] & 0xff);
+                    double difference = actual - predicted;
+                    squaredError += difference * difference;
+                }
+                residuals[sample] = Math.sqrt(squaredError);
+            }
+            double[] sortedResiduals = residuals.clone();
+            Arrays.sort(sortedResiduals);
+            double cutoff = sortedResiduals[Math.min(
+                    sortedResiduals.length - 1,
+                    (int) (0.8 * sortedResiduals.length))];
+            int retained = 0;
+            for (double residual : residuals) {
+                if (residual <= cutoff) {
+                    retained++;
+                }
+            }
+            int[] trimmedPixels = new int[retained];
+            int output = 0;
+            for (int sample = 0; sample < activePixels.length; sample++) {
+                if (residuals[sample] <= cutoff) {
+                    trimmedPixels[output++] = activePixels[sample];
+                }
+            }
+            activePixels = trimmedPixels;
+        }
+
+        byte[] corrected = new byte[pixelCount * 3];
+        double[] basis = new double[4];
+        for (int pixel = 0; pixel < pixelCount; pixel++) {
+            fillLinearRgbBasis(sourceBgr, pixel, basis);
+            int offset = pixel * 3;
+            for (int outputChannel = 0; outputChannel < 3; outputChannel++) {
+                corrected[offset + 2 - outputChannel] = (byte) linearToSrgb(
+                        dot(coefficients[outputChannel], basis));
+            }
+        }
+        return new LinearRgbCorrection(corrected, coefficients);
+    }
+
+    private static double[][] fitLinearRgbMatrix(
+            byte[] sourceBgr,
+            byte[] targetBgr,
+            int[] pixels) {
+        double[][] normal = new double[4][4];
+        double[][] right = new double[3][4];
+        double[] basis = new double[4];
+        for (int pixel : pixels) {
+            fillLinearRgbBasis(sourceBgr, pixel, basis);
+            int offset = pixel * 3;
+            for (int row = 0; row < basis.length; row++) {
+                for (int outputChannel = 0; outputChannel < 3; outputChannel++) {
+                    right[outputChannel][row] += basis[row]
+                            * srgbToLinear(targetBgr[offset + 2 - outputChannel] & 0xff);
+                }
+                for (int column = 0; column < basis.length; column++) {
+                    normal[row][column] += basis[row] * basis[column];
+                }
+            }
+        }
+        double[][] coefficients = new double[3][4];
+        for (int outputChannel = 0; outputChannel < 3; outputChannel++) {
+            coefficients[outputChannel] = solveLinearSystem(normal, right[outputChannel]);
+        }
+        return coefficients;
+    }
+
+    private static void fillLinearRgbBasis(byte[] bgr, int pixel, double[] basis) {
+        int offset = pixel * 3;
+        basis[0] = srgbToLinear(bgr[offset + 2] & 0xff);
+        basis[1] = srgbToLinear(bgr[offset + 1] & 0xff);
+        basis[2] = srgbToLinear(bgr[offset] & 0xff);
+        basis[3] = 1;
+    }
+
+    private static RootPolynomialCorrection applyRootPolynomialCorrection(
+            byte[] sourceBgr,
+            byte[] targetBgr,
+            int[] trainingPixels,
+            int pixelCount,
+            int degree) {
+        if (degree != 2 && degree != 3) {
+            throw new IllegalArgumentException("Root-polynomial degree must be 2 or 3.");
+        }
+        int featureCount = degree == 2 ? 6 : 13;
+        int[] activePixels = trainingPixels.clone();
+        double[][] coefficients = null;
+        for (int iteration = 0; iteration < 5; iteration++) {
+            coefficients = fitRootPolynomial(
+                    sourceBgr, targetBgr, activePixels, featureCount);
+            if (iteration == 4) {
+                break;
+            }
+            double[] residuals = new double[activePixels.length];
+            double[] basis = new double[featureCount];
+            for (int sample = 0; sample < activePixels.length; sample++) {
+                int pixel = activePixels[sample];
+                fillRootPolynomialBasis(sourceBgr, pixel, basis);
+                int offset = pixel * 3;
+                double squaredError = 0;
+                for (int outputChannel = 0; outputChannel < 3; outputChannel++) {
+                    double predicted = dot(coefficients[outputChannel], basis);
+                    double actual = srgbToLinear(targetBgr[offset + 2 - outputChannel] & 0xff);
+                    double difference = actual - predicted;
+                    squaredError += difference * difference;
+                }
+                residuals[sample] = Math.sqrt(squaredError);
+            }
+            double[] sortedResiduals = residuals.clone();
+            Arrays.sort(sortedResiduals);
+            double cutoff = sortedResiduals[Math.min(
+                    sortedResiduals.length - 1,
+                    (int) (0.8 * sortedResiduals.length))];
+            int retained = 0;
+            for (double residual : residuals) {
+                if (residual <= cutoff) {
+                    retained++;
+                }
+            }
+            int[] trimmedPixels = new int[retained];
+            int output = 0;
+            for (int sample = 0; sample < activePixels.length; sample++) {
+                if (residuals[sample] <= cutoff) {
+                    trimmedPixels[output++] = activePixels[sample];
+                }
+            }
+            activePixels = trimmedPixels;
+        }
+
+        byte[] corrected = new byte[pixelCount * 3];
+        double[] basis = new double[featureCount];
+        for (int pixel = 0; pixel < pixelCount; pixel++) {
+            fillRootPolynomialBasis(sourceBgr, pixel, basis);
+            int offset = pixel * 3;
+            for (int outputChannel = 0; outputChannel < 3; outputChannel++) {
+                corrected[offset + 2 - outputChannel] = (byte) linearToSrgb(
+                        dot(coefficients[outputChannel], basis));
+            }
+        }
+        return new RootPolynomialCorrection(corrected, coefficients);
+    }
+
+    private static double[][] fitRootPolynomial(
+            byte[] sourceBgr,
+            byte[] targetBgr,
+            int[] pixels,
+            int featureCount) {
+        double[][] normal = new double[featureCount][featureCount];
+        double[][] right = new double[3][featureCount];
+        double[] basis = new double[featureCount];
+        for (int pixel : pixels) {
+            fillRootPolynomialBasis(sourceBgr, pixel, basis);
+            int offset = pixel * 3;
+            for (int outputChannel = 0; outputChannel < 3; outputChannel++) {
+                right[outputChannel][0] += basis[0]
+                        * srgbToLinear(targetBgr[offset + 2 - outputChannel] & 0xff);
+                for (int row = 1; row < featureCount; row++) {
+                    right[outputChannel][row] += basis[row]
+                            * srgbToLinear(targetBgr[offset + 2 - outputChannel] & 0xff);
+                }
+            }
+            for (int row = 0; row < featureCount; row++) {
+                for (int column = row; column < featureCount; column++) {
+                    normal[row][column] += basis[row] * basis[column];
+                }
+            }
+        }
+        double trace = 0;
+        for (int row = 0; row < featureCount; row++) {
+            trace += normal[row][row];
+            for (int column = row + 1; column < featureCount; column++) {
+                normal[column][row] = normal[row][column];
+            }
+        }
+        double regularization = Math.max(1e-12, trace * 1e-8 / featureCount);
+        double[][] coefficients = new double[3][featureCount];
+        for (int outputChannel = 0; outputChannel < 3; outputChannel++) {
+            double[][] regularized = new double[featureCount][featureCount];
+            for (int row = 0; row < featureCount; row++) {
+                regularized[row] = normal[row].clone();
+                regularized[row][row] += regularization;
+            }
+            coefficients[outputChannel] = solveLinearSystem(
+                    regularized, right[outputChannel]);
+        }
+        return coefficients;
+    }
+
+    private static void fillRootPolynomialBasis(byte[] bgr, int pixel, double[] basis) {
+        int offset = pixel * 3;
+        double red = srgbToLinear(bgr[offset + 2] & 0xff);
+        double green = srgbToLinear(bgr[offset + 1] & 0xff);
+        double blue = srgbToLinear(bgr[offset] & 0xff);
+        basis[0] = red;
+        basis[1] = green;
+        basis[2] = blue;
+        basis[3] = Math.sqrt(red * green);
+        basis[4] = Math.sqrt(red * blue);
+        basis[5] = Math.sqrt(green * blue);
+        if (basis.length == 13) {
+            basis[6] = Math.cbrt(red * red * green);
+            basis[7] = Math.cbrt(red * red * blue);
+            basis[8] = Math.cbrt(red * green * green);
+            basis[9] = Math.cbrt(red * blue * blue);
+            basis[10] = Math.cbrt(green * green * blue);
+            basis[11] = Math.cbrt(green * blue * blue);
+            basis[12] = Math.cbrt(red * green * blue);
+        }
+    }
+
+    private static double srgbToLinear(int value) {
+        double normalized = value / 255.0;
+        return normalized <= 0.04045
+                ? normalized / 12.92
+                : Math.pow((normalized + 0.055) / 1.055, 2.4);
+    }
+
+    private static int linearToSrgb(double value) {
+        double clamped = Math.max(0, Math.min(1, value));
+        double encoded = clamped <= 0.0031308
+                ? 12.92 * clamped
+                : 1.055 * Math.pow(clamped, 1 / 2.4) - 0.055;
+        return Math.max(0, Math.min(255, (int) Math.round(encoded * 255)));
+    }
+
+    private static ChromaCorrection applyHueBinnedLabChromaGain(
+            float[] sourceLab,
+            float[] targetLab,
+            int[] trainingPixels,
+            int rows,
+            int columns) {
+        double globalGain = estimateChromaGain(sourceLab, targetLab, trainingPixels);
+        List<List<Integer>> pixelsByHue = new ArrayList<>(HUE_BIN_COUNT);
+        for (int bin = 0; bin < HUE_BIN_COUNT; bin++) {
+            pixelsByHue.add(new ArrayList<>());
+        }
+        for (int pixel : trainingPixels) {
+            int offset = pixel * 3;
+            if (Math.hypot(sourceLab[offset + 1], sourceLab[offset + 2]) < MINIMUM_CHROMA_FOR_GAIN) {
+                continue;
+            }
+            int bin = hueBin(sourceLab[offset + 1], sourceLab[offset + 2]);
+            pixelsByHue.get(bin).add(pixel);
+        }
+
+        double[] hueGains = new double[HUE_BIN_COUNT];
+        for (int bin = 0; bin < HUE_BIN_COUNT; bin++) {
+            List<Integer> pixels = pixelsByHue.get(bin);
+            if (pixels.size() < 100) {
+                hueGains[bin] = globalGain;
+                continue;
+            }
+            int[] samples = pixels.stream().mapToInt(Integer::intValue).toArray();
+            hueGains[bin] = estimateChromaGain(sourceLab, targetLab, samples);
+        }
+
+        double[] smoothedGains = hueGains.clone();
+        for (int bin = 0; bin < HUE_BIN_COUNT; bin++) {
+            double neighborAverage = (
+                    hueGains[(bin + HUE_BIN_COUNT - 1) % HUE_BIN_COUNT]
+                            + 2 * hueGains[bin]
+                            + hueGains[(bin + 1) % HUE_BIN_COUNT]) / 4;
+            smoothedGains[bin] = 0.5 * globalGain + 0.5 * neighborAverage;
+        }
+
+        float[] correctedLab = sourceLab.clone();
+        for (int offset = 0; offset < correctedLab.length; offset += 3) {
+            double a = sourceLab[offset + 1];
+            double b = sourceLab[offset + 2];
+            double huePosition = hueDegrees(a, b) * HUE_BIN_COUNT / 360.0;
+            int firstBin = (int) Math.floor(huePosition) % HUE_BIN_COUNT;
+            int secondBin = (firstBin + 1) % HUE_BIN_COUNT;
+            double fraction = huePosition - Math.floor(huePosition);
+            double gain = smoothedGains[firstBin] * (1 - fraction)
+                    + smoothedGains[secondBin] * fraction;
+            correctedLab[offset + 1] = (float) (a * gain);
+            correctedLab[offset + 2] = (float) (b * gain);
+        }
+        return new ChromaCorrection(fromLab(correctedLab, rows, columns), globalGain, smoothedGains);
+    }
+
+    private static double estimateChromaGain(
+            float[] sourceLab,
+            float[] targetLab,
+            int[] trainingPixels) {
+        int[] activePixels = Arrays.stream(trainingPixels)
+                .filter(pixel -> Math.hypot(sourceLab[pixel * 3 + 1], sourceLab[pixel * 3 + 2])
+                        >= MINIMUM_CHROMA_FOR_GAIN)
+                .toArray();
+        if (activePixels.length < 100) {
+            throw new IllegalStateException("Too few colored training pixels for LCh chroma correction.");
+        }
+
+        double gain = 1;
+        for (int iteration = 0; iteration < 5; iteration++) {
+            double sourceTargetProduct = 0;
+            double sourceSquared = 0;
+            for (int pixel : activePixels) {
+                int offset = pixel * 3;
+                double sourceChroma = Math.hypot(sourceLab[offset + 1], sourceLab[offset + 2]);
+                double targetChroma = Math.hypot(targetLab[offset + 1], targetLab[offset + 2]);
+                sourceTargetProduct += sourceChroma * targetChroma;
+                sourceSquared += sourceChroma * sourceChroma;
+            }
+            if (sourceSquared <= 1e-9) {
+                throw new IllegalStateException("Could not estimate an LCh chroma gain.");
+            }
+            gain = sourceTargetProduct / sourceSquared;
+            if (iteration == 4) {
+                break;
+            }
+
+            double[] residuals = new double[activePixels.length];
+            for (int sample = 0; sample < activePixels.length; sample++) {
+                int offset = activePixels[sample] * 3;
+                double sourceChroma = Math.hypot(sourceLab[offset + 1], sourceLab[offset + 2]);
+                double targetChroma = Math.hypot(targetLab[offset + 1], targetLab[offset + 2]);
+                residuals[sample] = Math.abs(targetChroma - gain * sourceChroma);
+            }
+            double[] sortedResiduals = residuals.clone();
+            Arrays.sort(sortedResiduals);
+            double cutoff = sortedResiduals[Math.min(
+                    sortedResiduals.length - 1,
+                    (int) (0.8 * sortedResiduals.length))];
+            int retained = 0;
+            for (double residual : residuals) {
+                if (residual <= cutoff) {
+                    retained++;
+                }
+            }
+            int[] trimmedPixels = new int[retained];
+            int output = 0;
+            for (int sample = 0; sample < activePixels.length; sample++) {
+                if (residuals[sample] <= cutoff) {
+                    trimmedPixels[output++] = activePixels[sample];
+                }
+            }
+            activePixels = trimmedPixels;
+        }
+        if (!Double.isFinite(gain) || gain <= 0) {
+            throw new IllegalStateException("Estimated LCh chroma gain is invalid.");
+        }
+        return gain;
+    }
+
+    private static int hueBin(double a, double b) {
+        return Math.min(HUE_BIN_COUNT - 1, (int) (hueDegrees(a, b) * HUE_BIN_COUNT / 360.0));
     }
 
     private static int lowerBound(float[] values, float target) {
@@ -637,29 +1207,31 @@ class ReferenceCorrectionExperimentTest {
 
     private static void writeMetrics(
             List<Candidate> candidates,
-            double affineScore,
+            double baselineScore,
             int evaluationPixels,
-            Path outputDirectory) throws IOException {
+            Path outputFile,
+            String improvementColumn) throws IOException {
         StringBuilder csv = new StringBuilder(
-                "method,mean_delta_e00,improvement_vs_affine_percent,held_out_pixels\n");
+                "method,mean_delta_e00," + improvementColumn + ",held_out_pixels\n");
         for (Candidate candidate : candidates) {
             csv.append('"').append(candidate.name()).append("\",")
                     .append(String.format(Locale.ROOT, "%.6f", candidate.meanDeltaE())).append(',')
                     .append(String.format(
                             Locale.ROOT,
                             "%.4f",
-                            improvementPercent(affineScore, candidate.meanDeltaE())))
+                            improvementPercent(baselineScore, candidate.meanDeltaE())))
                     .append(',').append(evaluationPixels).append('\n');
         }
-        Files.writeString(outputDirectory.resolve("metrics.csv"), csv);
+        Files.writeString(outputFile, csv);
     }
 
     private static void writeComparison(
             List<Candidate> candidates,
-            double affineScore,
+            double baselineScore,
             int rows,
             int columns,
-            Path outputDirectory) {
+            Path outputFile,
+            String baselineName) {
         int comparisonRows = (candidates.size() + COMPARISON_COLUMNS - 1) / COMPARISON_COLUMNS;
         Mat comparison = new Mat(
                 comparisonRows * CELL_HEIGHT,
@@ -673,9 +1245,10 @@ class ReferenceCorrectionExperimentTest {
                 int cellY = (index / COMPARISON_COLUMNS) * CELL_HEIGHT;
                 String scoreLine = String.format(
                         Locale.ROOT,
-                        "dE00 %.3f | vs affine %+.2f%%",
+                        "dE00 %.3f | vs %s %+.2f%%",
                         candidate.meanDeltaE(),
-                        improvementPercent(affineScore, candidate.meanDeltaE()));
+                        baselineName,
+                        improvementPercent(baselineScore, candidate.meanDeltaE()));
                 Imgproc.putText(
                         comparison,
                         candidate.name(),
@@ -725,9 +1298,7 @@ class ReferenceCorrectionExperimentTest {
                     image.release();
                 }
             }
-            if (!Imgcodecs.imwrite(
-                    outputDirectory.resolve("reference-sequential-comparison.jpg").toString(),
-                    comparison)) {
+            if (!Imgcodecs.imwrite(outputFile.toString(), comparison)) {
                 throw new IllegalStateException("Could not write comparison image.");
             }
         } finally {
@@ -749,5 +1320,14 @@ class ReferenceCorrectionExperimentTest {
             double meanDeltaE,
             int rows,
             int columns) {
+    }
+
+    private record ChromaCorrection(byte[] image, double globalGain, double[] hueGains) {
+    }
+
+    private record LinearRgbCorrection(byte[] image, double[][] coefficients) {
+    }
+
+    private record RootPolynomialCorrection(byte[] image, double[][] coefficients) {
     }
 }
