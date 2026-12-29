@@ -84,16 +84,22 @@ public final class EndToEndBenchmark {
         return (System.nanoTime() - started) / 1e9;
     }
 
-    /** One entry per output file and per console line, with the run's temporary folder name removed. */
+    /** Removes the run's temporary folder, so that runs in different work folders compare equal. */
+    private static String withoutRunFolder(String text, Path output) {
+        String path = output.toString();
+        return text.replace(path.replace("\\", "\\\\"), "<run>")
+                .replace(path, "<run>")
+                .replace(output.getFileName().toString(), "<run>");
+    }
+
+    /** One entry per output file and per console line. */
     private static List<String> manifest(Path output, List<String> consoleLines) throws IOException {
-        String name = output.getFileName().toString();
         List<String> manifest = new ArrayList<>();
         try (Stream<Path> files = Files.walk(output)) {
             for (Path file : files.filter(Files::isRegularFile).sorted().toList()) {
                 byte[] content = Files.readAllBytes(file);
                 if (file.toString().endsWith(".json")) {
-                    content = new String(content, StandardCharsets.UTF_8)
-                            .replace(name, "<run>")
+                    content = withoutRunFolder(new String(content, StandardCharsets.UTF_8), output)
                             .getBytes(StandardCharsets.UTF_8);
                 }
                 manifest.add(sha256(content) + " " + output.relativize(file));
@@ -101,7 +107,7 @@ public final class EndToEndBenchmark {
         }
         consoleLines.stream()
                 .filter(line -> !line.startsWith("Finished in "))
-                .forEach(line -> manifest.add("console " + line.replace(name, "<run>")));
+                .forEach(line -> manifest.add("console " + withoutRunFolder(line, output)));
         return manifest;
     }
 
