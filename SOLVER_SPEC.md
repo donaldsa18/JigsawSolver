@@ -10,12 +10,13 @@ This specification is the version-controlled source of truth for product behavio
 
 - **Stack:** Java 17 or newer, Maven, and OpenCV for image processing. Keep the shared domain and ranking code Java-only; platform-specific image capture, UI, and OpenCV runtime details belong behind adapters.
 - **Current layout:** `solver-cli` is the only Maven module. Its `com.jigsaw.solver.core` package holds Java-only domain/ranking types; `com.jigsaw.solver.cli` contains the current OpenCV-backed CLI implementation. Do not recreate a separate solver-core project unless a reviewed platform/dependency need justifies it.
-- **Coding style:** use explicit imports, standard Java naming, four-space indentation, and braces on the same line. Keep methods focused, prefer immutable value types (including records where appropriate), and keep implementation types no more visible than required. Preserve the existing package and test layout. These conventions are currently documented rather than enforced by a formatter; any future formatter or style checker must be wired into the Maven validation workflow.
+- **Coding style:** use explicit imports, standard Java naming, four-space indentation, and braces on the same line. Keep methods focused, prefer immutable value types (including records where appropriate), and keep implementation types no more visible than required. Preserve the existing package and test layout. Linting tools MUST enforce these conventions as described in §0.3.
 - **Types and boundaries:** represent domain concepts with meaningful types rather than loosely structured strings or positional values. Keep image coordinates and transforms explicit; do not mix source-photo, rectified-board, and reference-image coordinate spaces.
 - **Errors:** reject invalid inputs with actionable errors. Do not swallow exceptions, silently substitute invalid data, or report success after an incomplete operation. CLI failures must retain a nonzero exit status and useful stderr output.
 - **OpenCV ownership:** every native `Mat` and related native resource must have one clear owner and be released on every path. Use `try/finally` or an established ownership helper; document any ownership transfer.
 - **Determinism:** keep processing repeatable for the same inputs and settings. Make tie-breaking stable, and do not describe heuristic scores as probabilities unless they have been calibrated.
-- **Tests:** use JUnit 5, focused tests in the matching package, temporary directories for file outputs, and deterministic synthetic images for algorithm cases. Add regression tests for changed behavior and test failure/edge cases, not only successful examples.
+- **OpenCV algorithms:** image-processing steps MUST use OpenCV's implementation when one exists (for example filtering, morphology, connected components, contours, feature matching, homography, optical flow, GrabCut, and watershed) rather than reimplementing it with per-pixel Java loops. Custom code SHOULD only compose OpenCV operations or supply puzzle-specific logic; document why when replacing a library algorithm. Verify that a chosen algorithm is available in the desktop and Android OpenCV builds.
+- **Tests:** follow TDD (§0.4); use JUnit 5, focused tests in the matching package, temporary directories for file outputs, and deterministic synthetic images for algorithm cases. Add regression tests for changed behavior and test failure/edge cases, not only successful examples.
 - **Dependencies and provenance:** add third-party libraries only when they materially help. Review platform compatibility, license, maintenance status, and transitive dependencies; record provenance and required attribution for reused code.
 - **Privacy and input safety:** process images locally by default. Do not transmit user images or annotations to external services without an explicit product decision and user-facing disclosure. Treat images and saved JSON as untrusted input; validate dimensions, paths, coordinates, counts, and native-memory cost before processing.
 - **Source data:** never overwrite original photos. Generated outputs must use documented names and must not be presented as confirmed placements unless the user or a validated process confirms them.
@@ -26,10 +27,40 @@ This specification is the version-controlled source of truth for product behavio
 2. **Clarify:** identify ambiguity, empty states, uncertainty, and error behavior before implementation. Record decisions here; ask the user instead of guessing when a choice materially changes behavior.
 3. **Plan:** identify affected stages, data contracts, platform boundaries, dependencies, and risks. Prefer the smallest design that satisfies the acceptance criteria.
 4. **Decompose:** split multi-stage work into small, independently testable tasks with explicit dependencies. Keep a task independent when it has no actual prerequisite.
-5. **Implement and validate:** make the smallest cohesive code change, add focused tests, update directly related documentation, and run the narrowest relevant check. Run `mvn clean verify` for release-level validation.
+5. **Implement and validate:** write the failing test first (§0.4), make the smallest cohesive code change that passes it, update directly related documentation, and run the narrowest relevant check. Run `mvn clean verify` for release-level validation.
 6. **Maintain the spec:** update this document when behavior, constraints, architecture, outputs, or acceptance criteria change. Mark work implemented only when the implementation and its tests support the claim; distinguish measured results from hypotheses and historical samples.
 
-Each feature is complete only when its acceptance criteria are testable, relevant tests pass, user-visible behavior and errors are documented, and any known deviations or unverified claims are stated.
+Each feature is complete only when its acceptance criteria are testable, relevant tests pass, user-visible behavior and errors are documented, and any known deviations or unverified claims are stated. The quality gates in §0.3 MUST pass.
+
+### 0.3 Quality gates: linting and coverage
+
+`mvn clean verify` MUST run all of the following and fail on any violation:
+
+| Tool | Purpose |
+| --- | --- |
+| Spotless | Consistent formatting and import order; `mvn spotless:apply` fixes violations. |
+| Checkstyle | Naming and style rules from §0.1. |
+| SpotBugs | Bytecode analysis for likely bugs, including resource and null-handling errors. |
+| PMD | Unused code, duplication (CPD), and overly complex methods. |
+| Error Prone | Compile-time detection of common Java mistakes, with its errors failing the build. |
+| JaCoCo | Test coverage of at least **80% of lines and 70% of branches**. |
+
+- Keep tool versions and rule sets in version control, wired into Maven.
+- Fix violations rather than disabling rules. A suppression MUST be as narrow as possible and state its reason.
+- Do not exclude production code from coverage, or add assertion-free tests, to reach the minimum.
+- The default test run MUST meet the minimum on its own, without opt-in experiments or benchmarks.
+
+Status: not yet implemented. The build currently generates JaCoCo reports without a minimum and runs none of the linting tools.
+
+### 0.4 Test-driven development
+
+Every behavior change and bug fix MUST follow red, green, refactor:
+
+1. **Red:** write a small test for the acceptance criterion or bug and confirm it fails for the expected reason.
+2. **Green:** write the least code needed to pass it.
+3. **Refactor:** simplify the code while all tests and quality gates stay passing.
+
+For image processing, assert observable properties on deterministic synthetic images (for example mask overlap, pixel error, or corner error) with stated tolerances. Changes justified by visual quality SHOULD also include a before/after comparison on a representative photo. Exploratory experiments MAY precede tests, but their code MUST be developed test-first before it enters the production pipeline.
 
 ## 1. Goal
 
