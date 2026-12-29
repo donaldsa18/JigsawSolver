@@ -57,10 +57,12 @@ class BoardForegroundRefinerTest {
         Imgproc.cvtColor(board, foreground, Imgproc.COLOR_BGR2BGRA);
         try {
             for (int iteration = 0; iteration < 2; iteration++) {
-                BoardForegroundRefiner.Result result = BoardForegroundRefiner.refine(board, foreground, board);
+                BoardForegroundRefiner.Result result = BoardForegroundRefiner.refine(board, foreground, board,
+                        new LoosePieceDetectionPipeline.PieceSizeEstimate(40, 40));
                 try {
                     assertFalse(result.mask().empty());
                     assertFalse(result.correctedReference().empty());
+                    assertTrue(result.note().contains("about 48 pieces"));
                     assertEquals(255, foreground.get(0, 0)[3]);
                     if (firstMask == null) {
                         firstMask = result.mask().clone();
@@ -88,7 +90,8 @@ class BoardForegroundRefinerTest {
         Mat foreground = new Mat();
         Imgproc.cvtColor(board, foreground, Imgproc.COLOR_BGR2BGRA);
         try {
-            BoardForegroundRefiner.Result result = BoardForegroundRefiner.refine(board, foreground, reference);
+            BoardForegroundRefiner.Result result = BoardForegroundRefiner.refine(board, foreground, reference,
+                    new LoosePieceDetectionPipeline.PieceSizeEstimate(40, 40));
             assertNull(result.mask());
             assertNull(result.correctedReference());
             assertFalse(result.note().isBlank());
@@ -98,6 +101,53 @@ class BoardForegroundRefinerTest {
         } finally {
             foreground.release();
             reference.release();
+            board.release();
+        }
+    }
+
+    @Test
+    void declinesRefinementWhenPieceScaleIsMissingOrInvalid() {
+        Mat board = new Mat(240, 320, CvType.CV_8UC3, new Scalar(80, 120, 160));
+        Mat foreground = new Mat();
+        Imgproc.cvtColor(board, foreground, Imgproc.COLOR_BGR2BGRA);
+        try {
+            for (LoosePieceDetectionPipeline.PieceSizeEstimate size : new LoosePieceDetectionPipeline.PieceSizeEstimate[] {
+                    null, new LoosePieceDetectionPipeline.PieceSizeEstimate(0, 40),
+                    new LoosePieceDetectionPipeline.PieceSizeEstimate(200, 40),
+                    new LoosePieceDetectionPipeline.PieceSizeEstimate(5, 5)}) {
+                BoardForegroundRefiner.Result result = BoardForegroundRefiner.refine(board, foreground, board, size);
+                try {
+                    assertNull(result.mask());
+                    assertFalse(result.correctedReference().empty());
+                    assertTrue(result.note().contains("piece size estimate"));
+                } finally {
+                    result.correctedReference().release();
+                }
+            }
+            assertEquals(255, foreground.get(0, 0)[3]);
+        } finally {
+            foreground.release();
+            board.release();
+        }
+    }
+
+    @Test
+    void reportsTheDetectedScaleRatherThanAFixedPuzzleCount() {
+        Mat board = new Mat(240, 320, CvType.CV_8UC3, new Scalar(80, 120, 160));
+        Mat foreground = new Mat();
+        Imgproc.cvtColor(board, foreground, Imgproc.COLOR_BGR2BGRA);
+        try {
+            BoardForegroundRefiner.Result result = BoardForegroundRefiner.refine(board, foreground, board,
+                    new LoosePieceDetectionPipeline.PieceSizeEstimate(60, 40));
+            try {
+                assertTrue(result.note().contains("about 32 pieces"));
+                assertFalse(result.mask().empty());
+            } finally {
+                result.mask().release();
+                result.correctedReference().release();
+            }
+        } finally {
+            foreground.release();
             board.release();
         }
     }

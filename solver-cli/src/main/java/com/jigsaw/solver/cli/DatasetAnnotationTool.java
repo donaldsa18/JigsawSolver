@@ -373,7 +373,7 @@ final class DatasetAnnotationTool {
                 OpenCvImages.writeImage(outputDirectory.resolve("board-region.jpg"), board);
                 if (annotations.referenceCorners() != null || annotations.referenceImage() != null) {
                     writeReferenceImage(photo, annotations, outputDirectory);
-                    correctedReference = refineBoardForeground(boardWithoutBackground, outputDirectory);
+                    correctedReference = refineBoardForeground(boardWithoutBackground, boardPieceSize, outputDirectory);
                 }
                 OpenCvImages.writeImage(
                         outputDirectory.resolve("board-region-background-removed.png"), boardWithoutBackground);
@@ -499,7 +499,8 @@ final class DatasetAnnotationTool {
      * Cleans the board cutout against the reference and saves the color-corrected reference, which is returned
      * unless the correction was unreliable.
      */
-    private static Mat refineBoardForeground(Mat boardWithoutBackground, Path outputDirectory)
+    private static Mat refineBoardForeground(Mat boardWithoutBackground,
+            LoosePieceDetectionPipeline.PieceSizeEstimate pieceSize, Path outputDirectory)
             throws IOException {
         System.out.println("Refining the board cutout against the reference image (this takes a minute or two)...");
         System.out.flush();
@@ -508,25 +509,30 @@ final class DatasetAnnotationTool {
         try {
             reference = OpenCvImages.readColor(outputDirectory.resolve("reference-image.jpg"));
             BoardForegroundRefiner.Result result =
-                    BoardForegroundRefiner.refine(board, boardWithoutBackground, reference);
+                    BoardForegroundRefiner.refine(board, boardWithoutBackground, reference, pieceSize);
             Path correctedPath = outputDirectory.resolve("reference-image-board-corrected.jpg");
-            if (result.mask() == null) {
+            if (result.correctedReference() == null) {
                 Files.deleteIfExists(correctedPath);
-                System.out.println("Board/reference correction was uncertain; keeping the original reference image "
+                System.out.println("Board refinement was unavailable or uncertain; keeping the original reference image "
                         + "and cutout. " + result.note());
                 return null;
             }
             try {
-                Core.insertChannel(result.mask(), boardWithoutBackground, 3);
+                if (result.mask() != null) {
+                    Core.insertChannel(result.mask(), boardWithoutBackground, 3);
+                }
                 OpenCvImages.writeImage(correctedPath, result.correctedReference());
-                System.out.println("Refined the board cutout and created a color-corrected reference. "
-                        + result.note());
+                System.out.println((result.mask() == null
+                        ? "Keeping the original board cutout; created a color-corrected reference. "
+                        : "Refined the board cutout and created a color-corrected reference. ") + result.note());
                 return result.correctedReference();
             } catch (IOException | RuntimeException | Error exception) {
                 result.correctedReference().release();
                 throw exception;
             } finally {
-                result.mask().release();
+                if (result.mask() != null) {
+                    result.mask().release();
+                }
             }
         } finally {
             board.release();

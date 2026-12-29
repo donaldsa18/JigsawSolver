@@ -16,7 +16,6 @@ import java.util.List;
  */
 final class BoardForegroundRefiner {
     private static final int WORK_WIDTH = 2600;
-    private static final int ASSUMED_PIECE_COUNT = 1000;
     private static final int ITERATIONS = 2;
     private static final int GAP_GROWTH_STEPS = 4;
 
@@ -25,9 +24,19 @@ final class BoardForegroundRefiner {
 
     /**
      * Refines the alpha channel of the background-removed board. The result holds the corrected reference, or the
-     * reason it was unreliable, in which case the mask is null. The caller owns both non-null result Mats.
+     * reason it was unreliable. The mask can be null even when reference correction succeeds, if the piece
+     * scale is unavailable. The caller owns both non-null result Mats.
      */
-    static Result refine(Mat board, Mat foregroundRgba, Mat reference) {
+    static Result refine(Mat board, Mat foregroundRgba, Mat reference,
+            LoosePieceDetectionPipeline.PieceSizeEstimate pieceSize) {
+        int pieceCount = estimatedPieceCount(board, pieceSize);
+        if (pieceCount == 0) {
+            BoardReferenceCalibration.Result calibration = BoardReferenceCalibration.correct(
+                    board, foregroundRgba, reference);
+            return new Result(null, calibration.correctedReference(),
+                    "A usable loose-piece size estimate is unavailable; review the original board cutout. "
+                            + calibration.note());
+        }
         try (MatScope scope = new MatScope()) {
             Mat original = scope.add(new Mat());
             Core.extractChannel(foregroundRgba, original, 3);
@@ -55,17 +64,31 @@ final class BoardForegroundRefiner {
                 }
                 calibration = next;
                 Mat nextMask = scope.add(classify(
-                        board, original, calibration.correctedReference(), ASSUMED_PIECE_COUNT));
+                        board, original, calibration.correctedReference(), pieceCount));
                 if (mask != original) {
                     scope.release(mask);
                 }
                 mask = nextMask;
             }
-            Mat result = scope.add(snapToEdges(board, mask, ASSUMED_PIECE_COUNT));
+            Mat result = scope.add(snapToEdges(board, mask, pieceCount));
             scope.keep(result);
             scope.keep(calibration.correctedReference());
-            return new Result(result, calibration.correctedReference(), calibration.note());
+            return new Result(result, calibration.correctedReference(),
+                    "Using an estimated piece scale equivalent to about " + pieceCount
+                            + " pieces; review the cutout. " + calibration.note());
         }
+    }
+
+    private static int estimatedPieceCount(Mat board, LoosePieceDetectionPipeline.PieceSizeEstimate size) {
+        if (size == null || size.width() <= 0 || size.height() <= 0
+                || size.width() > board.cols() / 2 || size.height() > board.rows() / 2) {
+            return 0;
+        }
+        double scale = Math.min(1, (double) WORK_WIDTH / board.cols());
+        if (Math.min(size.width(), size.height()) * scale < 12) {
+            return 0;
+        }
+        return (int) Math.round(board.size().area() / ((double) size.width() * size.height()));
     }
 
     /** Returns the cleaned mask at the working resolution. */
