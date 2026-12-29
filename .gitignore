@@ -24,6 +24,6 @@ replay_pid*.log
 Thumbs.db
 Desktop.ini
 
-/jigsaw-annotations
+/jigsaw-annotations*
 /jigsaw-output*
 /*.jpg
