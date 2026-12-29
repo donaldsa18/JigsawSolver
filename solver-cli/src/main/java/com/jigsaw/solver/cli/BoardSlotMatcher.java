@@ -354,7 +354,6 @@ final class BoardSlotMatcher {
         Mat inlierMask = new Mat();
         Mat homography = null;
         Mat inverse = new Mat();
-        Mat alignedSmall = new Mat();
         Mat alignedReference = new Mat();
         boolean transferredReference = false;
         ORB orb = ORB.create(5000);
@@ -383,8 +382,10 @@ final class BoardSlotMatcher {
             for (MatOfDMatch pair : pairs) {
                 DMatch[] options = pair.toArray();
                 if (options.length >= 2 && options[0].distance < FEATURE_RATIO_TEST * options[1].distance) {
-                    source.add(boardPointsArray[options[0].queryIdx].pt);
-                    target.add(referencePointsArray[options[0].trainIdx].pt);
+                    Point boardPoint = boardPointsArray[options[0].queryIdx].pt;
+                    Point referencePoint = referencePointsArray[options[0].trainIdx].pt;
+                    source.add(new Point(boardPoint.x / boardScale, boardPoint.y / boardScale));
+                    target.add(new Point(referencePoint.x / referenceScale, referencePoint.y / referenceScale));
                 }
             }
             if (source.size() < MINIMUM_REGISTRATION_INLIERS) {
@@ -394,7 +395,7 @@ final class BoardSlotMatcher {
             boardPoints.fromList(source);
             referencePoints.fromList(target);
             homography = Calib3d.findHomography(
-                    boardPoints, referencePoints, Calib3d.RANSAC, 4.0, inlierMask);
+                    boardPoints, referencePoints, Calib3d.RANSAC, 4.0 / referenceScale, inlierMask);
             if (homography.empty()) {
                 transferredReference = true;
                 return noColorRegistration(alignedReference, "Board/reference color alignment was not found.");
@@ -407,9 +408,8 @@ final class BoardSlotMatcher {
                 return noColorRegistration(alignedReference, "Board/reference color alignment was not reliable.");
             }
             Imgproc.warpPerspective(
-                    referenceSmall, alignedSmall, inverse, boardSmall.size(),
+                    reference, alignedReference, inverse, board.size(),
                     Imgproc.INTER_LINEAR, Core.BORDER_CONSTANT, new Scalar(0, 0, 0));
-            Imgproc.resize(alignedSmall, alignedReference, board.size(), 0, 0, Imgproc.INTER_LINEAR);
             transferredReference = true;
             return new Registration(alignedReference, true,
                     "Reference color aligned to the board using " + inliers + " image-feature inliers.");
@@ -431,7 +431,6 @@ final class BoardSlotMatcher {
                 homography.release();
             }
             inverse.release();
-            alignedSmall.release();
             if (!transferredReference) {
                 alignedReference.release();
             }

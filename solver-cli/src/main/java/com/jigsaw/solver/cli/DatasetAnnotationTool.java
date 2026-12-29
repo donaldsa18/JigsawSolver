@@ -356,25 +356,13 @@ final class DatasetAnnotationTool {
                     return;
                 }
                 OpenCvImages.writeImage(
-                        outputDirectory.resolve("reference-image-board-aligned.jpg"),
-                        calibration.alignedReference());
-                OpenCvImages.writeImage(
                         outputDirectory.resolve("reference-image-board-corrected.jpg"),
                         calibration.correctedReference());
-                OpenCvImages.writeImage(
-                        outputDirectory.resolve("board-region-reference-guided.png"),
-                        calibration.foregroundRgba());
-                System.out.println("Created board-aligned reference and reference-guided background-removal previews. "
+                System.out.println("Created a board-aligned, color-corrected reference preview. "
                         + calibration.note());
             } finally {
-                if (calibration.alignedReference() != null) {
-                    calibration.alignedReference().release();
-                }
                 if (calibration.correctedReference() != null) {
                     calibration.correctedReference().release();
-                }
-                if (calibration.foregroundRgba() != null) {
-                    calibration.foregroundRgba().release();
                 }
             }
         } finally {
@@ -385,9 +373,7 @@ final class DatasetAnnotationTool {
     }
 
     private static void removeBoardReferenceCorrectionOutputs(Path outputDirectory) throws IOException {
-        Files.deleteIfExists(outputDirectory.resolve("reference-image-board-aligned.jpg"));
         Files.deleteIfExists(outputDirectory.resolve("reference-image-board-corrected.jpg"));
-        Files.deleteIfExists(outputDirectory.resolve("board-region-reference-guided.png"));
     }
 
     private void writeBoardPieceTraces(

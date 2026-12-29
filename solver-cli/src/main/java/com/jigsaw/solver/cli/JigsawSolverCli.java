@@ -130,11 +130,17 @@ public final class JigsawSolverCli {
         }
 
         Path workspacePath = annotationDirectory.resolve("loose-pieces-rectified.jpg");
-        Path referencePath = args.length == 2
-                ? annotationDirectory.resolve("reference-image.jpg")
-                : args[2].equalsIgnoreCase("choose")
-                        ? ReferenceImageChooser.choose()
-                        : Path.of(args[2]);
+        Path correctedReferencePath = annotationDirectory.resolve("reference-image-board-corrected.jpg");
+        Path referencePath;
+        if (args.length == 2) {
+            referencePath = Files.isRegularFile(correctedReferencePath)
+                    ? correctedReferencePath
+                    : annotationDirectory.resolve("reference-image.jpg");
+        } else {
+            referencePath = args[2].equalsIgnoreCase("choose")
+                    ? ReferenceImageChooser.choose()
+                    : Path.of(args[2]);
+        }
         Mat workspace = OpenCvImages.readColor(workspacePath);
         Mat reference = null;
         List<PieceCandidate> pieces = new ArrayList<>();

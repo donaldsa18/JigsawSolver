@@ -191,6 +191,14 @@ class JigsawSolverCliTest {
         assertTrue(slotReport.get("matches").get(0).get("globallyAssigned").asBoolean());
         assertTrue(slotReport.get("colorAvailable").asBoolean());
         assertFalse(java.nio.file.Files.exists(annotationDirectory.resolve("board-slot-matches.jpg")));
+
+        Path correctedReferencePath = annotationDirectory.resolve("reference-image-board-corrected.jpg");
+        java.nio.file.Files.copy(
+                annotationDirectory.resolve("reference-image.jpg"), correctedReferencePath);
+        assertEquals(0, JigsawSolverCli.run(new String[] {"solve", annotationDirectory.toString()}));
+        JsonNode correctedReport = JSON.readTree(annotationDirectory.resolve("matches.json").toFile());
+        assertEquals(correctedReferencePath.toAbsolutePath().toString(),
+                correctedReport.get("referenceImage").asText());
     }
 
     private static void writeSolidImage(Path path, int width, int height, Scalar color) throws IOException {
