@@ -118,6 +118,58 @@ class BoardReferenceCalibrationTest {
                 blackPixels(result.correctedReference()) + " > " + blackPixels(homographyOnly));
     }
 
+    @Test
+    void channelLookupMatchesBinarySearchOverAllSamples() {
+        float[] special = {Float.NEGATIVE_INFINITY, -Float.MAX_VALUE, -1, -Float.MIN_VALUE, -0.0f, 0.0f,
+                Float.MIN_VALUE, 1, Float.MAX_VALUE, Float.POSITIVE_INFINITY, Float.NaN};
+        Random random = new Random(11);
+        for (int round = 0; round < 2000; round++) {
+            float[] source = new float[1 + random.nextInt(300)];
+            float[] target = new float[source.length];
+            float[] palette = new float[1 + random.nextInt(40)];
+            for (int index = 0; index < palette.length; index++) {
+                palette[index] = round % 4 == 0 && random.nextBoolean()
+                        ? special[random.nextInt(special.length)]
+                        // Clustered values put many distinct neighbors into one bucket.
+                        : random.nextBoolean() ? 50 + random.nextInt(20) * Math.ulp(50f)
+                        : random.nextFloat() * 355 - 128;
+            }
+            for (int index = 0; index < source.length; index++) {
+                source[index] = palette[random.nextInt(palette.length)];
+                target[index] = random.nextFloat() * 100;
+            }
+            Arrays.sort(source);
+            Arrays.sort(target);
+            BoardReferenceCalibration.ChannelLookup lookup =
+                    BoardReferenceCalibration.ChannelLookup.of(source, target);
+
+            for (float value : special) {
+                assertSameMapping(source, target, lookup, value);
+            }
+            for (float value : palette) {
+                assertSameMapping(source, target, lookup, value);
+                assertSameMapping(source, target, lookup, Math.nextUp(value));
+                assertSameMapping(source, target, lookup, Math.nextDown(value));
+            }
+            for (int query = 0; query < 100; query++) {
+                assertSameMapping(source, target, lookup, random.nextFloat() * 600 - 300);
+            }
+        }
+    }
+
+    private static void assertSameMapping(
+            float[] source, float[] target, BoardReferenceCalibration.ChannelLookup lookup, float value) {
+        int below = 0;
+        int notAbove = 0;
+        for (float sample : source) {
+            below += sample < value ? 1 : 0;
+            notAbove += sample <= value ? 1 : 0;
+        }
+        float expected = target[Math.min(source.length - 1, (below + notAbove) / 2)];
+        assertEquals(Float.floatToRawIntBits(expected), Float.floatToRawIntBits(lookup.map(value)),
+                () -> "value " + value + " in " + Arrays.toString(source));
+    }
+
     private static int blackPixels(Mat image) {
         Mat black = new Mat();
         Core.inRange(image, new Scalar(0, 0, 0), new Scalar(3, 3, 3), black);
