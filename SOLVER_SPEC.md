@@ -1,18 +1,47 @@
 # Jigsaw Solver Specification
 
-Status: target product and technical behavior. This document describes the intended solver, not a claim that every feature is already implemented.
+Status: living product and engineering specification. It distinguishes target behavior from verified implementation; it does not claim that every feature is already implemented.
+
+## 0. Project constitution and spec-driven workflow
+
+This specification is the version-controlled source of truth for product behavior and engineering constraints. The project follows the constitution → specify → clarify → plan → tasks → implement/validate cycle described by [SpecDriven](https://specdriven.ai/). Requirements use **MUST** for required behavior, **SHOULD** for the default unless an exception is documented, and **MAY** for optional behavior.
+
+### 0.1 Project constitution
+
+- **Stack:** Java 17 or newer, Maven, and OpenCV for image processing. Keep the shared domain and ranking code Java-only; platform-specific image capture, UI, and OpenCV runtime details belong behind adapters.
+- **Current layout:** `solver-cli` is the only Maven module. Its `com.jigsaw.solver.core` package holds Java-only domain/ranking types; `com.jigsaw.solver.cli` contains the current OpenCV-backed CLI implementation. Do not recreate a separate solver-core project unless a reviewed platform/dependency need justifies it.
+- **Coding style:** use explicit imports, standard Java naming, four-space indentation, and braces on the same line. Keep methods focused, prefer immutable value types (including records where appropriate), and keep implementation types no more visible than required. Preserve the existing package and test layout. These conventions are currently documented rather than enforced by a formatter; any future formatter or style checker must be wired into the Maven validation workflow.
+- **Types and boundaries:** represent domain concepts with meaningful types rather than loosely structured strings or positional values. Keep image coordinates and transforms explicit; do not mix source-photo, rectified-board, and reference-image coordinate spaces.
+- **Errors:** reject invalid inputs with actionable errors. Do not swallow exceptions, silently substitute invalid data, or report success after an incomplete operation. CLI failures must retain a nonzero exit status and useful stderr output.
+- **OpenCV ownership:** every native `Mat` and related native resource must have one clear owner and be released on every path. Use `try/finally` or an established ownership helper; document any ownership transfer.
+- **Determinism:** keep processing repeatable for the same inputs and settings. Make tie-breaking stable, and do not describe heuristic scores as probabilities unless they have been calibrated.
+- **Tests:** use JUnit 5, focused tests in the matching package, temporary directories for file outputs, and deterministic synthetic images for algorithm cases. Add regression tests for changed behavior and test failure/edge cases, not only successful examples.
+- **Dependencies and provenance:** add third-party libraries only when they materially help. Review platform compatibility, license, maintenance status, and transitive dependencies; record provenance and required attribution for reused code.
+- **Privacy and input safety:** process images locally by default. Do not transmit user images or annotations to external services without an explicit product decision and user-facing disclosure. Treat images and saved JSON as untrusted input; validate dimensions, paths, coordinates, counts, and native-memory cost before processing.
+- **Source data:** never overwrite original photos. Generated outputs must use documented names and must not be presented as confirmed placements unless the user or a validated process confirms them.
+
+### 0.2 Change workflow
+
+1. **Specify:** connect each change to a user need and numbered requirement. Define observable acceptance criteria, including expected output and relevant failure cases.
+2. **Clarify:** identify ambiguity, empty states, uncertainty, and error behavior before implementation. Record decisions here; ask the user instead of guessing when a choice materially changes behavior.
+3. **Plan:** identify affected stages, data contracts, platform boundaries, dependencies, and risks. Prefer the smallest design that satisfies the acceptance criteria.
+4. **Decompose:** split multi-stage work into small, independently testable tasks with explicit dependencies. Keep a task independent when it has no actual prerequisite.
+5. **Implement and validate:** make the smallest cohesive code change, add focused tests, update directly related documentation, and run the narrowest relevant check. Run `mvn clean verify` for release-level validation.
+6. **Maintain the spec:** update this document when behavior, constraints, architecture, outputs, or acceptance criteria change. Mark work implemented only when the implementation and its tests support the claim; distinguish measured results from hypotheses and historical samples.
+
+Each feature is complete only when its acceptance criteria are testable, relevant tests pass, user-visible behavior and errors are documented, and any known deviations or unverified claims are stated.
 
 ## 1. Goal
 
 Given a photo of a partially assembled physical jigsaw puzzle, its loose pieces, and an image of the completed puzzle artwork, automatically:
 
-1. Detect the puzzle board, reference artwork, and loose pieces; reference artwork is optional. Ask the user that everything is correct
-2. Correct camera perspective and image rotation based on the puzzle board
-3. Produce clean board and reference images
-4. Create piece images with usable masks using curved lines to avoid jagged or wrong edges 
-5. Trace the gaps in the board using curved lines
-6. Match the pieces to the board's edges, using shape, overlap, and orientation
-7. Rank useful placement suggestions from strongest to weakest; and
+1. Detect the puzzle board, reference artwork, and loose pieces; reference artwork is optional. Show the proposed detections and let the user confirm or correct them.
+2. Correct camera perspective and image rotation based on the puzzle board.
+3. Produce clean board and reference images.
+4. Create piece images with usable masks using curved lines to avoid jagged or incorrect edges.
+5. Trace the gaps in the board using curved lines.
+6. Match the pieces to the board's edges using shape, overlap, and orientation.
+7. Rank useful placement suggestions from strongest to weakest.
 
 Normal use must not require the user to draw regions or label pieces. A correction workflow is always available when automatic detection is uncertain.
 
@@ -131,6 +160,17 @@ Rotation search must support arbitrary in-plane piece orientation; an implementa
 - Make correction and confirmation actions undoable.
 - Provide an exportable diagnostic report containing stage notes and score components without requiring the user to inspect logs.
 - Never overwrite original photos.
+- Version persisted session/result schemas and define compatibility or migration behavior before saved data becomes a supported cross-version contract.
+
+### Non-functional requirements
+
+- **Reliability:** malformed or incomplete inputs must produce a clear failure or an explicitly marked partial result, never a success-shaped fallback. Release gates must include corrupted files, missing stages, and out-of-bounds geometry.
+- **Bounded resource use:** image dimensions, candidate counts, and native allocations must be validated or bounded before expensive processing. Concrete production limits must be chosen and tested against target desktop and Android devices.
+- **Performance:** measure each expensive stage separately on a documented representative dataset and hardware. Set numeric latency and memory targets before release; do not infer them from synthetic benchmarks alone.
+- **Privacy:** image processing remains local by default. Any later network-backed reference lookup or cloud processing requires an explicit product decision, disclosure, and user control.
+- **Portability:** the Java-only domain/ranking code must not depend on Android objects. Platform adapters must preserve the same coordinate, score, and result contracts.
+- **Usability and accessibility:** uncertainty and errors must be visible and understandable. Future desktop/mobile controls must not rely on color alone to communicate status and must support the platform's standard accessibility and input conventions.
+- **Observability:** each stage must expose structured status, warnings, and evidence needed to diagnose failures without logging sensitive image contents by default.
 
 ## 5. Processing pipeline
 
@@ -149,7 +189,6 @@ Each stage must be callable independently for tests and diagnostics.
 
 ## 6. Shared architecture and platforms
 
-- Keep the solver's domain model and ranking contracts in reusable Java modules.
 - Keep OpenCV image operations behind a boundary that can be used by the Windows CLI/desktop application and an Android adapter.
 - Make the CLI suitable for batch processing and repeatable experiments.
 - Build the Windows desktop UI and Android UI as clients of the same session and matching concepts; do not duplicate solver rules in the UI.
@@ -171,6 +210,15 @@ Scores are not probabilities unless calibrated against reviewed data. A result m
 ## 8. Acceptance and validation
 
 Use a versioned set of real and synthetic puzzles with reviewed board borders, reference regions, piece outlines, occupied seams, missing slots, and known placements. Keep training/tuning images separate from held-out evaluation images.
+
+For every implemented requirement, define input conditions, expected observable results, failure behavior, and the tests that prove them. Numeric accuracy and performance thresholds must be derived from the reviewed evaluation set and target hardware before becoming release gates; do not invent targets when that evidence is unavailable.
+
+Known unresolved decisions, to be closed before their relevant release phase:
+
+- Representative labeled dataset composition and numeric accuracy thresholds.
+- Supported maximum image dimensions, piece counts, and target-device performance limits.
+- Persisted session schema versioning and migration policy for cross-version use.
+- Android camera/AR tracking stack and supported device capabilities.
 
 Measure each stage separately:
 
@@ -196,9 +244,9 @@ Release gates and numeric targets should be set from a representative labeled da
 
 ## 10. Current prototype status
 
-The current Java/OpenCV project has manual/saved region annotation, perspective crops, piece candidates and canonical cutouts, an ORB-based artwork matcher, watershed-based occupied-piece traces, and experimental piece-to-gap ranking. Slot suggestions now use a global one-piece-per-region assignment so a locally second-best match can be selected when it improves the complete assignment.
+The current Java/OpenCV project has manual/saved region annotation, perspective crops, piece candidates and canonical cutouts, an ORB-based artwork matcher, watershed-based occupied-piece traces, and experimental piece-to-gap ranking. The current CLI exposes `annotate`, `solve`, and `help`; `solve` writes JSON reports (`matches.json` and `board-slot-matches.json`) and does not generate guidance or board-slot preview images. Slot suggestions use a global one-piece-per-region assignment so a locally second-best match can be selected when it improves the complete assignment.
 
-The latest isolated sample run found 8 connected candidate gaps and ranked 912 piece/slot pairs. Reference alignment succeeded, but top-versus-runner-up margins were only 0.004-0.018, and some gap regions are larger than one piece. The global assignment prevents the same piece from being suggested for multiple regions, but it does not yet infer individual slots inside connected multi-piece openings or use neighbor-edge compatibility. These results validate pipeline wiring, not placement accuracy. Automatic scene detection, robust seam-versus-art discrimination, calibrated confidence, and live AR remain incomplete.
+An earlier isolated sample run found 8 connected candidate gaps and ranked 912 piece/slot pairs. Reference alignment succeeded, but top-versus-runner-up margins were only 0.004-0.018, and some gap regions were larger than one piece. The global assignment prevents the same piece from being suggested for multiple regions, but it does not yet infer individual slots inside connected multi-piece openings or use neighbor-edge compatibility. This historical sample validates pipeline wiring, not placement accuracy or a release threshold. Automatic scene detection, robust seam-versus-art discrimination, calibrated confidence, and live AR remain incomplete.
 
 ## 11. GitHub references
 
