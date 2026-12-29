@@ -126,18 +126,25 @@ public final class JigsawSolverCli {
     }
 
     private static int solve(String[] args) throws IOException {
-        if (args.length < 2 || args.length > 4) {
+        if (args.length < 2 || args.length > 5) {
             throw new IllegalArgumentException(
-                    "solve expects an annotation folder, an optional reference-image path or 'choose', and optional -gif");
+                    "solve expects an annotation folder, an optional reference-image path or 'choose', "
+                            + "and optional -gif and -no-flip");
         }
         String referenceArgument = null;
         boolean gif = false;
+        boolean allowFlipped = true;
         for (int index = 2; index < args.length; index++) {
             if (args[index].equals("-gif")) {
                 if (gif) {
                     throw new IllegalArgumentException("solve accepts -gif only once");
                 }
                 gif = true;
+            } else if (args[index].equals("-no-flip")) {
+                if (!allowFlipped) {
+                    throw new IllegalArgumentException("solve accepts -no-flip only once");
+                }
+                allowFlipped = false;
             } else if (args[index].startsWith("-")) {
                 throw new IllegalArgumentException("Unknown solve option: " + args[index]);
             } else if (referenceArgument != null) {
@@ -179,7 +186,7 @@ public final class JigsawSolverCli {
 
             BoardSlotReport boardSlotReport =
                     writeBoardSlotMatches(annotationDirectory, referencePath, reference, workspace, pieces, canonicalPieces,
-                            annotations.estimatedPieceSize());
+                            annotations.estimatedPieceSize(), allowFlipped);
             List<BoardSlotMatcher.BoardSlotMatch> boardSlotSuggestions =
                     bestBoardSlotSuggestions(boardSlotReport.matches());
 
@@ -197,8 +204,9 @@ public final class JigsawSolverCli {
                     null,
                     "Board-slot suggestions use traced gap shape, available reference color, "
                             + "and a global one-piece-per-slot assignment; they are heuristic hypotheses, not "
-                            + "confirmed placements or neighbor-edge-validated placements. Flipped candidates "
-                            + "use shape only; their hidden artwork is unknown.");
+                            + "confirmed placements or neighbor-edge-validated placements."
+                            + (allowFlipped ? " Flipped candidates use shape only; their hidden artwork is unknown."
+                                    : " Flipped-piece matching is disabled."));
             writeJson(annotationDirectory.resolve("matches.json"), report);
             Path animationPath = annotationDirectory.resolve(gif ? "solve-suggestions.gif" : "solve-suggestions.mp4");
             Path boardPath = annotationDirectory.resolve("board-region.jpg");
@@ -258,7 +266,8 @@ public final class JigsawSolverCli {
             Mat workspace,
             List<PieceCandidate> pieces,
             Map<String, Mat> canonicalPieces,
-            DatasetAnnotationTool.EstimatedPieceSize workspacePieceSize) throws IOException {
+            DatasetAnnotationTool.EstimatedPieceSize workspacePieceSize,
+            boolean allowFlipped) throws IOException {
         Path boardPath = annotationDirectory.resolve("board-region.jpg");
         Path tracePath = annotationDirectory.resolve("board-piece-traces.json");
         List<Path> missing = new ArrayList<>();
@@ -282,7 +291,7 @@ public final class JigsawSolverCli {
         try {
             BoardTraceData traces = readBoardTraces(tracePath, board);
             BoardSlotMatcher.Result result = new BoardSlotMatcher().match(
-                    board, workspace, reference, traces.gaps(), pieces, canonicalPieces);
+                    board, workspace, reference, traces.gaps(), pieces, canonicalPieces, allowFlipped);
             List<BoardSlotMatcher.BoardSlotMatch> matches = result.matches();
             String note = result.note();
             if (traces.columns() == 0) {
@@ -539,9 +548,10 @@ public final class JigsawSolverCli {
                   java -jar jigsaw-solver.jar annotate <photo> [output-folder] [-silent]
                     Select image regions, detect pieces, and save polygons, cutouts, and rectified images.
                     -silent reuses saved regions from annotations.json without opening selection windows.
-                  java -jar jigsaw-solver.jar solve <annotation-folder> [reference-image|choose] [-gif]
+                  java -jar jigsaw-solver.jar solve <annotation-folder> [reference-image|choose] [-gif] [-no-flip]
                     Rank board-slot candidates and create an MP4 of unconfirmed suggestions.
                     -gif creates a GIF instead of an MP4.
+                    -no-flip disables face-down piece matching.
 
                 Workflow:
                   annotate photo.jpg puzzle-data

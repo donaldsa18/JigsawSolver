@@ -117,6 +117,11 @@ class BoardSlotMatcherTest {
             assertTrue(Math.abs(match.rotationDegrees() - 330) <= 5);
             assertTrue(match.globallyAssigned());
             assertTrue(result.note().contains("hidden artwork is unknown"));
+            var disabled = new BoardSlotMatcher().match(
+                    board, board, board, List.of(gap), List.of(candidate), Map.of("face-down", piece), false);
+            assertFalse(disabled.matches().get(0).flipped());
+            assertTrue(disabled.matches().get(0).shapeOverlap() < match.shapeOverlap());
+            assertTrue(disabled.note().contains("Flipped-piece matching is disabled"));
             var legacy = new BoardSlotMatcher().match(
                     board, board, unavailableReference, List.of(gap), List.of(polygonCandidate), Map.of());
             assertFalse(legacy.colorAvailable());
@@ -163,6 +168,10 @@ class BoardSlotMatcherTest {
             assertTrue(result.note().contains("Large grid"));
             assertTrue(result.matches().stream().allMatch(BoardSlotMatcher.BoardSlotMatch::flipped));
             assertTrue(result.matches().stream().allMatch(match -> match.colorSimilarity() == null));
+            var disabled = new BoardSlotMatcher().match(
+                    board, board, board, java.util.Collections.nCopies(33, gap), candidates, pieces, false);
+            assertEquals(33 * 13, disabled.matches().size());
+            assertTrue(disabled.matches().stream().noneMatch(BoardSlotMatcher.BoardSlotMatch::flipped));
         } finally {
             candidates.forEach(PieceCandidate::close);
             board.release();

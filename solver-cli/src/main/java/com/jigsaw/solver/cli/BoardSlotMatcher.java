@@ -46,21 +46,35 @@ final class BoardSlotMatcher {
             List<BoardPieceTracer.BoundaryTrace> gaps,
             List<PieceCandidate> candidates,
             Map<String, Mat> canonicalPieces) {
+        return match(board, workspace, reference, gaps, candidates, canonicalPieces, true);
+    }
+
+    Result match(
+            Mat board,
+            Mat workspace,
+            Mat reference,
+            List<BoardPieceTracer.BoundaryTrace> gaps,
+            List<PieceCandidate> candidates,
+            Map<String, Mat> canonicalPieces,
+            boolean allowFlipped) {
         validateInputs(board, workspace, reference, gaps, candidates, canonicalPieces);
+        String flipNote = allowFlipped
+                ? " Flipped candidates are shape-only hypotheses; their hidden artwork is unknown."
+                : " Flipped-piece matching is disabled.";
         if (gaps.isEmpty() || candidates.isEmpty()) {
             return new Result(
                     List.of(),
                     gaps.size(),
                     false,
-                    gaps.isEmpty() ? "No internal piece-sized candidate slots were detected."
-                            : "No loose-piece candidates were available for slot matching.");
+                    (gaps.isEmpty() ? "No internal piece-sized candidate slots were detected."
+                            : "No loose-piece candidates were available for slot matching.") + flipNote);
         }
         Registration registration = registerReference(board, reference);
         List<Slot> slots = new ArrayList<>();
         List<Piece> pieces = new ArrayList<>();
         try {
             slots.addAll(normalizeSlots(board, gaps, registration.alignedReference(), registration.colorAvailable()));
-            pieces.addAll(normalizePieces(workspace, candidates, canonicalPieces));
+            pieces.addAll(normalizePieces(workspace, candidates, canonicalPieces, allowFlipped));
             List<BoardSlotMatch> matches = new ArrayList<>();
             boolean shortlist = slots.size() > LARGE_GRID_THRESHOLD && pieces.size() > FULL_ROTATION_CANDIDATES;
             for (Slot slot : slots) {
@@ -68,26 +82,24 @@ final class BoardSlotMatcher {
                     List<RotationCandidate> coarse = new ArrayList<>();
                     for (Piece piece : pieces) {
                         coarse.add(new RotationCandidate(piece,
-                                bestCoarseRotation(slot, piece, registration.colorAvailable())));
+                                bestCoarseRotation(slot, piece, registration.colorAvailable(), allowFlipped)));
                     }
                     coarse.sort(Comparator.comparingDouble((RotationCandidate candidate) ->
                             candidate.match().score()).reversed().thenComparing(candidate -> candidate.match().pieceId()));
                     for (int index = 0; index < coarse.size(); index++) {
                         RotationCandidate candidate = coarse.get(index);
                         matches.add(index < FULL_ROTATION_CANDIDATES
-                                ? bestRotation(slot, candidate.piece(), registration.colorAvailable())
+                                ? bestRotation(slot, candidate.piece(), registration.colorAvailable(), allowFlipped)
                                 : candidate.match());
                     }
                 } else {
                     for (Piece piece : pieces) {
-                        matches.add(bestRotation(slot, piece, registration.colorAvailable()));
+                        matches.add(bestRotation(slot, piece, registration.colorAvailable(), allowFlipped));
                     }
                 }
             }
             List<BoardSlotMatch> rankedMatches = rankBySlotConfidence(matches);
-            String note = registration.note()
-                    + " Flipped candidates are shape-only hypotheses; their hidden artwork is unknown."
-                    + (shortlist
+            String note = registration.note() + flipNote + (shortlist
                     ? " Large grid: the 12 best coarse candidates per slot receive a full rotation search."
                     : "");
             return new Result(rankedMatches, slots.size(), registration.colorAvailable(), note);
@@ -185,7 +197,7 @@ final class BoardSlotMatcher {
     }
 
     private static List<Piece> normalizePieces(
-            Mat workspace, List<PieceCandidate> candidates, Map<String, Mat> canonicalPieces) {
+            Mat workspace, List<PieceCandidate> candidates, Map<String, Mat> canonicalPieces, boolean allowFlipped) {
         List<Piece> pieces = new ArrayList<>();
         try {
             for (PieceCandidate candidate : candidates) {
@@ -248,8 +260,10 @@ final class BoardSlotMatcher {
                         contentColor.release();
                     }
                     Imgproc.cvtColor(normalizedColor, lab, Imgproc.COLOR_BGR2Lab);
-                    flippedMask = new Mat();
-                    Core.flip(normalizedMask, flippedMask, 1);
+                    if (allowFlipped) {
+                        flippedMask = new Mat();
+                        Core.flip(normalizedMask, flippedMask, 1);
+                    }
                     pieces.add(new Piece(candidate.piece(), normalizedMask, flippedMask, lab));
                     normalizedMask = null;
                     flippedMask = null;
@@ -307,13 +321,18 @@ final class BoardSlotMatcher {
         }
     }
 
-    private static BoardSlotMatch bestRotation(Slot slot, Piece piece, boolean colorAvailable) {
-        BoardSlotMatch normal = bestRotation(slot, piece, colorAvailable, false);
-        BoardSlotMatch flipped = bestRotation(slot, piece, colorAvailable, true);
+    private static BoardSlotMatch bestRotation(
+            Slot slot, Piece piece, boolean colorAvailable, boolean allowFlipped) {
+        BoardSlotMatch normal = bestRotationForOrientation(slot, piece, colorAvailable, false);
+        if (!allowFlipped) {
+            return normal;
+        }
+        BoardSlotMatch flipped = bestRotationForOrientation(slot, piece, colorAvailable, true);
         return flipped.score() > normal.score() ? flipped : normal;
     }
 
-    private static BoardSlotMatch bestRotation(Slot slot, Piece piece, boolean colorAvailable, boolean flipped) {
+    private static BoardSlotMatch bestRotationForOrientation(
+            Slot slot, Piece piece, boolean colorAvailable, boolean flipped) {
         BoardSlotMatch best = null;
         for (int angle = 0; angle < 360; angle += ROTATION_STEP_DEGREES) {
             BoardSlotMatch candidate = score(slot, piece, angle, colorAvailable, flipped);
@@ -332,10 +351,11 @@ final class BoardSlotMatcher {
         return best;
     }
 
-    private static BoardSlotMatch bestCoarseRotation(Slot slot, Piece piece, boolean colorAvailable) {
+    private static BoardSlotMatch bestCoarseRotation(
+            Slot slot, Piece piece, boolean colorAvailable, boolean allowFlipped) {
         BoardSlotMatch best = null;
         for (int angle = 0; angle < 360; angle += 30) {
-            for (boolean flipped : new boolean[] {false, true}) {
+            for (boolean flipped : allowFlipped ? new boolean[] {false, true} : new boolean[] {false}) {
                 BoardSlotMatch candidate = score(slot, piece, angle, colorAvailable, flipped);
                 if (best == null || candidate.score() > best.score()) {
                     best = candidate;
@@ -753,7 +773,9 @@ final class BoardSlotMatcher {
     private record Piece(PuzzlePiece piece, Mat mask, Mat flippedMask, Mat lab) {
         void release() {
             mask.release();
-            flippedMask.release();
+            if (flippedMask != null) {
+                flippedMask.release();
+            }
             lab.release();
         }
     }
