@@ -9,7 +9,7 @@ import org.opencv.core.Size;
 import org.opencv.imgproc.Imgproc;
 
 import com.jigsaw.solver.image.internal.model.AnnotationData.CoordinateMetadata;
-import com.jigsaw.solver.image.internal.model.AnnotationData.CoordinateTransform;
+import com.jigsaw.solver.image.CoordinateTransform;
 import com.jigsaw.solver.image.internal.model.AnnotationData.PieceCandidateAnnotation;
 
 import java.util.ArrayList;

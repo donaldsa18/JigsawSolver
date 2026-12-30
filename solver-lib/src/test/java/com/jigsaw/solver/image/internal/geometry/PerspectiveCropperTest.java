@@ -1,7 +1,7 @@
 package com.jigsaw.solver.image.internal.geometry;
 
 import com.jigsaw.solver.image.internal.model.AnnotationData.CoordinateMetadata;
-import com.jigsaw.solver.image.internal.model.AnnotationData.CoordinateTransform;
+import com.jigsaw.solver.image.CoordinateTransform;
 import nu.pattern.OpenCV;
 import org.junit.jupiter.api.BeforeAll;
 import org.junit.jupiter.api.Test;

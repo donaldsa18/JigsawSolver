@@ -1,8 +1,5 @@
 package com.jigsaw.solver.image;
 
-import com.jigsaw.solver.image.internal.model.AnnotationData.CoordinatePoint;
-import com.jigsaw.solver.image.internal.model.AnnotationData.CoordinateTransform;
-
 import java.io.IOException;
 import java.nio.file.Path;
 import java.util.List;

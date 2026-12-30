@@ -15,7 +15,7 @@ import com.jigsaw.solver.image.internal.geometry.PerspectiveCropper;
 import com.jigsaw.solver.image.internal.model.AnnotationData.Annotations;
 import com.jigsaw.solver.image.internal.model.AnnotationData.BoardPieceTraceReport;
 import com.jigsaw.solver.image.internal.model.AnnotationData.CoordinateMetadata;
-import com.jigsaw.solver.image.internal.model.AnnotationData.CoordinateTransform;
+import com.jigsaw.solver.image.CoordinateTransform;
 import com.jigsaw.solver.image.internal.model.AnnotationData.EstimatedPieceSize;
 import com.jigsaw.solver.image.internal.model.AnnotationData.PieceCandidateAnnotation;
 import com.jigsaw.solver.image.internal.model.AnnotationData.PixelBounds;

@@ -1,7 +1,7 @@
 package com.jigsaw.solver.image.internal.detection;
 
 import com.jigsaw.solver.image.internal.opencv.OpenCvImages;
-import com.jigsaw.solver.image.internal.model.AnnotationData.CoordinateTransform;
+import com.jigsaw.solver.image.CoordinateTransform;
 import org.opencv.core.Core;
 import org.opencv.core.CvType;
 import org.opencv.core.Mat;

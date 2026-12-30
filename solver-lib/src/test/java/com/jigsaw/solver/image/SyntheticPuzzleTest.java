@@ -79,11 +79,24 @@ class SyntheticPuzzleTest {
         var piece = saved.path("pieceCandidates").get(0);
         var cutout = json.treeToValue(
                 piece.path("canonicalToWorkspace"),
-                com.jigsaw.solver.image.internal.model.AnnotationData.CoordinateTransform.class);
+                CoordinateTransform.class);
         assertEquals("canonical-cutout", cutout.sourceSpace());
         assertEquals("rectified-workspace", cutout.targetSpace());
         assertTrue(cutout.targetWidth() > 0 && cutout.targetHeight() > 0);
         assertTrue(cutout.similarityScale() > 0);
+    }
+
+    @Test
+    void publicTransformReadsPreviouslyPersistedJsonShape() throws Exception {
+        var json = new ObjectMapper();
+        var saved = json.readTree("""
+                {"sourceSpace":"photo","targetSpace":"rectified-workspace","units":"pixel",
+                 "sourceWidth":100,"sourceHeight":80,"targetWidth":50,"targetHeight":40,
+                 "matrix":[0.5,0.0,2.0,0.0,0.5,3.0,0.0,0.0,1.0]}
+                """);
+        CoordinateTransform transform = json.treeToValue(saved, CoordinateTransform.class);
+        assertEquals(7, transform.map(10, 0).x(), 1e-9);
+        assertEquals(saved, json.valueToTree(transform));
     }
 
     @Test

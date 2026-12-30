@@ -13,7 +13,7 @@ import com.jigsaw.solver.image.SyntheticPuzzle.Pixel;
 import com.jigsaw.solver.image.SyntheticPuzzle.Placement;
 import com.jigsaw.solver.image.internal.geometry.PerspectiveCropper;
 import com.jigsaw.solver.image.internal.model.AnnotationData.CoordinateMetadata;
-import com.jigsaw.solver.image.internal.model.AnnotationData.CoordinateTransform;
+import com.jigsaw.solver.image.CoordinateTransform;
 import com.jigsaw.solver.image.internal.opencv.OpenCvImages;
 import com.jigsaw.solver.image.internal.run.RunCache;
 import com.jigsaw.solver.image.internal.run.RunPublication;
