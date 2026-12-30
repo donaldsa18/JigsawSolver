@@ -8,6 +8,8 @@ import org.opencv.core.Size;
 import org.opencv.imgproc.Imgproc;
 
 import java.util.Arrays;
+import java.util.LinkedHashMap;
+import java.util.Map;
 import java.util.stream.IntStream;
 
 /**
@@ -30,10 +32,20 @@ public final class BoardReferenceCalibration {
     public static Result correct(Mat board, Mat foregroundRgba, Mat reference) {
         validate(board, foregroundRgba, reference);
         ReferenceRegistration.Registration registration = ReferenceRegistration.registerReference(board, reference);
+        Map<String, Object> metrics = new LinkedHashMap<>();
+        metrics.put("registration", registration.metrics());
+        metrics.put("validationProtocol", "8x8 spatial tiles; one quarter held out from color and lightness fitting; "
+                + "pre-flow validation is independent of optical flow, which uses all foreground pixels");
+        metrics.put("referenceCoverageRule",
+                "Reference pixels with all BGR channels at most 3 are conservatively excluded as unknown, "
+                        + "including legitimate near-black artwork; this is not an exact warp-validity mask.");
+        metrics.put("limits", Map.of("minimumOverlapFraction", 0.05, "minimumOccupiedGridCells", 8,
+                "minimumOccupiedRowsAndColumns", 3, "minimumSamplesPerSplit", MINIMUM_COLOR_SAMPLES,
+                "maximumHeldOutMedianLabError", MAXIMUM_MEDIAN_COLOR_ERROR));
         Mat alignedReference = registration.alignedReference();
         if (!registration.colorAvailable()) {
             alignedReference.release();
-            return new Result(false, null, registration.note());
+            return new Result(false, null, registration.note(), metrics);
         }
 
         Mat alpha = new Mat();
@@ -52,28 +64,85 @@ public final class BoardReferenceCalibration {
                     Math.max(1, Math.round(board.rows() * scale)));
             Imgproc.resize(board, boardSample, sampleSize, 0, 0, Imgproc.INTER_AREA);
             Imgproc.resize(alpha, foregroundSample, sampleSize, 0, 0, Imgproc.INTER_NEAREST);
-            Imgproc.threshold(foregroundSample, foregroundSample, 199, 255, Imgproc.THRESH_BINARY);
+            Imgproc.threshold(foregroundSample, foregroundSample, 254, 255, Imgproc.THRESH_BINARY);
 
-            flowAligned = ReferenceFlowAligner.align(boardSample, foregroundSample, alignedReference);
+            Imgproc.resize(alignedReference, referenceSample, sampleSize, 0, 0, Imgproc.INTER_AREA);
+            Samples alignmentSamples = collectSamples(boardSample, referenceSample, foregroundSample);
+            Samples alignmentTraining = split(alignmentSamples, (int) sampleSize.width, (int) sampleSize.height, false);
+            Samples alignmentValidation = split(alignmentSamples, (int) sampleSize.width, (int) sampleSize.height, true);
+            metrics.put("preFlowOverlapPixels", alignmentSamples.count());
+            metrics.put("preFlowOverlapFraction", alignmentSamples.count() / sampleSize.area());
+            metrics.put("preFlowOccupiedGridCells", spatialCoverage(alignmentSamples, (int) sampleSize.width, (int) sampleSize.height));
+            metrics.put("preFlowOccupiedGridRows", occupiedAxes(alignmentSamples, (int) sampleSize.width, (int) sampleSize.height, false));
+            metrics.put("preFlowOccupiedGridColumns", occupiedAxes(alignmentSamples, (int) sampleSize.width, (int) sampleSize.height, true));
+            metrics.put("trainingPixels", alignmentTraining.count());
+            metrics.put("validationPixels", alignmentValidation.count());
+            if (alignmentTraining.count() < MINIMUM_COLOR_SAMPLES || alignmentValidation.count() < MINIMUM_COLOR_SAMPLES
+                    || alignmentSamples.count() / sampleSize.area() < 0.05
+                    || spatialCoverage(alignmentSamples, (int) sampleSize.width, (int) sampleSize.height) < 8
+                    || occupiedAxes(alignmentSamples, (int) sampleSize.width, (int) sampleSize.height, false) < 3
+                    || occupiedAxes(alignmentSamples, (int) sampleSize.width, (int) sampleSize.height, true) < 3) {
+                return new Result(false, null,
+                        "Reference refinement rejected: insufficient spatially distributed overlapping puzzle pixels.",
+                        metrics);
+            }
+            ColorMapping alignmentMapping = ColorMapping.fit(alignmentTraining);
+            lightness = localLightnessCorrection(alignmentTraining, alignmentMapping, sampleSize);
+            double alignmentError = medianError(alignmentValidation, alignmentMapping, lightness);
+            metrics.put("heldOutPreFlowMedianLabError", alignmentError);
+            if (alignmentError > MAXIMUM_MEDIAN_COLOR_ERROR) {
+                return new Result(false, null,
+                        "Reference refinement rejected: held-out pre-flow alignment error exceeds 40 Lab units.", metrics);
+            }
+            lightness.release();
+            lightness = null;
+            Map<String, Object> flowMetrics = new LinkedHashMap<>();
+            metrics.put("flow", flowMetrics);
+            flowAligned = ReferenceFlowAligner.align(boardSample, foregroundSample, alignedReference, flowMetrics);
+            if (flowAligned == null) {
+                return new Result(false, null, "Reference refinement rejected: optical flow deformation is unsafe.",
+                        metrics);
+            }
             Imgproc.resize(flowAligned, referenceSample, sampleSize, 0, 0, Imgproc.INTER_AREA);
             Samples samples = collectSamples(boardSample, referenceSample, foregroundSample);
-            if (samples.count() < MINIMUM_COLOR_SAMPLES) {
-                return new Result(false, null, "Too few overlapping puzzle pixels for color correction.");
+            Samples training = split(samples, (int) sampleSize.width, (int) sampleSize.height, false);
+            Samples validation = split(samples, (int) sampleSize.width, (int) sampleSize.height, true);
+            int coverage = spatialCoverage(samples, (int) sampleSize.width, (int) sampleSize.height);
+            metrics.put("overlapPixels", samples.count());
+            metrics.put("overlapFraction", samples.count() / sampleSize.area());
+            metrics.put("occupiedGridCells", coverage);
+            metrics.put("occupiedGridRows", occupiedAxes(samples, (int) sampleSize.width, (int) sampleSize.height, false));
+            metrics.put("occupiedGridColumns", occupiedAxes(samples, (int) sampleSize.width, (int) sampleSize.height, true));
+            metrics.put("trainingPixels", training.count());
+            metrics.put("validationPixels", validation.count());
+            if (training.count() < MINIMUM_COLOR_SAMPLES || validation.count() < MINIMUM_COLOR_SAMPLES
+                    || samples.count() / sampleSize.area() < 0.05 || coverage < 8
+                    || occupiedAxes(samples, (int) sampleSize.width, (int) sampleSize.height, false) < 3
+                    || occupiedAxes(samples, (int) sampleSize.width, (int) sampleSize.height, true) < 3) {
+                return new Result(false, null,
+                        "Reference refinement rejected: insufficient spatially distributed overlapping puzzle pixels.",
+                        metrics);
             }
-            ColorMapping mapping = ColorMapping.fit(samples);
-            lightness = localLightnessCorrection(samples, mapping, sampleSize);
-            if (medianError(samples, mapping, lightness) > MAXIMUM_MEDIAN_COLOR_ERROR) {
-                return new Result(false, null, "Board/reference pixels do not align closely enough for correction.");
+            ColorMapping mapping = ColorMapping.fit(training);
+            lightness = localLightnessCorrection(training, mapping, sampleSize);
+            double validationError = medianError(validation, mapping, lightness);
+            metrics.put("heldOutMedianLabError", validationError);
+            if (validationError > MAXIMUM_MEDIAN_COLOR_ERROR) {
+                return new Result(false, null,
+                        "Reference refinement rejected: held-out board/reference color error exceeds 40 Lab units.",
+                        metrics);
             }
             Imgproc.resize(lightness, lightness, board.size(), 0, 0, Imgproc.INTER_LINEAR);
             apply(flowAligned, mapping, lightness);
             transferred = true;
             return new Result(true, flowAligned, registration.note()
-                    + " Refined with optical flow, then matched the board's Lab color distribution and local lightness.");
+                    + " Flow safety and spatially held-out color validation passed; matched Lab color and lightness.",
+                    metrics);
         } finally {
             if (!transferred && flowAligned != null) {
                 flowAligned.release();
             }
+
             if (lightness != null) {
                 lightness.release();
             }
@@ -83,6 +152,55 @@ public final class BoardReferenceCalibration {
             alpha.release();
             alignedReference.release();
         }
+    }
+
+    private static Samples split(Samples samples, int width, int height, boolean heldOut) {
+        float[] board = new float[samples.count() * 3];
+        float[] reference = new float[samples.count() * 3];
+        int[] positions = new int[samples.count()];
+        int count = 0;
+        for (int i = 0; i < samples.count(); i++) {
+            int position = samples.positions()[i];
+            int x = (position % width) * 8 / width;
+            int y = (position / width) * 8 / height;
+            if (((x + 2 * y) % 4 == 0) != heldOut) {
+                continue;
+            }
+            System.arraycopy(samples.board(), i * 3, board, count * 3, 3);
+            System.arraycopy(samples.reference(), i * 3, reference, count * 3, 3);
+            positions[count++] = position;
+        }
+        return new Samples(board, reference, positions, count);
+    }
+
+    private static int spatialCoverage(Samples samples, int width, int height) {
+        boolean[] occupied = new boolean[64];
+        for (int i = 0; i < samples.count(); i++) {
+            int position = samples.positions()[i];
+            occupied[(position / width * 8 / height) * 8 + (position % width * 8 / width)] = true;
+        }
+        int count = 0;
+        for (boolean cell : occupied) {
+            if (cell) {
+                count++;
+            }
+        }
+        return count;
+    }
+
+    private static int occupiedAxes(Samples samples, int width, int height, boolean columns) {
+        boolean[] occupied = new boolean[8];
+        for (int i = 0; i < samples.count(); i++) {
+            int position = samples.positions()[i];
+            occupied[columns ? position % width * 8 / width : position / width * 8 / height] = true;
+        }
+        int count = 0;
+        for (boolean value : occupied) {
+            if (value) {
+                count++;
+            }
+        }
+        return count;
     }
 
     private static Samples collectSamples(Mat board, Mat reference, Mat foreground) {
@@ -360,6 +478,6 @@ public final class BoardReferenceCalibration {
         }
     }
 
-    public record Result(boolean reliable, Mat correctedReference, String note) {
+    public record Result(boolean reliable, Mat correctedReference, String note, Map<String, Object> metrics) {
     }
 }

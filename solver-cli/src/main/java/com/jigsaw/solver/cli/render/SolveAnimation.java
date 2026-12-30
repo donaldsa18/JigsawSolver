@@ -84,7 +84,6 @@ final class SolveAnimation {
         int margin = MARGIN * uiScale;
         int top = TOP * uiScale;
         double workspaceScale = scale(workspace, format, margin, top);
-        double boardScale = boardMapping == null ? 0 : boardMapping.scale() * workspaceScale;
         double typicalWorkspaceSize = workspacePieceSize != null
                 ? Math.max(workspacePieceSize.width(), workspacePieceSize.height())
                 : candidates.stream().mapToInt(candidate ->
@@ -103,7 +102,7 @@ final class SolveAnimation {
         Mat cleanedWorkspace = new Mat();
         try {
             prepareMovingPieces(matches, candidatesById, slotsById, boardMapping, workspace, canonicalPieces,
-                    mask, pieces, margin, top, workspaceScale, boardScale, boardPieceSize, typicalWorkspaceSize,
+                    mask, pieces, margin, top, workspaceScale, boardPieceSize, typicalWorkspaceSize,
                     synthetic, format);
 
             Size workspaceSize = new Size(scaledWidth(workspace, workspaceScale),
@@ -137,7 +136,7 @@ final class SolveAnimation {
             Map<String, SolveRenderer.PieceGeometry> candidatesById,
             Map<String, SolveRenderer.SlotGeometry> slotsById, SolveRenderer.BoardToWorkspace boardMapping,
             Mat workspace, Map<String, Mat> canonicalPieces, Mat mask, List<MovingPiece> pieces,
-            int margin, int top, double workspaceScale, double boardScale,
+            int margin, int top, double workspaceScale,
             JigsawImageService.PieceSize boardPieceSize, double typicalWorkspaceSize, boolean synthetic, Format format)
             throws IOException {
         for (JigsawImageService.SlotMatch match : matches) {
@@ -173,8 +172,10 @@ final class SolveAnimation {
                     + (synthetic ? 0 : sprite.sourceOffsetY()) * sourceFactor) * workspaceScale;
             double targetBoardX = match.targetX() == null ? target.x() + target.width() / 2.0 : match.targetX();
             double targetBoardY = match.targetY() == null ? target.y() + target.height() / 2.0 : match.targetY();
-            double targetWorkspaceX = boardMapping.x() + targetBoardX * boardMapping.scale();
-            double targetWorkspaceY = boardMapping.y() + targetBoardY * boardMapping.scale();
+            var targetWorkspace = boardMapping.map(targetBoardX, targetBoardY);
+            double targetWorkspaceX = targetWorkspace.x();
+            double targetWorkspaceY = targetWorkspace.y();
+            double boardScale = boardMapping.scaleAt(targetBoardX, targetBoardY) * workspaceScale;
             if (targetWorkspaceX < 0 || targetWorkspaceX >= workspace.cols()
                     || targetWorkspaceY < 0 || targetWorkspaceY >= workspace.rows()) {
                 throw new IOException("Suggested slot " + match.slotId()
@@ -194,9 +195,7 @@ final class SolveAnimation {
                     workspaceScale * sourceFactor, destinationScale, sprite.sourceAngle(),
                     -Math.toRadians(match.rotationDegrees()),
                     outline(sourceContour, workspaceScale, margin, top),
-                    outline(targetContour, boardScale,
-                            margin + boardMapping.x() * workspaceScale,
-                            top + boardMapping.y() * workspaceScale),
+                    outlineMapped(targetContour, boardMapping, workspaceScale, margin, top),
                     format == Format.MP4 ? spriteOutline(sprite.image()) : null,
                     Color.getHSBColor((float) ((pieces.size() * 0.61803398875) % 1), 0.9f, 1),
                     match.flipped(), match.score()));
@@ -566,6 +565,19 @@ final class SolveAnimation {
         path.moveTo(offsetX + points[0].x * scale, offsetY + points[0].y * scale);
         for (int index = 1; index < points.length; index++) {
             path.lineTo(offsetX + points[index].x * scale, offsetY + points[index].y * scale);
+        }
+        path.closePath();
+        return path;
+    }
+
+    private static Path2D outlineMapped(Point[] points, SolveRenderer.BoardToWorkspace mapping,
+            double workspaceScale, double offsetX, double offsetY) {
+        Path2D path = new Path2D.Double();
+        var first = mapping.map(points[0].x, points[0].y);
+        path.moveTo(offsetX + first.x() * workspaceScale, offsetY + first.y() * workspaceScale);
+        for (int index = 1; index < points.length; index++) {
+            var point = mapping.map(points[index].x, points[index].y);
+            path.lineTo(offsetX + point.x() * workspaceScale, offsetY + point.y() * workspaceScale);
         }
         path.closePath();
         return path;

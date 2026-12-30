@@ -1,4 +1,4 @@
-package com.jigsaw.solver.image.internal.solve.puzzlesolver;
+package com.jigsaw.solver.image.internal.solve.contour;
 
 import com.jigsaw.solver.core.AssemblySummary;
 
@@ -18,7 +18,7 @@ final class AssemblySearch {
     record Move(int piece, int row, int column, int rotation, double cost, int neighbors) {
     }
 
-    private final List<PuzzleSolverAssembly.Piece> pieces;
+    private final List<ContourAssembly.Piece> pieces;
     private final int rows;
     private final int columns;
     private final int[][] board;
@@ -29,10 +29,10 @@ final class AssemblySearch {
     private final double[] nearestCosts;
     private int occupied;
 
-    AssemblySearch(List<PuzzleSolverAssembly.Piece> pieces, int rows, int columns) throws IOException {
+    AssemblySearch(List<ContourAssembly.Piece> pieces, int rows, int columns) throws IOException {
         if (pieces == null || rows < 2 || columns < 2 || (long) rows * columns != pieces.size()
                 || pieces.stream().anyMatch(java.util.Objects::isNull)
-                || pieces.stream().map(PuzzleSolverAssembly.Piece::id).distinct().count() != pieces.size()
+                || pieces.stream().map(ContourAssembly.Piece::id).distinct().count() != pieces.size()
                 || pieces.size() > Integer.MAX_VALUE / 4) {
             throw new IOException("Assembly requires one uniquely identified piece per rectangular grid cell.");
         }
@@ -105,7 +105,7 @@ final class AssemblySearch {
         return columns;
     }
 
-    List<PuzzleSolverAssembly.Piece> pieces() {
+    List<ContourAssembly.Piece> pieces() {
         return pieces;
     }
 
@@ -271,13 +271,13 @@ final class AssemblySearch {
         return best;
     }
 
-    PuzzleSolverAssembly.Result result(String label, Consumer<String> progress) throws IOException {
+    ContourAssembly.Result result(String label, Consumer<String> progress) throws IOException {
         if (occupied == 0) {
             throw new IOException(label + " could not place any piece on the board.");
         }
-        List<PuzzleSolverAssembly.Placement> result = new ArrayList<>();
+        List<ContourAssembly.Placement> result = new ArrayList<>();
         for (Move move : placements) {
-            result.add(new PuzzleSolverAssembly.Placement(pieces.get(move.piece()).id(),
+            result.add(new ContourAssembly.Placement(pieces.get(move.piece()).id(),
                     move.row(), move.column(), move.rotation(), move.cost()));
         }
         List<String> unresolved = new ArrayList<>();
@@ -292,6 +292,6 @@ final class AssemblySearch {
             progress.accept("PARTIAL " + label + " assembly: " + occupied + "/" + pieces.size()
                     + " pieces placed; " + unresolved.size() + " unresolved pieces.");
         }
-        return new PuzzleSolverAssembly.Result(result, summary);
+        return new ContourAssembly.Result(result, summary);
     }
 }

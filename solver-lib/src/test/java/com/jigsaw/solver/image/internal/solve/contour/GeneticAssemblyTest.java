@@ -1,4 +1,4 @@
-package com.jigsaw.solver.image.internal.solve.puzzlesolver;
+package com.jigsaw.solver.image.internal.solve.contour;
 
 import org.junit.jupiter.api.Test;
 
@@ -23,7 +23,7 @@ class GeneticAssemblyTest {
         assertTrue(first.summary().complete());
         assertEquals(4, first.placements().size());
         var byId = first.placements().stream()
-                .collect(Collectors.toMap(PuzzleSolverAssembly.Placement::pieceId, Function.identity()));
+                .collect(Collectors.toMap(ContourAssembly.Placement::pieceId, Function.identity()));
         for (String[] pair : List.of(new String[] {"a", "b"}, new String[] {"a", "c"},
                 new String[] {"b", "d"}, new String[] {"c", "d"})) {
             var a = byId.get(pair[0]);
@@ -37,18 +37,18 @@ class GeneticAssemblyTest {
         var pieces = pieces();
         for (int index : new int[] {0, 3}) {
             var piece = pieces.get(index);
-            pieces.set(index, new PuzzleSolverAssembly.Piece(piece.id(), piece.edges(),
-                    new PuzzleSolverAssembly.Anchor(index == 0 ? 0 : 1, index == 0 ? 0 : 1),
+            pieces.set(index, new ContourAssembly.Piece(piece.id(), piece.edges(),
+                    new ContourAssembly.Anchor(index == 0 ? 0 : 1, index == 0 ? 0 : 1),
                     new boolean[] {true, true, true, true}));
         }
         var b = pieces.get(1);
-        pieces.set(1, new PuzzleSolverAssembly.Piece(b.id(), List.of(b.edges().get(3),
+        pieces.set(1, new ContourAssembly.Piece(b.id(), List.of(b.edges().get(3),
                 b.edges().get(0), b.edges().get(1), b.edges().get(2))));
         var result = GeneticAssembly.solve(pieces, 2, 2, message -> {});
         assertTrue(result.summary().complete());
         assertEquals(2, result.placements().size());
         var byId = result.placements().stream()
-                .collect(Collectors.toMap(PuzzleSolverAssembly.Placement::pieceId, Function.identity()));
+                .collect(Collectors.toMap(ContourAssembly.Placement::pieceId, Function.identity()));
         assertEquals(Map.of("b", List.of(0, 1, 3), "c", List.of(1, 0, 0)),
                 byId.entrySet().stream().collect(Collectors.toMap(Map.Entry::getKey, entry ->
                         List.of(entry.getValue().row(), entry.getValue().column(), entry.getValue().rotation()))));
@@ -58,11 +58,11 @@ class GeneticAssemblyTest {
     void returnsPartialInsteadOfForcingIncompatibleContacts() throws Exception {
         var pieces = pieces();
         var a = pieces.get(0);
-        pieces.set(0, new PuzzleSolverAssembly.Piece(a.id(), a.edges(),
-                new PuzzleSolverAssembly.Anchor(0, 0), new boolean[] {true, true, true, true}));
-        pieces.set(1, new PuzzleSolverAssembly.Piece("b", List.of(edge(60, true), edge(70, true), flat(), flat())));
-        pieces.set(2, new PuzzleSolverAssembly.Piece("c", List.of(flat(), flat(), edge(80, true), edge(90, true))));
-        pieces.set(3, new PuzzleSolverAssembly.Piece("d", List.of(edge(100, true), flat(), flat(), edge(110, true))));
+        pieces.set(0, new ContourAssembly.Piece(a.id(), a.edges(),
+                new ContourAssembly.Anchor(0, 0), new boolean[] {true, true, true, true}));
+        pieces.set(1, new ContourAssembly.Piece("b", List.of(edge(60, true), edge(70, true), flat(), flat())));
+        pieces.set(2, new ContourAssembly.Piece("c", List.of(flat(), flat(), edge(80, true), edge(90, true))));
+        pieces.set(3, new ContourAssembly.Piece("d", List.of(edge(100, true), flat(), flat(), edge(110, true))));
         List<String> progress = new ArrayList<>();
         var result = GeneticAssembly.solve(pieces, 2, 2, progress::add);
         assertFalse(result.summary().complete());
@@ -75,10 +75,10 @@ class GeneticAssemblyTest {
     @Test
     void reportsAnUnanchoredSeedThatCannotBeExtended() throws Exception {
         var pieces = List.of(
-                new PuzzleSolverAssembly.Piece("a", List.of(flat(), edge(40, true), edge(50, true), flat())),
-                new PuzzleSolverAssembly.Piece("b", List.of(edge(60, true), edge(70, true), flat(), flat())),
-                new PuzzleSolverAssembly.Piece("c", List.of(flat(), flat(), edge(80, true), edge(90, true))),
-                new PuzzleSolverAssembly.Piece("d", List.of(edge(100, true), flat(), flat(), edge(110, true))));
+                new ContourAssembly.Piece("a", List.of(flat(), edge(40, true), edge(50, true), flat())),
+                new ContourAssembly.Piece("b", List.of(edge(60, true), edge(70, true), flat(), flat())),
+                new ContourAssembly.Piece("c", List.of(flat(), flat(), edge(80, true), edge(90, true))),
+                new ContourAssembly.Piece("d", List.of(edge(100, true), flat(), flat(), edge(110, true))));
         List<String> progress = new ArrayList<>();
         var result = GeneticAssembly.solve(pieces, 2, 2, progress::add);
         assertFalse(result.summary().complete());
@@ -91,19 +91,19 @@ class GeneticAssemblyTest {
     @Test
     void reportsWhenNoSeedFitsTheGrid() {
         var pieces = List.of(
-                new PuzzleSolverAssembly.Piece("a", List.of(flat(), flat(), flat(), flat())),
-                new PuzzleSolverAssembly.Piece("b", List.of(flat(), flat(), flat(), flat())),
-                new PuzzleSolverAssembly.Piece("c", List.of(flat(), flat(), flat(), flat())),
-                new PuzzleSolverAssembly.Piece("d", List.of(flat(), flat(), flat(), flat())));
+                new ContourAssembly.Piece("a", List.of(flat(), flat(), flat(), flat())),
+                new ContourAssembly.Piece("b", List.of(flat(), flat(), flat(), flat())),
+                new ContourAssembly.Piece("c", List.of(flat(), flat(), flat(), flat())),
+                new ContourAssembly.Piece("d", List.of(flat(), flat(), flat(), flat())));
         assertThrows(IOException.class, () -> GeneticAssembly.solve(pieces, 2, 2, message -> {}));
     }
 
-    private static List<PuzzleSolverAssembly.Piece> pieces() {
+    private static List<ContourAssembly.Piece> pieces() {
         return new ArrayList<>(List.of(
-                new PuzzleSolverAssembly.Piece("a", List.of(flat(), edge(40, true), edge(50, true), flat())),
-                new PuzzleSolverAssembly.Piece("b", List.of(edge(50, false), edge(60, true), flat(), flat())),
-                new PuzzleSolverAssembly.Piece("c", List.of(flat(), flat(), edge(70, true), edge(40, false))),
-                new PuzzleSolverAssembly.Piece("d", List.of(edge(70, false), flat(), flat(), edge(60, false)))));
+                new ContourAssembly.Piece("a", List.of(flat(), edge(40, true), edge(50, true), flat())),
+                new ContourAssembly.Piece("b", List.of(edge(50, false), edge(60, true), flat(), flat())),
+                new ContourAssembly.Piece("c", List.of(flat(), flat(), edge(70, true), edge(40, false))),
+                new ContourAssembly.Piece("d", List.of(edge(70, false), flat(), flat(), edge(60, false)))));
     }
 
     private static ContourEdge edge(double amplitude, boolean tab) {

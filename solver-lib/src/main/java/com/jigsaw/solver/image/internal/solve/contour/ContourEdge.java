@@ -1,14 +1,14 @@
-package com.jigsaw.solver.image.internal.solve.puzzlesolver;
+package com.jigsaw.solver.image.internal.solve.contour;
 
 import java.util.Arrays;
 import java.util.Comparator;
 import java.util.List;
 
 /** Contour normalization and compare2 distance ported from Joe Zeimen's PuzzleSolver. */
-final class ContourEdge {
-    enum Type { FLAT, TAB, HOLE }
+public final class ContourEdge {
+    public enum Type { FLAT, TAB, HOLE }
 
-    record Sample(double x, double y) {
+    public record Sample(double x, double y) {
     }
 
     private final Type type;
@@ -16,7 +16,7 @@ final class ContourEdge {
     private final double length;
     private final NearestPoint reversed;
 
-    ContourEdge(List<Sample> contour) {
+    public ContourEdge(List<Sample> contour) {
         if (contour == null || contour.size() < 2 || contour.stream().anyMatch(point ->
                 point == null || !Double.isFinite(point.x()) || !Double.isFinite(point.y()))) {
             throw new IllegalArgumentException("A puzzle edge needs at least two finite contour points.");
@@ -45,7 +45,7 @@ final class ContourEdge {
         }
     }
 
-    Type type() {
+    public Type type() {
         return type;
     }
 
@@ -57,11 +57,11 @@ final class ContourEdge {
         return type + "(arc/chord=" + length / chord + ", deviation/chord=" + deviation / chord + ")";
     }
 
-    boolean compatible(ContourEdge other) {
+    public boolean compatible(ContourEdge other) {
         return type != Type.FLAT && other.type != Type.FLAT && type != other.type;
     }
 
-    double distance(ContourEdge other) {
+    public double distance(ContourEdge other) {
         if (!compatible(other)) {
             return Double.POSITIVE_INFINITY;
         }

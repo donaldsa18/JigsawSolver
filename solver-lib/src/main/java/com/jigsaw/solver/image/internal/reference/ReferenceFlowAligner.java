@@ -10,6 +10,7 @@ import org.opencv.imgproc.Imgproc;
 import org.opencv.video.DISOpticalFlow;
 
 import java.util.List;
+import java.util.Map;
 
 /**
  * Removes the local distortion a single homography cannot (such as bends in the printed reference) using
@@ -25,10 +26,16 @@ final class ReferenceFlowAligner {
      * @param reference homography-aligned reference at full board resolution
      * @return the warped reference at full resolution
      */
-    static Mat align(Mat boardSample, Mat foregroundSample, Mat reference) {
+    static Mat align(Mat boardSample, Mat foregroundSample, Mat reference, Map<String, Object> metrics) {
         Mat flow = estimateFlow(boardSample, foregroundSample, reference);
         try {
+            if (!safeFlow(flow, metrics)) {
+                return null;
+            }
             toFullResolutionMap(flow, reference.size());
+            if (!safeMap(flow, metrics)) {
+                return null;
+            }
             Mat warped = new Mat();
             Mat emptyMap = new Mat();
             try {
@@ -40,9 +47,97 @@ final class ReferenceFlowAligner {
             } finally {
                 emptyMap.release();
             }
+
         } finally {
             flow.release();
         }
+    }
+
+    static boolean safeFlow(Mat flow, Map<String, Object> metrics) {
+        metrics.put("limits", Map.of("maximumDisplacementFraction", 0.1, "maximumNeighborGradient", 0.5,
+                "minimumJacobian", 0.35, "maximumJacobian", 2.5));
+        int width = flow.cols();
+        int height = flow.rows();
+        float[] values = new float[width * height * 2];
+        flow.get(0, 0, values);
+        double maximum = 0;
+        double maxGradient = 0;
+        double minJacobian = Double.POSITIVE_INFINITY;
+        double maxJacobian = Double.NEGATIVE_INFINITY;
+        for (int y = 0; y < height; y++) {
+            for (int x = 0; x < width; x++) {
+                int i = 2 * (y * width + x);
+                double dx = values[i];
+                double dy = values[i + 1];
+                if (!Double.isFinite(dx) || !Double.isFinite(dy)) {
+                    metrics.put("flowFailure", "non-finite displacement");
+                    return false;
+                }
+                maximum = Math.max(maximum, Math.hypot(dx, dy));
+                if (x + 1 < width && y + 1 < height) {
+                    double dxx = values[i + 2] - dx;
+                    double dyx = values[i + 3] - dy;
+                    double dxy = values[i + width * 2] - dx;
+                    double dyy = values[i + width * 2 + 1] - dy;
+                    maxGradient = Math.max(maxGradient, Math.max(Math.hypot(dxx, dyx), Math.hypot(dxy, dyy)));
+                    double jacobian = (1 + dxx) * (1 + dyy) - dxy * dyx;
+                    minJacobian = Math.min(minJacobian, jacobian);
+                    maxJacobian = Math.max(maxJacobian, jacobian);
+                }
+            }
+        }
+        metrics.put("maximumDisplacementFraction", maximum / Math.min(width, height));
+        metrics.put("maximumNeighborGradient", maxGradient);
+        metrics.put("minimumJacobian", minJacobian);
+        metrics.put("maximumJacobian", maxJacobian);
+        return maximum <= 0.1 * Math.min(width, height) && maxGradient <= 0.5
+                && minJacobian >= 0.35 && maxJacobian <= 2.5;
+    }
+
+    static boolean safeMap(Mat map, Map<String, Object> metrics) {
+        int width = map.cols();
+        int height = map.rows();
+        float[] row = new float[width * 2];
+        float[] next = new float[width * 2];
+        double maximum = 0;
+        double gradient = 0;
+        double minJacobian = Double.POSITIVE_INFINITY;
+        double maxJacobian = Double.NEGATIVE_INFINITY;
+        map.get(0, 0, row);
+        for (int y = 0; y < height; y++) {
+            if (y + 1 < height) {
+                map.get(y + 1, 0, next);
+            }
+            for (int x = 0; x < width; x++) {
+                int i = x * 2;
+                double dx = row[i] - x;
+                double dy = row[i + 1] - y;
+                if (!Double.isFinite(dx) || !Double.isFinite(dy)) {
+                    metrics.put("flowFailure", "non-finite full-resolution remap");
+                    return false;
+                }
+                maximum = Math.max(maximum, Math.hypot(dx, dy));
+                if (x + 1 < width && y + 1 < height) {
+                    double dxx = row[i + 2] - row[i] - 1;
+                    double dyx = row[i + 3] - row[i + 1];
+                    double dxy = next[i] - row[i];
+                    double dyy = next[i + 1] - row[i + 1] - 1;
+                    gradient = Math.max(gradient, Math.max(Math.hypot(dxx, dyx), Math.hypot(dxy, dyy)));
+                    double jacobian = (1 + dxx) * (1 + dyy) - dxy * dyx;
+                    minJacobian = Math.min(minJacobian, jacobian);
+                    maxJacobian = Math.max(maxJacobian, jacobian);
+                }
+            }
+            float[] swap = row;
+            row = next;
+            next = swap;
+        }
+        metrics.put("finalMaximumDisplacementFraction", maximum / Math.min(width, height));
+        metrics.put("finalMaximumNeighborGradient", gradient);
+        metrics.put("finalMinimumJacobian", minJacobian);
+        metrics.put("finalMaximumJacobian", maxJacobian);
+        return maximum <= 0.1 * Math.min(width, height) && gradient <= 0.5
+                && minJacobian >= 0.35 && maxJacobian <= 2.5;
     }
 
     private static Mat estimateFlow(Mat boardSample, Mat foregroundSample, Mat reference) {

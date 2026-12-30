@@ -1,4 +1,4 @@
-package com.jigsaw.solver.image.internal.solve.puzzlesolver;
+package com.jigsaw.solver.image.internal.solve.contour;
 
 import org.junit.jupiter.api.Test;
 
@@ -17,14 +17,14 @@ class BestBuddyAssemblyTest {
         var flat = flat();
         var pieces = List.of(
                 anchored("a", List.of(flat, edge(40, true), edge(50, true), flat), 0, 0),
-                new PuzzleSolverAssembly.Piece("b", List.of(flat, edge(50, false), edge(60, true), flat)),
-                new PuzzleSolverAssembly.Piece("c", List.of(flat, flat, edge(70, true), edge(40, false))),
+                new ContourAssembly.Piece("b", List.of(flat, edge(50, false), edge(60, true), flat)),
+                new ContourAssembly.Piece("c", List.of(flat, flat, edge(70, true), edge(40, false))),
                 anchored("d", List.of(edge(70, false), flat, flat, edge(60, false)), 1, 1));
         var result = BestBuddyAssembly.solve(pieces, 2, 2, message -> {});
         assertTrue(result.summary().complete());
         assertEquals(2, result.placements().size());
         var placed = result.placements().stream()
-                .collect(Collectors.toMap(PuzzleSolverAssembly.Placement::pieceId, Function.identity()));
+                .collect(Collectors.toMap(ContourAssembly.Placement::pieceId, Function.identity()));
         assertEquals(0, placed.get("b").row());
         assertEquals(1, placed.get("b").column());
         assertEquals(3, placed.get("b").rotation());
@@ -37,12 +37,12 @@ class BestBuddyAssemblyTest {
     void prefersMutualContactOverCheaperNonMutualContact() throws Exception {
         var unknown = new boolean[] {false, false, false, false};
         var pieces = List.of(
-                partial("a", 2, edge(50, true), new PuzzleSolverAssembly.Anchor(0, 0)),
-                partial("b", 0, edge(100, true), new PuzzleSolverAssembly.Anchor(1, 2)),
+                partial("a", 2, edge(50, true), new ContourAssembly.Anchor(0, 0)),
+                partial("b", 0, edge(100, true), new ContourAssembly.Anchor(1, 2)),
                 partial("c", 0, edge(51, false), null),
                 partial("d", 0, edge(105, false), null),
                 partial("e", 0, edge(51, true), null),
-                new PuzzleSolverAssembly.Piece("f", List.of(flat(), flat(), flat(), flat()), null, unknown));
+                new ContourAssembly.Piece("f", List.of(flat(), flat(), flat(), flat()), null, unknown));
         var search = new AssemblySearch(pieces, 2, 3);
         assertFalse(search.bestBuddies(0, 2, 2, 0));
         assertTrue(search.bestBuddies(1, 0, 3, 0));
@@ -54,7 +54,7 @@ class BestBuddyAssemblyTest {
     @Test
     void fallsBackToLegalNonBuddyContact() throws Exception {
         var pieces = List.of(
-                partial("a", 2, edge(50, true), new PuzzleSolverAssembly.Anchor(0, 0)),
+                partial("a", 2, edge(50, true), new ContourAssembly.Anchor(0, 0)),
                 partial("b", 0, edge(51, false), null),
                 partial("c", 0, edge(51, true), null),
                 partial("d", 0, edge(90, true), null));
@@ -69,10 +69,10 @@ class BestBuddyAssemblyTest {
     @Test
     void seedsDeterministicallyAndReportsAStalledPartialAssembly() throws Exception {
         var pieces = List.of(
-                new PuzzleSolverAssembly.Piece("a", List.of(flat(), edge(40, true), edge(50, true), flat())),
-                new PuzzleSolverAssembly.Piece("b", List.of(edge(50, false), edge(60, true), flat(), flat())),
-                new PuzzleSolverAssembly.Piece("c", List.of(flat(), flat(), edge(70, true), edge(80, true))),
-                new PuzzleSolverAssembly.Piece("d", List.of(edge(90, true), flat(), flat(), edge(100, true))));
+                new ContourAssembly.Piece("a", List.of(flat(), edge(40, true), edge(50, true), flat())),
+                new ContourAssembly.Piece("b", List.of(edge(50, false), edge(60, true), flat(), flat())),
+                new ContourAssembly.Piece("c", List.of(flat(), flat(), edge(70, true), edge(80, true))),
+                new ContourAssembly.Piece("d", List.of(edge(90, true), flat(), flat(), edge(100, true))));
         List<String> messages = new ArrayList<>();
         var result = BestBuddyAssembly.solve(pieces, 2, 2, messages::add);
         assertFalse(result.summary().complete());
@@ -82,18 +82,18 @@ class BestBuddyAssemblyTest {
         assertTrue(messages.stream().anyMatch(message -> message.contains("PARTIAL")));
     }
 
-    private static PuzzleSolverAssembly.Piece anchored(String id, List<ContourEdge> edges, int row, int column) {
-        return new PuzzleSolverAssembly.Piece(id, edges, new PuzzleSolverAssembly.Anchor(row, column),
+    private static ContourAssembly.Piece anchored(String id, List<ContourEdge> edges, int row, int column) {
+        return new ContourAssembly.Piece(id, edges, new ContourAssembly.Anchor(row, column),
                 new boolean[] {true, true, true, true});
     }
 
-    private static PuzzleSolverAssembly.Piece partial(String id, int side, ContourEdge edge,
-                                                       PuzzleSolverAssembly.Anchor anchor) {
+    private static ContourAssembly.Piece partial(String id, int side, ContourEdge edge,
+                                                       ContourAssembly.Anchor anchor) {
         var edges = new ArrayList<>(List.of(flat(), flat(), flat(), flat()));
         edges.set(side, edge);
         var known = new boolean[4];
         known[side] = true;
-        return new PuzzleSolverAssembly.Piece(id, edges, anchor, known);
+        return new ContourAssembly.Piece(id, edges, anchor, known);
     }
 
     private static ContourEdge edge(double amplitude, boolean tab) {

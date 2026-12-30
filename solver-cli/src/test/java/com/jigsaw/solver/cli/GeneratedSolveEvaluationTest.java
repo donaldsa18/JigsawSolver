@@ -184,7 +184,8 @@ class GeneratedSolveEvaluationTest {
         }
         var result = new ObjectMapper().readTree(output.toByteArray()).path("algorithms").get(0);
         assertEquals("failed", result.path("status").asText());
-        assertTrue(result.path("error").asText().contains("Could not read canonical"));
+        assertTrue(result.path("error").asText().contains("Missing cutout"));
+        assertTrue(result.path("error").asText().contains(dataset.placements().get(0).pieceId()));
     }
 
     @Test

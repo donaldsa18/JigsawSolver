@@ -195,33 +195,24 @@ final class GeneratedSolveEvaluation {
 
     static Metrics evaluate(SyntheticPuzzle.Generated generated, Map<String, Expected> expected, SolveData data)
             throws IOException {
+        return evaluate(generated, expected, data, generated.boardWidth(), generated.boardHeight(), null);
+    }
+
+    /** Scores scene-derived targets in the saved board coordinate frame. A null pose map preserves legacy scoring. */
+    static Metrics evaluate(SyntheticPuzzle.Generated generated, Map<String, Expected> expected, SolveData data,
+            int targetBoardWidth, int targetBoardHeight, Map<String, Double> expectedPoseRotations)
+            throws IOException {
         if (data == null) {
             throw new IOException("Solver produced no result.");
         }
+        if (targetBoardWidth <= 0 || targetBoardHeight <= 0) {
+            throw new IOException("Solver target board dimensions must be positive.");
+        }
         int rows = generated.dataset().rows();
         int columns = generated.dataset().columns();
-        List<Prediction> predictions = new ArrayList<>();
-        Set<String> seenPieces = new HashSet<>();
-        Set<Cell> seenCells = new HashSet<>();
-        int invalid = 0;
-        for (SlotMatch match : data.suggestions()) {
-            if (!expected.containsKey(match.pieceId()) || !seenPieces.add(match.pieceId())) {
-                throw new IOException("Solver returned an unknown or duplicate piece: " + match.pieceId());
-            }
-            Double x = match.targetX();
-            Double y = match.targetY();
-            if (x == null || y == null || !Double.isFinite(x) || !Double.isFinite(y)
-                    || x < 0 || y < 0 || x >= generated.boardWidth() || y >= generated.boardHeight()) {
-                invalid++;
-                continue;
-            }
-            Cell cell = new Cell((int) (y * rows / generated.boardHeight()),
-                    (int) (x * columns / generated.boardWidth()));
-            if (!seenCells.add(cell)) {
-                throw new IOException("Solver returned multiple pieces for one grid cell: " + cell);
-            }
-            predictions.add(new Prediction(match.pieceId(), cell, match.rotationDegrees(), match.flipped()));
-        }
+        var parsed = predictions(data, expected, targetBoardWidth, targetBoardHeight, rows, columns);
+        List<Prediction> predictions = parsed.predictions();
+        int invalid = parsed.invalid();
         int placed = rows * columns - expected.size();
         List<Integer> turns = placed == 0 ? (rows == columns ? List.of(0, 1, 2, 3) : List.of(0, 2)) : List.of(0);
         int bestTurn = 0;
@@ -253,10 +244,18 @@ final class GeneratedSolveEvaluation {
                 }
                 int[] counts = offsets.computeIfAbsent(new Cell(rowShift, columnShift), ignored -> new int[2]);
                 counts[0]++;
-                double error = Math.abs(Math.IEEEremainder(
-                        prediction.rotationDegrees() - turn * 90 + target.rotationDegrees(), 360));
-                if (!prediction.flipped() && Double.isFinite(error) && error <= ROTATION_TOLERANCE) {
-                    counts[1]++;
+                Double expectedRotation;
+                if (expectedPoseRotations == null) {
+                    expectedRotation = (double) target.rotationDegrees();
+                } else {
+                    expectedRotation = expectedPoseRotations.get(prediction.pieceId());
+                }
+                if (expectedRotation != null) {
+                    double error = Math.abs(Math.IEEEremainder(
+                            prediction.rotationDegrees() - turn * 90 + expectedRotation, 360));
+                    if (!prediction.flipped() && Double.isFinite(error) && error <= ROTATION_TOLERANCE) {
+                        counts[1]++;
+                    }
                 }
             }
             for (var entry : offsets.entrySet()) {
@@ -276,6 +275,36 @@ final class GeneratedSolveEvaluation {
                 neighborCounts.correct(), neighborCounts.suggested(), neighborCounts.expected(),
                 bestTurn, bestRowShift, bestColumnShift,
                 bestPoses == expected.size() && data.suggestions().size() == expected.size());
+    }
+
+    private record ParsedPredictions(List<Prediction> predictions, int invalid) {
+    }
+
+    private static ParsedPredictions predictions(SolveData data, Map<String, Expected> expected,
+            int targetBoardWidth, int targetBoardHeight, int rows, int columns) throws IOException {
+        List<Prediction> predictions = new ArrayList<>();
+        Set<String> seenPieces = new HashSet<>();
+        Set<Cell> seenCells = new HashSet<>();
+        int invalid = 0;
+        for (SlotMatch match : data.suggestions()) {
+            if (!expected.containsKey(match.pieceId()) || !seenPieces.add(match.pieceId())) {
+                throw new IOException("Solver returned an unknown or duplicate piece: " + match.pieceId());
+            }
+            Double x = match.targetX();
+            Double y = match.targetY();
+            if (x == null || y == null || !Double.isFinite(x) || !Double.isFinite(y)
+                    || x < 0 || y < 0 || x >= targetBoardWidth || y >= targetBoardHeight) {
+                invalid++;
+                continue;
+            }
+            Cell cell = new Cell((int) (y * rows / targetBoardHeight),
+                    (int) (x * columns / targetBoardWidth));
+            if (!seenCells.add(cell)) {
+                throw new IOException("Solver returned multiple pieces for one grid cell: " + cell);
+            }
+            predictions.add(new Prediction(match.pieceId(), cell, match.rotationDegrees(), match.flipped()));
+        }
+        return new ParsedPredictions(predictions, invalid);
     }
 
     private record NeighborCounts(int correct, int suggested, int expected) {

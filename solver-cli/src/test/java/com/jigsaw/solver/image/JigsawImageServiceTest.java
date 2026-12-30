@@ -87,6 +87,11 @@ class JigsawImageServiceTest {
         assertEquals(JSON.valueToTree(loose), annotations.get("loosePieceRegion"));
         assertEquals(JSON.valueToTree(reference), annotations.get("referenceCorners"));
         assertTrue(annotations.path("referenceAvailable").asBoolean());
+        AnnotationData.CoordinateMetadata coordinateMetadata = JSON.treeToValue(
+                annotations.path("coordinateMetadata"), AnnotationData.CoordinateMetadata.class);
+        assertEquals(200, coordinateMetadata.photoToWorkspace().sourceWidth());
+        assertEquals(160, coordinateMetadata.photoToWorkspace().sourceHeight());
+        assertTrue(coordinateMetadata.boardToWorkspaceScale() > 0);
 
         byte[] before = Files.readAllBytes(annotationPath);
         var cached = service.annotate(photoPath, outputDirectory, (image, previous) -> {
@@ -128,9 +133,10 @@ class JigsawImageServiceTest {
         assertTrue(annotations.path("referenceCorners").isNull());
         assertFalse(Files.exists(result.previewPath().getParent().resolve("reference-image.jpg")));
 
-        var error = assertThrows(IOException.class,
+        var error = assertThrows(PuzzleNotReadyException.class,
                 () -> service.solveWithoutPublishing(outputDirectory, JigsawImageService.SolveOptions.defaults()));
-        assertTrue(error.getMessage().contains("saved board grid"));
+        assertTrue(error.readiness().issues().stream()
+                .anyMatch(issue -> issue.code() == PuzzleReadiness.IssueCode.INVALID_GRID));
         assertEquals(result.previewPath(), service.annotateSaved(photoPath, outputDirectory).previewPath());
         var rerun = service.annotateSaved(photoPath, outputDirectory, true);
         assertTrue(Files.isRegularFile(rerun.previewPath()));
@@ -176,6 +182,8 @@ class JigsawImageServiceTest {
         JsonNode annotations = JSON.readTree(outputDirectory.resolve("annotations.json").toFile());
         assertEquals(JSON.valueToTree(board), annotations.get("board"));
         assertEquals(JSON.valueToTree(referenceCorners), annotations.get("referenceCorners"));
+        assertTrue(annotations.path("coordinateMetadata").isObject(),
+                "Reprocessing legacy selections should publish persisted coordinate transforms.");
         assertTrue(Files.isRegularFile(result.previewPath()));
         assertTrue(annotations.path("boardTrace").path("gaps").isArray());
         assertFalse(Files.exists(result.previewPath().getParent().resolve("board-piece-traces.json")));

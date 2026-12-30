@@ -1,6 +1,7 @@
 package com.jigsaw.solver.image.internal.detection;
 
 import com.jigsaw.solver.image.internal.opencv.OpenCvImages;
+import com.jigsaw.solver.image.CoordinateTransform;
 import org.opencv.core.Core;
 import org.opencv.core.CvType;
 import org.opencv.core.Mat;
@@ -54,7 +55,22 @@ public final class PieceImageExporter {
             String filename = id + ".png";
             Path file = outputDirectory.resolve(filename);
             OpenCvImages.writeImage(file, canonical);
-            return new Metadata("pieces/" + filename, angle);
+            Mat canonicalToLocal = new Mat();
+            try {
+                Imgproc.invertAffineTransform(rotation.transform(), canonicalToLocal);
+                double a = canonicalToLocal.get(0, 0)[0];
+                double b = canonicalToLocal.get(0, 1)[0];
+                double c = canonicalToLocal.get(0, 2)[0] + bounds.x;
+                double d = canonicalToLocal.get(1, 0)[0];
+                double e = canonicalToLocal.get(1, 1)[0];
+                double f = canonicalToLocal.get(1, 2)[0] + bounds.y;
+                CoordinateTransform canonicalToSource = CoordinateTransform.affine(
+                        "canonical-cutout", "input-image", canonical.cols(), canonical.rows(),
+                        workspace.cols(), workspace.rows(), a, b, c, d, e, f);
+                return new Metadata("pieces/" + filename, angle, canonicalToSource);
+            } finally {
+                canonicalToLocal.release();
+            }
         } finally {
             alpha.release();
             piece.release();
@@ -201,7 +217,15 @@ public final class PieceImageExporter {
         }
     }
 
-    public record Metadata(String imageFile, double canonicalRotationDegrees) {
+    public record Metadata(
+            String imageFile, double canonicalRotationDegrees, CoordinateTransform canonicalToSource) {
+        public Metadata(String imageFile, double canonicalRotationDegrees) {
+            this(imageFile, canonicalRotationDegrees, null);
+        }
+
+        public Metadata withCanonicalToWorkspace(CoordinateTransform transform) {
+            return new Metadata(imageFile, canonicalRotationDegrees, transform);
+        }
     }
 
     private record Rotation(Mat transform, int width, int height) {

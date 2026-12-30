@@ -51,8 +51,11 @@ public final class SolveRunStore {
                     throw new IOException("Solve inputs changed while checking cached results.");
                 }
                 progress.accept("Reusing cached solve results; inputs and outputs are unchanged.");
-                if (cached.get().path("boardSlotReport").path("assembly").path("complete").isBoolean()
-                        && !cached.get().path("boardSlotReport").path("assembly").path("complete").asBoolean()) {
+                var report = cached.get().path("boardSlotReport");
+                String validation = report.path("validation").path("status").asText();
+                if ((report.path("assembly").path("complete").isBoolean()
+                        && !report.path("assembly").path("complete").asBoolean())
+                        || validation.equals("INCONSISTENT") || validation.equals("UNVERIFIED")) {
                     progress.accept(cached.get().path("note").asText());
                 }
                 return new SolveResult(cached.get().path("boardSlotSuggestions").size(),

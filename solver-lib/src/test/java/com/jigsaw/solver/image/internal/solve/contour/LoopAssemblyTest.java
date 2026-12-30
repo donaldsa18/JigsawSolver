@@ -1,4 +1,4 @@
-package com.jigsaw.solver.image.internal.solve.puzzlesolver;
+package com.jigsaw.solver.image.internal.solve.contour;
 
 import org.junit.jupiter.api.Test;
 
@@ -15,18 +15,18 @@ class LoopAssemblyTest {
     void looksPastTheCheapestFirstEdgeToChooseTheBetterClosedLoop() throws Exception {
         var flat = flat();
         var pieces = List.of(
-                new PuzzleSolverAssembly.Piece("a", List.of(flat, edge(80, false), edge(50, true), flat),
-                        new PuzzleSolverAssembly.Anchor(0, 0), new boolean[] {true, true, true, true}),
-                new PuzzleSolverAssembly.Piece("b", List.of(edge(55, false), edge(40, true), flat, flat)),
-                new PuzzleSolverAssembly.Piece("c", List.of(flat, flat, edge(50, false), edge(81, true))),
-                new PuzzleSolverAssembly.Piece("d", List.of(edge(50, true), flat, flat, edge(40, false))));
+                new ContourAssembly.Piece("a", List.of(flat, edge(80, false), edge(50, true), flat),
+                        new ContourAssembly.Anchor(0, 0), new boolean[] {true, true, true, true}),
+                new ContourAssembly.Piece("b", List.of(edge(55, false), edge(40, true), flat, flat)),
+                new ContourAssembly.Piece("c", List.of(flat, flat, edge(50, false), edge(81, true))),
+                new ContourAssembly.Piece("d", List.of(edge(50, true), flat, flat, edge(40, false))));
         var search = new AssemblySearch(pieces, 2, 2);
         assertTrue(search.moves().stream().anyMatch(move -> move.piece() == 2 && move.row() == 0
                 && move.column() == 1 && move.cost() < 1e-10));
         var result = LoopAssembly.solve(pieces, 2, 2, message -> {});
         assertTrue(result.summary().complete());
         var byId = result.placements().stream()
-                .collect(Collectors.toMap(PuzzleSolverAssembly.Placement::pieceId, placement -> placement));
+                .collect(Collectors.toMap(ContourAssembly.Placement::pieceId, placement -> placement));
         assertEquals(0, byId.get("b").row());
         assertEquals(1, byId.get("b").column());
         assertEquals(1, byId.get("c").row());
@@ -44,7 +44,7 @@ class LoopAssemblyTest {
         var result = LoopAssembly.solve(pieces, 2, 2, message -> {});
         assertTrue(result.summary().complete());
         var byId = result.placements().stream()
-                .collect(Collectors.toMap(PuzzleSolverAssembly.Placement::pieceId, placement -> placement));
+                .collect(Collectors.toMap(ContourAssembly.Placement::pieceId, placement -> placement));
         assertEquals(2, byId.size());
         assertEquals(0, byId.get("b").row());
         assertEquals(1, byId.get("b").column());
@@ -57,7 +57,7 @@ class LoopAssemblyTest {
         var good = pieces();
         var poorer = pieces();
         var d = poorer.get(3);
-        poorer.set(3, new PuzzleSolverAssembly.Piece("d",
+        poorer.set(3, new ContourAssembly.Piece("d",
                 List.of(edge(170, false), d.edges().get(1), d.edges().get(2), d.edges().get(3))));
         for (int index = 0; index < 4; index++) {
             anchor(good, index, index / 2, index % 2, new boolean[] {true, true, true, true});
@@ -79,10 +79,10 @@ class LoopAssemblyTest {
     void fallsBackDeterministicallyWhenNoLoopOrFurtherMatchIsPossible() throws Exception {
         var flat = flat();
         var pieces = List.of(
-                new PuzzleSolverAssembly.Piece("a", List.of(flat, edge(40, true), edge(50, true), flat)),
-                new PuzzleSolverAssembly.Piece("b", List.of(edge(60, true), edge(70, true), flat, flat)),
-                new PuzzleSolverAssembly.Piece("c", List.of(flat, flat, edge(80, true), edge(90, true))),
-                new PuzzleSolverAssembly.Piece("d", List.of(edge(100, true), flat, flat, edge(110, true))));
+                new ContourAssembly.Piece("a", List.of(flat, edge(40, true), edge(50, true), flat)),
+                new ContourAssembly.Piece("b", List.of(edge(60, true), edge(70, true), flat, flat)),
+                new ContourAssembly.Piece("c", List.of(flat, flat, edge(80, true), edge(90, true))),
+                new ContourAssembly.Piece("d", List.of(edge(100, true), flat, flat, edge(110, true))));
         var first = LoopAssembly.solve(pieces, 2, 2, message -> {});
         var second = LoopAssembly.solve(pieces, 2, 2, message -> {});
         assertFalse(first.summary().complete());
@@ -101,20 +101,20 @@ class LoopAssemblyTest {
         assertTrue(result.placements().isEmpty());
     }
 
-    private static List<PuzzleSolverAssembly.Piece> pieces() {
+    private static List<ContourAssembly.Piece> pieces() {
         var flat = flat();
         return new ArrayList<>(List.of(
-                new PuzzleSolverAssembly.Piece("a", List.of(flat, edge(40, true), edge(50, true), flat)),
-                new PuzzleSolverAssembly.Piece("b", List.of(edge(50, false), edge(60, true), flat, flat)),
-                new PuzzleSolverAssembly.Piece("c", List.of(flat, flat, edge(70, true), edge(40, false))),
-                new PuzzleSolverAssembly.Piece("d", List.of(edge(70, false), flat, flat, edge(60, false)))));
+                new ContourAssembly.Piece("a", List.of(flat, edge(40, true), edge(50, true), flat)),
+                new ContourAssembly.Piece("b", List.of(edge(50, false), edge(60, true), flat, flat)),
+                new ContourAssembly.Piece("c", List.of(flat, flat, edge(70, true), edge(40, false))),
+                new ContourAssembly.Piece("d", List.of(edge(70, false), flat, flat, edge(60, false)))));
     }
 
-    private static void anchor(List<PuzzleSolverAssembly.Piece> pieces, int index, int row, int column,
+    private static void anchor(List<ContourAssembly.Piece> pieces, int index, int row, int column,
                                boolean[] known) {
         var piece = pieces.get(index);
-        pieces.set(index, new PuzzleSolverAssembly.Piece(piece.id(), piece.edges(),
-                new PuzzleSolverAssembly.Anchor(row, column), known));
+        pieces.set(index, new ContourAssembly.Piece(piece.id(), piece.edges(),
+                new ContourAssembly.Anchor(row, column), known));
     }
 
     private static ContourEdge edge(double amplitude, boolean tab) {

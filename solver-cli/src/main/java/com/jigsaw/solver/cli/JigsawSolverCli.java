@@ -73,7 +73,14 @@ public final class JigsawSolverCli {
         if (args.length >= 4 && args[1].equals("scene")) {
             return evaluateScene(withoutSecondArgument(args));
         }
-        throw new IllegalArgumentException("evaluate expects solve <generated-puzzle-folder> or scene <ground-truth> <annotations>");
+        if (args.length >= 4 && args[1].equals("scene-solve")) {
+            return SceneSolveEvaluation.run(withoutSecondArgument(args));
+        }
+        if (args.length >= 4 && args[1].equals("scene-suite")) {
+            return SceneScenarioSuite.run(withoutSecondArgument(args));
+        }
+        throw new IllegalArgumentException(
+                "evaluate expects solve, scene, scene-solve, or scene-suite with their required arguments");
     }
 
     private static int generate(String[] args, ArtworkDownloader downloader) throws IOException {
@@ -429,6 +436,14 @@ public final class JigsawSolverCli {
                     Compare all solvers with generated ground truth, without publishing a solve or animation.
                   java -jar jigsaw-solver.jar evaluate scene <scene-ground-truth.json> <annotations.json>
                     Compare annotated loose-piece polygons and board corners against a generated scene.
+                  java -jar jigsaw-solver.jar evaluate scene-solve <scene-ground-truth.json> <annotation-folder>
+                    [-algorithm <name>] [-repeat 1..10] [-json]
+                    Run ordinary scene annotation when annotations.json is absent, then solve without publication.
+                    Known scene regions are used only for annotation selection; segmentation and solving remain ordinary.
+                    Reuses an existing annotations.json when supplied; reports mapping, grid, inventory and solve metrics.
+                  java -jar jigsaw-solver.jar evaluate scene-suite <scene-ground-truth.json> <output-folder>
+                    [-algorithm <name>] [-repeat 1..10] [-json]
+                    Run baseline, global-brightness-proxy, and uniform-0.8x-scale scene fixtures reproducibly.
                   java -jar jigsaw-solver.jar annotate-scene <scene-ground-truth.json> <annotation-folder>
                     Annotate a generated scene using its known board, workspace, and reference regions.
                   java -jar jigsaw-solver.jar generate puzzle|scene <output-directory> [-white | -image <path>]

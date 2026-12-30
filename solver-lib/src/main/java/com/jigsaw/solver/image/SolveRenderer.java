@@ -20,11 +20,18 @@ public interface SolveRenderer {
 
     /** Piece contours are in rectified-workspace and original-photo pixels, respectively. */
     record PieceGeometry(String pieceId, Bounds workspaceBounds, List<Point> workspaceContour,
-            List<Point> photoContour, Optional<Path> canonicalImage, double canonicalRotationDegrees) {
+            List<Point> photoContour, Optional<Path> canonicalImage, double canonicalRotationDegrees,
+            CoordinateTransform canonicalToWorkspace) {
         public PieceGeometry {
             workspaceContour = List.copyOf(workspaceContour);
             photoContour = List.copyOf(photoContour);
             Objects.requireNonNull(canonicalImage, "canonicalImage");
+        }
+
+        public PieceGeometry(String pieceId, Bounds workspaceBounds, List<Point> workspaceContour,
+                List<Point> photoContour, Optional<Path> canonicalImage, double canonicalRotationDegrees) {
+            this(pieceId, workspaceBounds, workspaceContour, photoContour, canonicalImage,
+                    canonicalRotationDegrees, null);
         }
     }
 
@@ -35,8 +42,34 @@ public interface SolveRenderer {
         }
     }
 
-    /** Maps rectified-board pixels to workspace pixels: (x + boardX * scale, y + boardY * scale). */
-    record BoardToWorkspace(double x, double y, double scale) {
+    /** Maps rectified-board pixels to workspace pixels; transform-backed scales must be similarities. */
+    record BoardToWorkspace(double x, double y, double scale, CoordinateTransform transform) {
+        public BoardToWorkspace {
+            if (!Double.isFinite(x) || !Double.isFinite(y) || !Double.isFinite(scale) || scale <= 0) {
+                throw new IllegalArgumentException("Board-to-workspace mapping requires finite coordinates and scale.");
+            }
+            if (transform != null) {
+                if (!"rectified-board".equals(transform.sourceSpace())
+                        || !"rectified-workspace".equals(transform.targetSpace())) {
+                    throw new IllegalArgumentException("Board mapping must use rectified board/workspace spaces.");
+                }
+                transform.similarityScale();
+            }
+        }
+
+        public BoardToWorkspace(double x, double y, double scale) {
+            this(x, y, scale, null);
+        }
+
+        public CoordinatePoint map(double boardX, double boardY) {
+            return transform == null
+                    ? new CoordinatePoint(x + boardX * scale, y + boardY * scale)
+                    : transform.map(boardX, boardY);
+        }
+
+        public double scaleAt(double boardX, double boardY) {
+            return transform == null ? scale : transform.similarityScale();
+        }
     }
 
     record BoardGeometry(Path image, int width, int height, Optional<JigsawImageService.PieceSize> pieceSize,

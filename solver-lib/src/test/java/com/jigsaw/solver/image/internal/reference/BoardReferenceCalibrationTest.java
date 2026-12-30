@@ -9,20 +9,174 @@ import org.opencv.core.Mat;
 import org.opencv.core.Point;
 import org.opencv.core.Rect;
 import org.opencv.core.Scalar;
+import org.opencv.core.Size;
 import org.opencv.imgproc.Imgproc;
 
 import java.util.Arrays;
 import java.util.Random;
+import java.util.LinkedHashMap;
+import java.util.Map;
+import java.util.List;
 
 import static org.junit.jupiter.api.Assertions.assertArrayEquals;
 import static org.junit.jupiter.api.Assertions.assertEquals;
 import static org.junit.jupiter.api.Assertions.assertNotNull;
+import static org.junit.jupiter.api.Assertions.assertNull;
+import static org.junit.jupiter.api.Assertions.assertFalse;
 import static org.junit.jupiter.api.Assertions.assertTrue;
 
 class BoardReferenceCalibrationTest {
     @BeforeAll
     static void loadOpenCv() {
         OpenCV.loadLocally();
+    }
+
+    @Test
+    void rejectsSpatiallyConcentratedOverlapEvenWhenColorMatches() {
+        Mat board = new Mat(240, 320, CvType.CV_8UC3, new Scalar(80, 120, 160));
+        Mat foreground = new Mat();
+        Mat alpha = Mat.zeros(board.size(), CvType.CV_8U);
+        Mat area = alpha.submat(new Rect(0, 0, 80, 60));
+        try {
+            area.setTo(new Scalar(255));
+            Imgproc.cvtColor(board, foreground, Imgproc.COLOR_BGR2BGRA);
+            Core.insertChannel(alpha, foreground, 3);
+            BoardReferenceCalibration.Result result = BoardReferenceCalibration.correct(board, foreground, board);
+            assertFalse(result.reliable());
+            assertTrue(result.note().contains("spatially"));
+            assertTrue(((Number) result.metrics().get("preFlowOccupiedGridCells")).intValue() < 8);
+        } finally {
+            area.release();
+            alpha.release();
+            foreground.release();
+            board.release();
+        }
+    }
+
+    @Test
+    void retainsAcceptedRegistrationTransformsInFullResolutionPixels() {
+        Mat reference = new Mat(320, 400, CvType.CV_8UC3, new Scalar(80, 120, 160));
+        Mat board = new Mat();
+        Mat translation = Mat.zeros(2, 3, CvType.CV_64F);
+        Random random = new Random(87);
+        try {
+            for (int index = 0; index < 500; index++) {
+                Imgproc.circle(reference, new Point(random.nextInt(400), random.nextInt(320)),
+                        2 + random.nextInt(5),
+                        new Scalar(random.nextInt(256), random.nextInt(256), random.nextInt(256)), -1);
+            }
+            translation.put(0, 0, 1, 0, 9);
+            translation.put(1, 0, 0, 1, 7);
+            Imgproc.warpAffine(reference, board, translation, reference.size());
+            var registration = ReferenceRegistration.registerReference(board, reference);
+            try {
+                assertTrue(registration.colorAvailable(), registration.note());
+                var forward = (List<?>) registration.metrics().get("boardToReferenceHomography");
+                var inverse = (List<?>) registration.metrics().get("referenceToBoardHomography");
+                assertEquals(9, forward.size());
+                assertEquals(9, inverse.size());
+                double[] h = forward.stream().mapToDouble(value -> ((Number) value).doubleValue()).toArray();
+                double denominator = h[6] * 100 + h[7] * 100 + h[8];
+                assertEquals(91, (h[0] * 100 + h[1] * 100 + h[2]) / denominator, 2);
+                assertEquals(93, (h[3] * 100 + h[4] * 100 + h[5]) / denominator, 2);
+                assertEquals("full-resolution pixels", registration.metrics().get("coordinateUnits"));
+            } finally {
+                registration.alignedReference().release();
+            }
+        } finally {
+            translation.release();
+            board.release();
+            reference.release();
+        }
+    }
+
+    @Test
+    void rejectsUnsafeFlowDisplacementAndFolds() {
+        Mat flow = Mat.zeros(80, 100, CvType.CV_32FC2);
+        Map<String, Object> metrics = new LinkedHashMap<>();
+        try {
+            assertTrue(ReferenceFlowAligner.safeFlow(flow, metrics));
+            flow.setTo(new Scalar(9, 0));
+            assertFalse(ReferenceFlowAligner.safeFlow(flow, metrics));
+            flow.setTo(new Scalar(0, 0));
+            float[] row = new float[200];
+            for (int x = 50; x < 100; x++) row[x * 2] = -2;
+            for (int y = 0; y < 80; y++) flow.put(y, 0, row);
+            assertFalse(ReferenceFlowAligner.safeFlow(flow, metrics));
+            assertTrue(((Number) metrics.get("minimumJacobian")).doubleValue() < 0);
+            for (int y = 0; y < 80; y++) {
+                for (int x = 0; x < 100; x++) {
+                    row[x * 2] = x;
+                    row[x * 2 + 1] = y;
+                }
+                flow.put(y, 0, row);
+            }
+            assertTrue(ReferenceFlowAligner.safeMap(flow, metrics));
+            flow.put(40, 50, new float[] {48, 40});
+            assertFalse(ReferenceFlowAligner.safeMap(flow, metrics));
+        } finally {
+            flow.release();
+        }
+    }
+
+    @Test
+    void geometryChecksRejectConcentratedFeaturesAndHomographyPoles() {
+        List<Point> points = List.of(new Point(10, 10), new Point(45, 10), new Point(90, 10),
+                new Point(10, 40), new Point(90, 40), new Point(10, 70), new Point(45, 70), new Point(90, 70));
+        Mat mask = new Mat(8, 1, CvType.CV_8U, new Scalar(1));
+        Mat homography = Mat.eye(3, 3, CvType.CV_64F);
+        Map<String, Object> metrics = new LinkedHashMap<>();
+        try {
+            assertNull(ReferenceRegistration.geometryFailure(points, points, mask, homography,
+                    new Size(100, 80), new Size(100, 80), 1, metrics));
+            assertTrue(ReferenceRegistration.geometryFailure(points, points, mask, homography,
+                    new Size(1000, 800), new Size(100, 80), 1, metrics).contains("coverage"));
+            homography.put(2, 0, -0.02);
+            assertTrue(ReferenceRegistration.geometryFailure(points, points, mask, homography,
+                    new Size(100, 80), new Size(100, 80), 1, metrics).contains("reprojection"));
+            List<Point> projected = points.stream().map(p -> new Point(
+                    p.x / (1 - 0.02 * p.x), p.y / (1 - 0.02 * p.x))).toList();
+            assertTrue(ReferenceRegistration.geometryFailure(points, projected, mask, homography,
+                    new Size(100, 80), new Size(100, 80), 1, metrics).contains("infinity"));
+        } finally {
+            mask.release();
+            homography.release();
+    }
+    }
+    @Test
+    void rejectsHeldOutArtworkMismatchBeforeFlowCanExplainItAway() {
+        Mat reference = new Mat(320, 400, CvType.CV_8UC3, new Scalar(20, 20, 210));
+        Random random = new Random(87);
+        for (int i = 0; i < 500; i++) {
+            Imgproc.circle(reference, new Point(random.nextInt(400), random.nextInt(320)), 2 + random.nextInt(5),
+                    new Scalar(20 + random.nextInt(50), 20 + random.nextInt(50), 150 + random.nextInt(100)), -1);
+        }
+        Mat board = reference.clone();
+        Mat foreground = new Mat();
+        try {
+            for (int y = 0; y < 8; y++) {
+                for (int x = 0; x < 8; x++) {
+                    if ((x + 2 * y) % 4 == 0) {
+                        Mat tile = board.submat(new Rect(x * 50, y * 40, 50, 40));
+                        tile.setTo(new Scalar(20, 240, 20));
+                        tile.release();
+                    }
+                }
+            }
+            Imgproc.cvtColor(board, foreground, Imgproc.COLOR_BGR2BGRA);
+            BoardReferenceCalibration.Result result = BoardReferenceCalibration.correct(board, foreground, reference);
+            try {
+                assertFalse(result.reliable(), result.note());
+                assertTrue(result.note().contains("held-out pre-flow"), result.note());
+                assertTrue(((Number) result.metrics().get("heldOutPreFlowMedianLabError")).doubleValue() > 40);
+            } finally {
+                if (result.correctedReference() != null) result.correctedReference().release();
+            }
+        } finally {
+            foreground.release();
+            board.release();
+            reference.release();
+        }
     }
 
     @Test
@@ -90,6 +244,9 @@ class BoardReferenceCalibrationTest {
             try {
                 assertTrue(result.reliable(), result.note());
                 assertNotNull(result.correctedReference());
+                assertTrue(((Number) result.metrics().get("heldOutPreFlowMedianLabError")).doubleValue() <= 40);
+                Map<?, ?> registration = (Map<?, ?>) result.metrics().get("registration");
+                assertTrue(((Number) registration.get("heldOutReprojectionMatches")).intValue() >= 3);
                 assertTrue(result.correctedReference().cols() == board.cols());
                 assertTrue(result.correctedReference().rows() == board.rows());
                 assertTrue(Core.norm(board, result.correctedReference(), Core.NORM_L1)

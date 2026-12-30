@@ -2,6 +2,8 @@ package com.jigsaw.solver.cli;
 
 import com.jigsaw.solver.image.JigsawImageService;
 import com.jigsaw.solver.image.JigsawImageService.ProcessingStage;
+import com.jigsaw.solver.image.PuzzleNotReadyException;
+import com.jigsaw.solver.image.PuzzleReadiness.IssueCode;
 import org.junit.jupiter.api.Test;
 import org.junit.jupiter.api.io.TempDir;
 import org.junit.jupiter.params.ParameterizedTest;
@@ -362,10 +364,11 @@ class JigsawSolverCliTest {
                 "generate", puzzle.toString(), "-white", "-pieces", "4", "-seed", "42", "-completion", "0"
         }));
         Files.delete(artifactDirectory(puzzle).resolve(missing));
-        var exception = assertThrows(IOException.class, () -> JigsawSolverCli.run(new String[] {
+        var exception = assertThrows(PuzzleNotReadyException.class, () -> JigsawSolverCli.run(new String[] {
                 "solve", puzzle.toString(), "-algorithm", "puzzlesolver", "-gif"
         }));
-        assertTrue(exception.getMessage().contains("PuzzleSolver"));
+        var expected = missing.equals("board-region.jpg") ? IssueCode.MISSING_BOARD : IssueCode.MISSING_FOREGROUND;
+        assertTrue(exception.readiness().issues().stream().anyMatch(issue -> issue.code() == expected));
         assertFalse(Files.exists(puzzle.resolve("matches.json")));
     }
 

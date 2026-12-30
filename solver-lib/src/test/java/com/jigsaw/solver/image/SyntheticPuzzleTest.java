@@ -2,6 +2,7 @@ package com.jigsaw.solver.image;
 
 import com.fasterxml.jackson.databind.ObjectMapper;
 import com.jigsaw.solver.image.internal.geometry.PerspectiveCropper;
+import com.jigsaw.solver.image.internal.synthetic.SceneAnnotationEvaluation;
 import nu.pattern.OpenCV;
 import org.junit.jupiter.api.BeforeAll;
 import org.junit.jupiter.api.Test;
@@ -64,6 +65,40 @@ class SyntheticPuzzleTest {
         annotations.remove("cutStyle");
         json.writeValue(legacy.resolve("annotations.json").toFile(), annotations);
         assertEquals(SyntheticPuzzle.CutStyle.ROUNDED, SyntheticPuzzle.readGenerated(legacy).dataset().cutStyle());
+    }
+
+    @Test
+    void generatedAnnotationsPersistBoardAndCanonicalCutoutTransforms(@TempDir Path directory) throws Exception {
+        Path puzzle = directory.resolve("transforms");
+        SyntheticPuzzle.generate(puzzle, new SyntheticPuzzle.Options(2, 2, 13, null, 50));
+        var json = new ObjectMapper();
+        var saved = json.readTree(puzzle.resolve("annotations.json").toFile());
+        var coordinates = json.treeToValue(
+                saved.path("coordinateMetadata"),
+                com.jigsaw.solver.image.internal.model.AnnotationData.CoordinateMetadata.class);
+        assertEquals("rectified-board", coordinates.boardToWorkspace().sourceSpace());
+        assertEquals(1, coordinates.boardToWorkspaceScale(), 1e-9);
+        var piece = saved.path("pieceCandidates").get(0);
+        var cutout = json.treeToValue(
+                piece.path("canonicalToWorkspace"),
+                CoordinateTransform.class);
+        assertEquals("canonical-cutout", cutout.sourceSpace());
+        assertEquals("rectified-workspace", cutout.targetSpace());
+        assertTrue(cutout.targetWidth() > 0 && cutout.targetHeight() > 0);
+        assertTrue(cutout.similarityScale() > 0);
+    }
+
+    @Test
+    void publicTransformReadsPreviouslyPersistedJsonShape() throws Exception {
+        var json = new ObjectMapper();
+        var saved = json.readTree("""
+                {"sourceSpace":"photo","targetSpace":"rectified-workspace","units":"pixel",
+                 "sourceWidth":100,"sourceHeight":80,"targetWidth":50,"targetHeight":40,
+                 "matrix":[0.5,0.0,2.0,0.0,0.5,3.0,0.0,0.0,1.0]}
+                """);
+        CoordinateTransform transform = json.treeToValue(saved, CoordinateTransform.class);
+        assertEquals(7, transform.map(10, 0).x(), 1e-9);
+        assertEquals(saved, json.valueToTree(transform));
     }
 
     @Test
@@ -228,9 +263,11 @@ class SyntheticPuzzleTest {
         annotation.set("board", truth.path("board"));
         var pieces = annotation.putArray("pieceCandidates");
         for (int i = 0; i < 3; i++) {
-            pieces.addObject().set("polygon", truth.path("loosePieces").get(i).path("polygon"));
+            pieces.addObject().put("id", "detected-" + i)
+                    .set("polygon", truth.path("loosePieces").get(i).path("polygon"));
         }
-        pieces.addObject().set("polygon", truth.path("placedPieces").get(0).path("polygon"));
+        pieces.addObject().put("id", "false-positive")
+                .set("polygon", truth.path("placedPieces").get(0).path("polygon"));
         Path annotationFile = directory.resolve("annotations.json");
         json.writeValue(annotationFile.toFile(), annotation);
         var result = SyntheticPuzzle.evaluateScene(truthFile, annotationFile);
@@ -241,6 +278,13 @@ class SyntheticPuzzleTest {
         assertEquals(0.75, result.recall());
         assertEquals(0, result.meanBoardCornerErrorPixels(), 0.0001);
         assertEquals(1, result.meanMatchedIntersectionOverUnion(), 0.0001);
+        var detailed = SceneAnnotationEvaluation.detailedEvaluate(truthFile, annotationFile);
+        assertEquals(3, detailed.detectedToExpected().size());
+        assertEquals(1, detailed.missedPieceIds().size());
+        assertEquals(List.of("false-positive"), detailed.extraDetectionIds());
+        assertEquals(0.5, detailed.matchIouThreshold());
+        assertEquals(2, detailed.boundaryTolerancePixels());
+        assertEquals(1, detailed.boundaryF1());
 
         annotation.put("photo", run.resolve("workspace.png").toString());
         json.writeValue(annotationFile.toFile(), annotation);

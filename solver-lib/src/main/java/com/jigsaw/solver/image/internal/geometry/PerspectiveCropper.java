@@ -8,6 +8,13 @@ import org.opencv.core.Point;
 import org.opencv.core.Size;
 import org.opencv.imgproc.Imgproc;
 
+import com.jigsaw.solver.image.internal.model.AnnotationData.CoordinateMetadata;
+import com.jigsaw.solver.image.CoordinateTransform;
+import com.jigsaw.solver.image.internal.model.AnnotationData.PieceCandidateAnnotation;
+
+import java.util.ArrayList;
+import java.util.List;
+
 public final class PerspectiveCropper {
     public static final int MAXIMUM_RECTIFIED_DIMENSION = 3200;
     private static final int REGION_PADDING = 2;
@@ -62,6 +69,7 @@ public final class PerspectiveCropper {
         Mat regionTransform = null;
         Mat inverseTransform = null;
         Mat image = null;
+        List<Double> boardToWorkspaceValues = null;
         try {
             Core.perspectiveTransform(regionInput, transformedRegion, boardTransform);
             Point[] transformedRegionPoints = transformedRegion.toArray();
@@ -78,6 +86,7 @@ public final class PerspectiveCropper {
                 outputTransform.put(1, 1, scale);
                 outputTransform.put(0, 2, -left * scale);
                 outputTransform.put(1, 2, -top * scale);
+                boardToWorkspaceValues = matrixValues(outputTransform);
                 Core.gemm(outputTransform, boardTransform, 1, empty, 0, regionTransform);
             } finally {
                 outputTransform.release();
@@ -98,8 +107,9 @@ public final class PerspectiveCropper {
             try {
                 Core.perspectiveTransform(boardInput, transformedBoard, boardTransform);
                 Point[] outputBoard = transformToCrop(transformedBoard.toArray(), left, top, scale);
-                RectifiedRegion result =
-                        new RectifiedRegion(image, outputRegion, outputBoard, inverseTransform, scale);
+                RectifiedRegion result = new RectifiedRegion(image, outputRegion, outputBoard,
+                        inverseTransform, matrixValues(regionTransform), boardToWorkspaceValues,
+                        source.cols(), source.rows(), (int) boardSize.width, (int) boardSize.height, scale);
                 image = null;
                 inverseTransform = null;
                 return result;
@@ -134,6 +144,7 @@ public final class PerspectiveCropper {
         if (boardWidth != expectedWidth || boardHeight != expectedHeight) {
             throw new IllegalArgumentException("Board image dimensions do not match the saved board corners.");
         }
+
         MatOfPoint2f boardInput = new MatOfPoint2f(boardCorners);
         MatOfPoint2f boardOutput = new MatOfPoint2f(
                 new Point(0, 0), new Point(boardWidth - 1, 0),
@@ -159,6 +170,78 @@ public final class PerspectiveCropper {
             transformedRegion.release();
             transform.release();
         }
+    }
+
+    /** Persists the actual photo, board and rectified-workspace mappings used by annotation processing. */
+    public static CoordinateMetadata coordinateMetadata(
+            int photoWidth, int photoHeight, Point[] boardCorners, int boardWidth, int boardHeight,
+            RectifiedRegion region) {
+        CoordinateTransform photoToWorkspace = region.photoToWorkspace();
+        CoordinateTransform photoToBoard = photoToBoard(
+                boardCorners, photoWidth, photoHeight, boardWidth, boardHeight);
+        CoordinateTransform boardToWorkspace = region.boardToWorkspace();
+        return new CoordinateMetadata(photoToWorkspace, photoToBoard, boardToWorkspace, region.scale());
+    }
+
+    /** Photo-to-board projective map, using the same edge-length dimensions as {@link #rectify}. */
+    public static CoordinateTransform photoToBoard(
+            Point[] boardCorners, int photoWidth, int photoHeight, int boardWidth, int boardHeight) {
+        if (boardCorners == null || boardCorners.length != 4
+                || photoWidth <= 0 || photoHeight <= 0 || boardWidth <= 0 || boardHeight <= 0) {
+            throw new IllegalArgumentException("Photo-to-board mapping requires four corners and valid dimensions.");
+        }
+        MatOfPoint2f input = new MatOfPoint2f(boardCorners);
+        MatOfPoint2f output = new MatOfPoint2f(
+                new Point(0, 0), new Point(boardWidth - 1, 0),
+                new Point(boardWidth - 1, boardHeight - 1), new Point(0, boardHeight - 1));
+        Mat transform = Imgproc.getPerspectiveTransform(input, output);
+        try {
+            return new CoordinateTransform("photo", "rectified-board", "pixel", photoWidth, photoHeight,
+                    boardWidth, boardHeight, matrixValues(transform));
+        } finally {
+            input.release();
+            output.release();
+            transform.release();
+        }
+    }
+
+    /** Full persisted board-pixel to workspace-pixel transform; includes padding and downscale. */
+    public static CoordinateTransform boardToWorkspaceTransform(
+            Point[] boardCorners, Point[] regionCorners, int boardWidth, int boardHeight,
+            int workspaceWidth, int workspaceHeight) {
+        WorkspaceMapping mapping = boardToWorkspace(
+                boardCorners, regionCorners, boardWidth, boardHeight, workspaceWidth, workspaceHeight);
+        return CoordinateTransform.affine("rectified-board", "rectified-workspace",
+                boardWidth, boardHeight, workspaceWidth, workspaceHeight,
+                mapping.scale(), 0, mapping.x(), 0, mapping.scale(), mapping.y());
+    }
+
+    /** Explicit board-space cutout mapping for consumers preparing masks or comparing scales. */
+    public static CoordinateTransform cutoutToBoard(
+            CoordinateMetadata coordinates, PieceCandidateAnnotation candidate) {
+        if (coordinates == null) {
+            throw new IllegalArgumentException("Persisted coordinate metadata is required.");
+        }
+        return coordinates.cutoutToBoard(candidate);
+    }
+
+    /** Board pixels per canonical-cutout pixel; rejects non-similarity transforms. */
+    public static double cutoutToBoardScale(
+            CoordinateMetadata coordinates, PieceCandidateAnnotation candidate) {
+        if (coordinates == null) {
+            throw new IllegalArgumentException("Persisted coordinate metadata is required.");
+        }
+        return coordinates.cutoutToBoardScale(candidate);
+    }
+
+    public static int rectifiedWidth(Point[] corners) {
+        return Math.max(1, (int) Math.round(Math.max(
+                distance(corners[0], corners[1]), distance(corners[3], corners[2]))));
+    }
+
+    public static int rectifiedHeight(Point[] corners) {
+        return Math.max(1, (int) Math.round(Math.max(
+                distance(corners[0], corners[3]), distance(corners[1], corners[2]))));
     }
 
     private static RegionGeometry regionGeometry(Point[] transformedRegion) {
@@ -188,6 +271,16 @@ public final class PerspectiveCropper {
     private record RegionGeometry(double left, double top, double scale, int width, int height) {
     }
 
+    private static List<Double> matrixValues(Mat transform) {
+        List<Double> values = new ArrayList<>(9);
+        for (int row = 0; row < 3; row++) {
+            for (int column = 0; column < 3; column++) {
+                values.add(transform.get(row, column)[0]);
+            }
+        }
+        return List.copyOf(values);
+    }
+
     private static Point[] transformToCrop(Point[] points, double left, double top, double scale) {
         Point[] transformed = new Point[points.length];
         for (int index = 0; index < points.length; index++) {
@@ -203,15 +296,32 @@ public final class PerspectiveCropper {
         private final Point[] includedPolygon;
         private final Point[] excludedPolygon;
         private final Mat inverseTransform;
-
+        private final List<Double> sourceToWorkspace;
+        private final List<Double> boardToWorkspace;
+        private final int sourceWidth;
+        private final int sourceHeight;
+        private final int workspaceWidth;
+        private final int workspaceHeight;
+        private final int boardWidth;
+        private final int boardHeight;
         private final double scale;
 
         private RectifiedRegion(
-                Mat image, Point[] includedPolygon, Point[] excludedPolygon, Mat inverseTransform, double scale) {
+                Mat image, Point[] includedPolygon, Point[] excludedPolygon, Mat inverseTransform,
+                List<Double> sourceToWorkspace, List<Double> boardToWorkspace, int sourceWidth, int sourceHeight,
+                int boardWidth, int boardHeight, double scale) {
             this.image = image;
             this.includedPolygon = includedPolygon;
             this.excludedPolygon = excludedPolygon;
             this.inverseTransform = inverseTransform;
+            this.sourceToWorkspace = List.copyOf(sourceToWorkspace);
+            this.boardToWorkspace = List.copyOf(boardToWorkspace);
+            this.sourceWidth = sourceWidth;
+            this.sourceHeight = sourceHeight;
+            this.workspaceWidth = image.cols();
+            this.workspaceHeight = image.rows();
+            this.boardWidth = boardWidth;
+            this.boardHeight = boardHeight;
             this.scale = scale;
         }
 
@@ -234,6 +344,16 @@ public final class PerspectiveCropper {
 
         public Mat inverseTransform() {
             return inverseTransform;
+        }
+
+        public CoordinateTransform photoToWorkspace() {
+            return new CoordinateTransform("photo", "rectified-workspace", "pixel",
+                    sourceWidth, sourceHeight, workspaceWidth, workspaceHeight, sourceToWorkspace);
+        }
+
+        public CoordinateTransform boardToWorkspace() {
+            return new CoordinateTransform("rectified-board", "rectified-workspace", "pixel",
+                    boardWidth, boardHeight, workspaceWidth, workspaceHeight, boardToWorkspace);
         }
 
         @Override

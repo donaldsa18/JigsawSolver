@@ -32,6 +32,9 @@ public final class PieceGeometrySupport {
         if (piece == null || piece.workspaceBounds() == null || spriteArea <= 0) {
             throw new IllegalArgumentException("A piece, valid bounds and positive sprite area are required.");
         }
+        if (piece.canonicalToWorkspace() != null) {
+            return piece.canonicalToWorkspace().similarityScale();
+        }
         SolveRenderer.Bounds bounds = piece.workspaceBounds();
         if (bounds.x() < 0 || bounds.y() < 0 || bounds.width() <= 0 || bounds.height() <= 0
                 || (long) bounds.x() + bounds.width() > Integer.MAX_VALUE

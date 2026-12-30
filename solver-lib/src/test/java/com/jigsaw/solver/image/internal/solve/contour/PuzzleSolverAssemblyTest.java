@@ -1,4 +1,6 @@
-package com.jigsaw.solver.image.internal.solve.puzzlesolver;
+package com.jigsaw.solver.image.internal.solve.contour;
+
+import com.jigsaw.solver.image.internal.solve.puzzlesolver.PuzzleSolverAssembly;
 
 import org.junit.jupiter.api.Test;
 
@@ -22,7 +24,7 @@ class PuzzleSolverAssemblyTest {
         assertEquals(List.of(), solved.summary().unresolvedPieceIds());
         var result = solved.placements();
         assertEquals(4, result.size());
-        var byId = result.stream().collect(Collectors.toMap(PuzzleSolverAssembly.Placement::pieceId, Function.identity()));
+        var byId = result.stream().collect(Collectors.toMap(ContourAssembly.Placement::pieceId, Function.identity()));
         for (String[] pair : List.of(new String[] {"a", "b"}, new String[] {"a", "c"},
                 new String[] {"b", "d"}, new String[] {"c", "d"})) {
             var first = byId.get(pair[0]);
@@ -35,15 +37,15 @@ class PuzzleSolverAssemblyTest {
     void assemblesAnUnstartedRectangularGridWithoutTransposingItsDimensions() throws Exception {
         var flat = flat();
         var pieces = List.of(
-                new PuzzleSolverAssembly.Piece("a", List.of(flat, edge(40, true), edge(50, true), flat)),
-                new PuzzleSolverAssembly.Piece("b", List.of(edge(50, false), edge(60, true), edge(70, true), flat)),
-                new PuzzleSolverAssembly.Piece("c", List.of(edge(70, false), edge(80, true), flat, flat)),
-                new PuzzleSolverAssembly.Piece("d", List.of(flat, flat, edge(90, true), edge(40, false))),
-                new PuzzleSolverAssembly.Piece("e", List.of(edge(90, false), flat, edge(100, true), edge(60, false))),
-                new PuzzleSolverAssembly.Piece("f", List.of(edge(100, false), flat, flat, edge(80, false))));
+                new ContourAssembly.Piece("a", List.of(flat, edge(40, true), edge(50, true), flat)),
+                new ContourAssembly.Piece("b", List.of(edge(50, false), edge(60, true), edge(70, true), flat)),
+                new ContourAssembly.Piece("c", List.of(edge(70, false), edge(80, true), flat, flat)),
+                new ContourAssembly.Piece("d", List.of(flat, flat, edge(90, true), edge(40, false))),
+                new ContourAssembly.Piece("e", List.of(edge(90, false), flat, edge(100, true), edge(60, false))),
+                new ContourAssembly.Piece("f", List.of(edge(100, false), flat, flat, edge(80, false))));
         var result = PuzzleSolverAssembly.solve(pieces, 2, 3, message -> {}).placements();
         assertEquals(6, result.size());
-        var byId = result.stream().collect(Collectors.toMap(PuzzleSolverAssembly.Placement::pieceId, Function.identity()));
+        var byId = result.stream().collect(Collectors.toMap(ContourAssembly.Placement::pieceId, Function.identity()));
         for (var placement : result) {
             assertEquals(true, placement.row() >= 0 && placement.row() < 2);
             assertEquals(true, placement.column() >= 0 && placement.column() < 3);
@@ -60,10 +62,10 @@ class PuzzleSolverAssemblyTest {
     void keepsAnchorsFixedAndCorrectsLoosePieceRotation() throws Exception {
         var pieces = pieces(false);
         var first = pieces.get(0);
-        pieces.set(0, new PuzzleSolverAssembly.Piece(first.id(), first.edges(),
-                new PuzzleSolverAssembly.Anchor(0, 0), new boolean[] {true, true, true, true}));
+        pieces.set(0, new ContourAssembly.Piece(first.id(), first.edges(),
+                new ContourAssembly.Anchor(0, 0), new boolean[] {true, true, true, true}));
         var second = pieces.get(1);
-        pieces.set(1, new PuzzleSolverAssembly.Piece(second.id(), List.of(second.edges().get(3),
+        pieces.set(1, new ContourAssembly.Piece(second.id(), List.of(second.edges().get(3),
                 second.edges().get(0), second.edges().get(1), second.edges().get(2))));
         var result = PuzzleSolverAssembly.solve(pieces, 2, 2, message -> {}).placements();
         assertEquals(3, result.size());
@@ -83,8 +85,8 @@ class PuzzleSolverAssemblyTest {
         var pieces = pieces(false);
         for (int index : new int[] {0, 3}) {
             var piece = pieces.get(index);
-            pieces.set(index, new PuzzleSolverAssembly.Piece(piece.id(), piece.edges(),
-                    new PuzzleSolverAssembly.Anchor(index == 0 ? 0 : 1, index == 0 ? 0 : 1),
+            pieces.set(index, new ContourAssembly.Piece(piece.id(), piece.edges(),
+                    new ContourAssembly.Anchor(index == 0 ? 0 : 1, index == 0 ? 0 : 1),
                     new boolean[] {true, true, true, true}));
         }
         var result = PuzzleSolverAssembly.solve(pieces, 2, 2, message -> {}).placements();
@@ -109,16 +111,16 @@ class PuzzleSolverAssemblyTest {
     @Test
     void returnsLargestStalledClusterInAcceptedMergeOrder() throws Exception {
         var pieces = pieces(false);
-        pieces.set(2, new PuzzleSolverAssembly.Piece("c", List.of(flat(), flat(), edge(70, true), edge(80, true))));
-        pieces.set(3, new PuzzleSolverAssembly.Piece("d", List.of(edge(90, true), flat(), flat(), edge(100, true))));
+        pieces.set(2, new ContourAssembly.Piece("c", List.of(flat(), flat(), edge(70, true), edge(80, true))));
+        pieces.set(3, new ContourAssembly.Piece("d", List.of(edge(90, true), flat(), flat(), edge(100, true))));
         List<String> progress = new ArrayList<>();
         var result = PuzzleSolverAssembly.solve(pieces, 2, 2, progress::add);
         assertFalse(result.summary().complete());
         assertEquals(3, result.summary().clustersRemaining());
         assertEquals(2, result.summary().assembledPieces());
         assertEquals(List.of("c", "d"), result.summary().unresolvedPieceIds());
-        assertEquals(List.of("a", "b"), result.placements().stream().map(PuzzleSolverAssembly.Placement::pieceId).toList());
-        assertEquals(List.of(0, 1), result.placements().stream().map(PuzzleSolverAssembly.Placement::column).toList());
+        assertEquals(List.of("a", "b"), result.placements().stream().map(ContourAssembly.Placement::pieceId).toList());
+        assertEquals(List.of(0, 1), result.placements().stream().map(ContourAssembly.Placement::column).toList());
         assertTrue(progress.stream().anyMatch(message -> message.startsWith("PARTIAL PuzzleSolver assembly:")));
     }
 
@@ -126,11 +128,11 @@ class PuzzleSolverAssemblyTest {
     void prefersFixedClusterOverLargerUnanchoredCluster() throws Exception {
         var original = pieces(false).get(0);
         var pieces = List.of(
-                new PuzzleSolverAssembly.Piece("a", original.edges(), new PuzzleSolverAssembly.Anchor(0, 0),
+                new ContourAssembly.Piece("a", original.edges(), new ContourAssembly.Anchor(0, 0),
                         new boolean[] {true, true, true, true}),
-                new PuzzleSolverAssembly.Piece("b", List.of(edge(110, true), edge(120, true), flat(), flat())),
-                new PuzzleSolverAssembly.Piece("c", List.of(flat(), flat(), edge(70, true), edge(80, true))),
-                new PuzzleSolverAssembly.Piece("d", List.of(edge(70, false), flat(), flat(), edge(100, true))));
+                new ContourAssembly.Piece("b", List.of(edge(110, true), edge(120, true), flat(), flat())),
+                new ContourAssembly.Piece("c", List.of(flat(), flat(), edge(70, true), edge(80, true))),
+                new ContourAssembly.Piece("d", List.of(edge(70, false), flat(), flat(), edge(100, true))));
         var result = PuzzleSolverAssembly.solve(pieces, 2, 2, message -> {});
         assertFalse(result.summary().complete());
         assertEquals(3, result.summary().clustersRemaining());
@@ -142,10 +144,10 @@ class PuzzleSolverAssemblyTest {
     @Test
     void returnsUnscoredSingletonWhenNoMergesArePossible() throws Exception {
         var pieces = List.of(
-                new PuzzleSolverAssembly.Piece("a", List.of(flat(), edge(40, true), edge(50, true), flat())),
-                new PuzzleSolverAssembly.Piece("b", List.of(edge(60, true), edge(70, true), flat(), flat())),
-                new PuzzleSolverAssembly.Piece("c", List.of(flat(), flat(), edge(80, true), edge(90, true))),
-                new PuzzleSolverAssembly.Piece("d", List.of(edge(100, true), flat(), flat(), edge(110, true))));
+                new ContourAssembly.Piece("a", List.of(flat(), edge(40, true), edge(50, true), flat())),
+                new ContourAssembly.Piece("b", List.of(edge(60, true), edge(70, true), flat(), flat())),
+                new ContourAssembly.Piece("c", List.of(flat(), flat(), edge(80, true), edge(90, true))),
+                new ContourAssembly.Piece("d", List.of(edge(100, true), flat(), flat(), edge(110, true))));
         var result = PuzzleSolverAssembly.solve(pieces, 2, 2, message -> {});
         assertEquals(4, result.summary().clustersRemaining());
         assertEquals(1, result.summary().assembledPieces());
@@ -158,21 +160,21 @@ class PuzzleSolverAssemblyTest {
     void rejectsIncompleteAndIncompatiblePuzzlesRatherThanForcingMerges() {
         assertThrows(IOException.class, () -> PuzzleSolverAssembly.solve(pieces(false).subList(0, 3), 2, 2, message -> {}));
         var flat = flat();
-        List<PuzzleSolverAssembly.Piece> invalid = new ArrayList<>();
+        List<ContourAssembly.Piece> invalid = new ArrayList<>();
         for (int index = 0; index < 4; index++) {
-            invalid.add(new PuzzleSolverAssembly.Piece("piece-" + index, List.of(flat, flat, flat, flat)));
+            invalid.add(new ContourAssembly.Piece("piece-" + index, List.of(flat, flat, flat, flat)));
         }
         assertThrows(IOException.class, () -> PuzzleSolverAssembly.solve(invalid, 2, 2, message -> {}));
     }
 
-    private static List<PuzzleSolverAssembly.Piece> pieces(boolean falseJoin) {
+    private static List<ContourAssembly.Piece> pieces(boolean falseJoin) {
         var flat = flat();
         return new ArrayList<>(List.of(
-                new PuzzleSolverAssembly.Piece("a", List.of(flat, edge(40, true), edge(50, true), flat)),
-                new PuzzleSolverAssembly.Piece("b", List.of(edge(50, false), edge(60, true), flat, flat)),
-                new PuzzleSolverAssembly.Piece("c", List.of(flat, flat,
+                new ContourAssembly.Piece("a", List.of(flat, edge(40, true), edge(50, true), flat)),
+                new ContourAssembly.Piece("b", List.of(edge(50, false), edge(60, true), flat, flat)),
+                new ContourAssembly.Piece("c", List.of(flat, flat,
                         edge(falseJoin ? 50 : 70, true), edge(40.001, false))),
-                new PuzzleSolverAssembly.Piece("d", List.of(edge(70, false), flat, flat, edge(60.002, false)))));
+                new ContourAssembly.Piece("d", List.of(edge(70, false), flat, flat, edge(60.002, false)))));
     }
 
     private static ContourEdge edge(double amplitude, boolean tab) {
