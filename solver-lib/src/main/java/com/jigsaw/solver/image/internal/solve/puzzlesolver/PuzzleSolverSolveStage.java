@@ -206,37 +206,7 @@ public final class PuzzleSolverSolveStage {
         foreground.get(0, 0, alpha);
         int[] owners = new int[alpha.length];
         Arrays.fill(owners, -1);
-        double pitchX = (double) width / columns;
-        double pitchY = (double) height / rows;
-        // Partition only observed foreground. Hidden seams between fixed pieces are never scored.
-        for (int y = 0; y < height; y++) {
-            for (int x = 0; x < width; x++) {
-                int pixel = y * width + x;
-                if ((alpha[pixel] & 0xff) < 128) {
-                    continue;
-                }
-                int row = Math.min(rows - 1, (int) (y / pitchY));
-                int column = Math.min(columns - 1, (int) (x / pitchX));
-                double best = Double.POSITIVE_INFINITY;
-                for (int r = Math.max(0, row - 1); r <= Math.min(rows - 1, row + 1); r++) {
-                    for (int c = Math.max(0, column - 1); c <= Math.min(columns - 1, column + 1); c++) {
-                        int cell = r * columns + c;
-                        if (occupied[cell]) {
-                            double dx = (x + 0.5) / pitchX - c - 0.5;
-                            double dy = (y + 0.5) / pitchY - r - 0.5;
-                            double distance = dx * dx + dy * dy;
-                            if (distance < best) {
-                                best = distance;
-                                owners[pixel] = cell;
-                            }
-                        }
-                    }
-                }
-                if (owners[pixel] < 0) {
-                    throw new IOException(label + " board foreground contains pixels outside placed-piece cells.");
-                }
-            }
-        }
+        assignOwners(alpha, owners, occupied, width, height, columns, rows, label);
         for (int cell = 0; cell < slots.size(); cell++) {
             if (!occupied[cell]) {
                 continue;
@@ -275,6 +245,41 @@ public final class PuzzleSolverSolveStage {
                         new PuzzleSolverAssembly.Anchor(row, column), known));
             } finally {
                 mask.release();
+            }
+        }
+    }
+
+    private static void assignOwners(byte[] alpha, int[] owners, boolean[] occupied, int width, int height,
+            int columns, int rows, String label) throws IOException {
+        double pitchX = (double) width / columns;
+        double pitchY = (double) height / rows;
+        // Partition only observed foreground. Hidden seams between fixed pieces are never scored.
+        for (int y = 0; y < height; y++) {
+            for (int x = 0; x < width; x++) {
+                int pixel = y * width + x;
+                if ((alpha[pixel] & 0xff) < 128) {
+                    continue;
+                }
+                int row = Math.min(rows - 1, (int) (y / pitchY));
+                int column = Math.min(columns - 1, (int) (x / pitchX));
+                double best = Double.POSITIVE_INFINITY;
+                for (int r = Math.max(0, row - 1); r <= Math.min(rows - 1, row + 1); r++) {
+                    for (int c = Math.max(0, column - 1); c <= Math.min(columns - 1, column + 1); c++) {
+                        int cell = r * columns + c;
+                        if (occupied[cell]) {
+                            double dx = (x + 0.5) / pitchX - c - 0.5;
+                            double dy = (y + 0.5) / pitchY - r - 0.5;
+                            double distance = dx * dx + dy * dy;
+                            if (distance < best) {
+                                best = distance;
+                                owners[pixel] = cell;
+                            }
+                        }
+                    }
+                }
+                if (owners[pixel] < 0) {
+                    throw new IOException(label + " board foreground contains pixels outside placed-piece cells.");
+                }
             }
         }
     }

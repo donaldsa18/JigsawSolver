@@ -94,39 +94,7 @@ final class ZolverAssembly {
             if (rejected.size() <= step) {
                 rejected.add(new HashSet<>());
             }
-            boolean borderPhase = step < 2 * rows + 2 * columns - 4;
-            Choice best = null;
-            for (int row = 0; row < rows; row++) {
-                for (int column = 0; column < columns; column++) {
-                    if (board[row][column] != null || borderPhase != border(row, column, rows, columns)) {
-                        continue;
-                    }
-                    int neighbors = neighbors(board, row, column);
-                    if (step > 0 && neighbors == 0) {
-                        continue;
-                    }
-                    for (Piece piece : remaining) {
-                        for (int rotation = 0; rotation < 4; rotation++) {
-                            double distance = distance(board, piece, row, column, rotation);
-                            if (!Double.isFinite(distance)) {
-                                continue;
-                            }
-                            Choice candidate = new Choice(piece, row, column, rotation, neighbors, distance);
-                            if (rejected.get(step).contains(candidate)) {
-                                continue;
-                            }
-                            if (best == null || candidate.neighbors() > best.neighbors()
-                                    || (candidate.neighbors() == best.neighbors()
-                                            && candidate.distance() < best.distance())) {
-                                if (borderPhase && !cornersFeasible(board, candidate, remaining)) {
-                                    continue;
-                                }
-                                best = candidate;
-                            }
-                        }
-                    }
-                }
-            }
+            Choice best = choose(board, remaining, rejected.get(step), step);
             if (best == null) {
                 if (step == 0) {
                     throw new IOException("Could not assemble the puzzle: no compatible assembly was found.");
@@ -154,6 +122,48 @@ final class ZolverAssembly {
         return List.copyOf(result);
     }
 
+    private static Choice choose(Choice[][] board, List<Piece> remaining, Set<Choice> rejected, int step) {
+        int rows = board.length;
+        int columns = board[0].length;
+        boolean borderPhase = step < 2 * rows + 2 * columns - 4;
+        Choice best = null;
+        for (int row = 0; row < rows; row++) {
+            for (int column = 0; column < columns; column++) {
+                if (board[row][column] != null || borderPhase != border(row, column, rows, columns)) {
+                    continue;
+                }
+                int neighbors = neighbors(board, row, column);
+                if (step > 0 && neighbors == 0) {
+                    continue;
+                }
+                for (Piece piece : remaining) {
+                    for (int rotation = 0; rotation < 4; rotation++) {
+                        double distance = distance(board, piece, row, column, rotation);
+                        if (!Double.isFinite(distance)) {
+                            continue;
+                        }
+                        Choice candidate = new Choice(piece, row, column, rotation, neighbors, distance);
+                        if (rejected.contains(candidate)) {
+                            continue;
+                        }
+                        if (better(candidate, best)
+                                && (!borderPhase || cornersFeasible(board, candidate, remaining))) {
+                            best = candidate;
+                        }
+                    }
+                }
+            }
+        }
+        return best;
+    }
+
+    private static boolean better(Choice candidate, Choice best) {
+        return best == null || candidate.neighbors() > best.neighbors()
+                || (candidate.neighbors() == best.neighbors() && candidate.distance() < best.distance());
+    }
+
+    // The candidate is the same instance drawn from remaining; identity excludes only that piece.
+    @SuppressWarnings("PMD.CompareObjectsWithEquals")
     private static boolean cornersFeasible(Choice[][] board, Choice candidate, List<Piece> remaining) {
         int rows = board.length;
         int columns = board[0].length;

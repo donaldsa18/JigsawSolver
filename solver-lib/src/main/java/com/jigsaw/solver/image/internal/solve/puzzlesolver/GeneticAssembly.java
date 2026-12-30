@@ -125,8 +125,12 @@ final class GeneticAssembly {
                 }
             }
             int comparison = Integer.compare(shared, bestShared);
-            if (comparison == 0) comparison = Integer.compare(inherited, bestInherited);
-            if (comparison == 0 && best != null) comparison = Double.compare(best.cost(), move.cost());
+            if (comparison == 0) {
+                comparison = Integer.compare(inherited, bestInherited);
+            }
+            if (comparison == 0 && best != null) {
+                comparison = Double.compare(best.cost(), move.cost());
+            }
             if (comparison > 0) {
                 best = move;
                 bestShared = shared;
@@ -145,14 +149,20 @@ final class GeneticAssembly {
         for (int row = 0; row < search.rows(); row++) {
             for (int column = 0; column < search.columns(); column++) {
                 int piece = search.pieceAt(row, column);
-                if (piece < 0) continue;
+                if (piece < 0) {
+                    continue;
+                }
                 for (int direction = 0; direction < 4; direction++) {
                     int nextRow = row + DR[direction];
                     int nextColumn = column + DC[direction];
                     if (nextRow < 0 || nextRow >= search.rows()
-                            || nextColumn < 0 || nextColumn >= search.columns()) continue;
+                            || nextColumn < 0 || nextColumn >= search.columns()) {
+                        continue;
+                    }
                     int other = search.pieceAt(nextRow, nextColumn);
-                    if (other < 0) continue;
+                    if (other < 0) {
+                        continue;
+                    }
                     int side = Math.floorMod(direction - search.rotationAt(row, column), 4);
                     int otherSide = Math.floorMod(direction + 2 - search.rotationAt(nextRow, nextColumn), 4);
                     links[piece * 4 + side] = other * 4 + otherSide;
@@ -168,17 +178,25 @@ final class GeneticAssembly {
         for (int row = 0; row < search.rows(); row++) {
             for (int column = 0; column < search.columns(); column++) {
                 int piece = search.pieceAt(row, column);
-                if (piece < 0) continue;
+                if (piece < 0) {
+                    continue;
+                }
                 for (int direction : new int[] {1, 2}) {
                     int nextRow = row + DR[direction];
                     int nextColumn = column + DC[direction];
-                    if (nextRow >= search.rows() || nextColumn >= search.columns()) continue;
+                    if (nextRow >= search.rows() || nextColumn >= search.columns()) {
+                        continue;
+                    }
                     int other = search.pieceAt(nextRow, nextColumn);
-                    if (other < 0) continue;
+                    if (other < 0) {
+                        continue;
+                    }
                     int side = Math.floorMod(direction - search.rotationAt(row, column), 4);
                     int otherSide = Math.floorMod(direction + 2 - search.rotationAt(nextRow, nextColumn), 4);
                     if (!search.pieces().get(piece).knownEdges()[side]
-                            || !search.pieces().get(other).knownEdges()[otherSide]) continue;
+                            || !search.pieces().get(other).knownEdges()[otherSide]) {
+                        continue;
+                    }
                     double cost = search.edgeCost(piece, side, other, otherSide);
                     if (Double.isFinite(cost)) {
                         sum += cost;

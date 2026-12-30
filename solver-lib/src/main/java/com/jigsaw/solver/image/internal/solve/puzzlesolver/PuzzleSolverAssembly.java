@@ -116,56 +116,7 @@ final class PuzzleSolverAssembly {
         double[] selectedCosts = new double[pieces.size()];
         Arrays.fill(selectedCosts, Double.NaN);
         while (components > 1 && !matches.isEmpty()) {
-            int match = matches.remove();
-            long pair = matches.pairs[match];
-            int first = (int) (pair >>> 32);
-            int second = (int) pair;
-            int a = root(first / 4);
-            int b = root(second / 4);
-            if (a == b) {
-                continue;
-            }
-            if (anchored[b]) {
-                int swap = a;
-                a = b;
-                b = swap;
-                swap = first;
-                first = second;
-                second = swap;
-            }
-            List<Pose> firstCluster = clusters.get(a);
-            List<Pose> secondCluster = clusters.get(b);
-            Pose firstPose = find(firstCluster, first / 4);
-            if (!anchored[a]) {
-                firstCluster = rotate(firstCluster, Math.floorMod(2 - first % 4 - firstPose.rotation(), 4));
-                firstPose = find(firstCluster, first / 4);
-            }
-            int direction = Math.floorMod(first % 4 + firstPose.rotation(), 4);
-            Pose secondPose = find(secondCluster, second / 4);
-            secondCluster = rotate(secondCluster,
-                    Math.floorMod(direction + 2 - second % 4 - secondPose.rotation(), 4));
-            secondPose = find(secondCluster, second / 4);
-            int offsetX = firstPose.x() + DX[direction] - secondPose.x();
-            int offsetY = firstPose.y() + DY[direction] - secondPose.y();
-            List<Pose> joined = new ArrayList<>(firstCluster);
-            for (Pose pose : secondCluster) {
-                joined.add(new Pose(pose.piece(), pose.x() + offsetX, pose.y() + offsetY, pose.rotation()));
-            }
-            if (contacts(joined) == null || fitted(joined, anchored[a]) == null) {
-                continue;
-            }
-            clusters.set(a, joined);
-            clusters.set(b, List.of());
-            parents[b] = a;
-            components--;
-            for (Pose pose : joined) {
-                if (pieces.get(pose.piece()).anchor() == null && order.add(pose.piece())) {
-                    selectedCosts[pose.piece()] = matches.costs[match];
-                }
-            }
-            if (components == 1 || components % 32 == 0) {
-                progress.accept("PuzzleSolver assembly: " + components + " clusters remaining.");
-            }
+            mergeNext(matches, order, selectedCosts, progress);
         }
         List<Pose> finalPoses = null;
         boolean selectedAnchored = false;
@@ -214,6 +165,60 @@ final class PuzzleSolverAssembly {
                     + "No further valid greedy merges were found.");
         }
         return new Result(placements, summary);
+    }
+
+    private void mergeNext(MatchHeap matches, Set<Integer> order, double[] selectedCosts,
+            Consumer<String> progress) {
+        int match = matches.remove();
+        long pair = matches.pairs[match];
+        int first = (int) (pair >>> 32);
+        int second = (int) pair;
+        int a = root(first / 4);
+        int b = root(second / 4);
+        if (a == b) {
+            return;
+        }
+        if (anchored[b]) {
+            int swap = a;
+            a = b;
+            b = swap;
+            swap = first;
+            first = second;
+            second = swap;
+        }
+        List<Pose> firstCluster = clusters.get(a);
+        List<Pose> secondCluster = clusters.get(b);
+        Pose firstPose = find(firstCluster, first / 4);
+        if (!anchored[a]) {
+            firstCluster = rotate(firstCluster, Math.floorMod(2 - first % 4 - firstPose.rotation(), 4));
+            firstPose = find(firstCluster, first / 4);
+        }
+        int direction = Math.floorMod(first % 4 + firstPose.rotation(), 4);
+        Pose secondPose = find(secondCluster, second / 4);
+        secondCluster = rotate(secondCluster,
+                Math.floorMod(direction + 2 - second % 4 - secondPose.rotation(), 4));
+        secondPose = find(secondCluster, second / 4);
+        int offsetX = firstPose.x() + DX[direction] - secondPose.x();
+        int offsetY = firstPose.y() + DY[direction] - secondPose.y();
+        List<Pose> joined = new ArrayList<>(firstCluster);
+        for (Pose pose : secondCluster) {
+            joined.add(new Pose(pose.piece(), pose.x() + offsetX, pose.y() + offsetY, pose.rotation()));
+        }
+        if (contacts(joined) == null || fitted(joined, anchored[a]) == null) {
+            return;
+        }
+        clusters.set(a, joined);
+        clusters.set(b, List.of());
+        parents[b] = a;
+        components--;
+        for (Pose pose : joined) {
+            if (pieces.get(pose.piece()).anchor() == null && order.add(pose.piece())) {
+                selectedCosts[pose.piece()] = matches.costs[match];
+            }
+        }
+        if (components == 1 || components % 32 == 0) {
+            progress.accept("PuzzleSolver assembly: " + components + " clusters remaining.");
+        }
     }
 
     private MatchHeap costs(Consumer<String> progress) throws IOException {
@@ -327,43 +332,14 @@ final class PuzzleSolverAssembly {
     private List<Pose> fitted(List<Pose> poses, boolean fixed) {
         for (int rotation = 0; rotation < (fixed ? 1 : 4); rotation++) {
             List<Pose> rotated = rotate(poses, rotation);
-            int minX = Integer.MIN_VALUE;
-            int maxX = Integer.MAX_VALUE;
-            int minY = Integer.MIN_VALUE;
-            int maxY = Integer.MAX_VALUE;
+            FitBounds bounds = new FitBounds();
             for (Pose pose : rotated) {
-                minX = Math.max(minX, -pose.x());
-                maxX = Math.min(maxX, columns - 1 - pose.x());
-                minY = Math.max(minY, -pose.y());
-                maxY = Math.min(maxY, rows - 1 - pose.y());
-                Piece piece = pieces.get(pose.piece());
-                for (int side = 0; side < 4; side++) {
-                    if (!piece.knownEdges()[side]) {
-                        continue;
-                    }
-                    int direction = (side + pose.rotation()) & 3;
-                    boolean flat = piece.edges().get(side).type() == ContourEdge.Type.FLAT;
-                    switch (direction) {
-                        case 0 -> {
-                            minX = Math.max(minX, (flat ? 0 : 1) - pose.x());
-                            if (flat) maxX = Math.min(maxX, -pose.x());
-                        }
-                        case 1 -> {
-                            maxY = Math.min(maxY, rows - (flat ? 1 : 2) - pose.y());
-                            if (flat) minY = Math.max(minY, rows - 1 - pose.y());
-                        }
-                        case 2 -> {
-                            maxX = Math.min(maxX, columns - (flat ? 1 : 2) - pose.x());
-                            if (flat) minX = Math.max(minX, columns - 1 - pose.x());
-                        }
-                        case 3 -> {
-                            minY = Math.max(minY, (flat ? 0 : 1) - pose.y());
-                            if (flat) maxY = Math.min(maxY, -pose.y());
-                        }
-                        default -> throw new IllegalStateException("Invalid puzzle edge direction.");
-                    }
-                }
+                constrainBounds(bounds, pose);
             }
+            int minX = bounds.minX;
+            int maxX = bounds.maxX;
+            int minY = bounds.minY;
+            int maxY = bounds.maxY;
             if (minX <= maxX && minY <= maxY && (!fixed || minX <= 0 && maxX >= 0 && minY <= 0 && maxY >= 0)) {
                 int offsetX = fixed ? 0 : minX;
                 int offsetY = fixed ? 0 : minY;
@@ -372,6 +348,55 @@ final class PuzzleSolverAssembly {
             }
         }
         return null;
+    }
+
+    private static final class FitBounds {
+        private int minX = Integer.MIN_VALUE;
+        private int maxX = Integer.MAX_VALUE;
+        private int minY = Integer.MIN_VALUE;
+        private int maxY = Integer.MAX_VALUE;
+    }
+
+    private void constrainBounds(FitBounds bounds, Pose pose) {
+        bounds.minX = Math.max(bounds.minX, -pose.x());
+        bounds.maxX = Math.min(bounds.maxX, columns - 1 - pose.x());
+        bounds.minY = Math.max(bounds.minY, -pose.y());
+        bounds.maxY = Math.min(bounds.maxY, rows - 1 - pose.y());
+        Piece piece = pieces.get(pose.piece());
+        for (int side = 0; side < 4; side++) {
+            if (!piece.knownEdges()[side]) {
+                continue;
+            }
+            int direction = (side + pose.rotation()) & 3;
+            boolean flat = piece.edges().get(side).type() == ContourEdge.Type.FLAT;
+            switch (direction) {
+                case 0 -> {
+                    bounds.minX = Math.max(bounds.minX, (flat ? 0 : 1) - pose.x());
+                    if (flat) {
+                        bounds.maxX = Math.min(bounds.maxX, -pose.x());
+                    }
+                }
+                case 1 -> {
+                    bounds.maxY = Math.min(bounds.maxY, rows - (flat ? 1 : 2) - pose.y());
+                    if (flat) {
+                        bounds.minY = Math.max(bounds.minY, rows - 1 - pose.y());
+                    }
+                }
+                case 2 -> {
+                    bounds.maxX = Math.min(bounds.maxX, columns - (flat ? 1 : 2) - pose.x());
+                    if (flat) {
+                        bounds.minX = Math.max(bounds.minX, columns - 1 - pose.x());
+                    }
+                }
+                case 3 -> {
+                    bounds.minY = Math.max(bounds.minY, (flat ? 0 : 1) - pose.y());
+                    if (flat) {
+                        bounds.maxY = Math.min(bounds.maxY, -pose.y());
+                    }
+                }
+                default -> throw new IllegalStateException("Invalid puzzle edge direction.");
+            }
+        }
     }
 
     private static long key(int x, int y) {
