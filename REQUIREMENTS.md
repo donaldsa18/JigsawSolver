@@ -131,6 +131,7 @@ An optional live-camera mode highlights a detected loose piece and draws a guide
 - Provide confidence and an editable correction for each detection class.
 - Support an explicit separate reference-image input when no reference is found in the scene.
 - Surface missing/ambiguous inputs instead of silently choosing a poor region.
+- Current CLI prototype: `annotate` asks the user to select reference, board, and loose-piece quadrilaterals; automatic scene detection remains a target. `-silent` reuses saved regions without opening selection windows and requires annotations for the same photo and dimensions.
 
 ### FR-2: Geometric and photometric correction
 
@@ -139,6 +140,7 @@ An optional live-camera mode highlights a detected loose piece and draws a guide
 - Record forward and inverse transforms from source photo to rectified board/reference and back.
 - Normalize rotation and scale for analysis without discarding the original pixels.
 - Keep any color/lighting correction separate from geometry so the solver can compare corrected and original evidence.
+- In the current annotation workflow, save a board-aligned, color-corrected reference when correction is reliable; otherwise retain the original reference. Solve uses the corrected reference by default when available, unless the user supplies another reference.
 
 ### FR-3: Piece segmentation
 
@@ -157,6 +159,7 @@ An optional live-camera mode highlights a detected loose piece and draws a guide
 - Distinguish true piece seams from printed artwork edges, glare, shadows, and background-removal holes.
 - Identify candidate missing slots from interior gaps and/or neighboring seam evidence.
 - Any estimated grid guides over gaps must be identified as approximate guides, not detected piece boundaries; they must not count as occupied pixels during matching.
+- In the current solver, split connected gaps using the estimated grid and rank empty cells adjacent to the detected completed-puzzle boundary. These cells and the boundary remain approximate.
 - Store each slot's polygon, bounds, neighbors, evidence source, and confidence.
 - Allow correction of false, fragmented, or missed seam/slot traces.
 
@@ -180,7 +183,8 @@ Face-down matching MUST be enabled by default and MUST be disableable when the u
 - Treat confirmed placements as constraints and reject assignments that collide with the board or contradict confirmed neighbors.
 - When choosing a set of suggestions, use a global one-piece-per-slot assignment so a locally lower-ranked candidate may be selected when it improves the complete assignment.
 - Refine a proposed placement against the target region and occupied-board mask; for the current CLI, require at most 1% silhouette overlap with occupied pixels at the analysis resolution, and omit a suggestion when no candidate fits.
-- Abstain from assigning candidates below a minimum score or when a slot's best and second-best scores are too close. The current CLI uses provisional, uncalibrated defaults of 0.55 minimum score and 0.05 minimum score margin; users can override them with `-min-score` and `-min-margin`. If a slot has only one candidate, apply the score cutoff without a margin test. Preserve rejected candidates in the ranking report with `eligible: false`, but never use them as global assignments or placement-fit fallbacks.
+- If an assigned piece cannot be fitted, try other eligible ranked candidates before leaving the slot unresolved.
+- Abstain from assigning candidates below a minimum score or when a slot's best and second-best scores are too close. The current CLI uses provisional, uncalibrated defaults of 0.55 minimum score and 0.01 minimum score margin; users can override them with `-min-score` and `-min-margin`. If a slot has only one candidate, apply the score cutoff without a margin test. Preserve rejected candidates in the ranking report with `eligible: false`, but never use them as global assignments or placement-fit fallbacks.
 - Rank hypotheses using score and ambiguity margin, not score alone.
 - Show alternatives when the best candidate is not clearly better than the runner-up.
 - Permit partial solutions: unresolved pieces/slots remain unresolved rather than receiving forced assignments.
@@ -199,6 +203,7 @@ Face-down matching MUST be enabled by default and MUST be disableable when the u
 - Save source image references, transforms, detection results, masks/contours, reference region, board state, candidate scores, user corrections, and placement confirmations.
 - Make correction and confirmation actions undoable.
 - Provide an exportable diagnostic report containing stage notes and score components without requiring the user to inspect logs.
+- The current annotation workflow reports estimated total, placed, and remaining piece counts when a grid estimate is available; these are estimates, not confirmed progress. Solve reports when a missing board image, grid, or completed-puzzle outline prevents board-slot matching.
 - Never overwrite original photos.
 - Version persisted session/result schemas and define compatibility or migration behavior before saved data becomes a supported cross-version contract.
 
@@ -209,7 +214,7 @@ Face-down matching MUST be enabled by default and MUST be disableable when the u
 - **Performance:** measure each expensive stage separately on a documented representative dataset and hardware. Set numeric latency and memory targets before release; do not infer them from synthetic benchmarks alone.
 - **Privacy:** image processing remains local by default. Any later network-backed reference lookup or cloud processing requires an explicit product decision, disclosure, and user control.
 - **Portability:** the Java-only domain/ranking code must not depend on Android objects. Platform adapters must preserve the same coordinate, score, and result contracts.
-- **Repeat runs:** reuse a completed annotation or solve only when its input, compiled-library/dependency, and output fingerprints match. A force option must bypass reuse; incomplete, modified, or older unversioned cache metadata must cause a fresh run.
+- **Repeat runs:** reuse a completed annotation or solve only when its input, compiled-library/dependency, and output fingerprints match. Interactive annotation collects selections before checking the cache; `-silent` uses saved selections. The `-force` option bypasses reuse for either command; incomplete, modified, or older unversioned cache metadata must cause a fresh run.
 - **Usability and accessibility:** uncertainty and errors must be visible and understandable. Future desktop/mobile controls must not rely on color alone to communicate status and must support the platform's standard accessibility and input conventions.
 - **Observability:** each stage must expose structured status, warnings, and evidence needed to diagnose failures without logging sensitive image contents by default.
 
