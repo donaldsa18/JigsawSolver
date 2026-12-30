@@ -217,6 +217,7 @@ class SyntheticPuzzleTest {
         assertEquals(3, detailed.detectedToExpected().size());
         assertEquals(1, detailed.missedPieceIds().size());
         assertEquals(List.of("false-positive"), detailed.extraDetectionIds());
+        assertEquals(0.5, detailed.matchIouThreshold());
         assertEquals(2, detailed.boundaryTolerancePixels());
         assertEquals(1, detailed.boundaryF1());
 

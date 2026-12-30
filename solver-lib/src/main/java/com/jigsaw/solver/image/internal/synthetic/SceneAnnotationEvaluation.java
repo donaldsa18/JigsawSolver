@@ -34,7 +34,8 @@ public final class SceneAnnotationEvaluation {
 
     public record DetectionEvaluation(SceneEvaluation metrics, Map<String, String> detectedToExpected,
             List<String> missedPieceIds, List<String> extraDetectionIds,
-            int boundaryTolerancePixels, Double boundaryPrecision, Double boundaryRecall, Double boundaryF1) {
+            double matchIouThreshold, int boundaryTolerancePixels,
+            Double boundaryPrecision, Double boundaryRecall, Double boundaryF1) {
         public DetectionEvaluation {
             detectedToExpected = Map.copyOf(detectedToExpected);
             missedPieceIds = List.copyOf(missedPieceIds);
@@ -171,7 +172,7 @@ public final class SceneAnnotationEvaluation {
                 || boundaryPrecision + boundaryRecall == 0 ? null
                 : 2 * boundaryPrecision * boundaryRecall / (boundaryPrecision + boundaryRecall);
         return new DetectionEvaluation(metrics, detectedToExpected, missedPieceIds, extraDetectionIds,
-                BOUNDARY_TOLERANCE_PIXELS, boundaryPrecision, boundaryRecall, boundaryF1);
+                MATCH_IOU, BOUNDARY_TOLERANCE_PIXELS, boundaryPrecision, boundaryRecall, boundaryF1);
     }
 
     private static List<Shape> shapes(JsonNode array, int width, int height) throws IOException {

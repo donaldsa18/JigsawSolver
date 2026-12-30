@@ -184,8 +184,18 @@ final class GeneratedSolveEvaluation {
 
     static Metrics evaluate(SyntheticPuzzle.Generated generated, Map<String, Expected> expected, SolveData data)
             throws IOException {
+        return evaluate(generated, expected, data, generated.boardWidth(), generated.boardHeight(), null);
+    }
+
+    /** Scores scene-derived targets in the saved board coordinate frame. A null pose map preserves legacy scoring. */
+    static Metrics evaluate(SyntheticPuzzle.Generated generated, Map<String, Expected> expected, SolveData data,
+            int targetBoardWidth, int targetBoardHeight, Map<String, Double> expectedPoseRotations)
+            throws IOException {
         if (data == null) {
             throw new IOException("Solver produced no result.");
+        }
+        if (targetBoardWidth <= 0 || targetBoardHeight <= 0) {
+            throw new IOException("Solver target board dimensions must be positive.");
         }
         int rows = generated.dataset().rows();
         int columns = generated.dataset().columns();
@@ -200,12 +210,12 @@ final class GeneratedSolveEvaluation {
             Double x = match.targetX();
             Double y = match.targetY();
             if (x == null || y == null || !Double.isFinite(x) || !Double.isFinite(y)
-                    || x < 0 || y < 0 || x >= generated.boardWidth() || y >= generated.boardHeight()) {
+                    || x < 0 || y < 0 || x >= targetBoardWidth || y >= targetBoardHeight) {
                 invalid++;
                 continue;
             }
-            Cell cell = new Cell((int) (y * rows / generated.boardHeight()),
-                    (int) (x * columns / generated.boardWidth()));
+            Cell cell = new Cell((int) (y * rows / targetBoardHeight),
+                    (int) (x * columns / targetBoardWidth));
             if (!seenCells.add(cell)) {
                 throw new IOException("Solver returned multiple pieces for one grid cell: " + cell);
             }
@@ -242,10 +252,18 @@ final class GeneratedSolveEvaluation {
                 }
                 int[] counts = offsets.computeIfAbsent(new Cell(rowShift, columnShift), ignored -> new int[2]);
                 counts[0]++;
-                double error = Math.abs(Math.IEEEremainder(
-                        prediction.rotationDegrees() - turn * 90 + target.rotationDegrees(), 360));
-                if (!prediction.flipped() && Double.isFinite(error) && error <= ROTATION_TOLERANCE) {
-                    counts[1]++;
+                Double expectedRotation;
+                if (expectedPoseRotations == null) {
+                    expectedRotation = (double) target.rotationDegrees();
+                } else {
+                    expectedRotation = expectedPoseRotations.get(prediction.pieceId());
+                }
+                if (expectedRotation != null) {
+                    double error = Math.abs(Math.IEEEremainder(
+                            prediction.rotationDegrees() - turn * 90 + expectedRotation, 360));
+                    if (!prediction.flipped() && Double.isFinite(error) && error <= ROTATION_TOLERANCE) {
+                        counts[1]++;
+                    }
                 }
             }
             for (var entry : offsets.entrySet()) {
