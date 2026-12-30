@@ -10,6 +10,7 @@ import org.opencv.core.Core;
 import org.opencv.core.CvType;
 import org.opencv.core.Mat;
 import org.opencv.core.MatOfPoint;
+import org.opencv.core.MatOfPoint2f;
 import org.opencv.core.Point;
 import org.opencv.core.Rect;
 import org.opencv.core.Scalar;
@@ -101,6 +102,7 @@ class SyntheticPuzzleTest {
             }
         }
         assertBoxCamera(truth);
+        assertDeskGeometry(truth);
         assertProjected(truth.path("loosePieceRegionPlane"), truth.path("loosePieceRegion"),
                 truth.path("planeToPhoto"));
         for (String group : new String[] {"loosePieces", "placedPieces"}) {
@@ -109,8 +111,8 @@ class SyntheticPuzzleTest {
             }
         }
         var transform = truth.path("planeToPhoto");
-        double width = truth.path("width").asDouble();
-        double height = truth.path("height").asDouble();
+        double width = truth.path("tablePlane").get(1).path("x").asDouble();
+        double height = truth.path("tablePlane").get(2).path("y").asDouble();
         double farWidth = projectX(transform, width * 0.6, height * 0.2)
                 - projectX(transform, width * 0.4, height * 0.2);
         double nearWidth = projectX(transform, width * 0.6, height * 0.8)
@@ -157,6 +159,63 @@ class SyntheticPuzzleTest {
         }
     }
 
+    private static void assertDeskGeometry(com.fasterxml.jackson.databind.JsonNode truth) {
+        var table = truth.path("tablePlane");
+        int deskWidth = table.get(1).path("x").asInt() - table.get(0).path("x").asInt();
+        int deskDepth = table.get(2).path("y").asInt() - table.get(1).path("y").asInt();
+        assertEquals(2 * deskDepth, deskWidth, "120:60 desk plane");
+        Rect desk = polygonBounds(table);
+        Rect workspace = polygonBounds(truth.path("loosePieceRegionPlane"));
+        Rect box = polygonBounds(truth.path("paperPlane"));
+        assertTrue(contains(desk, workspace));
+        assertTrue(contains(desk, box));
+        assertFalse(overlaps(workspace, box));
+        var image = truth.path("referencePlane");
+        var board = truth.path("boardPlane");
+        int iw = image.get(1).path("x").asInt() - image.get(0).path("x").asInt();
+        int ih = image.get(2).path("y").asInt() - image.get(1).path("y").asInt();
+        int bw = board.get(1).path("x").asInt() - board.get(0).path("x").asInt();
+        int bh = board.get(2).path("y").asInt() - board.get(1).path("y").asInt();
+        assertTrue(Math.abs((long) iw * bh - (long) ih * bw) <= (long) bw + bh,
+                "reference aspect ratio differs only by pixel rounding");
+
+        MatOfPoint2f region = polygon(truth.path("loosePieceRegion"));
+        Mat intersection = new Mat();
+        try {
+            var top = truth.path("paper");
+            var base = truth.path("boxBase");
+            MatOfPoint2f topFace = polygon(top);
+            try {
+                assertEquals(0, Imgproc.intersectConvexConvex(region, topFace, intersection), 0.01);
+            } finally {
+                topFace.release();
+            }
+            for (int i = 0; i < 4; i++) {
+                int j = (i + 1) % 4;
+                MatOfPoint2f side = new MatOfPoint2f(point(top.get(i)), point(top.get(j)),
+                        point(base.get(j)), point(base.get(i)));
+                try {
+                    assertEquals(0, Imgproc.intersectConvexConvex(region, side, intersection), 0.01);
+                } finally {
+                    side.release();
+                }
+            }
+        } finally {
+            region.release();
+            intersection.release();
+        }
+    }
+
+    private static MatOfPoint2f polygon(com.fasterxml.jackson.databind.JsonNode points) {
+        List<Point> values = new ArrayList<>();
+        points.forEach(item -> values.add(point(item)));
+        return new MatOfPoint2f(values.toArray(Point[]::new));
+    }
+
+    private static Point point(com.fasterxml.jackson.databind.JsonNode point) {
+        return new Point(point.path("x").asDouble(), point.path("y").asDouble());
+    }
+
     @Test
     void rectangularScenesKeepBoxAndTableInOneCamera(@TempDir Path directory) throws Exception {
         for (int[] shape : new int[][] {{2, 8}, {8, 2}}) {
@@ -167,6 +226,7 @@ class SyntheticPuzzleTest {
                 Path run = artifactDirectory(puzzle);
                 var truth = new ObjectMapper().readTree(run.resolve("scene-ground-truth.json").toFile());
                 assertBoxCamera(truth);
+                assertDeskGeometry(truth);
                 Mat photo = Imgcodecs.imread(run.resolve("scene.png").toString());
                 try {
                     for (String polygon : List.of("table", "board", "reference", "paper", "boxBase",
@@ -213,7 +273,7 @@ class SyntheticPuzzleTest {
         assertTrue(paper.get(0).path("y").asInt() < reference.get(0).path("y").asInt());
         assertTrue(paper.get(2).path("x").asInt() > reference.get(2).path("x").asInt());
         assertTrue(paper.get(2).path("y").asInt() > reference.get(2).path("y").asInt());
-        assertTrue(paper.get(2).path("y").asInt() < board.get(0).path("y").asInt());
+        assertFalse(overlaps(polygonBounds(paper), polygonBounds(truth.path("loosePieceRegionPlane"))));
         for (String polygon : List.of("reference", "paper")) {
             for (var point : truth.path(polygon)) {
                 assertTrue(point.path("x").asInt() >= 0 && point.path("x").asInt() < truth.path("width").asInt());
@@ -445,6 +505,7 @@ class SyntheticPuzzleTest {
             Path run = artifactDirectory(puzzle);
             var truth = new ObjectMapper().readTree(run.resolve("scene-ground-truth.json").toFile());
             assertBoxCamera(truth);
+            assertDeskGeometry(truth);
             assertProjected(truth.path("paperPlane"), truth.path("boxBase"), truth.path("planeToPhoto"));
             assertProjected(truth.path("paperPlane"), truth.path("paper"), truth.path("boxTopToPhoto"));
             for (String polygon : List.of("table", "board", "reference", "paper", "boxBase", "loosePieceRegion")) {
