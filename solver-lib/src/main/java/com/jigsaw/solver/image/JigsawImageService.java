@@ -3,7 +3,6 @@ package com.jigsaw.solver.image;
 import com.fasterxml.jackson.databind.JsonNode;
 import com.fasterxml.jackson.databind.ObjectMapper;
 import com.fasterxml.jackson.databind.SerializationFeature;
-import com.fasterxml.jackson.databind.node.ArrayNode;
 import com.fasterxml.jackson.databind.node.ObjectNode;
 import com.jigsaw.solver.core.PuzzlePiece;
 import com.jigsaw.solver.core.NormalizedBounds;
@@ -31,6 +30,7 @@ public final class JigsawImageService {
     private static final ObjectMapper JSON = new ObjectMapper().enable(SerializationFeature.INDENT_OUTPUT);
     private final Consumer<String> progress;
     private final Consumer<ProcessingStage> stages;
+    private final SolveRenderer renderer;
 
     public JigsawImageService() {
         this(message -> { });
@@ -41,8 +41,14 @@ public final class JigsawImageService {
     }
 
     public JigsawImageService(Consumer<String> progress, Consumer<ProcessingStage> stages) {
+        this(progress, stages, null);
+    }
+
+    public JigsawImageService(
+            Consumer<String> progress, Consumer<ProcessingStage> stages, SolveRenderer renderer) {
         this.progress = Objects.requireNonNull(progress, "progress");
         this.stages = Objects.requireNonNull(stages, "stages");
+        this.renderer = renderer;
     }
 
     public enum ProcessingStage {
@@ -136,7 +142,8 @@ public final class JigsawImageService {
                 if (!input.equals(annotationInput(photoPath, outputDirectory, photoFingerprint, selection))) {
                     throw new IOException("Annotation inputs changed during processing.");
                 }
-                ObjectNode report = withHistory(outputDirectory.resolve("annotations.json"), annotations);
+                ObjectNode report = RunPublication.withHistory(outputDirectory.resolve("annotations.json"),
+                        annotations, JSON);
                 RunCache.attach(report, input, run.temporaryDirectory());
                 run.publish("annotations.json", report, JSON);
                 Optional<PieceSize> pieceSize = Optional.ofNullable(annotations.estimatedPieceSize())
@@ -155,6 +162,22 @@ public final class JigsawImageService {
     }
 
     public SolveResult solve(Path annotationDirectory, SolveOptions options, boolean force) throws IOException {
+        return new SolveRunStore(this, progress, stages, renderer).solve(annotationDirectory, options, force);
+    }
+
+    /** Computes matches from saved annotation artifacts without creating reports or animations. */
+    public SolveData solveWithoutPublishing(Path annotationDirectory, SolveOptions options) throws IOException {
+        SolveInputs inputs = loadSolveInputs(annotationDirectory, options);
+        String fingerprint = solveArtifactsFingerprint(inputs);
+        verifyFileUnchanged(inputs.annotationsPath(), inputs.annotationFingerprint());
+        SolveData result = computeSolve(inputs, options, null, null).data();
+        if (!fingerprint.equals(solveArtifactsFingerprint(inputs))) {
+            throw new IOException("Solve inputs changed during processing.");
+        }
+        return result;
+    }
+
+    SolveInputs loadSolveInputs(Path annotationDirectory, SolveOptions options) throws IOException {
         Objects.requireNonNull(annotationDirectory, "annotationDirectory");
         Objects.requireNonNull(options, "options");
         stages.accept(ProcessingStage.SOLVE_INPUTS);
@@ -172,9 +195,6 @@ public final class JigsawImageService {
         }
         Path artifactDirectory = resolveArtifactDirectory(annotationDirectory, annotations.artifactDirectory());
 
-        BoardSlotMatcher.AcceptanceThresholds acceptanceThresholds =
-                new BoardSlotMatcher.AcceptanceThresholds(options.minimumScore(), options.minimumMargin());
-        Path workspacePath = artifactDirectory.resolve("loose-pieces-rectified.jpg");
         Path correctedReferencePath = artifactDirectory.resolve("reference-image-board-corrected.jpg");
         Path referencePath;
         if (options.referenceImage() != null) {
@@ -184,109 +204,48 @@ public final class JigsawImageService {
                     ? correctedReferencePath
                     : artifactDirectory.resolve("reference-image.jpg");
         }
-        String input = solveInput(annotationDirectory, annotationsPath, artifactDirectory, referencePath, options);
-        verifyFileUnchanged(annotationsPath, annotationFingerprint);
-        if (!force) {
-            var cached = RunCache.find(annotationDirectory, "matches.json", input, false);
-            if (cached.isPresent() && cached.get().path("boardSlotSuggestions").isArray()) {
-                if (!input.equals(solveInput(annotationDirectory, annotationsPath, artifactDirectory,
-                        referencePath, options))) {
-                    throw new IOException("Solve inputs changed while checking cached results.");
-                }
-                progress.accept("Reusing cached solve results; inputs and outputs are unchanged.");
-                return new SolveResult(cached.get().path("boardSlotSuggestions").size(),
-                        annotationDirectory.resolve("matches.json"),
-                        annotationDirectory.resolve(cached.get().path("animation").asText()).normalize());
-            }
-        }
+        return new SolveInputs(annotationDirectory, annotationsPath, annotationFingerprint, annotations,
+                artifactDirectory, referencePath.toAbsolutePath().normalize());
+    }
 
+    ComputedSolve computeSolve(
+            SolveInputs inputs, SolveOptions options, SolveRenderer activeRenderer, Path animationPath)
+            throws IOException {
         stages.accept(ProcessingStage.LOAD_SOLVE_DATA);
+        Path workspacePath = inputs.artifactDirectory().resolve("loose-pieces-rectified.jpg");
         Mat workspace = OpenCvImages.readColor(workspacePath);
         Mat reference = null;
         List<PieceCandidate> pieces = new ArrayList<>();
         Map<String, Mat> canonicalPieces = new HashMap<>();
-        try (RunPublication run = new RunPublication(annotationDirectory, "solve")) {
-            reference = OpenCvImages.readColor(referencePath);
-            pieces.addAll(createCandidates(annotations, workspace));
-            loadCanonicalPieceImages(annotations, artifactDirectory, canonicalPieces);
+        try {
+            reference = OpenCvImages.readColor(inputs.referencePath());
+            pieces.addAll(createCandidates(inputs.annotations(), workspace));
+            loadCanonicalPieceImages(inputs.annotations(), inputs.artifactDirectory(), canonicalPieces);
 
             stages.accept(ProcessingStage.MATCH_SLOTS);
             BoardSlotReport boardSlotReport =
-                    boardSlotMatches(artifactDirectory, annotations.boardTrace(), referencePath, reference,
-                            workspace, pieces, canonicalPieces, annotations.estimatedPieceSize(), options.allowFlipped(),
-                            acceptanceThresholds);
+                    boardSlotMatches(inputs.artifactDirectory(), inputs.annotations().boardTrace(),
+                            inputs.referencePath(), reference, workspace, pieces, canonicalPieces,
+                            inputs.annotations().estimatedPieceSize(), options.allowFlipped(),
+                            new BoardSlotMatcher.AcceptanceThresholds(options.minimumScore(), options.minimumMargin()));
             List<BoardSlotMatcher.BoardSlotMatch> boardSlotSuggestions =
                     bestBoardSlotSuggestions(boardSlotReport.matches());
-
-            String animationFile = options.gif() ? "solve-suggestions.gif" : "solve-suggestions.mp4";
-            SolveReport report = new SolveReport(
-                    1,
-                    workspacePath.toAbsolutePath().toString(),
-                    referencePath.toAbsolutePath().toString(),
-                    workspace.cols(),
-                    workspace.rows(),
-                    reference.cols(),
-                    reference.rows(),
-                    pieces.stream().map(PieceCandidate::piece).toList(),
-                    boardSlotSuggestions,
-                    boardSlotReport,
-                    annotations.artifactDirectory(),
-                    run.relativeDirectory() + "/" + animationFile,
-                    false,
-                    false,
-                    null,
-                    "Board-slot suggestions use traced gap shape, available reference color, "
-                            + "and a global one-piece-per-slot assignment; they are heuristic hypotheses, not "
-                            + "confirmed placements or neighbor-edge-validated placements."
-                            + (options.allowFlipped()
-                                    ? " Flipped candidates use shape only; their hidden artwork is unknown."
-                                    : " Flipped-piece matching is disabled.")
-                            + " " + acceptanceThresholds.note());
-            stages.accept(ProcessingStage.WRITE_ANIMATION);
-            Path animationPath = run.temporaryDirectory().resolve(animationFile);
-            Path boardPath = artifactDirectory.resolve("board-region.jpg");
-            Mat animationBoard = Files.isRegularFile(boardPath) ? OpenCvImages.readColor(boardPath) : null;
-            try {
-                BoardTraceData animationTraces = animationBoard == null
-                        ? new BoardTraceData(List.of(), null)
-                        : readBoardTraces(JSON.valueToTree(annotations.boardTrace()), artifactDirectory, animationBoard);
-                if (!boardSlotSuggestions.isEmpty() && animationTraces.pieceSize() == null) {
-                    progress.accept("Board piece size is unavailable; animation preserves the displayed "
-                            + "workspace piece size instead.");
-                }
-                PerspectiveCropper.WorkspaceMapping boardMapping = null;
-                if (!boardSlotSuggestions.isEmpty()) {
-                    DatasetAnnotationTool.validateCorners(annotations.board(),
-                            annotations.imageWidth(), annotations.imageHeight(), "board");
-                    DatasetAnnotationTool.validateCorners(annotations.loosePieceRegion(),
-                            annotations.imageWidth(), annotations.imageHeight(), "loose-piece area");
-                    boardMapping = PerspectiveCropper.boardToWorkspace(
-                            DatasetAnnotationTool.toOpenCvPoints(annotations.board()),
-                            DatasetAnnotationTool.toOpenCvPoints(annotations.loosePieceRegion()),
-                            animationBoard.cols(), animationBoard.rows(), workspace.cols(), workspace.rows());
-                }
-                SolveAnimation.write(animationPath, workspace, animationBoard, animationTraces.gaps(),
-                        boardMapping,
-                        animationTraces.pieceSize(), annotations.estimatedPieceSize(),
-                        pieces, annotations.pieceCandidates(), canonicalPieces, boardSlotSuggestions,
-                        options.gif() ? SolveAnimation.Format.GIF : SolveAnimation.Format.MP4);
-            } finally {
-                if (animationBoard != null) {
-                    animationBoard.release();
+            SolveData data = new SolveData(inputs.annotationDirectory(), workspacePath,
+                    inputs.referencePath(), workspace.cols(), workspace.rows(), reference.cols(), reference.rows(),
+                    pieces.stream().map(PieceCandidate::piece).toList(), boardSlotReport.slotCount(),
+                    boardSlotReport.colorAvailable(), boardSlotReport.note(),
+                    boardSlotReport.matches().stream().map(SlotMatch::from).toList(),
+                    boardSlotSuggestions.stream().map(SlotMatch::from).toList());
+            if (activeRenderer != null) {
+                stages.accept(ProcessingStage.WRITE_ANIMATION);
+                activeRenderer.render(new SolveRenderer.Request(animationPath, data, options.gif(), workspace,
+                        inputs.annotations(), pieces, canonicalPieces, boardSlotSuggestions,
+                        inputs.artifactDirectory(), progress));
+                if (!Files.isRegularFile(animationPath)) {
+                    throw new IOException("Solve renderer did not create its requested output: " + animationPath);
                 }
             }
-            stages.accept(ProcessingStage.PUBLISH_SOLVE);
-            if (!input.equals(solveInput(annotationDirectory, annotationsPath, artifactDirectory, referencePath,
-                    options))) {
-                throw new IOException("Solve inputs changed during processing.");
-            }
-            ObjectNode document = withHistory(annotationDirectory.resolve("matches.json"), report);
-            RunCache.attach(document, input, run.temporaryDirectory());
-            run.publish("matches.json", document, JSON);
-            return new SolveResult(
-                    boardSlotSuggestions.size(),
-                    annotationDirectory.resolve("matches.json").toAbsolutePath(),
-                    run.completedDirectory().resolve(animationFile));
+            return new ComputedSolve(data, boardSlotReport, boardSlotSuggestions);
         } finally {
             workspace.release();
             if (reference != null) {
@@ -296,6 +255,14 @@ public final class JigsawImageService {
             pieces.forEach(PieceCandidate::close);
             canonicalPieces.values().forEach(Mat::release);
         }
+    }
+
+    private static String solveArtifactsFingerprint(SolveInputs inputs) throws IOException {
+        RunCache.Fingerprint fingerprint = new RunCache.Fingerprint();
+        fingerprint.addFile(inputs.annotationsPath());
+        fingerprint.addDirectory(inputs.artifactDirectory());
+        fingerprint.addFile(inputs.referencePath());
+        return fingerprint.finish();
     }
 
     private static String annotationInput(
@@ -309,10 +276,12 @@ public final class JigsawImageService {
         return input.finish();
     }
 
-    private static String solveInput(
+    static String solveInput(
             Path annotationDirectory, Path annotationsPath, Path artifactDirectory, Path referencePath,
-            SolveOptions options) throws IOException {
+            SolveOptions options, SolveRenderer renderer) throws IOException {
         RunCache.Fingerprint input = RunCache.inputs("solve");
+        input.add(renderer.getClass().getName());
+        RunCache.addCodeLocation(input, RunCache.codeLocation(renderer.getClass()));
         input.add(annotationDirectory.toAbsolutePath().normalize().toString());
         input.addFile(annotationsPath);
         input.addDirectory(artifactDirectory);
@@ -325,7 +294,7 @@ public final class JigsawImageService {
         return input.finish();
     }
 
-    private static void verifyFileUnchanged(Path path, String expected) throws IOException {
+    static void verifyFileUnchanged(Path path, String expected) throws IOException {
         if (!expected.equals(RunCache.fileFingerprint(path))) {
             throw new IOException("Input file changed during processing: " + path);
         }
@@ -359,6 +328,31 @@ public final class JigsawImageService {
     }
 
     public record SolveResult(int suggestionCount, Path matchReport, Path animation) {
+    }
+
+    /** A solve result independent of report publication and rendering. */
+    public record SolveData(
+            Path annotationDirectory, Path workspaceImage, Path referenceImage,
+            int workspaceWidth, int workspaceHeight, int referenceWidth, int referenceHeight,
+            List<PuzzlePiece> detectedPieces, int slotCount, boolean colorAvailable, String note,
+            List<SlotMatch> candidates, List<SlotMatch> suggestions) {
+        public SolveData {
+            detectedPieces = List.copyOf(detectedPieces);
+            candidates = List.copyOf(candidates);
+            suggestions = List.copyOf(suggestions);
+        }
+    }
+
+    public record SlotMatch(
+            String slotId, String pieceId, double rotationDegrees, double shapeOverlap,
+            double outsideSlotFraction, Double colorSimilarity, double score, int rank, double slotMargin,
+            boolean globallyAssigned, Double targetX, Double targetY, boolean flipped, boolean eligible) {
+        private static SlotMatch from(BoardSlotMatcher.BoardSlotMatch match) {
+            return new SlotMatch(match.slotId(), match.pieceId(), match.rotationDegrees(), match.shapeOverlap(),
+                    match.outsideSlotFraction(), match.colorSimilarity(), match.score(), match.rank(),
+                    match.slotMargin(), match.globallyAssigned(), match.targetX(), match.targetY(),
+                    match.flipped(), match.eligible());
+        }
     }
 
     public record SolveOptions(
@@ -468,7 +462,7 @@ public final class JigsawImageService {
                 .toList();
     }
 
-    private static BoardTraceData readBoardTraces(JsonNode report, Path annotationDirectory, Mat board)
+    static BoardTraceData readBoardTraces(JsonNode report, Path annotationDirectory, Mat board)
             throws IOException {
         if (report == null || !report.path("boardWidth").canConvertToInt()
                 || !report.path("boardHeight").canConvertToInt()
@@ -670,48 +664,7 @@ public final class JigsawImageService {
         return path;
     }
 
-    private static ObjectNode withHistory(Path path, Object report) throws IOException {
-        ObjectNode current = JSON.valueToTree(report);
-        ArrayNode history = JSON.createArrayNode();
-        if (Files.exists(path)) {
-            JsonNode existing = JSON.readTree(path.toFile());
-            if (!(existing instanceof ObjectNode previous) || previous.path("formatVersion").asInt() != 1) {
-                throw new IOException("Unsupported existing result format: " + path
-                        + ". Use a new output folder.");
-            }
-            JsonNode previousRuns = previous.remove("previousRuns");
-            if (previousRuns != null) {
-                if (!previousRuns.isArray()) {
-                    throw new IOException("Invalid previous runs in " + path);
-                }
-                history.addAll((ArrayNode) previousRuns);
-            }
-            history.add(previous);
-        }
-        current.set("previousRuns", history);
-        return current;
-    }
-
-    private record SolveReport(
-            int formatVersion,
-            String photo,
-            String referenceImage,
-            int photoWidth,
-            int photoHeight,
-            int referenceWidth,
-            int referenceHeight,
-            List<PuzzlePiece> detectedPieces,
-            List<BoardSlotMatcher.BoardSlotMatch> boardSlotSuggestions,
-            BoardSlotReport boardSlotReport,
-            String annotationArtifacts,
-            String animation,
-            boolean automaticReference,
-            boolean manualRegions,
-            List<RegionPoint> excludedBoardRegion,
-            String note) {
-    }
-
-    private record BoardSlotReport(
+    record BoardSlotReport(
             String boardImage,
             String referenceImage,
             int slotCount,
@@ -720,7 +673,7 @@ public final class JigsawImageService {
             List<BoardSlotMatcher.BoardSlotMatch> matches) {
     }
 
-    private record BoardTraceData(
+    record BoardTraceData(
             List<BoardPieceTracer.BoundaryTrace> gaps,
             List<BoardPieceTracer.BoundaryTrace> originalGaps,
             DatasetAnnotationTool.EstimatedPieceSize pieceSize,
@@ -732,6 +685,12 @@ public final class JigsawImageService {
         }
     }
 
-    private record RegionPoint(int x, int y) {
+    record SolveInputs(
+            Path annotationDirectory, Path annotationsPath, String annotationFingerprint,
+            DatasetAnnotationTool.Annotations annotations, Path artifactDirectory, Path referencePath) {
+    }
+
+    record ComputedSolve(
+            SolveData data, BoardSlotReport boardSlotReport, List<BoardSlotMatcher.BoardSlotMatch> suggestions) {
     }
 }

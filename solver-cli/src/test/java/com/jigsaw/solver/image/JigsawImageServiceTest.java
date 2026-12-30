@@ -282,6 +282,15 @@ class JigsawImageServiceTest {
             canonicalPiece.release();
         }
 
+        JigsawImageService independent = new JigsawImageService(message -> { }, stage -> { }, request -> {
+            throw new AssertionError("A renderer must not run for an unpublished solve.");
+        });
+        var unpublished = independent.solveWithoutPublishing(
+                annotationDirectory, JigsawImageService.SolveOptions.defaults());
+        assertEquals(1, unpublished.detectedPieces().size());
+        assertEquals(0, unpublished.suggestions().size());
+        assertFalse(Files.exists(annotationDirectory.resolve("matches.json")));
+
         JigsawImageService service = new JigsawImageService();
         var firstSolve = service.solve(annotationDirectory, JigsawImageService.SolveOptions.defaults());
         assertEquals(0, firstSolve.suggestionCount());
@@ -322,6 +331,14 @@ class JigsawImageServiceTest {
                 () -> failingSolve.solve(annotationDirectory, JigsawImageService.SolveOptions.defaults(), true));
         assertTrue(java.util.Arrays.equals(previousMatches, Files.readAllBytes(annotationDirectory.resolve("matches.json"))));
         assertTrue(Files.isRegularFile(firstSolve.animation()));
+        var failingRenderer = new JigsawImageService(message -> { }, stage -> { }, request -> {
+            assertEquals(1, request.result().detectedPieces().size());
+            throw new IOException("Simulated renderer failure");
+        });
+        IOException renderError = assertThrows(IOException.class,
+                () -> failingRenderer.solve(annotationDirectory, JigsawImageService.SolveOptions.defaults(), true));
+        assertEquals("Simulated renderer failure", renderError.getMessage());
+        assertTrue(java.util.Arrays.equals(previousMatches, Files.readAllBytes(annotationDirectory.resolve("matches.json"))));
 
         Path correctedReferencePath = artifacts.resolve("reference-image-board-corrected.jpg");
         java.nio.file.Files.copy(
@@ -352,6 +369,15 @@ class JigsawImageServiceTest {
                 correctedReport.get("referenceImage").asText());
         var suggested = correctedReport.get("boardSlotSuggestions").get(0);
         assertEquals("piece-0001", suggested.get("pieceId").asText());
+        byte[] reportBeforeUnpublishedSolve = Files.readAllBytes(annotationDirectory.resolve("matches.json"));
+        var typed = independent.solveWithoutPublishing(annotationDirectory, JigsawImageService.SolveOptions.defaults());
+        assertEquals(1, typed.suggestions().size());
+        assertEquals(suggested.get("pieceId").asText(), typed.suggestions().get(0).pieceId());
+        assertEquals(suggested.get("score").asDouble(), typed.suggestions().get(0).score());
+        assertEquals(correctedReport.get("boardSlotReport").get("matches").size(), typed.candidates().size());
+        assertThrows(UnsupportedOperationException.class, () -> typed.suggestions().clear());
+        assertTrue(java.util.Arrays.equals(reportBeforeUnpublishedSolve,
+                Files.readAllBytes(annotationDirectory.resolve("matches.json"))));
         assertTrue(suggested.has("flipped"));
         double targetX = suggested.get("targetX").asDouble();
         double targetY = suggested.get("targetY").asDouble();

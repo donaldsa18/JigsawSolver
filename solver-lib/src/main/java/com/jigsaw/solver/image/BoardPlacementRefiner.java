@@ -161,7 +161,7 @@ final class BoardPlacementRefiner {
                     throw new IOException("Cannot fit a piece with an empty cutout: " + candidate.piece().id());
                 }
                 int area = Core.countNonZero(mask);
-                sourceFactor = SolveAnimation.sourceScale(candidate, area);
+                sourceFactor = PieceGeometry.sourceScale(candidate, area);
                 Mat crop = mask.submat(Imgproc.boundingRect(nonzero));
                 try {
                     Mat content = crop.clone();
@@ -201,7 +201,7 @@ final class BoardPlacementRefiner {
         try {
             for (int offset = -15; offset <= 15; offset += 5) {
                 double rotation = Math.floorMod((int) Math.round(initialRotation) + offset, 360);
-                double scale = SolveAnimation.destinationScale(
+                double scale = PieceGeometry.destinationScale(
                         piece.mask().cols(), piece.mask().rows(), piece.sourceFactor(),
                         boardSize, workspaceSize, rotation) * analysisScale;
                 Mat resized = new Mat();

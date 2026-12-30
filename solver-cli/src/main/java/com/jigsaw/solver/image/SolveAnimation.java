@@ -48,7 +48,6 @@ final class SolveAnimation {
     private static final int STEPS = 8;
     private static final int VIDEO_FPS = 30;
     private static final int VIDEO_STEPS = 24;
-    private static final double MAXIMUM_PIECE_SIZE_FACTOR = 1.25;
 
     enum Format {
         GIF, MP4
@@ -125,7 +124,7 @@ final class SolveAnimation {
                         : spriteFromCanonical(canonical, annotation.canonicalRotationDegrees());
                 Rect source = candidate.pixelBounds();
                 Rect target = gaps.get(slotIndex).bounds();
-                double sourceFactor = canonical == null ? 1 : sourceScale(candidate, sprite.area());
+                double sourceFactor = canonical == null ? 1 : PieceGeometry.sourceScale(candidate, sprite.area());
                 double sourceX = margin + (source.x + source.width / 2.0
                         + sprite.sourceOffsetX() * sourceFactor) * workspaceScale;
                 double sourceY = top + (source.y + source.height / 2.0
@@ -143,7 +142,7 @@ final class SolveAnimation {
                 double targetY = top + targetWorkspaceY * workspaceScale;
                 double destinationScale = workspaceScale * sourceFactor;
                 if (boardPieceSize != null && typicalWorkspaceSize > 0) {
-                    destinationScale = boardScale * destinationScale(
+                    destinationScale = boardScale * PieceGeometry.destinationScale(
                             sprite.image().getWidth(), sprite.image().getHeight(), sourceFactor,
                             Math.max(boardPieceSize.width(), boardPieceSize.height()), typicalWorkspaceSize,
                             match.rotationDegrees());
@@ -182,38 +181,6 @@ final class SolveAnimation {
             resizedMask.release();
             cleanedWorkspace.release();
         }
-    }
-
-    static double sourceScale(PieceCandidate candidate, int spriteArea) throws IOException {
-        Rect bounds = candidate.pixelBounds();
-        Point[] points = candidate.contour().toArray();
-        for (Point point : points) {
-            point.x -= bounds.x;
-            point.y -= bounds.y;
-        }
-        MatOfPoint contour = new MatOfPoint(points);
-        Mat mask = Mat.zeros(bounds.height, bounds.width, CvType.CV_8UC1);
-        try {
-            Imgproc.fillPoly(mask, List.of(contour), new Scalar(255));
-            int area = Core.countNonZero(mask);
-            if (area == 0) {
-                throw new IOException("Cannot animate a piece with an empty source silhouette: "
-                        + candidate.piece().id());
-            }
-            return Math.sqrt((double) area / spriteArea);
-        } finally {
-            contour.release();
-            mask.release();
-        }
-    }
-
-    static double destinationScale(
-            int width, int height, double sourceFactor, double boardSize, double workspaceSize, double degrees) {
-        double angle = Math.toRadians(degrees);
-        double rotatedWidth = Math.abs(width * Math.cos(angle)) + Math.abs(height * Math.sin(angle));
-        double rotatedHeight = Math.abs(width * Math.sin(angle)) + Math.abs(height * Math.cos(angle));
-        return Math.min(boardSize / workspaceSize * sourceFactor,
-                MAXIMUM_PIECE_SIZE_FACTOR * boardSize / Math.max(rotatedWidth, rotatedHeight));
     }
 
     private static Sprite spriteFromCanonical(Mat canonical, double rotationDegrees) throws IOException {

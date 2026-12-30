@@ -5,7 +5,6 @@ import com.fasterxml.jackson.core.JsonFactory;
 import com.fasterxml.jackson.databind.JsonNode;
 import com.fasterxml.jackson.databind.ObjectMapper;
 import com.fasterxml.jackson.databind.node.ObjectNode;
-import nu.pattern.OpenCV;
 import org.opencv.core.Core;
 
 import java.io.IOException;
@@ -42,7 +41,7 @@ final class RunCache {
             fingerprint.add(System.getProperty(property, ""));
         }
         Set<Path> locations = new LinkedHashSet<>();
-        for (Class<?> type : List.of(JigsawImageService.class, Core.class, OpenCV.class,
+        for (Class<?> type : List.of(JigsawImageService.class, Core.class,
                 ObjectMapper.class, JsonFactory.class, JsonIgnoreProperties.class)) {
             locations.add(codeLocation(type));
         }

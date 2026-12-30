@@ -1,6 +1,6 @@
 package com.jigsaw.solver.image;
 
-import nu.pattern.OpenCV;
+import org.opencv.core.Core;
 import org.opencv.core.Mat;
 import org.opencv.core.MatOfByte;
 import org.opencv.core.Size;
@@ -10,6 +10,7 @@ import org.opencv.imgproc.Imgproc;
 import java.io.IOException;
 import java.nio.file.Files;
 import java.nio.file.Path;
+import java.util.ServiceLoader;
 
 final class OpenCvImages {
     private static boolean loaded;
@@ -19,7 +20,16 @@ final class OpenCvImages {
 
     static synchronized void loadRuntime() {
         if (!loaded) {
-            OpenCV.loadLocally();
+            try {
+                Core.getBuildInformation();
+            } catch (UnsatisfiedLinkError error) {
+                OpenCvRuntime runtime = ServiceLoader.load(OpenCvRuntime.class).findFirst()
+                        .orElseThrow(() -> new IllegalStateException(
+                                "OpenCV is not loaded. Initialize the platform runtime or provide an OpenCvRuntime.",
+                                error));
+                runtime.load();
+                Core.getBuildInformation();
+            }
             loaded = true;
         }
     }

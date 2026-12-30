@@ -1,6 +1,9 @@
 package com.jigsaw.solver.image;
 
+import com.fasterxml.jackson.databind.JsonNode;
 import com.fasterxml.jackson.databind.ObjectMapper;
+import com.fasterxml.jackson.databind.node.ArrayNode;
+import com.fasterxml.jackson.databind.node.ObjectNode;
 
 import java.io.IOException;
 import java.nio.file.Files;
@@ -64,6 +67,28 @@ final class RunPublication implements AutoCloseable {
 
     String relativeDirectory() {
         return root.relativize(completedDirectory).toString().replace('\\', '/');
+    }
+
+    static ObjectNode withHistory(Path path, Object report, ObjectMapper json) throws IOException {
+        ObjectNode current = json.valueToTree(report);
+        ArrayNode history = json.createArrayNode();
+        if (Files.exists(path)) {
+            JsonNode existing = json.readTree(path.toFile());
+            if (!(existing instanceof ObjectNode previous) || previous.path("formatVersion").asInt() != 1) {
+                throw new IOException("Unsupported existing result format: " + path
+                        + ". Use a new output folder.");
+            }
+            JsonNode previousRuns = previous.remove("previousRuns");
+            if (previousRuns != null) {
+                if (!previousRuns.isArray()) {
+                    throw new IOException("Invalid previous runs in " + path);
+                }
+                history.addAll((ArrayNode) previousRuns);
+            }
+            history.add(previous);
+        }
+        current.set("previousRuns", history);
+        return current;
     }
 
     void publish(String fileName, Object document, ObjectMapper json) throws IOException {
