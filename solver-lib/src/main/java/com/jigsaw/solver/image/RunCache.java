@@ -44,20 +44,24 @@ final class RunCache {
         Set<Path> locations = new LinkedHashSet<>();
         for (Class<?> type : List.of(JigsawImageService.class, Core.class, OpenCV.class,
                 ObjectMapper.class, JsonFactory.class, JsonIgnoreProperties.class)) {
-            var source = type.getProtectionDomain().getCodeSource();
-            if (source == null || source.getLocation() == null) {
-                throw new IOException("Cannot identify the compiled code for " + type.getName());
-            }
-            try {
-                locations.add(Path.of(source.getLocation().toURI()).toAbsolutePath().normalize());
-            } catch (URISyntaxException | IllegalArgumentException exception) {
-                throw new IOException("Cannot identify the compiled code for " + type.getName(), exception);
-            }
+            locations.add(codeLocation(type));
         }
         for (Path location : locations) {
             addCodeLocation(fingerprint, location);
         }
         return fingerprint;
+    }
+
+    static Path codeLocation(Class<?> type) throws IOException {
+        var source = type.getProtectionDomain().getCodeSource();
+        if (source == null || source.getLocation() == null) {
+            throw new IOException("Cannot identify the compiled code for " + type.getName());
+        }
+        try {
+            return Path.of(source.getLocation().toURI()).toAbsolutePath().normalize();
+        } catch (URISyntaxException | IllegalArgumentException exception) {
+            throw new IOException("Cannot identify the compiled code for " + type.getName(), exception);
+        }
     }
 
     static void addCodeLocation(Fingerprint fingerprint, Path location) throws IOException {

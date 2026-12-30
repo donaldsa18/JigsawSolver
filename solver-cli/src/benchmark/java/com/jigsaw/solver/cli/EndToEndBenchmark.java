@@ -90,7 +90,8 @@ public final class EndToEndBenchmark {
         return text.replace(path.replace("\\", "\\\\"), "<run>")
                 .replace(path, "<run>")
                 .replace(output.getFileName().toString(), "<run>")
-                .replaceAll("(annotation|solve)-[0-9]+", "$1-<id>");
+                .replaceAll("(annotation|solve)-(?:v[A-Za-z0-9._+-]+-g[0-9a-fA-F]{7,40}"
+                        + "-b[0-9a-f]{12}-[0-9]{8}T[0-9]{6}Z-[A-Za-z0-9_-]+|[0-9]+)", "$1-<id>");
     }
 
     /** One entry per output file and per console line. */

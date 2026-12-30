@@ -247,6 +247,8 @@ Each stage must be callable independently for tests and diagnostics.
 
 The current CLI workflow writes one versioned `annotations.json` and one versioned `matches.json`. Annotation board traces are embedded in `boardTrace`; ranked match details are embedded in `boardSlotReport`. Each document points to its run-specific artifacts and retains prior published metadata under `previousRuns`. A solve result identifies the annotation run it used. Previous-format annotation files are not supported.
 
+New annotation and solve run directory names include the Maven version, build-time Git commit, running JAR or library-class fingerprint, UTC timestamp, and a unique suffix. The fingerprint distinguishes different builds even when their Maven version and commit are unchanged. Existing run paths remain supported.
+
 Generate artifacts in a temporary run directory and atomically publish the completed run and its JSON only after all processing succeeds. Failed runs must leave prior published JSON and artifacts unchanged. Keep completed runs; report an error if the filesystem cannot provide the required atomic moves.
 
 Every detected object should have a stable session ID, source/rectified geometry, confidence, and review state. A placement hypothesis should include:
