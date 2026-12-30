@@ -49,6 +49,7 @@ final class PieceDetector {
         }
     }
 
+    @SuppressWarnings("PMD.CompareObjectsWithEquals") // Identity decides which native contour to release.
     private List<PieceCandidate> detect(
             Mat photo, Rect excludedRegion, MatOfPoint excludedPolygon, MatOfPoint includedPolygon) {
         Mat gray = new Mat();
