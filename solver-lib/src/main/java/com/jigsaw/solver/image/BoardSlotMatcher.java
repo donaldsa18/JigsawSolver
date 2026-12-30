@@ -130,7 +130,7 @@ final class BoardSlotMatcher {
                             + flipNote + " " + acceptanceThresholds.note());
         }
         Registration registration = ignoreArtwork
-                ? new Registration(reference.clone(), false, "Artwork scoring is disabled for this benchmark.")
+                ? new Registration(reference.clone(), false, "Artwork scoring is disabled for this puzzle.")
                 : referenceAlreadyAligned
                 ? new Registration(reference.clone(), true, "Using the previously aligned reference image.")
                 : registerReference(board, reference);

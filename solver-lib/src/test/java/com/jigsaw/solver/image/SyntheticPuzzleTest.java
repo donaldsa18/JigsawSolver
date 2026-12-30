@@ -21,6 +21,8 @@ import java.nio.file.Path;
 
 import static org.junit.jupiter.api.Assertions.assertEquals;
 import static org.junit.jupiter.api.Assertions.assertFalse;
+import static org.junit.jupiter.api.Assertions.assertNotNull;
+import static org.junit.jupiter.api.Assertions.assertNull;
 import static org.junit.jupiter.api.Assertions.assertThrows;
 import static org.junit.jupiter.api.Assertions.assertTrue;
 
@@ -28,6 +30,90 @@ class SyntheticPuzzleTest {
     @BeforeAll
     static void loadOpenCv() {
         OpenCV.loadLocally();
+    }
+
+    @Test
+    void solveUsesArtworkAvailabilityForNewAndLegacyGeneratedPuzzles(@TempDir Path directory) throws Exception {
+        Path artwork = directory.resolve("art.png");
+        Mat image = new Mat(192, 192, CvType.CV_8UC3, new Scalar(20, 70, 180));
+        try {
+            Imgproc.rectangle(image, new Rect(96, 0, 96, 192), new Scalar(200, 30, 20), -1);
+            assertTrue(Imgcodecs.imwrite(artwork.toString(), image));
+        } finally {
+            image.release();
+        }
+
+        Path white = directory.resolve("white");
+        Path colored = directory.resolve("colored");
+        SyntheticPuzzle.generate(white, new SyntheticPuzzle.Options(3, 3, 42, null, 89));
+        SyntheticPuzzle.generate(colored, new SyntheticPuzzle.Options(3, 3, 42, artwork, 89));
+        ObjectMapper json = new ObjectMapper();
+        assertFalse(json.readTree(white.resolve("annotations.json").toFile()).path("artworkAvailable").asBoolean());
+        assertTrue(json.readTree(colored.resolve("annotations.json").toFile()).path("artworkAvailable").asBoolean());
+
+        var service = new JigsawImageService();
+        var options = new JigsawImageService.SolveOptions(null, false, false, 0, 0);
+        var whiteResult = service.solveWithoutPublishing(white, options);
+        var colorResult = service.solveWithoutPublishing(colored, options);
+        assertFalse(whiteResult.candidates().isEmpty());
+        assertFalse(whiteResult.colorAvailable());
+        assertTrue(whiteResult.candidates().stream().allMatch(match -> match.colorSimilarity() == null));
+        assertTrue(colorResult.colorAvailable());
+        assertFalse(colorResult.candidates().isEmpty());
+        assertNotNull(colorResult.candidates().get(0).colorSimilarity());
+
+        var colorAnnotations = (com.fasterxml.jackson.databind.node.ObjectNode)
+                json.readTree(colored.resolve("annotations.json").toFile());
+        colorAnnotations.remove("artworkAvailable");
+        json.writeValue(colored.resolve("annotations.json").toFile(), colorAnnotations);
+        assertTrue(service.solveWithoutPublishing(colored, options).colorAvailable());
+
+        var annotations = (com.fasterxml.jackson.databind.node.ObjectNode)
+                json.readTree(white.resolve("annotations.json").toFile());
+        annotations.remove("artworkAvailable");
+        json.writeValue(white.resolve("annotations.json").toFile(), annotations);
+        var legacyResult = service.solveWithoutPublishing(white, options);
+        assertFalse(legacyResult.colorAvailable());
+        assertFalse(legacyResult.candidates().isEmpty());
+        assertNull(legacyResult.candidates().get(0).colorSimilarity());
+
+        Path oldRun = artifactDirectory(white);
+        Path legacyRun = white.resolve("runs").resolve("synthetic");
+        Files.move(oldRun, legacyRun);
+        Files.move(legacyRun.resolve("ground-truth.json"), white.resolve("ground-truth.json"));
+        annotations.put("artifactDirectory", "runs/synthetic");
+        json.writeValue(white.resolve("annotations.json").toFile(), annotations);
+        assertFalse(service.solveWithoutPublishing(white, options).colorAvailable());
+
+        var renderCount = new java.util.concurrent.atomic.AtomicInteger();
+        SolveRenderer renderer = request -> {
+            Files.writeString(request.output(), "rendered");
+            renderCount.incrementAndGet();
+        };
+        var publishing = new JigsawImageService(message -> { }, stage -> { }, renderer);
+        publishing.solve(white, options);
+        publishing.solve(white, options);
+        assertEquals(1, renderCount.get());
+        var groundTruth = (com.fasterxml.jackson.databind.node.ObjectNode)
+                json.readTree(white.resolve("ground-truth.json").toFile());
+        groundTruth.put("mode", "image");
+        json.writeValue(white.resolve("ground-truth.json").toFile(), groundTruth);
+        publishing.solve(white, options);
+        assertEquals(2, renderCount.get());
+        assertTrue(json.readTree(white.resolve("matches.json").toFile())
+                .path("boardSlotReport").path("colorAvailable").asBoolean());
+
+        groundTruth.put("mode", "unknown");
+        json.writeValue(white.resolve("ground-truth.json").toFile(), groundTruth);
+        assertThrows(IOException.class, () -> service.solveWithoutPublishing(white, options));
+        Files.delete(white.resolve("ground-truth.json"));
+        assertThrows(IOException.class, () -> service.solveWithoutPublishing(white, options));
+        annotations.put("artworkAvailable", false);
+        json.writeValue(white.resolve("annotations.json").toFile(), annotations);
+        assertFalse(service.solveWithoutPublishing(white, options).colorAvailable());
+        annotations.put("artworkAvailable", "false");
+        json.writeValue(white.resolve("annotations.json").toFile(), annotations);
+        assertThrows(IOException.class, () -> service.solveWithoutPublishing(white, options));
     }
 
     @Test

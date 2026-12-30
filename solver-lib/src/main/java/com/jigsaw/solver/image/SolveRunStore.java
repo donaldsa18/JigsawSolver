@@ -87,8 +87,7 @@ final class SolveRunStore {
 
     private static String fingerprint(SolveInputs inputs, SolveOptions options, SolveRenderer renderer)
             throws IOException {
-        return JigsawImageService.solveInput(inputs.annotationDirectory(), inputs.annotationsPath(),
-                inputs.artifactDirectory(), inputs.referencePath(), options, renderer);
+        return JigsawImageService.solveInput(inputs, options, renderer);
     }
 
     private record SolveReport(

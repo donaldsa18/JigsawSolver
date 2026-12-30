@@ -1,6 +1,7 @@
 package com.jigsaw.solver.image;
 
 import com.fasterxml.jackson.annotation.JsonIgnoreProperties;
+import com.fasterxml.jackson.annotation.JsonInclude;
 import com.fasterxml.jackson.databind.ObjectMapper;
 import com.fasterxml.jackson.databind.SerializationFeature;
 import com.jigsaw.solver.core.NormalizedBounds;
@@ -23,8 +24,6 @@ import java.util.ArrayList;
 import java.util.Comparator;
 import java.util.List;
 import java.util.Optional;
-import java.util.concurrent.ForkJoinPool;
-import java.util.concurrent.ForkJoinTask;
 import java.util.Objects;
 import java.util.function.Consumer;
 
@@ -32,6 +31,7 @@ final class DatasetAnnotationTool {
     private static final ObjectMapper JSON = new ObjectMapper().enable(SerializationFeature.INDENT_OUTPUT);
     private final Consumer<String> progressListener;
     private final Consumer<JigsawImageService.ProcessingStage> stages;
+    private final DatasetAnnotationImageStages imageStages;
 
     DatasetAnnotationTool() {
         this(message -> { });
@@ -44,6 +44,7 @@ final class DatasetAnnotationTool {
     DatasetAnnotationTool(Consumer<String> progressListener, Consumer<JigsawImageService.ProcessingStage> stages) {
         this.progressListener = Objects.requireNonNull(progressListener, "progressListener");
         this.stages = Objects.requireNonNull(stages, "stages");
+        this.imageStages = new DatasetAnnotationImageStages(this.progressListener, this.stages);
     }
 
     Annotations annotate(
@@ -147,8 +148,9 @@ final class DatasetAnnotationTool {
                             List.copyOf(pieces));
                     Mat foregroundMask = PieceImageExporter.tracePiecesMask(rectified.image(), candidates);
                     try {
-                        BoardPieceTraceReport boardTrace =
-                                write(photo, processed, rectified, foregroundMask, outputDirectory);
+                        BoardPieceTraceReport boardTrace = imageStages.process(
+                                new DatasetAnnotationImageStages.BoardStageInput(
+                                        photo, processed, rectified, foregroundMask, outputDirectory));
                         processed = new Annotations(
                                 processed.photo(), processed.imageWidth(), processed.imageHeight(),
                                 processed.board(), processed.loosePieceRegion(), processed.referenceImage(),
@@ -373,389 +375,8 @@ final class DatasetAnnotationTool {
                 saved.board(), saved.loosePieceRegion(), saved.referenceImage(), saved.referenceCorners());
     }
 
-    private BoardPieceTraceReport write(
-            Mat photo,
-            Annotations annotations,
-            PerspectiveCropper.RectifiedRegion rectified,
-            Mat foregroundMask,
-            Path outputDirectory) throws IOException {
-        stages.accept(JigsawImageService.ProcessingStage.PREPARE_BOARD);
-        progressListener.accept("Saving board crop and scaled annotation previews...");
-        Point[] boardCorners = toOpenCvPoints(annotations.board());
-        Mat board = PerspectiveCropper.rectify(photo, boardCorners);
-        LoosePieceDetectionPipeline.PieceSizeEstimate boardPieceSize = boardPieceSize(
-                board, rectified.excludedPolygon(), annotations.estimatedPieceSize());
-        BoardPieceTraceReport boardTrace;
-        try {
-            Mat boardWithoutBackground = new BoardBackgroundRemover()
-                    .remove(board, photo, boardCorners, boardPieceSize);
-            Mat correctedReference = null;
-            try {
-                OpenCvImages.writeImage(outputDirectory.resolve("board-region.jpg"), board);
-                if (annotations.referenceCorners() != null || annotations.referenceImage() != null) {
-                    writeReferenceImage(photo, annotations, outputDirectory);
-                    correctedReference = refineBoardForeground(boardWithoutBackground, boardPieceSize, outputDirectory);
-                }
-                OpenCvImages.writeImage(
-                        outputDirectory.resolve("board-region-background-removed.png"), boardWithoutBackground);
-                Mat boardForegroundMask = new Mat();
-                try {
-                    Core.extractChannel(boardWithoutBackground, boardForegroundMask, 3);
-                    Mat puzzleForegroundMask = excludeLooseCandidatesFromBoardMask(
-                            boardForegroundMask,
-                            LooseCandidateFilter.notMatchingArtwork(
-                                    board, correctedReference, annotations.pieceCandidates(), boardCorners),
-                            boardCorners);
-                    try {
-                        stages.accept(JigsawImageService.ProcessingStage.TRACE_BOARD);
-                        boardTrace = writeBoardPieceTraces(
-                                board, boardForegroundMask, puzzleForegroundMask, boardPieceSize, outputDirectory);
-                    } finally {
-                        puzzleForegroundMask.release();
-                    }
-                } finally {
-                    boardForegroundMask.release();
-                }
-            } finally {
-                boardWithoutBackground.release();
-                if (correctedReference != null) {
-                    correctedReference.release();
-                }
-            }
-        } finally {
-            board.release();
-        }
-
-        stages.accept(JigsawImageService.ProcessingStage.WRITE_PREVIEWS);
-        Mat rectifiedLooseMask = polygonMask(
-                rectified.image().rows(),
-                rectified.image().cols(),
-                new MatOfPoint(rectified.includedPolygon()),
-                null);
-        Mat rectifiedLoose = new Mat(
-                rectified.image().rows(), rectified.image().cols(), rectified.image().type(),
-                new Scalar(127, 127, 127));
-        Mat backgroundRemoved = transparentImage(rectified.image(), foregroundMask);
-        try {
-            rectified.image().copyTo(rectifiedLoose, rectifiedLooseMask);
-            OpenCvImages.writeImage(outputDirectory.resolve("loose-pieces-rectified.jpg"), rectifiedLoose);
-            OpenCvImages.writeImage(outputDirectory.resolve("loose-pieces-background-removed.png"), backgroundRemoved);
-        } finally {
-            rectifiedLooseMask.release();
-            rectifiedLoose.release();
-            backgroundRemoved.release();
-        }
-
-        Mat preview = OpenCvImages.createPreview(photo);
-        double scaleX = (double) preview.cols() / photo.cols();
-        double scaleY = (double) preview.rows() / photo.rows();
-        MatOfPoint boardContour = scaledContour(annotations.board(), scaleX, scaleY);
-        MatOfPoint looseContour = scaledContour(annotations.loosePieceRegion(), scaleX, scaleY);
-        Mat looseMask = polygonMask(
-                preview.rows(),
-                preview.cols(),
-                new MatOfPoint(looseContour.toArray()),
-                new MatOfPoint(boardContour.toArray()));
-        Mat loosePhoto = new Mat(preview.rows(), preview.cols(), preview.type(), new Scalar(127, 127, 127));
-        try {
-            preview.copyTo(loosePhoto, looseMask);
-            Imgproc.polylines(preview, List.of(boardContour), true, new Scalar(0, 140, 255), 3);
-            Imgproc.polylines(preview, List.of(looseContour), true, new Scalar(255, 180, 0), 3);
-            for (PieceCandidateAnnotation piece : annotations.pieceCandidates()) {
-                MatOfPoint polygon = scaledContour(piece.polygon(), scaleX, scaleY);
-                try {
-                    Imgproc.polylines(preview, List.of(polygon), true, new Scalar(0, 220, 0), 1);
-                } finally {
-                    polygon.release();
-                }
-            }
-            if (annotations.referenceCorners() != null || annotations.referenceImage() != null) {
-                if (annotations.referenceCorners() != null) {
-                    MatOfPoint referenceContour =
-                            scaledContour(annotations.referenceCorners(), scaleX, scaleY);
-                    try {
-                        Imgproc.polylines(preview, List.of(referenceContour), true, new Scalar(0, 220, 0), 3);
-                    } finally {
-                        referenceContour.release();
-                    }
-                } else {
-                    Imgproc.rectangle(preview, scaledBounds(annotations.referenceImage(), scaleX, scaleY),
-                            new Scalar(0, 220, 0), 3);
-                }
-            }
-            OpenCvImages.writeImage(outputDirectory.resolve("loose-pieces-excluding-board.jpg"), loosePhoto);
-            OpenCvImages.writeImage(outputDirectory.resolve("annotations-preview.jpg"), preview);
-        } finally {
-            boardContour.release();
-            looseContour.release();
-            looseMask.release();
-            loosePhoto.release();
-            preview.release();
-        }
-        return boardTrace;
-    }
-
-    private void writeReferenceImage(Mat photo, Annotations annotations, Path outputDirectory)
-            throws IOException {
-        Path output = outputDirectory.resolve("reference-image.jpg");
-        if (annotations.referenceCorners() == null) {
-            Mat reference = photo.submat(toOpenCvRectangle(annotations.referenceImage()));
-            try {
-                OpenCvImages.writeImage(output, reference);
-            } finally {
-                reference.release();
-            }
-            return;
-        }
-        CurvedReferenceRectifier.Result rectification = CurvedReferenceRectifier.rectify(
-                photo, toOpenCvPoints(annotations.referenceCorners()));
-        try {
-            progressListener.accept(rectification.dewarped()
-                    ? "Detected printed-artwork boundaries and aligned them to the crop edges."
-                    : "Printed-artwork boundary detection was uncertain; using perspective-corrected reference image.");
-            OpenCvImages.writeImage(output, rectification.image());
-        } finally {
-            rectification.image().release();
-        }
-    }
-
-    /**
-     * Cleans the board cutout against the reference and saves the color-corrected reference, which is returned
-     * unless the correction was unreliable.
-     */
-    private Mat refineBoardForeground(Mat boardWithoutBackground,
-            LoosePieceDetectionPipeline.PieceSizeEstimate pieceSize, Path outputDirectory)
-            throws IOException {
-        stages.accept(JigsawImageService.ProcessingStage.REFINE_BOARD);
-        progressListener.accept("Refining the board cutout against the reference image (this takes a minute or two)...");
-        Mat board = OpenCvImages.readColor(outputDirectory.resolve("board-region.jpg"));
-        Mat reference = null;
-        try {
-            reference = OpenCvImages.readColor(outputDirectory.resolve("reference-image.jpg"));
-            BoardForegroundRefiner.Result result =
-                    BoardForegroundRefiner.refine(board, boardWithoutBackground, reference, pieceSize);
-            Path correctedPath = outputDirectory.resolve("reference-image-board-corrected.jpg");
-            if (result.correctedReference() == null) {
-                Files.deleteIfExists(correctedPath);
-                progressListener.accept("Board refinement was unavailable or uncertain; keeping the original "
-                        + "reference image and cutout. " + result.note());
-                return null;
-            }
-            try {
-                if (result.mask() != null) {
-                    Core.insertChannel(result.mask(), boardWithoutBackground, 3);
-                }
-                OpenCvImages.writeImage(correctedPath, result.correctedReference());
-                progressListener.accept((result.mask() == null
-                        ? "Keeping the original board cutout; created a color-corrected reference. "
-                        : "Refined the board cutout and created a color-corrected reference. ") + result.note());
-                return result.correctedReference();
-            } catch (IOException | RuntimeException | Error exception) {
-                result.correctedReference().release();
-                throw exception;
-            } finally {
-                if (result.mask() != null) {
-                    result.mask().release();
-                }
-            }
-        } finally {
-            board.release();
-            if (reference != null) {
-                reference.release();
-            }
-        }
-    }
-
-    private BoardPieceTraceReport writeBoardPieceTraces(
-            Mat board,
-            Mat foregroundMask,
-            Mat outlineForegroundMask,
-            LoosePieceDetectionPipeline.PieceSizeEstimate pieceSize,
-            Path outputDirectory) throws IOException {
-        // Tracing and outlining only read their inputs, so they run side by side.
-        ForkJoinTask<BoardPieceTracer.TraceResult> tracing = ForkJoinPool.commonPool().submit(
-                () -> new BoardPieceTracer().trace(board, foregroundMask, pieceSize));
-        progressListener.accept("Outlining the placed pieces...");
-        PlacedPieceOutliner.Result outlines;
-        try {
-            outlines = PlacedPieceOutliner.outline(board, outlineForegroundMask);
-        } finally {
-            // The caller releases the images, so the trace must have finished with them.
-            tracing.quietlyJoin();
-        }
-        BoardPieceTracer.TraceResult result = tracing.join();
-        PuzzleProgress puzzleProgress = outlines.columns() == 0 ? null : new PuzzleProgress(
-                outlines.columns(), outlines.rows(), outlines.totalPieces(), outlines.placedPieces());
-        progressListener.accept(puzzleProgress == null
-                ? "No piece grid was found; the piece count is unknown and only gap edges are outlined."
-                : String.format("Puzzle: about %d pieces (%d x %d). Placed: %d (%d%%), still to place: %d.",
-                        puzzleProgress.totalPieces(), puzzleProgress.columns(), puzzleProgress.rows(),
-                        puzzleProgress.placedPieces(),
-                        Math.round(100.0 * puzzleProgress.placedPieces() / puzzleProgress.totalPieces()),
-                        puzzleProgress.totalPieces() - puzzleProgress.placedPieces()));
-        Mat gapOutline = BoardPieceTracer.createObservedGapOutline(
-                board, outlineForegroundMask, outlines.seams(), outlines.columns(), outlines.rows());
-        List<BoardPieceTraceAnnotation> traces = new ArrayList<>();
-        List<BoardPieceTraceAnnotation> gaps = new ArrayList<>();
-        try {
-            for (int index = 0; index < result.traces().size(); index++) {
-                BoardPieceTracer.BoundaryTrace trace = result.traces().get(index);
-                traces.add(new BoardPieceTraceAnnotation(
-                        String.format("placed-piece-%04d", index + 1),
-                        new PixelBounds(
-                                trace.bounds().x, trace.bounds().y,
-                                trace.bounds().width, trace.bounds().height),
-                        toPixelPoints(trace.polygon()),
-                        trace.confidence()));
-            }
-            for (int index = 0; index < result.gaps().size(); index++) {
-                BoardPieceTracer.BoundaryTrace gap = result.gaps().get(index);
-                gaps.add(new BoardPieceTraceAnnotation(
-                        String.format("missing-slot-%04d", index + 1),
-                        new PixelBounds(
-                                gap.bounds().x, gap.bounds().y,
-                                gap.bounds().width, gap.bounds().height),
-                        toPixelPoints(gap.polygon()),
-                        gap.confidence()));
-            }
-            Files.createDirectories(outputDirectory);
-            OpenCvImages.writeImage(outputDirectory.resolve("board-gap-outline.png"), gapOutline);
-            return new BoardPieceTraceReport(
-                            board.cols(),
-                            board.rows(),
-                            pieceSize == null ? null
-                                    : new EstimatedPieceSize(pieceSize.width(), pieceSize.height()),
-                            result.note(),
-                            puzzleProgress,
-                            List.copyOf(traces),
-                            List.copyOf(gaps));
-        } finally {
-            gapOutline.release();
-        }
-    }
-
-    static Mat excludeLooseCandidatesFromBoardMask(
-            Mat foregroundMask,
-            List<PieceCandidateAnnotation> candidates,
-            Point[] boardCorners) {
-        if (foregroundMask.empty() || foregroundMask.channels() != 1
-                || candidates == null || boardCorners == null || boardCorners.length != 4) {
-            throw new IllegalArgumentException(
-                    "Board-mask refinement requires a foreground mask, loose-piece candidates, and four board corners.");
-        }
-        if (candidates.isEmpty()) {
-            return foregroundMask.clone();
-        }
-
-        MatOfPoint2f sourceCorners = new MatOfPoint2f(boardCorners);
-        MatOfPoint2f boardCornersOutput = new MatOfPoint2f(
-                new Point(0, 0),
-                new Point(foregroundMask.cols() - 1, 0),
-                new Point(foregroundMask.cols() - 1, foregroundMask.rows() - 1),
-                new Point(0, foregroundMask.rows() - 1));
-        MatOfPoint2f boardSourceContour = new MatOfPoint2f(boardCorners);
-        Mat sourceToBoard = Imgproc.getPerspectiveTransform(sourceCorners, boardCornersOutput);
-        Mat exclusions = Mat.zeros(foregroundMask.rows(), foregroundMask.cols(), foregroundMask.type());
-        Mat includeMask = new Mat();
-        Mat puzzleMask = new Mat();
-        try {
-            for (PieceCandidateAnnotation candidate : candidates) {
-                if (candidate.polygon() == null || candidate.polygon().size() < 3) {
-                    throw new IllegalArgumentException(
-                            "Loose-piece candidate " + candidate.id() + " has no usable source polygon.");
-                }
-                Point[] sourcePoints = toOpenCvPoints(candidate.polygon());
-                double centerX = 0;
-                double centerY = 0;
-                for (Point point : sourcePoints) {
-                    centerX += point.x / sourcePoints.length;
-                    centerY += point.y / sourcePoints.length;
-                }
-                if (Imgproc.pointPolygonTest(boardSourceContour, new Point(centerX, centerY), false) < 0) {
-                    continue;
-                }
-                MatOfPoint2f sourcePolygon = new MatOfPoint2f(sourcePoints);
-                MatOfPoint2f boardPolygon = new MatOfPoint2f();
-                MatOfPoint exclusionPolygon = null;
-                try {
-                    Core.perspectiveTransform(sourcePolygon, boardPolygon, sourceToBoard);
-                    exclusionPolygon = new MatOfPoint(boardPolygon.toArray());
-                    Imgproc.fillPoly(exclusions, List.of(exclusionPolygon), new Scalar(255));
-                } finally {
-                    sourcePolygon.release();
-                    boardPolygon.release();
-                    if (exclusionPolygon != null) {
-                        exclusionPolygon.release();
-                    }
-                }
-            }
-            Core.bitwise_not(exclusions, includeMask);
-            Core.bitwise_and(foregroundMask, includeMask, puzzleMask);
-            return puzzleMask;
-        } catch (RuntimeException | Error exception) {
-            puzzleMask.release();
-            throw exception;
-        } finally {
-            sourceCorners.release();
-            boardCornersOutput.release();
-            boardSourceContour.release();
-            sourceToBoard.release();
-            exclusions.release();
-            includeMask.release();
-        }
-    }
-
-    private static LoosePieceDetectionPipeline.PieceSizeEstimate boardPieceSize(
-            Mat board,
-            Point[] boardInWorkspace,
-            EstimatedPieceSize workspacePieceSize) {
-        if (workspacePieceSize == null) {
-            return null;
-        }
-        double workspaceWidth = (distance(boardInWorkspace[0], boardInWorkspace[1])
-                + distance(boardInWorkspace[3], boardInWorkspace[2])) / 2;
-        double workspaceHeight = (distance(boardInWorkspace[0], boardInWorkspace[3])
-                + distance(boardInWorkspace[1], boardInWorkspace[2])) / 2;
-        if (workspaceWidth <= 0 || workspaceHeight <= 0) {
-            return null;
-        }
-        return new LoosePieceDetectionPipeline.PieceSizeEstimate(
-                Math.max(1, (int) Math.round(workspacePieceSize.width() * board.cols() / workspaceWidth)),
-                Math.max(1, (int) Math.round(workspacePieceSize.height() * board.rows() / workspaceHeight)));
-    }
-
     private static double distance(Point first, Point second) {
         return Math.hypot(first.x - second.x, first.y - second.y);
-    }
-
-    private static Mat polygonMask(
-            int rows, int columns, MatOfPoint includedContour, MatOfPoint excludedContour) {
-        Mat mask = Mat.zeros(rows, columns, org.opencv.core.CvType.CV_8UC1);
-        try {
-            Imgproc.fillPoly(mask, List.of(includedContour), new Scalar(255));
-            if (excludedContour != null) {
-                Imgproc.fillPoly(mask, List.of(excludedContour), new Scalar(0));
-            }
-            return mask;
-        } finally {
-            includedContour.release();
-            if (excludedContour != null) {
-                excludedContour.release();
-            }
-        }
-    }
-
-    private static Mat transparentImage(Mat image, Mat alpha) {
-        List<Mat> channels = new ArrayList<>();
-        Core.split(image, channels);
-        channels.add(alpha.clone());
-        Mat rgba = new Mat();
-        try {
-            Core.merge(channels, rgba);
-            return rgba;
-        } finally {
-            channels.forEach(Mat::release);
-        }
     }
 
     private static PieceCandidateAnnotation toAnnotation(
@@ -812,20 +433,6 @@ final class DatasetAnnotationTool {
         return new PixelBounds(minX, minY, maxX - minX + 1, maxY - minY + 1);
     }
 
-    private static MatOfPoint scaledContour(List<PixelPoint> points, double scaleX, double scaleY) {
-        return new MatOfPoint(points.stream()
-                .map(point -> new Point(point.x() * scaleX, point.y() * scaleY))
-                .toArray(Point[]::new));
-    }
-
-    private static Rect scaledBounds(PixelBounds bounds, double scaleX, double scaleY) {
-        int left = (int) Math.round(bounds.x() * scaleX);
-        int top = (int) Math.round(bounds.y() * scaleY);
-        int right = (int) Math.round((bounds.x() + bounds.width()) * scaleX);
-        int bottom = (int) Math.round((bounds.y() + bounds.height()) * scaleY);
-        return new Rect(left, top, Math.max(1, right - left), Math.max(1, bottom - top));
-    }
-
     private static List<JigsawImageService.AnnotationPoint> toPublicPoints(List<PixelPoint> points) {
         return points == null ? null : points.stream()
                 .map(point -> new JigsawImageService.AnnotationPoint(point.x(), point.y())).toList();
@@ -861,10 +468,6 @@ final class DatasetAnnotationTool {
                 new PixelPoint(bounds.x(), bounds.y() + bounds.height() - 1));
     }
 
-    private static Rect toOpenCvRectangle(PixelBounds bounds) {
-        return new Rect(bounds.x(), bounds.y(), bounds.width(), bounds.height());
-    }
-
     static Point[] toOpenCvPoints(List<PixelPoint> points) {
         return points.stream()
                 .map(point -> new Point(point.x(), point.y()))
@@ -892,7 +495,18 @@ final class DatasetAnnotationTool {
             int formatVersion,
             String artifactDirectory,
             BoardPieceTraceReport boardTrace,
-            ReferenceAlignment referenceAlignment) {
+            ReferenceAlignment referenceAlignment,
+            @JsonInclude(JsonInclude.Include.NON_NULL) Boolean artworkAvailable) {
+        Annotations(String photo, int imageWidth, int imageHeight, List<PixelPoint> board,
+                List<PixelPoint> loosePieceRegion, PixelBounds referenceImage, List<PixelPoint> referenceCorners,
+                EstimatedPieceSize estimatedPieceSize, List<PieceCandidateAnnotation> pieceCandidates,
+                int formatVersion, String artifactDirectory, BoardPieceTraceReport boardTrace,
+                ReferenceAlignment referenceAlignment) {
+            this(photo, imageWidth, imageHeight, board, loosePieceRegion, referenceImage, referenceCorners,
+                    estimatedPieceSize, pieceCandidates, formatVersion, artifactDirectory, boardTrace,
+                    referenceAlignment, null);
+        }
+
         Annotations(String photo, int imageWidth, int imageHeight, List<PixelPoint> board,
                 List<PixelPoint> loosePieceRegion, PixelBounds referenceImage, List<PixelPoint> referenceCorners,
                 EstimatedPieceSize estimatedPieceSize, List<PieceCandidateAnnotation> pieceCandidates,
@@ -922,10 +536,10 @@ final class DatasetAnnotationTool {
             List<BoardPieceTraceAnnotation> gaps) {
     }
 
-    private record PuzzleProgress(int columns, int rows, int totalPieces, int placedPieces) {
+    record PuzzleProgress(int columns, int rows, int totalPieces, int placedPieces) {
     }
 
-    private record BoardPieceTraceAnnotation(
+    record BoardPieceTraceAnnotation(
             String id,
             PixelBounds bounds,
             List<PixelPoint> polygon,

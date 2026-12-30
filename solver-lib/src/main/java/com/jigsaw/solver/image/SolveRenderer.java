@@ -1,11 +1,8 @@
 package com.jigsaw.solver.image;
 
-import org.opencv.core.Mat;
-
 import java.io.IOException;
 import java.nio.file.Path;
 import java.util.List;
-import java.util.Map;
 import java.util.Objects;
 import java.util.Optional;
 import java.util.function.Consumer;
@@ -51,12 +48,18 @@ public interface SolveRenderer {
         }
     }
 
+    /** Synthetic cutouts retain their generated board scale and are centered on their workspace bounds. */
     record Geometry(Path artifactDirectory, Optional<JigsawImageService.PieceSize> workspacePieceSize,
-            List<PieceGeometry> pieces, Optional<BoardGeometry> board) {
+            List<PieceGeometry> pieces, Optional<BoardGeometry> board, boolean synthetic) {
         public Geometry {
             Objects.requireNonNull(workspacePieceSize, "workspacePieceSize");
             pieces = List.copyOf(pieces);
             Objects.requireNonNull(board, "board");
+        }
+
+        public Geometry(Path artifactDirectory, Optional<JigsawImageService.PieceSize> workspacePieceSize,
+                List<PieceGeometry> pieces, Optional<BoardGeometry> board) {
+            this(artifactDirectory, workspacePieceSize, pieces, board, false);
         }
     }
 
@@ -67,31 +70,16 @@ public interface SolveRenderer {
         private final JigsawImageService.SolveAlgorithm algorithm;
         private final boolean gif;
         private final Geometry geometry;
-        final Mat workspace;
-        final DatasetAnnotationTool.Annotations annotations;
-        final List<PieceCandidate> pieces;
-        final Map<String, Mat> canonicalPieces;
-        final List<BoardSlotMatcher.BoardSlotMatch> matches;
-        final Path artifactDirectory;
-        final Consumer<String> progress;
+        private final Consumer<String> progress;
 
-        Request(Path output, JigsawImageService.SolveData result, JigsawImageService.SolveAlgorithm algorithm,
-                boolean gif, Geometry geometry, Mat workspace,
-                DatasetAnnotationTool.Annotations annotations, List<PieceCandidate> pieces,
-                Map<String, Mat> canonicalPieces, List<BoardSlotMatcher.BoardSlotMatch> matches,
-                Path artifactDirectory, Consumer<String> progress) {
-            this.output = output;
-            this.result = result;
+        public Request(Path output, JigsawImageService.SolveData result, JigsawImageService.SolveAlgorithm algorithm,
+                boolean gif, Geometry geometry, Consumer<String> progress) {
+            this.output = Objects.requireNonNull(output, "output");
+            this.result = Objects.requireNonNull(result, "result");
             this.algorithm = Objects.requireNonNull(algorithm, "algorithm");
             this.gif = gif;
-            this.geometry = geometry;
-            this.workspace = workspace;
-            this.annotations = annotations;
-            this.pieces = pieces;
-            this.canonicalPieces = canonicalPieces;
-            this.matches = matches;
-            this.artifactDirectory = artifactDirectory;
-            this.progress = progress;
+            this.geometry = Objects.requireNonNull(geometry, "geometry");
+            this.progress = Objects.requireNonNull(progress, "progress");
         }
 
         public Path output() {
@@ -112,6 +100,11 @@ public interface SolveRenderer {
 
         public Geometry geometry() {
             return geometry;
+        }
+
+        /** Receives renderer warnings through the solve's progress callback. */
+        public Consumer<String> progress() {
+            return progress;
         }
     }
 }

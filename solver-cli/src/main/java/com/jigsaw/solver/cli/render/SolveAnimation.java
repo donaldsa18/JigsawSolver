@@ -1,4 +1,8 @@
-package com.jigsaw.solver.image;
+package com.jigsaw.solver.cli.render;
+
+import com.jigsaw.solver.image.JigsawImageService;
+import com.jigsaw.solver.image.PieceGeometry;
+import com.jigsaw.solver.image.SolveRenderer;
 
 import org.opencv.core.Core;
 import org.opencv.core.CvType;
@@ -56,50 +60,19 @@ final class SolveAnimation {
     private SolveAnimation() {
     }
 
-    static void write(
-            Path output, Mat workspace, Mat board, List<BoardPieceTracer.BoundaryTrace> gaps,
-            PerspectiveCropper.WorkspaceMapping boardMapping,
-            DatasetAnnotationTool.EstimatedPieceSize boardPieceSize,
-            DatasetAnnotationTool.EstimatedPieceSize workspacePieceSize,
-            List<PieceCandidate> candidates, List<DatasetAnnotationTool.PieceCandidateAnnotation> annotations,
-            Map<String, Mat> canonicalPieces, List<BoardSlotMatcher.BoardSlotMatch> matches) throws IOException {
-        write(output, workspace, board, gaps, boardMapping, boardPieceSize, workspacePieceSize,
-                candidates, annotations, canonicalPieces, matches, Format.GIF);
-    }
-
-    static void write(
-            Path output, Mat workspace, Mat board, List<BoardPieceTracer.BoundaryTrace> gaps,
-            PerspectiveCropper.WorkspaceMapping boardMapping,
-            DatasetAnnotationTool.EstimatedPieceSize boardPieceSize,
-            DatasetAnnotationTool.EstimatedPieceSize workspacePieceSize,
-            List<PieceCandidate> candidates, List<DatasetAnnotationTool.PieceCandidateAnnotation> annotations,
-            Map<String, Mat> canonicalPieces, List<BoardSlotMatcher.BoardSlotMatch> matches,
-            Format format) throws IOException {
-        write(output, workspace, board, gaps, boardMapping, boardPieceSize, workspacePieceSize,
-                candidates, annotations, canonicalPieces, matches, format, JigsawImageService.SolveAlgorithm.BASELINE);
-    }
-
-    static void write(
-            Path output, Mat workspace, Mat board, List<BoardPieceTracer.BoundaryTrace> gaps,
-            PerspectiveCropper.WorkspaceMapping boardMapping,
-            DatasetAnnotationTool.EstimatedPieceSize boardPieceSize,
-            DatasetAnnotationTool.EstimatedPieceSize workspacePieceSize,
-            List<PieceCandidate> candidates, List<DatasetAnnotationTool.PieceCandidateAnnotation> annotations,
-            Map<String, Mat> canonicalPieces, List<BoardSlotMatcher.BoardSlotMatch> matches,
-            Format format, JigsawImageService.SolveAlgorithm algorithm) throws IOException {
-        write(output, workspace, board, gaps, boardMapping, boardPieceSize, workspacePieceSize,
-                candidates, annotations, canonicalPieces, matches, format, algorithm, false);
-    }
-
-    static void write(
-            Path output, Mat workspace, Mat board, List<BoardPieceTracer.BoundaryTrace> gaps,
-            PerspectiveCropper.WorkspaceMapping boardMapping,
-            DatasetAnnotationTool.EstimatedPieceSize boardPieceSize,
-            DatasetAnnotationTool.EstimatedPieceSize workspacePieceSize,
-            List<PieceCandidate> candidates, List<DatasetAnnotationTool.PieceCandidateAnnotation> annotations,
-            Map<String, Mat> canonicalPieces, List<BoardSlotMatcher.BoardSlotMatch> matches,
-            Format format, JigsawImageService.SolveAlgorithm algorithm, boolean synthetic)
+    static void write(SolveRenderer.Request request, Mat workspace, Map<String, Mat> canonicalPieces)
             throws IOException {
+        Path output = request.output();
+        Format format = request.gif() ? Format.GIF : Format.MP4;
+        JigsawImageService.SolveAlgorithm algorithm = request.algorithm();
+        SolveRenderer.Geometry geometry = request.geometry();
+        SolveRenderer.BoardGeometry board = geometry.board().orElse(null);
+        SolveRenderer.BoardToWorkspace boardMapping = board == null ? null : board.toWorkspace().orElse(null);
+        JigsawImageService.PieceSize boardPieceSize = board == null ? null : board.pieceSize().orElse(null);
+        JigsawImageService.PieceSize workspacePieceSize = geometry.workspacePieceSize().orElse(null);
+        List<SolveRenderer.PieceGeometry> candidates = geometry.pieces();
+        List<JigsawImageService.SlotMatch> matches = request.result().suggestions();
+        boolean synthetic = geometry.synthetic();
         java.util.Objects.requireNonNull(algorithm, "algorithm");
         if ((boardPieceSize != null && (boardPieceSize.width() <= 0 || boardPieceSize.height() <= 0))
                 || (workspacePieceSize != null
@@ -114,50 +87,53 @@ final class SolveAnimation {
         double typicalWorkspaceSize = workspacePieceSize != null
                 ? Math.max(workspacePieceSize.width(), workspacePieceSize.height())
                 : candidates.stream().mapToInt(candidate ->
-                        Math.max(candidate.pixelBounds().width, candidate.pixelBounds().height))
+                        Math.max(candidate.workspaceBounds().width(), candidate.workspaceBounds().height()))
                         .sorted().skip(candidates.size() / 2).findFirst().orElse(0);
-        Map<String, PieceCandidate> candidatesById = new HashMap<>();
-        candidates.forEach(candidate -> candidatesById.put(candidate.piece().id(), candidate));
-        Map<String, DatasetAnnotationTool.PieceCandidateAnnotation> annotationsById = new HashMap<>();
-        annotations.forEach(annotation -> annotationsById.put(annotation.id(), annotation));
+        Map<String, SolveRenderer.PieceGeometry> candidatesById = new HashMap<>();
+        candidates.forEach(candidate -> candidatesById.put(candidate.pieceId(), candidate));
+        Map<String, SolveRenderer.SlotGeometry> slotsById = new HashMap<>();
+        if (board != null) {
+            board.slots().forEach(slot -> slotsById.put(slot.slotId(), slot));
+        }
         List<MovingPiece> pieces = new ArrayList<>();
         Mat mask = Mat.zeros(workspace.rows(), workspace.cols(), CvType.CV_8UC1);
         Mat resizedWorkspace = new Mat();
         Mat resizedMask = new Mat();
         Mat cleanedWorkspace = new Mat();
         try {
-            for (BoardSlotMatcher.BoardSlotMatch match : matches) {
-                PieceCandidate candidate = candidatesById.get(match.pieceId());
-                DatasetAnnotationTool.PieceCandidateAnnotation annotation = annotationsById.get(match.pieceId());
-                int slotIndex;
-                try {
-                    if (!match.slotId().startsWith("slot-")) {
-                        throw new NumberFormatException();
-                    }
-                    slotIndex = Integer.parseInt(match.slotId().substring(5)) - 1;
-                } catch (NumberFormatException exception) {
-                    throw new IOException("Invalid animation slot ID: " + match.slotId(), exception);
-                }
-                if (candidate == null || annotation == null || board == null || boardMapping == null
-                        || slotIndex < 0 || slotIndex >= gaps.size()) {
+            for (JigsawImageService.SlotMatch match : matches) {
+                SolveRenderer.PieceGeometry candidate = candidatesById.get(match.pieceId());
+                SolveRenderer.SlotGeometry slot = slotsById.get(match.slotId());
+                if (candidate == null || slot == null || boardMapping == null) {
                     throw new IOException("Animation cannot locate a suggested piece or board slot: "
                             + match.pieceId() + ", " + match.slotId());
                 }
-                Imgproc.fillPoly(mask, List.of(candidate.contour()), new Scalar(255));
+                Point[] sourceContour = points(candidate.workspaceContour());
+                Point[] targetContour = points(slot.contour());
+                if (sourceContour.length < 3 || targetContour.length < 3) {
+                    throw new IOException("Animation requires piece and slot contours: "
+                            + match.pieceId() + ", " + match.slotId());
+                }
+                MatOfPoint contour = new MatOfPoint(sourceContour);
+                try {
+                    Imgproc.fillPoly(mask, List.of(contour), new Scalar(255));
+                } finally {
+                    contour.release();
+                }
                 Mat canonical = canonicalPieces.get(match.pieceId());
                 Sprite sprite = canonical == null
-                        ? spriteFromWorkspace(workspace, candidate)
-                        : spriteFromCanonical(canonical, annotation.canonicalRotationDegrees());
-                Rect source = candidate.pixelBounds();
-                Rect target = gaps.get(slotIndex).bounds();
+                        ? spriteFromWorkspace(workspace, candidate, sourceContour)
+                        : spriteFromCanonical(canonical, candidate.canonicalRotationDegrees());
+                SolveRenderer.Bounds source = candidate.workspaceBounds();
+                SolveRenderer.Bounds target = slot.bounds();
                 double sourceFactor = canonical == null ? 1 : PieceGeometry.sourceScale(candidate, sprite.area());
                 // Generated cutouts are padded workspace images, not rotations of the tight source bounds.
-                double sourceX = margin + (source.x + source.width / 2.0
+                double sourceX = margin + (source.x() + source.width() / 2.0
                         + (synthetic ? 0 : sprite.sourceOffsetX()) * sourceFactor) * workspaceScale;
-                double sourceY = top + (source.y + source.height / 2.0
+                double sourceY = top + (source.y() + source.height() / 2.0
                         + (synthetic ? 0 : sprite.sourceOffsetY()) * sourceFactor) * workspaceScale;
-                double targetBoardX = match.targetX() == null ? target.x + target.width / 2.0 : match.targetX();
-                double targetBoardY = match.targetY() == null ? target.y + target.height / 2.0 : match.targetY();
+                double targetBoardX = match.targetX() == null ? target.x() + target.width() / 2.0 : match.targetX();
+                double targetBoardY = match.targetY() == null ? target.y() + target.height() / 2.0 : match.targetY();
                 double targetWorkspaceX = boardMapping.x() + targetBoardX * boardMapping.scale();
                 double targetWorkspaceY = boardMapping.y() + targetBoardY * boardMapping.scale();
                 if (targetWorkspaceX < 0 || targetWorkspaceX >= workspace.cols()
@@ -178,8 +154,8 @@ final class SolveAnimation {
                 pieces.add(new MovingPiece(sprite.image(), sourceX, sourceY, targetX, targetY,
                         workspaceScale * sourceFactor, destinationScale, sprite.sourceAngle(),
                         -Math.toRadians(match.rotationDegrees()),
-                        outline(candidate.contour().toArray(), workspaceScale, margin, top),
-                        outline(gaps.get(slotIndex).polygon(), boardScale,
+                        outline(sourceContour, workspaceScale, margin, top),
+                        outline(targetContour, boardScale,
                                 margin + boardMapping.x() * workspaceScale,
                                 top + boardMapping.y() * workspaceScale),
                         format == Format.MP4 ? spriteOutline(sprite.image()) : null,
@@ -233,7 +209,7 @@ final class SolveAnimation {
             double angle = Math.toRadians(rotationDegrees);
             return new Sprite(cropped, Math.cos(angle) * dx - Math.sin(angle) * dy,
                     Math.sin(angle) * dx + Math.cos(angle) * dy, angle, Core.countNonZero(binary),
-                    PieceGeometry.silhouette(binary));
+                    silhouette(binary));
         } finally {
             alpha.release();
             binary.release();
@@ -241,8 +217,9 @@ final class SolveAnimation {
         }
     }
 
-    private static Sprite spriteFromWorkspace(Mat workspace, PieceCandidate candidate) {
-        Rect bounds = candidate.pixelBounds();
+    private static Sprite spriteFromWorkspace(Mat workspace, SolveRenderer.PieceGeometry candidate, Point[] contour) {
+        SolveRenderer.Bounds sourceBounds = candidate.workspaceBounds();
+        Rect bounds = new Rect(sourceBounds.x(), sourceBounds.y(), sourceBounds.width(), sourceBounds.height());
         Mat crop = workspace.submat(bounds);
         BufferedImage source;
         try {
@@ -254,7 +231,7 @@ final class SolveAnimation {
         Graphics2D graphics = sprite.createGraphics();
         try {
             java.awt.Polygon polygon = new java.awt.Polygon();
-            for (Point point : candidate.contour().toArray()) {
+            for (Point point : contour) {
                 polygon.addPoint((int) Math.round(point.x - bounds.x), (int) Math.round(point.y - bounds.y));
             }
             graphics.setClip(polygon);
@@ -262,7 +239,35 @@ final class SolveAnimation {
         } finally {
             graphics.dispose();
         }
-        return new Sprite(sprite, 0, 0, 0, 0, candidate.contour().toArray());
+        return new Sprite(sprite, 0, 0, 0, 0, renderPoints(contour));
+    }
+
+    private static Point[] points(List<SolveRenderer.Point> points) {
+        return points.stream().map(point -> new Point(point.x(), point.y())).toArray(Point[]::new);
+    }
+
+    private static List<SolveRenderer.Point> silhouette(Mat mask) throws IOException {
+        Mat copy = mask.clone();
+        Mat hierarchy = new Mat();
+        List<MatOfPoint> contours = new ArrayList<>();
+        try {
+            Imgproc.findContours(copy, contours, hierarchy, Imgproc.RETR_EXTERNAL, Imgproc.CHAIN_APPROX_SIMPLE);
+            List<SolveRenderer.Point> points = contours.stream()
+                    .flatMap(contour -> java.util.Arrays.stream(contour.toArray()))
+                    .map(point -> new SolveRenderer.Point(point.x, point.y)).toList();
+            if (points.isEmpty()) {
+                throw new IOException("Cannot scale a piece with an empty silhouette.");
+            }
+            return points;
+        } finally {
+            contours.forEach(Mat::release);
+            hierarchy.release();
+            copy.release();
+        }
+    }
+
+    private static List<SolveRenderer.Point> renderPoints(Point[] points) {
+        return java.util.Arrays.stream(points).map(point -> new SolveRenderer.Point(point.x, point.y)).toList();
     }
 
     private static void writeFrames(Path output, int width, int height, BufferedImage workspace,
@@ -659,7 +664,7 @@ final class SolveAnimation {
 
     private record Sprite(
             BufferedImage image, double sourceOffsetX, double sourceOffsetY, double sourceAngle, int area,
-            Point[] silhouette) {
+            List<SolveRenderer.Point> silhouette) {
     }
 
     private record MovingPiece(BufferedImage image, double sourceX, double sourceY, double targetX, double targetY,

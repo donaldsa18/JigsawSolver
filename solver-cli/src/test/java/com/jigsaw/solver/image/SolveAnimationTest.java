@@ -2,6 +2,7 @@ package com.jigsaw.solver.image;
 
 import com.fasterxml.jackson.databind.ObjectMapper;
 import com.fasterxml.jackson.databind.node.ObjectNode;
+import com.jigsaw.solver.cli.render.DesktopSolveRenderer;
 import com.jigsaw.solver.core.NormalizedBounds;
 import com.jigsaw.solver.core.PuzzlePiece;
 import nu.pattern.OpenCV;
@@ -33,6 +34,8 @@ import static org.junit.jupiter.api.Assertions.assertThrows;
 import static org.junit.jupiter.api.Assertions.assertTrue;
 
 class SolveAnimationTest {
+    private enum Format { GIF, MP4 }
+
     @BeforeAll
     static void loadOpenCv() {
         OpenCV.loadLocally();
@@ -76,8 +79,8 @@ class SolveAnimationTest {
         assertWorkspaceColorsMatch(workspace, sourceSprite, placement, 0, 0);
 
         var service = new JigsawImageService(message -> { }, stage -> { }, request -> {
-            assertEquals(request.annotations.pieceCandidates().get(0).canonicalRotationDegrees(),
-                    request.geometry().pieces().get(0).canonicalRotationDegrees());
+            assertEquals(0, request.geometry().pieces().get(0).canonicalRotationDegrees());
+            assertTrue(request.geometry().synthetic());
             new DesktopSolveRenderer().render(request);
         });
         var options = new JigsawImageService.SolveOptions(null, true, false, 0, 0);
@@ -188,7 +191,7 @@ class SolveAnimationTest {
         var size = new DatasetAnnotationTool.EstimatedPieceSize(20, 20);
         try {
             Path gif = directory.resolve("scores.gif");
-            SolveAnimation.write(gif, workspace, board, gaps, mapping, size, size,
+            writeAnimation(gif, workspace, board, gaps, mapping, size, size,
                     List.of(first, second), annotations, Map.of("first", canonical, "second", canonical), matches);
             try (var stream = ImageIO.createImageInputStream(gif.toFile())) {
                 var reader = ImageIO.getImageReaders(stream).next();
@@ -202,9 +205,9 @@ class SolveAnimationTest {
                 }
             }
             Path video = directory.resolve("scores.mp4");
-            SolveAnimation.write(video, workspace, board, gaps, mapping, size, size,
+            writeAnimation(video, workspace, board, gaps, mapping, size, size,
                     List.of(first, second), annotations, Map.of("first", canonical, "second", canonical),
-                    matches, SolveAnimation.Format.MP4, JigsawImageService.SolveAlgorithm.LAB_HISTOGRAM);
+                    matches, Format.MP4, JigsawImageService.SolveAlgorithm.LAB_HISTOGRAM);
             VideoCapture capture = new VideoCapture(video.toString());
             Mat frame = new Mat();
             Mat firstLabel = null;
@@ -339,7 +342,7 @@ class SolveAnimationTest {
         var match = new BoardSlotMatcher.BoardSlotMatch("slot-0001", "piece-1", 0, 1, 0, 1.0, 1, 1, 1, true);
         Path output = directory.resolve("animation.gif");
         try {
-            SolveAnimation.write(output, workspace, board, List.of(gap),
+            writeAnimation(output, workspace, board, List.of(gap),
                     new PerspectiveCropper.WorkspaceMapping(112, 0, 1),
                     new DatasetAnnotationTool.EstimatedPieceSize(20, 20),
                     new DatasetAnnotationTool.EstimatedPieceSize(20, 20), List.of(candidate),
@@ -362,11 +365,11 @@ class SolveAnimationTest {
                 }
             }
             Path video = directory.resolve("animation.mp4");
-            SolveAnimation.write(video, workspace, board, List.of(gap),
+            writeAnimation(video, workspace, board, List.of(gap),
                     new PerspectiveCropper.WorkspaceMapping(112, 0, 1),
                     new DatasetAnnotationTool.EstimatedPieceSize(20, 20),
                     new DatasetAnnotationTool.EstimatedPieceSize(20, 20), List.of(candidate),
-                    List.of(annotation), Map.of("piece-1", canonical), List.of(match), SolveAnimation.Format.MP4);
+                    List.of(annotation), Map.of("piece-1", canonical), List.of(match), Format.MP4);
             VideoCapture capture = new VideoCapture(video.toString());
             Mat decoded = new Mat();
             try {
@@ -423,7 +426,7 @@ class SolveAnimationTest {
                 capture.release();
             }
             Path legacyOutput = directory.resolve("legacy.gif");
-            SolveAnimation.write(legacyOutput, workspace, board, List.of(gap),
+            writeAnimation(legacyOutput, workspace, board, List.of(gap),
                     new PerspectiveCropper.WorkspaceMapping(112, 0, 1),
                     new DatasetAnnotationTool.EstimatedPieceSize(20, 20), null, List.of(candidate),
                     List.of(annotation), Map.of(), List.of(match));
@@ -436,7 +439,7 @@ class SolveAnimationTest {
                     reader.dispose();
                 }
             }
-            var error = assertThrows(java.io.IOException.class, () -> SolveAnimation.write(
+            var error = assertThrows(java.io.IOException.class, () -> writeAnimation(
                     directory.resolve("outside.gif"), workspace, board, List.of(gap),
                     new PerspectiveCropper.WorkspaceMapping(220, 10, 1),
                     new DatasetAnnotationTool.EstimatedPieceSize(40, 40),
@@ -472,7 +475,7 @@ class SolveAnimationTest {
         try {
             Path output = directory.resolve("flip.gif");
             var size = new DatasetAnnotationTool.EstimatedPieceSize(20, 20);
-            SolveAnimation.write(output, workspace, board, List.of(gap),
+            writeAnimation(output, workspace, board, List.of(gap),
                     new PerspectiveCropper.WorkspaceMapping(112, 0, 1), size, size,
                     List.of(candidate), List.of(annotation), Map.of("piece-1", canonical), List.of(match));
             try (var stream = ImageIO.createImageInputStream(output.toFile())) {
@@ -501,8 +504,8 @@ class SolveAnimationTest {
         Mat workspace = new Mat(1800, 3000, CvType.CV_8UC3, new Scalar(80, 120, 160));
         Path output = directory.resolve("empty.mp4");
         try {
-            SolveAnimation.write(output, workspace, null, List.of(), null, null, null,
-                    List.of(), List.of(), Map.of(), List.of(), SolveAnimation.Format.MP4);
+            writeAnimation(output, workspace, null, List.of(), null, null, null,
+                    List.of(), List.of(), Map.of(), List.of(), Format.MP4);
             VideoCapture capture = new VideoCapture(output.toString());
             Mat decoded = new Mat();
             try {
@@ -538,9 +541,9 @@ class SolveAnimationTest {
         try {
             Path video = directory.resolve("large.mp4");
             var size = new DatasetAnnotationTool.EstimatedPieceSize(20, 20);
-            SolveAnimation.write(video, workspace, board, List.of(gap),
+            writeAnimation(video, workspace, board, List.of(gap),
                     new PerspectiveCropper.WorkspaceMapping(1000, 0, 1), size, size,
-                    List.of(candidate), List.of(annotation), Map.of(), List.of(match), SolveAnimation.Format.MP4);
+                    List.of(candidate), List.of(annotation), Map.of(), List.of(match), Format.MP4);
             VideoCapture capture = new VideoCapture(video.toString());
             try {
                 assertTrue(capture.isOpened());
@@ -562,9 +565,9 @@ class SolveAnimationTest {
         Path existing = java.nio.file.Files.writeString(output.resolve("keep.txt"), "keep");
         Mat workspace = new Mat(60, 100, CvType.CV_8UC3, new Scalar(80, 80, 80));
         try {
-            assertThrows(java.io.IOException.class, () -> SolveAnimation.write(
+            assertThrows(java.io.IOException.class, () -> writeAnimation(
                     output, workspace, null, List.of(), null, null, null,
-                    List.of(), List.of(), Map.of(), List.of(), SolveAnimation.Format.MP4));
+                    List.of(), List.of(), Map.of(), List.of(), Format.MP4));
             assertEquals("keep", java.nio.file.Files.readString(existing));
             try (var files = java.nio.file.Files.list(directory)) {
                 assertEquals(List.of(output), files.toList());
@@ -591,7 +594,7 @@ class SolveAnimationTest {
         var match = new BoardSlotMatcher.BoardSlotMatch("slot-0001", "piece-1", 0, 1, 0, 1.0, 1, 1, 1, true);
         Path output = directory.resolve("scaled.gif");
         try {
-            SolveAnimation.write(output, workspace, board, List.of(gap),
+            writeAnimation(output, workspace, board, List.of(gap),
                     new PerspectiveCropper.WorkspaceMapping(90, 10, 0.5),
                     new DatasetAnnotationTool.EstimatedPieceSize(40, 40),
                     new DatasetAnnotationTool.EstimatedPieceSize(20, 20), List.of(candidate),
@@ -639,7 +642,7 @@ class SolveAnimationTest {
         try {
             Path output = directory.resolve("rotated-source.gif");
             var size = new DatasetAnnotationTool.EstimatedPieceSize(20, 20);
-            SolveAnimation.write(output, workspace, board, List.of(gap),
+            writeAnimation(output, workspace, board, List.of(gap),
                     new PerspectiveCropper.WorkspaceMapping(112, 0, 1), size, size,
                     List.of(candidate), List.of(annotation), Map.of("piece-1", canonical), List.of(match));
             try (var stream = ImageIO.createImageInputStream(output.toFile())) {
@@ -679,7 +682,7 @@ class SolveAnimationTest {
         var match = new BoardSlotMatcher.BoardSlotMatch("slot-0001", "piece-1", 90, 1, 0, 1.0, 1, 1, 1, true);
         Path output = directory.resolve("rotation.gif");
         try {
-            SolveAnimation.write(output, workspace, board, List.of(gap),
+            writeAnimation(output, workspace, board, List.of(gap),
                     new PerspectiveCropper.WorkspaceMapping(112, 0, 1),
                     new DatasetAnnotationTool.EstimatedPieceSize(20, 20),
                     new DatasetAnnotationTool.EstimatedPieceSize(20, 20), List.of(candidate),
@@ -727,7 +730,7 @@ class SolveAnimationTest {
                         "slot-0001", "piece-1", size == 40 ? 45 : 0, 1, 0, 1.0, 1, 1, 1, true);
                 Path output = directory.resolve("oversized-" + size + ".gif");
                 try {
-                    SolveAnimation.write(output, workspace, board, List.of(gap),
+                    writeAnimation(output, workspace, board, List.of(gap),
                             new PerspectiveCropper.WorkspaceMapping(112, 0, 1),
                             new DatasetAnnotationTool.EstimatedPieceSize(20, 20),
                             new DatasetAnnotationTool.EstimatedPieceSize(size == 10 ? 10 : 20,
@@ -787,7 +790,7 @@ class SolveAnimationTest {
             }
             Path output = directory.resolve("outlines.gif");
             var size = new DatasetAnnotationTool.EstimatedPieceSize(20, 20);
-            SolveAnimation.write(output, workspace, board, gaps,
+            writeAnimation(output, workspace, board, gaps,
                     new PerspectiveCropper.WorkspaceMapping(112, 0, 1), size, size, candidates, annotations,
                     Map.of("piece-0", canonical, "piece-1", canonical), matches);
             try (var stream = ImageIO.createImageInputStream(output.toFile())) {
@@ -871,7 +874,7 @@ class SolveAnimationTest {
             }
             Path output = directory.resolve("many-outlines.gif");
             var size = new DatasetAnnotationTool.EstimatedPieceSize(12, 12);
-            SolveAnimation.write(output, workspace, board, gaps,
+            writeAnimation(output, workspace, board, gaps,
                     new PerspectiveCropper.WorkspaceMapping(202, 0, 1), size, size, candidates, annotations,
                     canonicalPieces, matches);
             try (var stream = ImageIO.createImageInputStream(output.toFile())) {
@@ -905,7 +908,7 @@ class SolveAnimationTest {
         Mat workspace = new Mat(40, 50, CvType.CV_8UC3, new Scalar(80, 80, 80));
         Path output = directory.resolve("animation.gif");
         try {
-            SolveAnimation.write(output, workspace, null, List.of(), null, null, null,
+            writeAnimation(output, workspace, null, List.of(), null, null, null,
                     List.of(), List.of(), Map.of(), List.of());
             try (var stream = ImageIO.createImageInputStream(output.toFile())) {
                 var reader = ImageIO.getImageReaders(stream).next();
@@ -920,4 +923,88 @@ class SolveAnimationTest {
             workspace.release();
         }
     }
+    private static void writeAnimation(Path output, Mat workspace, Mat board,
+            List<BoardPieceTracer.BoundaryTrace> gaps, PerspectiveCropper.WorkspaceMapping mapping,
+            DatasetAnnotationTool.EstimatedPieceSize boardSize, DatasetAnnotationTool.EstimatedPieceSize workspaceSize,
+            List<PieceCandidate> candidates, List<DatasetAnnotationTool.PieceCandidateAnnotation> annotations,
+            Map<String, Mat> canonical, List<BoardSlotMatcher.BoardSlotMatch> matches) throws Exception {
+        writeAnimation(output, workspace, board, gaps, mapping, boardSize, workspaceSize, candidates, annotations,
+                canonical, matches, Format.GIF);
+    }
+
+    private static void writeAnimation(Path output, Mat workspace, Mat board,
+            List<BoardPieceTracer.BoundaryTrace> gaps, PerspectiveCropper.WorkspaceMapping mapping,
+            DatasetAnnotationTool.EstimatedPieceSize boardSize, DatasetAnnotationTool.EstimatedPieceSize workspaceSize,
+            List<PieceCandidate> candidates, List<DatasetAnnotationTool.PieceCandidateAnnotation> annotations,
+            Map<String, Mat> canonical, List<BoardSlotMatcher.BoardSlotMatch> matches,
+            Format format) throws Exception {
+        writeAnimation(output, workspace, board, gaps, mapping, boardSize, workspaceSize, candidates, annotations,
+                canonical, matches, format, JigsawImageService.SolveAlgorithm.BASELINE);
+    }
+
+    private static void writeAnimation(Path output, Mat workspace, Mat board,
+            List<BoardPieceTracer.BoundaryTrace> gaps, PerspectiveCropper.WorkspaceMapping mapping,
+            DatasetAnnotationTool.EstimatedPieceSize boardSize, DatasetAnnotationTool.EstimatedPieceSize workspaceSize,
+            List<PieceCandidate> candidates, List<DatasetAnnotationTool.PieceCandidateAnnotation> annotations,
+            Map<String, Mat> canonical, List<BoardSlotMatcher.BoardSlotMatch> matches,
+            Format format, JigsawImageService.SolveAlgorithm algorithm) throws Exception {
+        Path workspacePath = output.resolveSibling(output.getFileName() + "-workspace.png");
+        Map<String, Path> canonicalPaths = new java.util.HashMap<>();
+        try {
+            OpenCvImages.writeImage(workspacePath, workspace);
+            for (var entry : canonical.entrySet()) {
+                Path path = output.resolveSibling(output.getFileName() + "-" + entry.getKey() + ".png");
+                canonicalPaths.put(entry.getKey(), path);
+                OpenCvImages.writeImage(path, entry.getValue());
+            }
+            var pieces = candidates.stream().map(candidate -> {
+                var bounds = candidate.pixelBounds();
+                double rotation = annotations.stream().filter(a -> a.id().equals(candidate.piece().id()))
+                        .findFirst().orElseThrow().canonicalRotationDegrees();
+                return new SolveRenderer.PieceGeometry(candidate.piece().id(),
+                        new SolveRenderer.Bounds(bounds.x, bounds.y, bounds.width, bounds.height),
+                        renderPoints(candidate.contour().toArray()), List.of(),
+                        java.util.Optional.ofNullable(canonicalPaths.get(candidate.piece().id())), rotation);
+            }).toList();
+            var slots = new java.util.ArrayList<SolveRenderer.SlotGeometry>();
+            for (int i = 0; i < gaps.size(); i++) {
+                var gap = gaps.get(i);
+                var b = gap.bounds();
+                slots.add(new SolveRenderer.SlotGeometry(String.format("slot-%04d", i + 1),
+                        new SolveRenderer.Bounds(b.x, b.y, b.width, b.height), renderPoints(gap.polygon()),
+                        gap.confidence()));
+            }
+            var boardGeometry = board == null ? java.util.Optional.<SolveRenderer.BoardGeometry>empty()
+                    : java.util.Optional.of(new SolveRenderer.BoardGeometry(output, board.cols(), board.rows(),
+                            size(boardSize), mapping == null ? java.util.Optional.empty() : java.util.Optional.of(
+                                    new SolveRenderer.BoardToWorkspace(mapping.x(), mapping.y(), mapping.scale())),
+                            slots));
+            var geometry = new SolveRenderer.Geometry(output.getParent(), size(workspaceSize), pieces, boardGeometry);
+            var suggestions = matches.stream().map(m -> new JigsawImageService.SlotMatch(
+                    m.slotId(), m.pieceId(), m.rotationDegrees(), m.shapeOverlap(), m.outsideSlotFraction(),
+                    m.colorSimilarity(), m.score(), m.rank(), m.slotMargin(), m.globallyAssigned(),
+                    m.targetX(), m.targetY(), m.flipped(), m.eligible())).toList();
+            var data = new JigsawImageService.SolveData(output, workspacePath, output,
+                    workspace.cols(), workspace.rows(), 0, 0, List.of(), slots.size(), false, "",
+                    suggestions, suggestions);
+            new DesktopSolveRenderer().render(new SolveRenderer.Request(output, data, algorithm, format == Format.GIF,
+                    geometry, message -> { }));
+        } finally {
+            java.nio.file.Files.deleteIfExists(workspacePath);
+            for (Path path : canonicalPaths.values()) {
+                java.nio.file.Files.deleteIfExists(path);
+            }
+        }
+    }
+
+    private static java.util.Optional<JigsawImageService.PieceSize> size(
+            DatasetAnnotationTool.EstimatedPieceSize value) {
+        return value == null ? java.util.Optional.empty()
+                : java.util.Optional.of(new JigsawImageService.PieceSize(value.width(), value.height()));
+    }
+
+    private static List<SolveRenderer.Point> renderPoints(Point[] points) {
+        return java.util.Arrays.stream(points).map(p -> new SolveRenderer.Point(p.x, p.y)).toList();
+    }
+
 }

@@ -6,7 +6,6 @@ import com.fasterxml.jackson.databind.SerializationFeature;
 import com.fasterxml.jackson.databind.node.ObjectNode;
 import com.jigsaw.solver.core.PuzzlePiece;
 import com.jigsaw.solver.core.NormalizedBounds;
-import org.opencv.core.Core;
 import org.opencv.core.Mat;
 import org.opencv.core.MatOfPoint;
 import org.opencv.core.Point;
@@ -226,8 +225,13 @@ public final class JigsawImageService {
         annotationDirectory = annotationDirectory.toAbsolutePath().normalize();
         Path annotationsPath = annotationDirectory.resolve("annotations.json");
         String annotationFingerprint = RunCache.fileFingerprint(annotationsPath);
-        DatasetAnnotationTool.Annotations annotations = JSON.readValue(
-                annotationsPath.toFile(), DatasetAnnotationTool.Annotations.class);
+        JsonNode document = JSON.readTree(annotationsPath.toFile());
+        if (document != null && document.hasNonNull("artworkAvailable")
+                && !document.get("artworkAvailable").isBoolean()) {
+            throw new IOException("Annotation artwork availability must be a boolean: " + annotationsPath);
+        }
+        DatasetAnnotationTool.Annotations annotations =
+                JSON.treeToValue(document, DatasetAnnotationTool.Annotations.class);
         verifyFileUnchanged(annotationsPath, annotationFingerprint);
         if (annotations == null || annotations.formatVersion() != 1
                 || annotations.artifactDirectory() == null || annotations.boardTrace() == null
@@ -237,6 +241,8 @@ public final class JigsawImageService {
         }
         annotations = normalizeSyntheticPieceRotations(annotations);
         Path artifactDirectory = resolveArtifactDirectory(annotationDirectory, annotations.artifactDirectory());
+        PuzzleArtwork.Availability artwork = PuzzleArtwork.resolve(
+                annotationDirectory, artifactDirectory, annotations.photo(), annotations.artworkAvailable());
 
         Path correctedReferencePath = artifactDirectory.resolve("reference-image-board-corrected.jpg");
         Path referencePath;
@@ -250,7 +256,7 @@ public final class JigsawImageService {
         boolean referenceAlreadyAligned = referencePath.toAbsolutePath().normalize()
                 .equals(correctedReferencePath.toAbsolutePath().normalize());
         return new SolveInputs(annotationDirectory, annotationsPath, annotationFingerprint, annotations,
-                artifactDirectory, referencePath.toAbsolutePath().normalize(), referenceAlreadyAligned);
+                artifactDirectory, referencePath.toAbsolutePath().normalize(), referenceAlreadyAligned, artwork);
     }
 
     private static DatasetAnnotationTool.Annotations normalizeSyntheticPieceRotations(
@@ -268,7 +274,8 @@ public final class JigsawImageService {
                 annotations.photo(), annotations.imageWidth(), annotations.imageHeight(), annotations.board(),
                 annotations.loosePieceRegion(), annotations.referenceImage(), annotations.referenceCorners(),
                 annotations.estimatedPieceSize(), candidates, annotations.formatVersion(),
-                annotations.artifactDirectory(), annotations.boardTrace(), annotations.referenceAlignment());
+                annotations.artifactDirectory(), annotations.boardTrace(), annotations.referenceAlignment(),
+                annotations.artworkAvailable());
     }
 
     ComputedSolve computeSolve(
@@ -286,13 +293,15 @@ public final class JigsawImageService {
             loadCanonicalPieceImages(inputs.annotations(), inputs.artifactDirectory(), canonicalPieces);
 
             stages.accept(ProcessingStage.MATCH_SLOTS);
-            BoardSlotComputation boardSlots =
-                    boardSlotMatches(inputs.artifactDirectory(), inputs.annotations().boardTrace(),
+            BoardMatchingStage.Result boardSlots =
+                    BoardMatchingStage.process(new BoardMatchingStage.Input(
+                            inputs.artifactDirectory(), inputs.annotations().boardTrace(),
                             inputs.referencePath(), reference, inputs.referenceAlreadyAligned(),
                             inputs.annotations().referenceAlignment(), workspace, pieces, canonicalPieces,
                             inputs.annotations().estimatedPieceSize(), options.allowFlipped(),
                             new BoardSlotMatcher.AcceptanceThresholds(options.minimumScore(), options.minimumMargin()),
-                            options.algorithm(), "synthetic".equals(inputs.annotations().photo()));
+                            options.algorithm(), "synthetic".equals(inputs.annotations().photo()),
+                            inputs.artwork().available()), progress);
             BoardSlotReport boardSlotReport = boardSlots.report();
             List<BoardSlotMatcher.BoardSlotMatch> boardSlotSuggestions =
                     bestBoardSlotSuggestions(boardSlotReport.matches());
@@ -307,9 +316,7 @@ public final class JigsawImageService {
                 SolveRenderer.Geometry geometry = rendererGeometry(
                         inputs, workspace, boardSlots.traces(), !boardSlotSuggestions.isEmpty());
                 activeRenderer.render(new SolveRenderer.Request(animationPath, data, options.algorithm(),
-                        options.gif(), geometry, workspace,
-                        inputs.annotations(), pieces, canonicalPieces, boardSlotSuggestions,
-                        inputs.artifactDirectory(), progress));
+                        options.gif(), geometry, progress));
                 if (!Files.isRegularFile(animationPath)) {
                     throw new IOException("Solve renderer did not create its requested output: " + animationPath);
                 }
@@ -331,6 +338,7 @@ public final class JigsawImageService {
         fingerprint.addFile(inputs.annotationsPath());
         fingerprint.addDirectory(inputs.artifactDirectory());
         fingerprint.addFile(inputs.referencePath());
+        inputs.artwork().addTo(fingerprint);
         return fingerprint.finish();
     }
 
@@ -345,17 +353,16 @@ public final class JigsawImageService {
         return input.finish();
     }
 
-    static String solveInput(
-            Path annotationDirectory, Path annotationsPath, Path artifactDirectory, Path referencePath,
-            SolveOptions options, SolveRenderer renderer) throws IOException {
+    static String solveInput(SolveInputs inputs, SolveOptions options, SolveRenderer renderer) throws IOException {
         RunCache.Fingerprint input = RunCache.inputs("solve");
         input.add(renderer.getClass().getName());
         RunCache.addCodeLocation(input, RunCache.codeLocation(renderer.getClass()));
-        input.add(annotationDirectory.toAbsolutePath().normalize().toString());
-        input.addFile(annotationsPath);
-        input.addDirectory(artifactDirectory);
-        input.add(referencePath.toAbsolutePath().normalize().toString());
-        input.addFile(referencePath);
+        input.add(inputs.annotationDirectory().toAbsolutePath().normalize().toString());
+        input.addFile(inputs.annotationsPath());
+        input.addDirectory(inputs.artifactDirectory());
+        input.add(inputs.referencePath().toAbsolutePath().normalize().toString());
+        input.addFile(inputs.referencePath());
+        inputs.artwork().addTo(input);
         input.add(Boolean.toString(options.gif()));
         input.add(Boolean.toString(options.allowFlipped()));
         input.add(Double.toString(options.minimumScore()));
@@ -483,102 +490,8 @@ public final class JigsawImageService {
         }
     }
 
-    private BoardSlotComputation boardSlotMatches(
-            Path annotationDirectory,
-            DatasetAnnotationTool.BoardPieceTraceReport boardTrace,
-            Path referencePath,
-            Mat reference,
-            boolean referenceAlreadyAligned,
-            DatasetAnnotationTool.ReferenceAlignment alignment,
-            Mat workspace,
-            List<PieceCandidate> pieces,
-            Map<String, Mat> canonicalPieces,
-            DatasetAnnotationTool.EstimatedPieceSize workspacePieceSize,
-            boolean allowFlipped,
-            BoardSlotMatcher.AcceptanceThresholds acceptanceThresholds,
-            SolveAlgorithm algorithm, boolean synthetic) throws IOException {
-        Path boardPath = annotationDirectory.resolve("board-region.jpg");
-        List<Path> missing = new ArrayList<>();
-        if (!Files.isRegularFile(boardPath)) {
-            missing.add(boardPath.getFileName());
-        }
-        if (!missing.isEmpty()) {
-            String note = "Algorithm: " + algorithm.cliName()
-                    + ". Board-slot matching was skipped because required annotation output is missing: "
-                    + String.join(", ", missing.stream().map(Path::toString).toList())
-                    + " " + acceptanceThresholds.note();
-            BoardSlotReport report = new BoardSlotReport(
-                    null, referencePath.toAbsolutePath().toString(), 0, false, note, List.of());
-            progress.accept(note);
-            return new BoardSlotComputation(report, null);
-        }
-
-        Mat board = OpenCvImages.readColor(boardPath);
-        try {
-            boolean verifiedAlignment = false;
-            if (referenceAlreadyAligned && alignment != null
-                    && alignment.boardFingerprint() != null && alignment.referenceFingerprint() != null) {
-                verifiedAlignment = alignment.boardFingerprint().equals(RunCache.fileFingerprint(boardPath))
-                        && alignment.referenceFingerprint().equals(RunCache.fileFingerprint(referencePath));
-            }
-            if (referenceAlreadyAligned && !verifiedAlignment) {
-                progress.accept("The saved corrected-reference alignment could not be verified; "
-                        + "registering the reference again.");
-            }
-            if (verifiedAlignment
-                    && (board.cols() != reference.cols() || board.rows() != reference.rows())) {
-                throw new IOException("The board-aligned reference dimensions do not match board-region.jpg: "
-                        + referencePath);
-            }
-            BoardTraceData traces = readBoardTraces(JSON.valueToTree(boardTrace), annotationDirectory, board);
-            BoardSlotMatcher.Result result = new BoardSlotMatcher(algorithm).match(
-                    board, workspace, reference, traces.gaps(), pieces, canonicalPieces,
-                    allowFlipped, acceptanceThresholds, verifiedAlignment);
-            List<BoardSlotMatcher.BoardSlotMatch> matches = result.matches();
-            String note = "Algorithm: " + algorithm.cliName() + ". " + result.note();
-            if (traces.columns() == 0) {
-                note += " No saved grid is available; edge-only placement matching was skipped.";
-            } else if (!Files.isRegularFile(annotationDirectory.resolve("board-gap-outline.png"))) {
-                note += " The completed-puzzle outline is missing; edge-only placement matching was skipped.";
-            } else if (!matches.isEmpty()) {
-                Mat foreground = readBoardForeground(annotationDirectory, board);
-                try {
-                    if (foreground == null) {
-                        throw new IOException("The completed-puzzle outline disappeared while solving.");
-                    }
-                    BoardPlacementRefiner.Result refined = BoardPlacementRefiner.refine(
-                            board.cols(), board.rows(), traces.columns(), traces.rows(),
-                            traces.originalGaps(), foreground, traces.gaps(), traces.pieceSize(), workspacePieceSize,
-                            pieces, canonicalPieces, matches, synthetic);
-                    matches = refined.matches();
-                    note += " Grid-aligned placement fitting rejected " + refined.rejected()
-                            + " suggestions that could not touch a completed edge without overlap.";
-                } finally {
-                    if (foreground != null) {
-                        foreground.release();
-                    }
-                }
-            } else if (traces.gaps().isEmpty()) {
-                note += " No empty grid cells adjacent to a completed-puzzle edge were detected.";
-            }
-            BoardSlotReport report = new BoardSlotReport(
-                    boardPath.toAbsolutePath().toString(),
-                    referencePath.toAbsolutePath().toString(),
-                    result.slotCount(),
-                    result.colorAvailable(),
-                    note,
-                    matches);
-            progress.accept(String.format(
-                    "Board-slot matches: %d slots, %d ranked piece/angle candidates; %s",
-                    result.slotCount(), matches.size(), note));
-            return new BoardSlotComputation(report, traces);
-        } finally {
-            board.release();
-        }
-    }
-
     private static SolveRenderer.Geometry rendererGeometry(
-            SolveInputs inputs, Mat workspace, BoardTraceData traces, boolean hasSuggestions) throws IOException {
+            SolveInputs inputs, Mat workspace, BoardTraceStage.Result traces, boolean hasSuggestions) throws IOException {
         DatasetAnnotationTool.Annotations annotations = inputs.annotations();
         List<SolveRenderer.PieceGeometry> pieces = annotations.pieceCandidates().stream().map(candidate -> {
             var bounds = candidate.rectifiedBounds();
@@ -625,7 +538,7 @@ public final class JigsawImageService {
         return new SolveRenderer.Geometry(inputs.artifactDirectory(),
                 Optional.ofNullable(annotations.estimatedPieceSize())
                         .map(size -> new PieceSize(size.width(), size.height())),
-                pieces, board);
+                pieces, board, "synthetic".equals(annotations.photo()));
     }
 
     private static List<SolveRenderer.Point> renderPoints(List<DatasetAnnotationTool.PixelPoint> points) {
@@ -638,123 +551,6 @@ public final class JigsawImageService {
                 .filter(BoardSlotMatcher.BoardSlotMatch::globallyAssigned)
                 .sorted(java.util.Comparator.comparing(BoardSlotMatcher.BoardSlotMatch::slotId))
                 .toList();
-    }
-
-    static BoardTraceData readBoardTraces(JsonNode report, Path annotationDirectory, Mat board)
-            throws IOException {
-        if (report == null || !report.path("boardWidth").canConvertToInt()
-                || !report.path("boardHeight").canConvertToInt()
-                || report.path("boardWidth").asInt() != board.cols()
-                || report.path("boardHeight").asInt() != board.rows()) {
-            throw new IOException("Board-piece trace dimensions do not match board-region.jpg.");
-        }
-        int columns = 0;
-        int rows = 0;
-        JsonNode progress = report.path("progress");
-        if (progress.isObject()) {
-            columns = requiredInt(progress, "columns");
-            rows = requiredInt(progress, "rows");
-            if (columns <= 0 || rows <= 0 || columns > board.cols() || rows > board.rows()) {
-                throw new IOException("Board-piece trace contains invalid grid dimensions.");
-            }
-        }
-        DatasetAnnotationTool.EstimatedPieceSize pieceSize = null;
-        JsonNode sizeNode = report.get("estimatedPieceSize");
-        if (sizeNode != null && !sizeNode.isNull()) {
-            int width = requiredInt(sizeNode, "width");
-            int height = requiredInt(sizeNode, "height");
-            if (width <= 0 || height <= 0) {
-                throw new IOException("Board-piece trace contains an invalid estimated piece size.");
-            }
-            pieceSize = new DatasetAnnotationTool.EstimatedPieceSize(width, height);
-        } else if (columns > 0) {
-            pieceSize = new DatasetAnnotationTool.EstimatedPieceSize(
-                    Math.max(1, (int) Math.round((double) board.cols() / columns)),
-                    Math.max(1, (int) Math.round((double) board.rows() / rows)));
-        }
-        JsonNode gapsNode = report.get("gaps");
-        if (gapsNode == null || gapsNode.isNull()) {
-            return new BoardTraceData(List.of(), List.of(), pieceSize, columns, rows);
-        }
-        if (!gapsNode.isArray()) {
-            throw new IOException("Board-piece trace gaps must be an array.");
-        }
-        List<BoardPieceTracer.BoundaryTrace> gaps = new ArrayList<>();
-        for (JsonNode gap : gapsNode) {
-            JsonNode boundsNode = gap.path("bounds");
-            JsonNode polygonNode = gap.path("polygon");
-            if (!boundsNode.isObject() || !polygonNode.isArray() || polygonNode.size() < 4) {
-                throw new IOException("Board-piece trace contains an incomplete candidate gap.");
-            }
-            int x = requiredInt(boundsNode, "x");
-            int y = requiredInt(boundsNode, "y");
-            int width = requiredInt(boundsNode, "width");
-            int height = requiredInt(boundsNode, "height");
-            if (x < 0 || y < 0 || width <= 0 || height <= 0
-                    || (long) x + width > board.cols() || (long) y + height > board.rows()) {
-                throw new IOException("Board-piece trace contains a gap outside the board image.");
-            }
-            Point[] polygon = new Point[polygonNode.size()];
-            for (int index = 0; index < polygon.length; index++) {
-                JsonNode point = polygonNode.get(index);
-                if (!point.path("x").isNumber() || !point.path("y").isNumber()) {
-                    throw new IOException("Board-piece trace contains an invalid gap polygon point.");
-                }
-                polygon[index] = new Point(point.path("x").asDouble(), point.path("y").asDouble());
-                if (!Double.isFinite(polygon[index].x) || !Double.isFinite(polygon[index].y)
-                        || polygon[index].x < 0 || polygon[index].x >= board.cols()
-                        || polygon[index].y < 0 || polygon[index].y >= board.rows()) {
-                    throw new IOException("Board-piece trace contains an out-of-bounds gap polygon point.");
-                }
-            }
-            double confidence = gap.path("confidence").asDouble(Double.NaN);
-            if (!Double.isFinite(confidence) || confidence < 0 || confidence > 1) {
-                throw new IOException("Board-piece trace contains an invalid gap confidence.");
-            }
-            gaps.add(new BoardPieceTracer.BoundaryTrace(polygon, new Rect(x, y, width, height), confidence));
-        }
-        List<BoardPieceTracer.BoundaryTrace> originalGaps = List.copyOf(gaps);
-        if (columns == 0) {
-            return new BoardTraceData(List.of(), originalGaps, pieceSize, columns, rows);
-        }
-        Mat foreground = readBoardForeground(annotationDirectory, board);
-        try {
-            List<BoardPieceTracer.BoundaryTrace> slots = foreground == null ? List.of()
-                    : BoardGridSlots.split(board.cols(), board.rows(), columns, rows, originalGaps, foreground);
-            return new BoardTraceData(slots, originalGaps, pieceSize, columns, rows);
-        } finally {
-            if (foreground != null) {
-                foreground.release();
-            }
-        }
-    }
-
-    private static Mat readBoardForeground(Path annotationDirectory, Mat board) throws IOException {
-        Path path = annotationDirectory.resolve("board-gap-outline.png");
-        if (!Files.isRegularFile(path)) {
-            return null;
-        }
-        Mat image = Imgcodecs.imread(path.toAbsolutePath().toString(), Imgcodecs.IMREAD_UNCHANGED);
-        try {
-            if (image.empty() || image.channels() != 4
-                    || image.cols() != board.cols() || image.rows() != board.rows()) {
-                throw new IOException("Completed-puzzle outline must match board-region.jpg and have alpha: "
-                        + path);
-            }
-            Mat foreground = new Mat();
-            Core.extractChannel(image, foreground, 3);
-            return foreground;
-        } finally {
-            image.release();
-        }
-    }
-
-    private static int requiredInt(JsonNode object, String field) throws IOException {
-        JsonNode value = object.get(field);
-        if (value == null || !value.canConvertToInt()) {
-            throw new IOException("Board-piece trace is missing an integer " + field + ".");
-        }
-        return value.asInt();
     }
 
     private static List<PieceCandidate> createCandidates(
@@ -853,25 +649,10 @@ public final class JigsawImageService {
             List<BoardSlotMatcher.BoardSlotMatch> matches) {
     }
 
-    private record BoardSlotComputation(BoardSlotReport report, BoardTraceData traces) {
-    }
-
-    record BoardTraceData(
-            List<BoardPieceTracer.BoundaryTrace> gaps,
-            List<BoardPieceTracer.BoundaryTrace> originalGaps,
-            DatasetAnnotationTool.EstimatedPieceSize pieceSize,
-            int columns,
-            int rows) {
-        BoardTraceData(List<BoardPieceTracer.BoundaryTrace> gaps,
-                DatasetAnnotationTool.EstimatedPieceSize pieceSize) {
-            this(gaps, gaps, pieceSize, 0, 0);
-        }
-    }
-
     record SolveInputs(
             Path annotationDirectory, Path annotationsPath, String annotationFingerprint,
             DatasetAnnotationTool.Annotations annotations, Path artifactDirectory, Path referencePath,
-            boolean referenceAlreadyAligned) {
+            boolean referenceAlreadyAligned, PuzzleArtwork.Availability artwork) {
     }
 
     record ComputedSolve(

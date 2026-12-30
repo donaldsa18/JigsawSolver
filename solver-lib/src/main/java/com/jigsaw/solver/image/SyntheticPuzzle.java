@@ -281,7 +281,8 @@ public final class SyntheticPuzzle {
                 OpenCvImages.writeImage(output.resolve("workspace.png"), workspace);
                 JSON.writeValue(output.resolve("ground-truth.json").toFile(), dataset);
                 SolveAnnotations annotations = writeSolveInputs(output, run.relativeDirectory(), board, reference,
-                        workspace, labels, missingIds, placements, options.rows(), options.columns());
+                        workspace, labels, missingIds, placements, options.rows(), options.columns(),
+                        options.image() != null);
                 var report = run.withHistory("annotations.json", annotations, JSON);
                 run.publish("annotations.json", report, JSON);
                 return dataset;
@@ -368,7 +369,7 @@ public final class SyntheticPuzzle {
 
     private static SolveAnnotations writeSolveInputs(
             Path artifacts, String artifactDirectory, Mat board, Mat reference, Mat workspace, Mat labels, Set<Integer> missing,
-            List<Placement> placements, int rows, int columns) throws IOException {
+            List<Placement> placements, int rows, int columns, boolean artworkAvailable) throws IOException {
         Path artifactPieces = artifacts.resolve("pieces");
         Files.createDirectories(artifactPieces);
 
@@ -462,7 +463,8 @@ public final class SyntheticPuzzle {
                                 columns, rows, rows * columns, rows * columns - placements.size()),
                         List.of(), gaps),
                 new SolveAlignment(RunCache.fileFingerprint(boardPath),
-                        RunCache.fileFingerprint(alignedReferencePath)));
+                        RunCache.fileFingerprint(alignedReferencePath)),
+                artworkAvailable);
     }
 
     private static int solveRegionMaxCoordinate(int workspaceExtent, int boardExtent) {
@@ -798,7 +800,8 @@ public final class SyntheticPuzzle {
             int formatVersion,
             String artifactDirectory,
             SolveBoardTrace boardTrace,
-            SolveAlignment referenceAlignment) {
+            SolveAlignment referenceAlignment,
+            boolean artworkAvailable) {
     }
 
     private record SolveCandidate(

@@ -14,15 +14,35 @@ import java.util.ArrayList;
 import java.util.Arrays;
 import java.util.List;
 
-final class PieceGeometry {
+/** Shared piece scaling rules for placement and rendering. */
+public final class PieceGeometry {
     private static final double MAXIMUM_PIECE_SIZE_FACTOR = 1.25;
 
     private PieceGeometry() {
     }
 
     static double sourceScale(PieceCandidate candidate, int spriteArea) throws IOException {
-        Rect bounds = candidate.pixelBounds();
-        Point[] points = candidate.contour().toArray();
+        return sourceScale(candidate.piece().id(), candidate.pixelBounds(), candidate.contour().toArray(), spriteArea);
+    }
+
+    /** Scale a canonical silhouette to the source contour's pixel area. */
+    public static double sourceScale(SolveRenderer.PieceGeometry piece, int spriteArea) throws IOException {
+        if (piece == null || piece.workspaceBounds() == null || spriteArea <= 0) {
+            throw new IllegalArgumentException("A piece, valid bounds and positive sprite area are required.");
+        }
+        SolveRenderer.Bounds bounds = piece.workspaceBounds();
+        if (bounds.x() < 0 || bounds.y() < 0 || bounds.width() <= 0 || bounds.height() <= 0
+                || (long) bounds.x() + bounds.width() > Integer.MAX_VALUE
+                || (long) bounds.y() + bounds.height() > Integer.MAX_VALUE) {
+            throw new IllegalArgumentException("Invalid workspace piece bounds.");
+        }
+        validateSilhouette(piece.workspaceContour(), 3);
+        return sourceScale(piece.pieceId(), new Rect(bounds.x(), bounds.y(), bounds.width(), bounds.height()),
+                piece.workspaceContour().stream().map(point -> new Point(point.x(), point.y())).toArray(Point[]::new),
+                spriteArea);
+    }
+
+    private static double sourceScale(String pieceId, Rect bounds, Point[] points, int spriteArea) throws IOException {
         for (Point point : points) {
             point.x -= bounds.x;
             point.y -= bounds.y;
@@ -34,7 +54,7 @@ final class PieceGeometry {
             int area = Core.countNonZero(mask);
             if (area == 0) {
                 throw new IOException("Cannot scale a piece with an empty source silhouette: "
-                        + candidate.piece().id());
+                        + pieceId);
             }
             return Math.sqrt((double) area / spriteArea);
         } finally {
@@ -85,5 +105,31 @@ final class PieceGeometry {
         double rotatedHeight = maxY - minY + 1;
         return Math.min(boardSize / workspaceSize * sourceFactor,
                 MAXIMUM_PIECE_SIZE_FACTOR * boardSize / Math.max(rotatedWidth, rotatedHeight));
+    }
+
+    /** Apply the same rotated-size cap used by placement fitting. */
+    public static double destinationScale(
+            List<SolveRenderer.Point> silhouette, double sourceFactor, double boardSize, double workspaceSize,
+            double degrees, boolean flipped) {
+        validateSilhouette(silhouette, 1);
+        if (!Double.isFinite(sourceFactor) || sourceFactor <= 0
+                || !Double.isFinite(boardSize) || boardSize <= 0
+                || !Double.isFinite(workspaceSize) || workspaceSize <= 0 || !Double.isFinite(degrees)) {
+            throw new IllegalArgumentException("Scale, piece sizes and rotation must be finite and valid.");
+        }
+        double result = destinationScale(silhouette.stream().map(point -> new Point(point.x(), point.y()))
+                .toArray(Point[]::new), sourceFactor, boardSize, workspaceSize, degrees, flipped);
+        if (!Double.isFinite(result) || result <= 0) {
+            throw new IllegalArgumentException("Piece geometry cannot produce a finite positive scale.");
+        }
+        return result;
+    }
+
+    private static void validateSilhouette(List<SolveRenderer.Point> points, int minimumSize) {
+        if (points == null || points.size() < minimumSize
+                || points.stream().anyMatch(point -> point == null
+                        || !Double.isFinite(point.x()) || !Double.isFinite(point.y()))) {
+            throw new IllegalArgumentException("Piece silhouette must contain finite points.");
+        }
     }
 }

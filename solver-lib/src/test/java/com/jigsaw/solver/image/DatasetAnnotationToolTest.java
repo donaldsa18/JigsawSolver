@@ -14,6 +14,7 @@ import org.opencv.imgproc.Imgproc;
 
 import java.nio.file.Files;
 import java.nio.file.Path;
+import java.util.ArrayList;
 import java.util.List;
 
 import static org.junit.jupiter.api.Assertions.assertEquals;
@@ -53,10 +54,20 @@ class DatasetAnnotationToolTest {
                         new DatasetAnnotationTool.PixelPoint(50, 110)),
                 null,
                 List.of());
+        List<JigsawImageService.ProcessingStage> stages = new ArrayList<>();
         try {
-            DatasetAnnotationTool.Annotations annotations = new DatasetAnnotationTool()
+            DatasetAnnotationTool.Annotations annotations = new DatasetAnnotationTool(
+                    message -> { }, stages::add)
                     .process(photo, selection, outputDirectory);
 
+            assertEquals(List.of(
+                    JigsawImageService.ProcessingStage.RECTIFY_WORKSPACE,
+                    JigsawImageService.ProcessingStage.DETECT_PIECES,
+                    JigsawImageService.ProcessingStage.CUT_PIECES,
+                    JigsawImageService.ProcessingStage.PREPARE_BOARD,
+                    JigsawImageService.ProcessingStage.REFINE_BOARD,
+                    JigsawImageService.ProcessingStage.TRACE_BOARD,
+                    JigsawImageService.ProcessingStage.WRITE_PREVIEWS), stages);
             Mat board = OpenCvImages.readColor(outputDirectory.resolve("board-region.jpg"));
             Mat reference = OpenCvImages.readColor(outputDirectory.resolve("reference-image.jpg"));
             Mat loosePieces = OpenCvImages.readColor(
@@ -197,7 +208,7 @@ class DatasetAnnotationToolTest {
             new Point(20, 80)
         };
         try {
-            Mat puzzleMask = DatasetAnnotationTool.excludeLooseCandidatesFromBoardMask(
+            Mat puzzleMask = DatasetAnnotationImageStages.excludeLooseCandidatesFromBoardMask(
                     foregroundMask, List.of(candidate, outsideCandidate), boardCorners);
             Mat board = new Mat(60, 60, CvType.CV_8UC3, new Scalar(150, 130, 110));
             try {
