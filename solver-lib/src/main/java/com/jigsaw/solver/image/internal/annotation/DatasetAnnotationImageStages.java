@@ -26,8 +26,10 @@ import java.nio.file.Path;
 import java.util.ArrayList;
 import java.util.List;
 import java.util.Objects;
+import java.util.concurrent.ExecutionException;
 import java.util.concurrent.ForkJoinPool;
 import java.util.concurrent.ForkJoinTask;
+import java.util.concurrent.FutureTask;
 import java.util.function.Consumer;
 
 /**
@@ -55,13 +57,12 @@ final class DatasetAnnotationImageStages {
         stages.accept(JigsawImageService.ProcessingStage.PREPARE_BOARD);
         progressListener.accept("Saving board crop and scaled annotation previews...");
         Point[] boardCorners = DatasetAnnotationTool.toOpenCvPoints(annotations.board());
-        Mat board = PerspectiveCropper.rectify(photo, boardCorners);
-        LoosePieceDetectionPipeline.PieceSizeEstimate boardPieceSize = boardPieceSize(
-                board, rectified.excludedPolygon(), annotations.estimatedPieceSize());
+        BoardCut cut = input.boardCut().await();
+        Mat board = cut.board();
+        LoosePieceDetectionPipeline.PieceSizeEstimate boardPieceSize = cut.pieceSize();
         AnnotationData.BoardPieceTraceReport boardTrace;
         try {
-            Mat boardWithoutBackground = new BoardBackgroundRemover()
-                    .remove(board, photo, boardCorners, boardPieceSize);
+            Mat boardWithoutBackground = cut.withoutBackground();
             Mat correctedReference = null;
             try {
                 OpenCvImages.writeImage(outputDirectory.resolve("board-region.jpg"), board);
@@ -451,12 +452,91 @@ final class DatasetAnnotationImageStages {
         return new Rect(bounds.x(), bounds.y(), bounds.width(), bounds.height());
     }
 
+    /**
+     * Cuts the board out on a new thread, so it can overlap piece slicing. A new thread also starts with OpenCV's
+     * default random state, which GrabCut depends on.
+     */
+    static PendingBoardCut startBoardCut(
+            Mat photo,
+            List<AnnotationData.PixelPoint> board,
+            PerspectiveCropper.RectifiedRegion rectified,
+            AnnotationData.EstimatedPieceSize estimatedPieceSize) {
+        Point[] boardCorners = DatasetAnnotationTool.toOpenCvPoints(board);
+        Point[] boardInWorkspace = rectified.excludedPolygon();
+        FutureTask<BoardCut> task = new FutureTask<>(() -> {
+            Mat cropped = PerspectiveCropper.rectify(photo, boardCorners);
+            try {
+                LoosePieceDetectionPipeline.PieceSizeEstimate pieceSize =
+                        boardPieceSize(cropped, boardInWorkspace, estimatedPieceSize);
+                return new BoardCut(cropped, pieceSize,
+                        new BoardBackgroundRemover().remove(cropped, photo, boardCorners, pieceSize));
+            } catch (RuntimeException | Error exception) {
+                cropped.release();
+                throw exception;
+            }
+        });
+        Thread thread = new Thread(task, "board-cut");
+        thread.start();
+        return new PendingBoardCut(thread, task);
+    }
+
+    record BoardCut(Mat board, LoosePieceDetectionPipeline.PieceSizeEstimate pieceSize, Mat withoutBackground) {
+    }
+
+    /** Closing waits for the thread, which reads the photo, and releases the result. */
+    record PendingBoardCut(Thread thread, FutureTask<BoardCut> task) implements AutoCloseable {
+        BoardCut await() {
+            boolean interrupted = false;
+            try {
+                while (true) {
+                    try {
+                        return task.get();
+                    } catch (InterruptedException exception) {
+                        interrupted = true;
+                    } catch (ExecutionException exception) {
+                        if (exception.getCause() instanceof Error error) {
+                            throw error;
+                        }
+                        throw (RuntimeException) exception.getCause();
+                    }
+                }
+            } finally {
+                if (interrupted) {
+                    Thread.currentThread().interrupt();
+                }
+            }
+        }
+
+        @Override
+        public void close() {
+            boolean interrupted = false;
+            while (thread.isAlive()) {
+                try {
+                    thread.join();
+                } catch (InterruptedException exception) {
+                    interrupted = true;
+                }
+            }
+            if (interrupted) {
+                Thread.currentThread().interrupt();
+            }
+            try {
+                BoardCut cut = await();
+                cut.board().release();
+                cut.withoutBackground().release();
+            } catch (RuntimeException | Error ignored) {
+                // Already reported by await(), or superseded by the failure that skipped it.
+            }
+        }
+    }
+
     record BoardStageInput(
             Mat photo,
             AnnotationData.Annotations annotations,
             PerspectiveCropper.RectifiedRegion rectified,
             Mat foregroundMask,
-            Path outputDirectory) {
+            Path outputDirectory,
+            PendingBoardCut boardCut) {
         BoardStageInput {
             Objects.requireNonNull(photo, "photo");
             Objects.requireNonNull(annotations, "annotations");

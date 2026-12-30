@@ -139,45 +139,53 @@ public final class DatasetAnnotationTool {
                 stages.accept(JigsawImageService.ProcessingStage.CUT_PIECES);
                 progressListener.accept("Cutting out the pieces...");
                 LoosePieceDetectionPipeline.PieceSizeEstimate size = looseDetection.pieceSize();
-                Optional<List<MatOfPoint>> outlines = GrabCutPieceSlicer.slice(
-                        photo, looseCorners, boardCorners, photoPieceSize(size, rectified));
-                progressListener.accept(outlines.isPresent()
-                        ? "A warm background appears dominant; using the warm-table slicer. Review the piece outlines."
-                        : "Warm-table slicing was unsuitable or piece size was unavailable; using the "
-                                + "threshold detector instead. Review the piece outlines.");
-                List<PieceCandidate> candidates = new ArrayList<>();
-                try {
-                    deletePieceImages(outputDirectory.resolve("pieces"));
-                    List<PieceCandidateAnnotation> pieces = outlines.isPresent()
-                            ? exportSlicedPieces(photo, rectified, outlines.get(), candidates, outputDirectory)
-                            : exportDetectedPieces(photo, rectified, looseDetection, candidates, outputDirectory);
-                    Annotations processed = new Annotations(
-                            selection.photo(),
-                            selection.imageWidth(),
-                            selection.imageHeight(),
-                            selection.board(),
-                            selection.loosePieceRegion(),
-                            selection.referenceImage(),
-                            selection.referenceCorners(),
-                            size == null ? null : new EstimatedPieceSize(size.width(), size.height()),
-                            List.copyOf(pieces));
-                    Mat foregroundMask = PieceImageExporter.tracePiecesMask(rectified.image(), candidates);
+                EstimatedPieceSize estimatedSize =
+                        size == null ? null : new EstimatedPieceSize(size.width(), size.height());
+                try (DatasetAnnotationImageStages.PendingBoardCut boardCut = DatasetAnnotationImageStages
+                        .startBoardCut(photo, selection.board(), rectified, estimatedSize)) {
+                    Optional<List<MatOfPoint>> outlines = GrabCutPieceSlicer.slice(
+                            photo, looseCorners, boardCorners, photoPieceSize(size, rectified));
+                    progressListener.accept(outlines.isPresent()
+                            ? "A warm background appears dominant; using the warm-table slicer. "
+                                    + "Review the piece outlines."
+                            : "Warm-table slicing was unsuitable or piece size was unavailable; using the "
+                                    + "threshold detector instead. Review the piece outlines.");
+                    List<PieceCandidate> candidates = new ArrayList<>();
                     try {
-                        BoardPieceTraceReport boardTrace = imageStages.process(
-                                new DatasetAnnotationImageStages.BoardStageInput(
-                                        photo, processed, rectified, foregroundMask, outputDirectory));
-                        processed = new Annotations(
-                                processed.photo(), processed.imageWidth(), processed.imageHeight(),
-                                processed.board(), processed.loosePieceRegion(), processed.referenceImage(),
-                                processed.referenceCorners(), processed.estimatedPieceSize(),
-                                processed.pieceCandidates(), 0, null, boardTrace);
+                        deletePieceImages(outputDirectory.resolve("pieces"));
+                        List<PieceCandidateAnnotation> pieces = outlines.isPresent()
+                                ? exportSlicedPieces(photo, rectified, outlines.get(), candidates, outputDirectory)
+                                : exportDetectedPieces(
+                                        photo, rectified, looseDetection, candidates, outputDirectory);
+                        Annotations processed = new Annotations(
+                                selection.photo(),
+                                selection.imageWidth(),
+                                selection.imageHeight(),
+                                selection.board(),
+                                selection.loosePieceRegion(),
+                                selection.referenceImage(),
+                                selection.referenceCorners(),
+                                estimatedSize,
+                                List.copyOf(pieces));
+                        Mat foregroundMask = PieceImageExporter.tracePiecesMask(rectified.image(), candidates);
+                        try {
+                            BoardPieceTraceReport boardTrace = imageStages.process(
+                                    new DatasetAnnotationImageStages.BoardStageInput(
+                                            photo, processed, rectified, foregroundMask, outputDirectory,
+                                            boardCut));
+                            processed = new Annotations(
+                                    processed.photo(), processed.imageWidth(), processed.imageHeight(),
+                                    processed.board(), processed.loosePieceRegion(), processed.referenceImage(),
+                                    processed.referenceCorners(), processed.estimatedPieceSize(),
+                                    processed.pieceCandidates(), 0, null, boardTrace);
+                        } finally {
+                            foregroundMask.release();
+                        }
+                        return processed;
                     } finally {
-                        foregroundMask.release();
+                        candidates.forEach(PieceCandidate::close);
+                        outlines.ifPresent(list -> list.forEach(MatOfPoint::release));
                     }
-                    return processed;
-                } finally {
-                    candidates.forEach(PieceCandidate::close);
-                    outlines.ifPresent(list -> list.forEach(MatOfPoint::release));
                 }
             }
         }
