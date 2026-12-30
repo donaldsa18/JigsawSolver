@@ -19,6 +19,8 @@ The Maven reactor has two modules: `solver-lib` owns image processing, OpenCV/Ja
 
 Library clients can call `annotate(photo, output, selector)` with a `RegionSelector` that returns the board, loose-piece, and reference quadrilaterals in original-photo pixel coordinates, ordered top-left, top-right, bottom-right, bottom-left. The selector receives a scaled PNG preview, the original dimensions, and any saved regions; it owns the selection UI. Call `annotateSaved(photo, output)` to reuse saved selections without a selector. The former boolean-based `annotate` overload has been replaced by these methods.
 
+Library clients can also supply a `ProcessingStage` listener alongside the existing progress-message listener. Each event starts a stage; it ends when the next stage starts or the operation returns or fails.
+
 From Windows, `make.bat` builds the packaged CLI without running tests, and `test.bat` runs a clean, headless build, all tests, and JaCoCo coverage reports.
 
 ## CLI commands
@@ -37,7 +39,7 @@ To create an initial machine-readable example from a photo, run:
 java -jar solver-cli\target\solver-cli-0.1.0-SNAPSHOT.jar annotate path\to\progress.jpg jigsaw-annotations
 ```
 
-`annotate` and `solve` finish by printing how long processing took, not counting time spent in selection windows or the file chooser.
+`annotate` and `solve` print each processing stage as it starts and its duration when it finishes. The processing total excludes interactive region selection (including its preview preparation); that time is reported separately. Reference-file chooser time is also excluded. Cached runs show only the stages actually performed, and failed stages are labeled as failures.
 
 To rerun detection without opening selection windows or changing the saved coordinates, add `-silent`:
 

@@ -217,6 +217,7 @@ Face-down matching MUST be enabled by default and MUST be disableable when the u
 - **Repeat runs:** reuse a completed annotation or solve only when its input, compiled-library/dependency, and output fingerprints match. Interactive annotation collects selections before checking the cache; `-silent` uses saved selections. The `-force` option bypasses reuse for either command; incomplete, modified, or older unversioned cache metadata must cause a fresh run.
 - **Usability and accessibility:** uncertainty and errors must be visible and understandable. Future desktop/mobile controls must not rely on color alone to communicate status and must support the platform's standard accessibility and input conventions.
 - **Observability:** each stage must expose structured status, warnings, and evidence needed to diagnose failures without logging sensitive image contents by default.
+- **CLI progress:** annotation and solve must display stage starts and elapsed times, indicate failed stages, and report a processing total separately from interactive region-selection time. Cached runs must show only stages actually performed.
 
 ## 5. Processing pipeline
 
