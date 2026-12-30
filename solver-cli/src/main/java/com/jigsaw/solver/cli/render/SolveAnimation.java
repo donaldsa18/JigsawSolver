@@ -40,12 +40,14 @@ import java.util.Iterator;
 import java.util.List;
 import java.util.Locale;
 import java.util.Map;
+import java.util.concurrent.CompletableFuture;
 import java.util.concurrent.ExecutionException;
 import java.util.concurrent.ExecutorService;
 import java.util.concurrent.Executors;
 import java.util.concurrent.Future;
 import java.util.function.Consumer;
 import java.util.function.LongSupplier;
+import java.util.function.Supplier;
 import javax.imageio.IIOImage;
 import javax.imageio.ImageIO;
 import javax.imageio.ImageReader;
@@ -121,20 +123,30 @@ final class SolveAnimation {
                     scaledHeight(workspace, workspaceScale));
             Imgproc.resize(workspace, resizedWorkspace, workspaceSize);
             Imgproc.resize(mask, resizedMask, workspaceSize, 0, 0, Imgproc.INTER_NEAREST);
-            if (pieces.isEmpty()) {
-                resizedWorkspace.copyTo(cleanedWorkspace);
-            } else {
-                Photo.inpaint(resizedWorkspace, resizedMask, cleanedWorkspace, 3, Photo.INPAINT_TELEA);
-            }
-            BufferedImage background = image(cleanedWorkspace);
-            int width = margin * 2 + background.getWidth();
-            int height = top + background.getHeight() + margin;
+            int width = margin * 2 + resizedWorkspace.cols();
+            int height = top + resizedWorkspace.rows() + margin;
+            Supplier<BufferedImage> cleaned = () -> {
+                if (pieces.isEmpty()) {
+                    resizedWorkspace.copyTo(cleanedWorkspace);
+                } else {
+                    Photo.inpaint(resizedWorkspace, resizedMask, cleanedWorkspace, 3, Photo.INPAINT_TELEA);
+                }
+                return image(cleanedWorkspace);
+            };
             if (format == Format.MP4) {
-                BufferedImage original = pieces.isEmpty() ? null : image(resizedWorkspace);
-                writeVideo(output, (width + 1) & ~1, (height + 1) & ~1, background, original, pieces, uiScale,
-                        algorithm, request.result().assembly(), request.progress());
+                // Inpainting overlaps with opening the video encoder.
+                CompletableFuture<BufferedImage> background = CompletableFuture.supplyAsync(cleaned);
+                try {
+                    BufferedImage original = pieces.isEmpty() ? null : image(resizedWorkspace);
+                    writeVideo(output, (width + 1) & ~1, (height + 1) & ~1, background, original, pieces, uiScale,
+                            algorithm, request.result().assembly(), request.progress());
+                } finally {
+                    // The Mats must outlive inpainting even when encoding fails.
+                    background.exceptionally(failure -> null).join();
+                }
             } else {
-                writeFrames(output, width, height, background, pieces, request.result().assembly(), request.progress());
+                writeFrames(output, width, height, cleaned.get(), pieces, request.result().assembly(),
+                        request.progress());
             }
         } finally {
             mask.release();
@@ -366,41 +378,35 @@ final class SolveAnimation {
         }
     }
 
-    private static void writeVideo(Path output, int width, int height, BufferedImage workspace,
-            BufferedImage original, List<MovingPiece> pieces, int uiScale,
+    private static void writeVideo(Path output, int requestedWidth, int requestedHeight,
+            CompletableFuture<BufferedImage> workspace, BufferedImage original,  List<MovingPiece> pieces, int uiScale,
             JigsawImageService.SolveAlgorithm algorithm, AssemblySummary assembly, Consumer<String> progress) throws IOException {
-        int panelWidth = Math.max(width, 280);
-        int panelHeight = height;
-        if (!pieces.isEmpty()) {
-            double scale = Math.min(1, Math.min(1920.0 / (2 * panelWidth), 1080.0 / panelHeight));
-            width = Math.max(2, (int) Math.floor(2 * panelWidth * scale) & ~1);
-            height = Math.max(2, (int) Math.floor(panelHeight * scale) & ~1);
-        } else {
-            width = panelWidth;
-        }
+        int panelWidth = Math.max(requestedWidth, 280);
+        int panelHeight = requestedHeight;
+        double fit = Math.min(1, Math.min(1920.0 / (2 * panelWidth), 1080.0 / panelHeight));
+        int width = pieces.isEmpty() ? panelWidth : Math.max(2, (int) Math.floor(2 * panelWidth * fit) & ~1);
+        int height = pieces.isEmpty() ? panelHeight : Math.max(2, (int) Math.floor(panelHeight * fit) & ~1);
         Path absoluteOutput = output.toAbsolutePath();
         Path temporary = Files.createTempFile(absoluteOutput.getParent(), ".solve-suggestions-", ".mp4");
         try {
             VideoWriter writer = new VideoWriter();
             Mat pixels = new Mat(height, width, CvType.CV_8UC3);
-            BufferedImage videoFrame = new BufferedImage(width, height, BufferedImage.TYPE_3BYTE_BGR);
-            BufferedImage overview = new BufferedImage(panelWidth, panelHeight, BufferedImage.TYPE_INT_RGB);
-            BufferedImage closeup = pieces.isEmpty() ? null
-                    : new BufferedImage(panelWidth, panelHeight, BufferedImage.TYPE_INT_RGB);
-            try {
+            // Frames render ahead while the encoder opens; all encoder calls stay on this thread.
+            try (FramePipeline<VideoBuffers> rendered = new FramePipeline<>(pieces.size() + 1,
+                    () -> new VideoBuffers(new BufferedImage(width, height, BufferedImage.TYPE_3BYTE_BGR),
+                            new BufferedImage(panelWidth, panelHeight, BufferedImage.TYPE_INT_RGB),
+                            pieces.isEmpty() ? null
+                                    : new BufferedImage(panelWidth, panelHeight, BufferedImage.TYPE_INT_RGB)),
+                    (buffers, frame) -> renderVideoFrame(buffers.frame(), buffers.overview(), buffers.closeup(),
+                            workspace.join(), original, pieces, Math.max(0, frame - 1), frame == 0 ? 0 : 1,
+                            uiScale, algorithm, assembly))) {
                 if (!writer.open(temporary.toString(), VideoWriter.fourcc('m', 'p', '4', 'v'),
                         VIDEO_FPS, new Size(width, height), true)) {
                     throw new IOException("OpenCV could not open the MP4 video encoder (mp4v). "
                             + "Install an OpenCV video backend with MP4 encoding support or use -gif.");
                 }
                 FrameProgress frames = new FrameProgress(progress, pieces.size() + 1, System::nanoTime);
-                renderVideoFrame(videoFrame, overview, closeup, workspace, original, pieces, 0, 0, uiScale, algorithm, assembly);
-                writeVideoFrame(writer, pixels, videoFrame, frames);
-                for (int index = 0; index < pieces.size(); index++) {
-                    renderVideoFrame(videoFrame, overview, closeup, workspace, original, pieces, index, 1,
-                            uiScale, algorithm, assembly);
-                    writeVideoFrame(writer, pixels, videoFrame, frames);
-                }
+                rendered.forEach(buffers -> writeVideoFrame(writer, pixels, buffers.frame(), frames));
             } finally {
                 writer.release();
                 pixels.release();
@@ -427,6 +433,9 @@ final class SolveAnimation {
         pixels.put(0, 0, ((DataBufferByte) frame.getRaster().getDataBuffer()).getData());
         writer.write(pixels);
         progress.written();
+    }
+
+    private record VideoBuffers(BufferedImage frame, BufferedImage overview, BufferedImage closeup) {
     }
 
     static final class FrameProgress {
