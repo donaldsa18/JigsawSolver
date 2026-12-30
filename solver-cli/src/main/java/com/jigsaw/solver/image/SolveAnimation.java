@@ -87,6 +87,19 @@ final class SolveAnimation {
             List<PieceCandidate> candidates, List<DatasetAnnotationTool.PieceCandidateAnnotation> annotations,
             Map<String, Mat> canonicalPieces, List<BoardSlotMatcher.BoardSlotMatch> matches,
             Format format, JigsawImageService.SolveAlgorithm algorithm) throws IOException {
+        write(output, workspace, board, gaps, boardMapping, boardPieceSize, workspacePieceSize,
+                candidates, annotations, canonicalPieces, matches, format, algorithm, false);
+    }
+
+    static void write(
+            Path output, Mat workspace, Mat board, List<BoardPieceTracer.BoundaryTrace> gaps,
+            PerspectiveCropper.WorkspaceMapping boardMapping,
+            DatasetAnnotationTool.EstimatedPieceSize boardPieceSize,
+            DatasetAnnotationTool.EstimatedPieceSize workspacePieceSize,
+            List<PieceCandidate> candidates, List<DatasetAnnotationTool.PieceCandidateAnnotation> annotations,
+            Map<String, Mat> canonicalPieces, List<BoardSlotMatcher.BoardSlotMatch> matches,
+            Format format, JigsawImageService.SolveAlgorithm algorithm, boolean workspaceOrientedCutouts)
+            throws IOException {
         java.util.Objects.requireNonNull(algorithm, "algorithm");
         if ((boardPieceSize != null && (boardPieceSize.width() <= 0 || boardPieceSize.height() <= 0))
                 || (workspacePieceSize != null
@@ -138,10 +151,11 @@ final class SolveAnimation {
                 Rect source = candidate.pixelBounds();
                 Rect target = gaps.get(slotIndex).bounds();
                 double sourceFactor = canonical == null ? 1 : PieceGeometry.sourceScale(candidate, sprite.area());
+                // Generated cutouts are padded workspace images, not rotations of the tight source bounds.
                 double sourceX = margin + (source.x + source.width / 2.0
-                        + sprite.sourceOffsetX() * sourceFactor) * workspaceScale;
+                        + (workspaceOrientedCutouts ? 0 : sprite.sourceOffsetX()) * sourceFactor) * workspaceScale;
                 double sourceY = top + (source.y + source.height / 2.0
-                        + sprite.sourceOffsetY() * sourceFactor) * workspaceScale;
+                        + (workspaceOrientedCutouts ? 0 : sprite.sourceOffsetY()) * sourceFactor) * workspaceScale;
                 double targetBoardX = match.targetX() == null ? target.x + target.width / 2.0 : match.targetX();
                 double targetBoardY = match.targetY() == null ? target.y + target.height / 2.0 : match.targetY();
                 double targetWorkspaceX = boardMapping.x() + targetBoardX * boardMapping.scale();

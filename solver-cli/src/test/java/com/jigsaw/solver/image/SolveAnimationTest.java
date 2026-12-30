@@ -1,5 +1,7 @@
 package com.jigsaw.solver.image;
 
+import com.fasterxml.jackson.databind.ObjectMapper;
+import com.fasterxml.jackson.databind.node.ObjectNode;
 import com.jigsaw.solver.core.NormalizedBounds;
 import com.jigsaw.solver.core.PuzzlePiece;
 import nu.pattern.OpenCV;
@@ -19,6 +21,7 @@ import org.opencv.videoio.Videoio;
 import javax.imageio.ImageIO;
 import java.awt.Color;
 import java.awt.Font;
+import java.awt.Graphics2D;
 import java.awt.image.BufferedImage;
 import java.awt.image.DataBufferByte;
 import java.nio.file.Path;
@@ -33,6 +36,86 @@ class SolveAnimationTest {
     @BeforeAll
     static void loadOpenCv() {
         OpenCV.loadLocally();
+    }
+
+    @Test
+    void generatedAndLegacyPiecesStartInTheirWorkspaceOrientation(@TempDir Path tempDir) throws Exception {
+        BufferedImage artwork = new BufferedImage(192, 192, BufferedImage.TYPE_INT_RGB);
+        for (int y = 0; y < artwork.getHeight(); y++) {
+            for (int x = 0; x < artwork.getWidth(); x++) {
+                artwork.setRGB(x, y, (x % 64 < 32 ? Color.RED : Color.BLUE).getRGB());
+            }
+        }
+        Path image = tempDir.resolve("art.png");
+        ImageIO.write(artwork, "png", image.toFile());
+        Path puzzle = tempDir.resolve("puzzle");
+        var dataset = SyntheticPuzzle.generate(puzzle, new SyntheticPuzzle.Options(3, 3, 42, image, 89));
+        assertEquals(1, dataset.placements().size());
+        var placement = dataset.placements().get(0);
+        assertTrue(Math.abs(placement.rotationDegrees()) > 1, "The fixture must exercise a rotated piece.");
+
+        ObjectMapper json = new ObjectMapper();
+        Path annotationsFile = puzzle.resolve("annotations.json");
+        ObjectNode annotations = (ObjectNode) json.readTree(annotationsFile.toFile());
+        ObjectNode candidate = (ObjectNode) annotations.withArray("pieceCandidates").get(0);
+        Path artifacts = puzzle.resolve(annotations.path("artifactDirectory").asText());
+        BufferedImage workspace = ImageIO.read(artifacts.resolve("loose-pieces-rectified.jpg").toFile());
+        BufferedImage cutout = ImageIO.read(artifacts.resolve(candidate.path("imageFile").asText()).toFile());
+
+        BufferedImage sourceSprite = new BufferedImage(workspace.getWidth(), workspace.getHeight(),
+                BufferedImage.TYPE_INT_RGB);
+        Graphics2D graphics = sourceSprite.createGraphics();
+        try {
+            graphics.translate(placement.workspaceX() + cutout.getWidth() / 2.0,
+                    placement.workspaceY() + cutout.getHeight() / 2.0);
+            graphics.rotate(Math.toRadians(candidate.path("canonicalRotationDegrees").asDouble()));
+            graphics.drawImage(cutout, -cutout.getWidth() / 2, -cutout.getHeight() / 2, null);
+        } finally {
+            graphics.dispose();
+        }
+        assertWorkspaceColorsMatch(workspace, sourceSprite, placement, 0, 0);
+
+        var service = new JigsawImageService(message -> { }, stage -> { }, request -> {
+            assertEquals(request.annotations.pieceCandidates().get(0).canonicalRotationDegrees(),
+                    request.geometry().pieces().get(0).canonicalRotationDegrees());
+            new DesktopSolveRenderer().render(request);
+        });
+        var options = new JigsawImageService.SolveOptions(null, true, false, 0, 0);
+        var freshSolve = service.solve(puzzle, options, true);
+        assertEquals(1, freshSolve.suggestionCount());
+        assertWorkspaceColorsMatch(workspace, ImageIO.read(freshSolve.animation().toFile()), placement, 12, 42);
+
+        candidate.put("canonicalRotationDegrees", placement.rotationDegrees());
+        json.writeValue(annotationsFile.toFile(), annotations);
+        var legacySolve = service.solve(puzzle, options, true);
+        assertEquals(1, legacySolve.suggestionCount());
+        assertWorkspaceColorsMatch(workspace, ImageIO.read(legacySolve.animation().toFile()), placement, 12, 42);
+        assertEquals(placement.rotationDegrees(),
+                json.readTree(annotationsFile.toFile()).path("pieceCandidates").get(0)
+                        .path("canonicalRotationDegrees").asDouble());
+    }
+
+    private static void assertWorkspaceColorsMatch(BufferedImage workspace, BufferedImage rendered,
+            SyntheticPuzzle.Placement placement, int offsetX, int offsetY) {
+        int samples = 0;
+        int matches = 0;
+        for (int y = placement.workspaceY(); y < placement.workspaceY() + 160; y++) {
+            for (int x = placement.workspaceX(); x < placement.workspaceX() + 160; x++) {
+                Color expected = new Color(workspace.getRGB(x, y));
+                if (Math.abs(expected.getRed() - expected.getBlue()) < 150) {
+                    continue;
+                }
+                Color actual = new Color(rendered.getRGB(x + offsetX, y + offsetY));
+                samples++;
+                if ((expected.getRed() > expected.getBlue()) == (actual.getRed() > actual.getBlue())
+                        && Math.abs(actual.getRed() - actual.getBlue()) > 80) {
+                    matches++;
+                }
+            }
+        }
+        assertTrue(samples > 300, "The generated piece must contain enough colored pixels.");
+        assertTrue(matches >= samples * 0.9,
+                "The source sprite must match the workspace orientation: " + matches + "/" + samples);
     }
 
     @Test

@@ -235,6 +235,7 @@ public final class JigsawImageService {
             throw new IOException("Unsupported or incomplete annotation format: " + annotationsPath
                     + ". Create a new annotation run.");
         }
+        annotations = normalizeSyntheticPieceRotations(annotations);
         Path artifactDirectory = resolveArtifactDirectory(annotationDirectory, annotations.artifactDirectory());
 
         Path correctedReferencePath = artifactDirectory.resolve("reference-image-board-corrected.jpg");
@@ -250,6 +251,24 @@ public final class JigsawImageService {
                 .equals(correctedReferencePath.toAbsolutePath().normalize());
         return new SolveInputs(annotationDirectory, annotationsPath, annotationFingerprint, annotations,
                 artifactDirectory, referencePath.toAbsolutePath().normalize(), referenceAlreadyAligned);
+    }
+
+    private static DatasetAnnotationTool.Annotations normalizeSyntheticPieceRotations(
+            DatasetAnnotationTool.Annotations annotations) {
+        if (!"synthetic".equals(annotations.photo())) {
+            return annotations;
+        }
+        // Older synthetic runs stored the generated rotation even though their cutouts were already rotated.
+        var candidates = annotations.pieceCandidates().stream().map(candidate -> candidate == null ? null
+                : new DatasetAnnotationTool.PieceCandidateAnnotation(
+                        candidate.id(), candidate.bounds(), candidate.polygon(), candidate.rectifiedBounds(),
+                        candidate.rectifiedPolygon(), candidate.confidence(), candidate.contourPointCount(),
+                        candidate.imageFile(), 0)).toList();
+        return new DatasetAnnotationTool.Annotations(
+                annotations.photo(), annotations.imageWidth(), annotations.imageHeight(), annotations.board(),
+                annotations.loosePieceRegion(), annotations.referenceImage(), annotations.referenceCorners(),
+                annotations.estimatedPieceSize(), candidates, annotations.formatVersion(),
+                annotations.artifactDirectory(), annotations.boardTrace(), annotations.referenceAlignment());
     }
 
     ComputedSolve computeSolve(
