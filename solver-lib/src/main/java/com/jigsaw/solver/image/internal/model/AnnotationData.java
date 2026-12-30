@@ -7,6 +7,8 @@ import com.jigsaw.solver.image.SyntheticPuzzle.CutStyle;
 import java.util.List;
 
 /** Saved annotation data shared by image processing, solvers and run storage. */
+// Namespace for the related annotation records.
+@SuppressWarnings("PMD.MissingStaticMethodInNonInstantiatableClass")
 public final class AnnotationData {
     private AnnotationData() {
     }

@@ -606,9 +606,9 @@ public final class JigsawImageService {
                 if (candidate == null || candidate.id() == null || candidate.rectifiedBounds() == null
                         || candidate.rectifiedPolygon() == null || candidate.rectifiedPolygon().size() < 3
                         || candidate.contourPointCount() < 3 || !candidateIds.add(candidate.id())
-                        || candidate.rectifiedPolygon().stream().anyMatch(java.util.Objects::isNull)
+                        || candidate.rectifiedPolygon().stream().anyMatch(Objects::isNull)
                         || (candidate.polygon() != null
-                                && candidate.polygon().stream().anyMatch(java.util.Objects::isNull))) {
+                                && candidate.polygon().stream().anyMatch(Objects::isNull))) {
                     throw new IOException("Annotation contains an incomplete piece candidate.");
                 }
                 AnnotationData.PixelBounds pixelBounds = candidate.rectifiedBounds();
