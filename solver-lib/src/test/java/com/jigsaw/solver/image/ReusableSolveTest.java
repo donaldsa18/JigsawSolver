@@ -189,6 +189,46 @@ class ReusableSolveTest {
     }
 
     @Test
+    void persistedTransformsReplaceEstimatedPhotoPieceScaling(@TempDir Path directory) throws Exception {
+        Path puzzle = directory.resolve("transforms");
+        SyntheticPuzzle.generate(puzzle, new SyntheticPuzzle.Options(2, 2, 42, null, 0));
+        Path path = puzzle.resolve("annotations.json");
+        ObjectNode annotations = (ObjectNode) JSON.readTree(path.toFile());
+        annotations.put("photo", "transform-fixture.png");
+        annotations.putNull("estimatedPieceSize");
+        ((ObjectNode) annotations.path("boardTrace")).putNull("estimatedPieceSize");
+        JSON.writeValue(path.toFile(), annotations);
+        var service = new JigsawImageService();
+        var options = JigsawImageService.SolveOptions.defaults();
+        var readiness = service.inspectReadiness(puzzle, options);
+        assertTrue(readiness.ready(), readiness.issues().toString());
+        var solved = service.solveWithoutPublishing(puzzle, options);
+        assertEquals(solved.suggestions().size(), solved.validation().placements().size());
+
+        annotations.remove("coordinateMetadata");
+        JSON.writeValue(path.toFile(), annotations);
+        var legacy = service.inspectReadiness(puzzle, options);
+        assertFalse(legacy.ready());
+        assertTrue(legacy.issues().stream().anyMatch(issue -> issue.code() == PuzzleReadiness.IssueCode.INVALID_SCALE));
+    }
+
+    @Test
+    void rejectsNonuniformCutoutTransformsInsteadOfGuessingAScale(@TempDir Path directory) throws Exception {
+        Path puzzle = directory.resolve("nonuniform");
+        SyntheticPuzzle.generate(puzzle, new SyntheticPuzzle.Options(2, 2, 42, null, 0));
+        Path path = puzzle.resolve("annotations.json");
+        ObjectNode annotations = (ObjectNode) JSON.readTree(path.toFile());
+        ObjectNode transform = (ObjectNode) annotations.withArray("pieceCandidates").get(0)
+                .path("canonicalToWorkspace");
+        transform.withArray("matrix").set(0, JSON.getNodeFactory().numberNode(2));
+        JSON.writeValue(path.toFile(), annotations);
+        var report = new JigsawImageService().inspectReadiness(puzzle, JigsawImageService.SolveOptions.defaults());
+        assertFalse(report.ready());
+        assertTrue(report.issues().stream().anyMatch(issue ->
+                issue.code() == PuzzleReadiness.IssueCode.INVALID_SCALE && issue.message().contains("uniform")));
+    }
+
+    @Test
     void retainsMatcherOrderWhenPlacementFittingIsUnavailable() {
         var first = new BoardSlotMatch(
                 "slot-0002", "first", 0, 1, 0, null, 0.9, 1, 0.4, true);

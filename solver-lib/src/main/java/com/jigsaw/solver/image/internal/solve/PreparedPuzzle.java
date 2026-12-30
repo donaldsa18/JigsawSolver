@@ -17,7 +17,7 @@ import java.util.Set;
 /**
  * Computational inputs, independent of artifact names. All Mats are borrowed: callers keep them alive
  * and unchanged through assembly and any validation, and release them afterwards. Scale converts a
- * cutout pixel to board pixels; it is the seam for a future explicit coordinate transform.
+ * cutout pixel to board pixels, using persisted transforms when available and legacy estimates otherwise.
  */
 public final class PreparedPuzzle {
     private final Mat board;
@@ -133,9 +133,10 @@ public final class PreparedPuzzle {
             issues.add(new Issue(IssueCode.INVALID_GRID, "A valid exact rectangular board grid and placed count are required"));
         }
         boolean validForeground = board != null && !board.empty() && foreground != null && !foreground.empty()
-                && foreground.channels() == 1 && foreground.cols() == board.cols() && foreground.rows() == board.rows();
+                && foreground.type() == CvType.CV_8UC1
+                && foreground.cols() == board.cols() && foreground.rows() == board.rows();
         if (!validForeground) {
-            issues.add(new Issue(IssueCode.MISSING_FOREGROUND, "A board-sized foreground mask is required"));
+            issues.add(new Issue(IssueCode.MISSING_FOREGROUND, "An 8-bit board-sized foreground mask is required"));
         } else if (validGrid) {
             cells = GridOccupancy.classify(foreground, grid.columns(), grid.rows());
         }
@@ -198,7 +199,7 @@ public final class PreparedPuzzle {
                     alpha.release();
                 }
             }
-            if (algorithm != SolveAlgorithm.ZOLVER
+            if ((algorithm != SolveAlgorithm.ZOLVER || piece.scaleProblem() != null)
                     && (!Double.isFinite(piece.boardScale()) || piece.boardScale() <= 0
                     || (cutout != null && !cutout.empty()
                     && (Math.round(cutout.cols() * piece.boardScale()) < 1

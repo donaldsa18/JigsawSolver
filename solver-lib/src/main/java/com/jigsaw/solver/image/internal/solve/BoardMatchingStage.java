@@ -94,15 +94,32 @@ public final class BoardMatchingStage {
         List<PreparedPuzzle.Piece> pieces = new ArrayList<>();
         for (int index = 0; index < input.pieces().size(); index++) {
             PieceCandidate candidate = input.pieces().get(index);
-            String id = candidateIds == null ? candidate.piece().id() : candidateIds.get(index);
-            Mat cutout = cutouts == null ? input.canonicalPieces().get(id) : cutouts.get(index);
+            String id = candidateIds != null ? candidateIds.get(index)
+                    : candidate == null ? null : candidate.piece().id();
+            Mat cutout = cutouts != null ? cutouts.get(index)
+                    : id == null ? null : input.canonicalPieces().get(id);
             if (candidate == null) {
                 pieces.add(new PreparedPuzzle.Piece(id, cutout, Double.NaN, "Invalid candidate geometry"));
                 continue;
             }
             double scale = input.synthetic() ? 1 : Double.NaN;
             String scaleProblem = null;
-            if (!input.synthetic() && size != null && size.width() > 0 && size.height() > 0
+            if (input.coordinateMetadata() != null) {
+                scale = Double.NaN;
+                var annotation = input.pieceAnnotations() == null || index >= input.pieceAnnotations().size()
+                        ? null : input.pieceAnnotations().get(index);
+                try {
+                    var transform = input.coordinateMetadata().cutoutToBoard(annotation);
+                    if (cutout != null && !cutout.empty() && (transform.sourceWidth() != cutout.cols()
+                            || transform.sourceHeight() != cutout.rows())) {
+                        scaleProblem = "Persisted transform dimensions do not match the canonical cutout image";
+                    } else {
+                        scale = transform.similarityScale();
+                    }
+                } catch (IllegalArgumentException exception) {
+                    scaleProblem = exception.getMessage();
+                }
+            } else if (!input.synthetic() && size != null && size.width() > 0 && size.height() > 0
                     && workspace != null && workspace.width() > 0 && workspace.height() > 0
                     && cutout != null && !cutout.empty() && cutout.channels() == 4) {
                 Mat alpha = new Mat();
@@ -183,7 +200,16 @@ public final class BoardMatchingStage {
     public record Input(Path artifacts, AnnotationData.BoardPieceTraceReport boardTrace,
             Path referencePath, List<PieceCandidate> pieces,
             Map<String, Mat> canonicalPieces, AnnotationData.EstimatedPieceSize workspacePieceSize,
-            JigsawImageService.SolveAlgorithm algorithm, boolean synthetic, boolean artworkAvailable) {
+            JigsawImageService.SolveAlgorithm algorithm, boolean synthetic, boolean artworkAvailable,
+            AnnotationData.CoordinateMetadata coordinateMetadata,
+            List<AnnotationData.PieceCandidateAnnotation> pieceAnnotations) {
+        public Input(Path artifacts, AnnotationData.BoardPieceTraceReport boardTrace,
+                Path referencePath, List<PieceCandidate> pieces, Map<String, Mat> canonicalPieces,
+                AnnotationData.EstimatedPieceSize workspacePieceSize,
+                JigsawImageService.SolveAlgorithm algorithm, boolean synthetic, boolean artworkAvailable) {
+            this(artifacts, boardTrace, referencePath, pieces, canonicalPieces, workspacePieceSize,
+                    algorithm, synthetic, artworkAvailable, null, null);
+        }
     }
 
     public record Result(BoardSlotReport report, BoardTraceStage.Result traces,

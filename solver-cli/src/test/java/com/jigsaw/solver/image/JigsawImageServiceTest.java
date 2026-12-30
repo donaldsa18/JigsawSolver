@@ -132,9 +132,10 @@ class JigsawImageServiceTest {
         assertTrue(annotations.path("referenceCorners").isNull());
         assertFalse(Files.exists(result.previewPath().getParent().resolve("reference-image.jpg")));
 
-        var error = assertThrows(IOException.class,
+        var error = assertThrows(PuzzleNotReadyException.class,
                 () -> service.solveWithoutPublishing(outputDirectory, JigsawImageService.SolveOptions.defaults()));
-        assertTrue(error.getMessage().contains("saved board grid"));
+        assertTrue(error.readiness().issues().stream()
+                .anyMatch(issue -> issue.code() == PuzzleReadiness.IssueCode.INVALID_GRID));
         assertEquals(result.previewPath(), service.annotateSaved(photoPath, outputDirectory).previewPath());
         var rerun = service.annotateSaved(photoPath, outputDirectory, true);
         assertTrue(Files.isRegularFile(rerun.previewPath()));

@@ -397,6 +397,14 @@ public final class JigsawImageService {
                 assets.annotationIssues.add(new PuzzleReadiness.Issue(PuzzleReadiness.IssueCode.MISSING_WORKSPACE,
                         exception.getMessage(), "Restore the rectified workspace or reannotate the puzzle."));
             }
+            var coordinates = inputs.annotations().coordinateMetadata();
+            if (coordinates != null && !assets.workspace.empty()
+                    && (coordinates.photoToWorkspace().targetWidth() != assets.workspace.cols()
+                            || coordinates.photoToWorkspace().targetHeight() != assets.workspace.rows())) {
+                assets.annotationIssues.add(new PuzzleReadiness.Issue(PuzzleReadiness.IssueCode.INVALID_SCALE,
+                        "Persisted coordinate dimensions do not match the rectified workspace.",
+                        "Restore the corresponding workspace or reannotate; do not reuse stale transforms."));
+            }
             assets.pieces.addAll(createCandidates(inputs.annotations(), assets.workspace, assets.annotationIssues));
             loadCanonicalPieceImages(inputs.annotations(), inputs.artifactDirectory(), assets.cutouts, assets.images);
             Path boardPath = inputs.artifactDirectory().resolve("board-region.jpg");
@@ -412,7 +420,8 @@ public final class JigsawImageService {
             }
             assets.input = new BoardMatchingStage.Input(inputs.artifactDirectory(), inputs.annotations().boardTrace(),
                     inputs.referencePath(), assets.pieces, assets.images, inputs.annotations().estimatedPieceSize(),
-                    options.algorithm(), "synthetic".equals(inputs.annotations().photo()), inputs.artwork().available());
+                    options.algorithm(), "synthetic".equals(inputs.annotations().photo()), inputs.artwork().available(),
+                    coordinates, inputs.annotations().pieceCandidates());
             var ids = inputs.annotations().pieceCandidates().stream()
                     .map(candidate -> candidate == null ? null : candidate.id()).toList();
             assets.prepared = BoardMatchingStage.prepare(assets.input, assets.board, assets.foreground, assets.cutouts, ids);
