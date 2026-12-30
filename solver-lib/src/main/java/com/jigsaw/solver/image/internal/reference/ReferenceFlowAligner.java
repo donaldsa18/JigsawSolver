@@ -95,11 +95,16 @@ final class ReferenceFlowAligner {
         double maxJacobian = Double.NEGATIVE_INFINITY;
         map.get(0, 0, row);
         for (int y = 0; y < height; y++) {
-            if (y + 1 < height) map.get(y + 1, 0, next);
+            if (y + 1 < height) {
+                map.get(y + 1, 0, next);
+            }
             for (int x = 0; x < width; x++) {
                 int i = x * 2;
                 double dx = row[i] - x, dy = row[i + 1] - y;
-                if (!Double.isFinite(dx) || !Double.isFinite(dy)) return false;
+                if (!Double.isFinite(dx) || !Double.isFinite(dy)) {
+                    metrics.put("flowFailure", "non-finite full-resolution remap");
+                    return false;
+                }
                 maximum = Math.max(maximum, Math.hypot(dx, dy));
                 if (x + 1 < width && y + 1 < height) {
                     double dxx = row[i + 2] - row[i] - 1, dyx = row[i + 3] - row[i + 1];
@@ -110,7 +115,9 @@ final class ReferenceFlowAligner {
                     maxJacobian = Math.max(maxJacobian, jacobian);
                 }
             }
-            float[] swap = row; row = next; next = swap;
+            float[] swap = row;
+            row = next;
+            next = swap;
         }
         metrics.put("finalMaximumDisplacementFraction", maximum / Math.min(width, height));
         metrics.put("finalMaximumNeighborGradient", gradient);

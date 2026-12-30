@@ -36,6 +36,9 @@ public final class BoardReferenceCalibration {
         metrics.put("registration", registration.metrics());
         metrics.put("validationProtocol", "8x8 spatial tiles; one quarter held out from color and lightness fitting; "
                 + "pre-flow validation is independent of optical flow, which uses all foreground pixels");
+        metrics.put("referenceCoverageRule",
+                "Reference pixels with all BGR channels at most 3 are conservatively excluded as unknown, "
+                        + "including legitimate near-black artwork; this is not an exact warp-validity mask.");
         metrics.put("limits", Map.of("minimumOverlapFraction", 0.05, "minimumOccupiedGridCells", 8,
                 "minimumOccupiedRowsAndColumns", 3, "minimumSamplesPerSplit", MINIMUM_COLOR_SAMPLES,
                 "maximumHeldOutMedianLabError", MAXIMUM_MEDIAN_COLOR_ERROR));
@@ -160,7 +163,9 @@ public final class BoardReferenceCalibration {
             int position = samples.positions()[i];
             int x = (position % width) * 8 / width;
             int y = (position / width) * 8 / height;
-            if (((x + 2 * y) % 4 == 0) != heldOut) continue;
+            if (((x + 2 * y) % 4 == 0) != heldOut) {
+                continue;
+            }
             System.arraycopy(samples.board(), i * 3, board, count * 3, 3);
             System.arraycopy(samples.reference(), i * 3, reference, count * 3, 3);
             positions[count++] = position;
@@ -175,7 +180,11 @@ public final class BoardReferenceCalibration {
             occupied[(position / width * 8 / height) * 8 + (position % width * 8 / width)] = true;
         }
         int count = 0;
-        for (boolean cell : occupied) if (cell) count++;
+        for (boolean cell : occupied) {
+            if (cell) {
+                count++;
+            }
+        }
         return count;
     }
 
@@ -186,7 +195,11 @@ public final class BoardReferenceCalibration {
             occupied[columns ? position % width * 8 / width : position / width * 8 / height] = true;
         }
         int count = 0;
-        for (boolean value : occupied) if (value) count++;
+        for (boolean value : occupied) {
+            if (value) {
+                count++;
+            }
+        }
         return count;
     }
 

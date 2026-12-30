@@ -33,8 +33,12 @@ public final class ReferenceRegistration {
     public static Registration registerReference(Mat board, Mat reference) {
         if (board.cols() == reference.cols() && board.rows() == reference.rows()
                 && Core.norm(board, reference, Core.NORM_L1) == 0) {
+            List<Double> identity = List.of(1.0, 0.0, 0.0, 0.0, 1.0, 0.0, 0.0, 0.0, 1.0);
             return new Registration(reference.clone(), true, "Reference and board pixels are identical.",
-                    Map.of("method", "identical"));
+                    Map.of("method", "identical", "boardToReferenceHomography", identity,
+                            "referenceToBoardHomography", identity, "coordinateUnits", "full-resolution pixels",
+                            "boardWidth", board.cols(), "boardHeight", board.rows(),
+                            "referenceWidth", reference.cols(), "referenceHeight", reference.rows()));
         }
 
         double boardScale = Math.min(1, 1600.0 / Math.max(board.cols(), board.rows()));
@@ -138,11 +142,22 @@ public final class ReferenceRegistration {
             }
             double[] h = new double[9];
             homography.get(0, 0, h);
+            double[] inverseValues = new double[9];
+            inverse.get(0, 0, inverseValues);
+            metrics.put("boardToReferenceHomography", Arrays.stream(h).boxed().toList());
+            metrics.put("referenceToBoardHomography", Arrays.stream(inverseValues).boxed().toList());
+            metrics.put("coordinateUnits", "full-resolution pixels");
+            metrics.put("boardWidth", board.cols());
+            metrics.put("boardHeight", board.rows());
+            metrics.put("referenceWidth", reference.cols());
+            metrics.put("referenceHeight", reference.rows());
             int validated = 0;
             for (int i = 0; i < validationSource.size(); i++) {
                 Point p = project(h, validationSource.get(i));
                 Point expected = validationTarget.get(i);
-                if (Math.hypot(p.x - expected.x, p.y - expected.y) * referenceScale <= 4) validated++;
+                if (Math.hypot(p.x - expected.x, p.y - expected.y) * referenceScale <= 4) {
+                    validated++;
+                }
             }
             metrics.put("heldOutFeatures", validationSource.size());
             metrics.put("heldOutReprojectionMatches", validated);
@@ -196,7 +211,9 @@ public final class ReferenceRegistration {
         double[] errors = new double[Core.countNonZero(mask)];
         int count = 0;
         for (int i = 0; i < source.size(); i++) {
-            if (inlier[i] == 0) continue;
+            if (inlier[i] == 0) {
+                continue;
+            }
             Point p = source.get(i);
             minX = Math.min(minX, p.x); maxX = Math.max(maxX, p.x);
             minY = Math.min(minY, p.y); maxY = Math.max(maxY, p.y);

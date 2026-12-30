@@ -374,7 +374,8 @@ final class DatasetAnnotationImageStages {
             report.put("changedPixels", Core.countNonZero(changes));
             report.put("uncertainPixels", Core.countNonZero(uncertain));
             report.put("uncertaintyMeaning",
-                    "Changed pixels require review; partial original alpha and uncovered reference pixels are preserved. "
+                    "Changed pixels require review; partial original alpha and near-black reference pixels "
+                            + "(a conservative unknown-coverage proxy) are preserved. "
                             + "All pixels are marked when refinement was unavailable.");
             REFINEMENT_JSON.writeValue(output.resolve("board-reference-quality.json").toFile(), report);
         } finally {

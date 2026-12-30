@@ -54,6 +54,43 @@ class BoardReferenceCalibrationTest {
     }
 
     @Test
+    void retainsAcceptedRegistrationTransformsInFullResolutionPixels() {
+        Mat reference = new Mat(320, 400, CvType.CV_8UC3, new Scalar(80, 120, 160));
+        Mat board = new Mat();
+        Mat translation = Mat.zeros(2, 3, CvType.CV_64F);
+        Random random = new Random(87);
+        try {
+            for (int index = 0; index < 500; index++) {
+                Imgproc.circle(reference, new Point(random.nextInt(400), random.nextInt(320)),
+                        2 + random.nextInt(5),
+                        new Scalar(random.nextInt(256), random.nextInt(256), random.nextInt(256)), -1);
+            }
+            translation.put(0, 0, 1, 0, 9);
+            translation.put(1, 0, 0, 1, 7);
+            Imgproc.warpAffine(reference, board, translation, reference.size());
+            var registration = ReferenceRegistration.registerReference(board, reference);
+            try {
+                assertTrue(registration.colorAvailable(), registration.note());
+                var forward = (List<?>) registration.metrics().get("boardToReferenceHomography");
+                var inverse = (List<?>) registration.metrics().get("referenceToBoardHomography");
+                assertEquals(9, forward.size());
+                assertEquals(9, inverse.size());
+                double[] h = forward.stream().mapToDouble(value -> ((Number) value).doubleValue()).toArray();
+                double denominator = h[6] * 100 + h[7] * 100 + h[8];
+                assertEquals(91, (h[0] * 100 + h[1] * 100 + h[2]) / denominator, 2);
+                assertEquals(93, (h[3] * 100 + h[4] * 100 + h[5]) / denominator, 2);
+                assertEquals("full-resolution pixels", registration.metrics().get("coordinateUnits"));
+            } finally {
+                registration.alignedReference().release();
+            }
+        } finally {
+            translation.release();
+            board.release();
+            reference.release();
+        }
+    }
+
+    @Test
     void rejectsUnsafeFlowDisplacementAndFolds() {
         Mat flow = Mat.zeros(80, 100, CvType.CV_32FC2);
         Map<String, Object> metrics = new LinkedHashMap<>();
