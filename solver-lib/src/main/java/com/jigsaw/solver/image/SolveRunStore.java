@@ -76,8 +76,7 @@ final class SolveRunStore {
             if (!input.equals(fingerprint(inputs, options, activeRenderer))) {
                 throw new IOException("Solve inputs changed during processing.");
             }
-            ObjectNode document = RunPublication.withHistory(
-                    inputs.annotationDirectory().resolve("matches.json"), report, JSON);
+            ObjectNode document = run.withHistory("matches.json", report, JSON);
             RunCache.attach(document, input, run.temporaryDirectory());
             run.publish("matches.json", document, JSON);
             return new SolveResult(data.suggestions().size(),

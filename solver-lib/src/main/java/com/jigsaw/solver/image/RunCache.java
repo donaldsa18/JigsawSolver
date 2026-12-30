@@ -2,6 +2,8 @@ package com.jigsaw.solver.image;
 
 import com.fasterxml.jackson.annotation.JsonIgnoreProperties;
 import com.fasterxml.jackson.core.JsonFactory;
+import com.fasterxml.jackson.core.JsonParser;
+import com.fasterxml.jackson.core.JsonToken;
 import com.fasterxml.jackson.databind.JsonNode;
 import com.fasterxml.jackson.databind.ObjectMapper;
 import com.fasterxml.jackson.databind.node.ObjectNode;
@@ -95,15 +97,13 @@ final class RunCache {
         if (!Files.isRegularFile(reportPath)) {
             return Optional.empty();
         }
-        JsonNode node = JSON.readTree(reportPath.toFile());
-        if (!(node instanceof ObjectNode report)) {
-            throw new IOException("Invalid result document: " + reportPath);
-        }
+        ObjectNode report = readCurrentReport(reportPath);
         JsonNode cache = report.path("cache");
         if (cache.path("version").asInt() != VERSION || !input.equals(cache.path("input").asText())
                 || !reportFingerprint(report).equals(cache.path("report").asText())) {
             return Optional.empty();
         }
+        RunHistory.validateCurrentSnapshot(root, reportName, report);
         String relative = annotation
                 ? report.path("artifactDirectory").asText()
                 : report.path("animation").asText();
@@ -128,6 +128,37 @@ final class RunCache {
         output.addDirectory(artifact);
         return output.finish().equals(cache.path("artifacts").asText())
                 ? Optional.of(report) : Optional.empty();
+    }
+
+    private static ObjectNode readCurrentReport(Path path) throws IOException {
+        ObjectNode report = JSON.createObjectNode();
+        try (JsonParser parser = JSON.getFactory().createParser(path.toFile())) {
+            if (parser.nextToken() != JsonToken.START_OBJECT) {
+                throw new IOException("Invalid result document: " + path);
+            }
+            JsonToken token;
+            while ((token = parser.nextToken()) != JsonToken.END_OBJECT) {
+                if (token != JsonToken.FIELD_NAME) {
+                    throw new IOException("Invalid result document: " + path);
+                }
+                String field = parser.currentName();
+                if (parser.nextToken() == null) {
+                    throw new IOException("Incomplete result document: " + path);
+                }
+                if ("previousRuns".equals(field)) {
+                    if (parser.currentToken() != JsonToken.START_ARRAY) {
+                        throw new IOException("Invalid previous runs in " + path);
+                    }
+                    parser.skipChildren();
+                } else {
+                    report.set(field, JSON.readTree(parser));
+                }
+            }
+            if (parser.nextToken() != null) {
+                throw new IOException("Invalid trailing data in result document: " + path);
+            }
+        }
+        return report;
     }
 
     private static String reportFingerprint(ObjectNode report) throws IOException {

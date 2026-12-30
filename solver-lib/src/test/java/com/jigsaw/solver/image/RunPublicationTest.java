@@ -1,6 +1,7 @@
 package com.jigsaw.solver.image;
 
 import com.fasterxml.jackson.databind.ObjectMapper;
+import com.fasterxml.jackson.databind.node.ObjectNode;
 import org.junit.jupiter.api.Test;
 import org.junit.jupiter.api.io.TempDir;
 
@@ -137,6 +138,79 @@ class RunPublicationTest {
         assertTrue(Files.isRegularFile(marker));
         assertFalse(Files.exists(completed));
         try (var files = Files.list(root.resolve("runs"))) {
+            assertFalse(files.findAny().isPresent());
+        }
+    }
+
+    @Test
+    void migratesEmbeddedHistoryToImmutableReportsAndKeepsACompactIndex(@TempDir Path root) throws Exception {
+        ObjectMapper json = new ObjectMapper();
+        Path reportPath = root.resolve("matches.json");
+        String oldPayload = "x".repeat(10000);
+        json.writeValue(reportPath.toFile(), Map.of(
+                "formatVersion", 1, "animation", "runs/old/animation.mp4", "payload", oldPayload,
+                "previousRuns", java.util.List.of(Map.of(
+                        "formatVersion", 1, "animation", "runs/older/animation.mp4", "payload", oldPayload))));
+        byte[] original = Files.readAllBytes(reportPath);
+        String firstSnapshot;
+        try (RunPublication run = new RunPublication(root, "solve")) {
+            ObjectNode current = run.withHistory("matches.json",
+                    Map.of("formatVersion", 1, "animation", "runs/new/animation.mp4", "payload", "new"), json);
+            assertTrue(java.util.Arrays.equals(original, Files.readAllBytes(reportPath)));
+            assertEquals(2, current.path("previousRuns").size());
+            assertFalse(current.path("previousRuns").get(0).has("payload"));
+            firstSnapshot = current.path("previousRuns").get(0).path("report").asText();
+            run.publish("matches.json", current, json);
+        }
+        var current = json.readTree(reportPath.toFile());
+        assertEquals(1, current.path("historyFormatVersion").asInt());
+        assertEquals(oldPayload, json.readTree(root.resolve(firstSnapshot).toFile()).path("payload").asText());
+        String secondSnapshot = current.path("previousRuns").get(1).path("report").asText();
+        assertEquals(oldPayload, json.readTree(root.resolve(secondSnapshot).toFile()).path("payload").asText());
+        String currentSnapshot = current.path("report").asText();
+        assertEquals("new", json.readTree(root.resolve(currentSnapshot).toFile()).path("payload").asText());
+        assertFalse(json.readTree(root.resolve(currentSnapshot).toFile()).has("previousRuns"));
+        assertTrue(Files.size(reportPath) < 2000);
+
+        try (RunPublication run = new RunPublication(root, "solve")) {
+            ObjectNode next = run.withHistory("matches.json",
+                    Map.of("formatVersion", 1, "animation", "runs/next/animation.mp4"), json);
+            assertEquals(3, next.path("previousRuns").size());
+            assertEquals(firstSnapshot, next.path("previousRuns").get(0).path("report").asText());
+            assertEquals(currentSnapshot, next.path("previousRuns").get(2).path("report").asText());
+            run.publish("matches.json", next, json);
+        }
+    }
+
+    @Test
+    void removesStagedHistoryWhenPublicationFails(@TempDir Path root) throws Exception {
+        ObjectMapper json = new ObjectMapper();
+        Path completed;
+        try (RunPublication run = new RunPublication(root, "solve")) {
+            completed = run.completedDirectory();
+            ObjectNode report = run.withHistory("matches.json", Map.of("formatVersion", 1), json);
+            Path occupied = Files.createDirectory(root.resolve("matches.json"));
+            Files.writeString(occupied.resolve("keep.txt"), "keep");
+            assertThrows(IOException.class, () -> run.publish("matches.json", report, json));
+        }
+        assertFalse(Files.exists(completed));
+        assertTrue(Files.isRegularFile(root.resolve("matches.json").resolve("keep.txt")));
+        try (var files = Files.list(root.resolve("history").resolve("matches"))) {
+            assertFalse(files.findAny().isPresent());
+        }
+    }
+
+    @Test
+    void preservesTheOriginalWhenLegacyHistoryIsMalformed(@TempDir Path root) throws Exception {
+        ObjectMapper json = new ObjectMapper();
+        Path report = root.resolve("matches.json");
+        String original = "{\"formatVersion\":1,\"previousRuns\":[{\"report\":null}]}";
+        Files.writeString(report, original);
+        try (RunPublication run = new RunPublication(root, "solve")) {
+            assertThrows(IOException.class, () -> run.withHistory("matches.json", Map.of("formatVersion", 1), json));
+        }
+        assertEquals(original, Files.readString(report));
+        try (var files = Files.list(root.resolve("history").resolve("matches"))) {
             assertFalse(files.findAny().isPresent());
         }
     }

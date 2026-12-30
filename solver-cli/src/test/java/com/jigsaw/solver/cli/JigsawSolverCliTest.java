@@ -129,7 +129,12 @@ class JigsawSolverCliTest {
         }
         assertTrue(Files.isRegularFile(directory.resolve("matches.json")));
         assertTrue(console.toString().contains("solve-suggestions.gif"));
-        try (var files = Files.walk(directory)) {
+        var savedReport = new com.fasterxml.jackson.databind.ObjectMapper()
+                .readTree(directory.resolve("matches.json").toFile());
+        assertTrue(Files.isRegularFile(directory.resolve(savedReport.path("report").asText())));
+        assertTrue(Files.isRegularFile(
+                directory.resolve(savedReport.path("previousRuns").get(0).path("report").asText())));
+        try (var files = Files.list(directory)) {
             assertEquals(2, files.filter(path -> path.toString().endsWith(".json")).count());
         }
     }

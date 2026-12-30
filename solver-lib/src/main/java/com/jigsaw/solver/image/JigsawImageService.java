@@ -142,8 +142,7 @@ public final class JigsawImageService {
                 if (!input.equals(annotationInput(photoPath, outputDirectory, photoFingerprint, selection))) {
                     throw new IOException("Annotation inputs changed during processing.");
                 }
-                ObjectNode report = RunPublication.withHistory(outputDirectory.resolve("annotations.json"),
-                        annotations, JSON);
+                ObjectNode report = run.withHistory("annotations.json", annotations, JSON);
                 RunCache.attach(report, input, run.temporaryDirectory());
                 run.publish("annotations.json", report, JSON);
                 Optional<PieceSize> pieceSize = Optional.ofNullable(annotations.estimatedPieceSize())

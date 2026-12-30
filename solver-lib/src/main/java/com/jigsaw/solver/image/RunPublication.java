@@ -1,8 +1,6 @@
 package com.jigsaw.solver.image;
 
 import com.fasterxml.jackson.databind.ObjectMapper;
-import com.fasterxml.jackson.databind.JsonNode;
-import com.fasterxml.jackson.databind.node.ArrayNode;
 import com.fasterxml.jackson.databind.node.ObjectNode;
 
 import java.io.IOException;
@@ -43,6 +41,7 @@ final class RunPublication implements AutoCloseable {
     private final Path completedDirectory;
     private boolean moved;
     private boolean published;
+    private RunHistory history;
 
     RunPublication(Path root, String kind) throws IOException {
         this(root, kind, Instant.now());
@@ -149,34 +148,29 @@ final class RunPublication implements AutoCloseable {
         return root.relativize(completedDirectory).toString().replace('\\', '/');
     }
 
-    static ObjectNode withHistory(Path path, Object report, ObjectMapper json) throws IOException {
-        ObjectNode current = json.valueToTree(report);
-        ArrayNode history = json.createArrayNode();
-        if (Files.exists(path)) {
-            JsonNode existing = json.readTree(path.toFile());
-            if (!(existing instanceof ObjectNode previous) || previous.path("formatVersion").asInt() != 1) {
-                throw new IOException("Unsupported existing result format: " + path
-                        + ". Use a new output folder.");
-            }
-            JsonNode previousRuns = previous.remove("previousRuns");
-            if (previousRuns != null) {
-                if (!previousRuns.isArray()) {
-                    throw new IOException("Invalid previous runs in " + path);
-                }
-                history.addAll((ArrayNode) previousRuns);
-            }
-            history.add(previous);
+    ObjectNode withHistory(String fileName, Object report, ObjectMapper json) throws IOException {
+        if (history != null) {
+            throw new IllegalStateException("History has already been prepared for this run.");
         }
-        current.set("previousRuns", history);
-        return current;
+        history = new RunHistory(root, fileName, json);
+        return history.attach(root.resolve(fileName), report);
     }
 
     void publish(String fileName, Object document, ObjectMapper json) throws IOException {
         Path temporaryJson = Files.createTempFile(root, ".report-", ".tmp");
         try {
+            if (history != null) {
+                if (!(document instanceof ObjectNode report)) {
+                    throw new IOException("A report with history must be a JSON object.");
+                }
+                history.writeCurrent(report);
+            }
             json.writeValue(temporaryJson.toFile(), document);
             Files.move(temporaryDirectory, completedDirectory, StandardCopyOption.ATOMIC_MOVE);
             moved = true;
+            if (history != null) {
+                history.publish();
+            }
             Files.move(temporaryJson, root.resolve(fileName),
                     StandardCopyOption.ATOMIC_MOVE, StandardCopyOption.REPLACE_EXISTING);
             published = true;
@@ -187,14 +181,19 @@ final class RunPublication implements AutoCloseable {
 
     @Override
     public void close() throws IOException {
-        if (published) {
-            return;
-        }
-        Path directory = moved ? completedDirectory : temporaryDirectory;
-        if (Files.exists(directory)) {
-            try (Stream<Path> paths = Files.walk(directory)) {
-                for (Path path : paths.sorted(Comparator.reverseOrder()).toList()) {
-                    Files.delete(path);
+        try {
+            if (history != null) {
+                history.close(published);
+            }
+        } finally {
+            if (!published) {
+                Path directory = moved ? completedDirectory : temporaryDirectory;
+                if (Files.exists(directory)) {
+                    try (Stream<Path> paths = Files.walk(directory)) {
+                        for (Path path : paths.sorted(Comparator.reverseOrder()).toList()) {
+                            Files.delete(path);
+                        }
+                    }
                 }
             }
         }

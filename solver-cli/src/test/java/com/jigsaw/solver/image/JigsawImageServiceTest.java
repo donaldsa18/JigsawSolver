@@ -409,7 +409,10 @@ class JigsawImageServiceTest {
         assertEquals(gifSolve.animation(), annotationDirectory.resolve(noFlipSolve.path("animation").asText()));
         assertEquals(firstSolve.animation(), annotationDirectory.resolve(
                 noFlipSolve.path("previousRuns").get(0).path("animation").asText()));
-        try (var files = Files.walk(annotationDirectory)) {
+        assertTrue(Files.isRegularFile(annotationDirectory.resolve(noFlipSolve.path("report").asText())));
+        assertTrue(Files.isRegularFile(annotationDirectory.resolve(
+                noFlipSolve.path("previousRuns").get(0).path("report").asText())));
+        try (var files = Files.list(annotationDirectory)) {
             assertEquals(2, files.filter(path -> path.toString().endsWith(".json")).count());
         }
         try (var stream = javax.imageio.ImageIO.createImageInputStream(

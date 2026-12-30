@@ -878,7 +878,7 @@ final class DatasetAnnotationTool {
             List<PixelPoint> referenceCorners) {
     }
 
-    @JsonIgnoreProperties({"previousRuns", "cache"})
+    @JsonIgnoreProperties({"previousRuns", "cache", "historyFormatVersion", "report"})
     record Annotations(
             String photo,
             int imageWidth,
