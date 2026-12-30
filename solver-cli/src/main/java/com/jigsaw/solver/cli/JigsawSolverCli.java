@@ -36,6 +36,10 @@ public final class JigsawSolverCli {
     }
 
     static int run(String[] args) throws IOException {
+        return run(args, new MetArtworkClient()::download);
+    }
+
+    static int run(String[] args, ArtworkDownloader downloader) throws IOException {
         if (args.length == 0) {
             printUsage();
             return 2;
@@ -52,15 +56,15 @@ public final class JigsawSolverCli {
             }
             case "solve" -> solve(args);
             case "evaluate" -> SolveEvaluation.run(args);
-            case "generate" -> generatePuzzle(args);
+            case "generate" -> generatePuzzle(args, downloader);
             case "annotate" -> annotate(args);
             default -> throw new IllegalArgumentException("Unknown command: " + args[0]);
         };
     }
 
-    private static int generatePuzzle(String[] args) throws IOException {
-        if (args.length < 3) {
-            throw new IllegalArgumentException("generate expects an output directory and -white or -image <path>");
+    private static int generatePuzzle(String[] args, ArtworkDownloader downloader) throws IOException {
+        if (args.length < 2) {
+            throw new IllegalArgumentException("generate expects an output directory");
         }
         int pieces = 1000;
         long seed = ThreadLocalRandom.current().nextLong();
@@ -96,16 +100,33 @@ public final class JigsawSolverCli {
                 throw new IllegalArgumentException(option + " requires an integer", exception);
             }
         }
-        if (white == (image != null)) {
-            throw new IllegalArgumentException("Choose exactly one of -white or -image <path>");
+        if (white && image != null) {
+            throw new IllegalArgumentException("Choose at most one of -white or -image <path>");
         }
-        var dataset = SyntheticPuzzle.generate(
-                Path.of(args[1]), SyntheticPuzzle.Options.forPieceCount(pieces, seed, image, completion));
+        var options = SyntheticPuzzle.Options.forPieceCount(pieces, seed, image, completion);
+        SyntheticPuzzle.Dataset dataset;
+        if (!white && image == null) {
+            System.out.println("Downloading a public-domain painting from The Metropolitan Museum of Art...");
+            try (var artwork = downloader.download(seed, options.rows(), options.columns())) {
+                var source = artwork.source();
+                System.out.printf("Artwork: %s - %s. %s%n", source.artist(), source.title(), source.objectUrl());
+                options = new SyntheticPuzzle.Options(
+                        options.rows(), options.columns(), seed, artwork.image(), completion);
+                dataset = SyntheticPuzzle.generate(Path.of(args[1]), options, source);
+            }
+        } else {
+            dataset = SyntheticPuzzle.generate(Path.of(args[1]), options);
+        }
         int total = dataset.rows() * dataset.columns();
         System.out.printf("Generated %s %dx%d puzzle with seed %d: %s (%d/%d placed, %d loose pieces)%n",
                 dataset.mode(), dataset.rows(), dataset.columns(), dataset.seed(), args[1],
                 total - dataset.placements().size(), total, dataset.placements().size());
         return 0;
+    }
+
+    @FunctionalInterface
+    interface ArtworkDownloader {
+        MetArtworkClient.Downloaded download(long seed, int rows, int columns) throws IOException;
     }
 
     private static int annotate(String[] args) throws IOException {
@@ -283,9 +304,10 @@ public final class JigsawSolverCli {
                   java -jar jigsaw-solver.jar evaluate <annotation-folder> <reviewed-placements.json> [reference-image]
                     [-no-flip] [-min-score 0..1] [-min-margin 0..1]
                     Compare both algorithms against reviewed piece/slot placements without publishing a solve.
-                  java -jar jigsaw-solver.jar generate <output-directory> (-white | -image <path>)
+                  java -jar jigsaw-solver.jar generate <output-directory> [-white | -image <path>]
                     [-pieces <count>] [-seed <integer>] [-completion 0..100]
                     Generate a seeded, solve-ready partial puzzle with transparent pieces and ground truth.
+                    Without -white or -image, download a public-domain painting from The Met.
                     -pieces requests an approximate piece count (default: 1000); the near-square grid rounds up.
                     -completion sets the percent of placed pieces; 0 starts with an empty board.
                   Annotate and solve reuse unchanged results unless -force is specified.
