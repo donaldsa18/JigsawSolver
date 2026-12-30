@@ -11,6 +11,8 @@ import org.opencv.imgproc.Imgproc;
 
 import java.util.ArrayList;
 import java.util.List;
+import java.util.LinkedHashMap;
+import java.util.Map;
 import java.util.concurrent.CompletableFuture;
 
 /**
@@ -21,6 +23,7 @@ public final class BoardForegroundRefiner {
     private static final int WORK_WIDTH = 2600;
     private static final int ITERATIONS = 2;
     private static final int GAP_GROWTH_STEPS = 4;
+    private static final double MAXIMUM_CHANGED_AREA_FRACTION = 0.35;
 
     private BoardForegroundRefiner() {
     }
@@ -28,17 +31,27 @@ public final class BoardForegroundRefiner {
     /**
      * Refines the alpha channel of the background-removed board. The result holds the corrected reference, or the
      * reason it was unreliable. The mask can be null even when reference correction succeeds, if the piece
-     * scale is unavailable. The caller owns both non-null result Mats.
+     * scale is unavailable. The caller owns all non-null result Mats, including a rejected proposal.
      */
     public static Result refine(Mat board, Mat foregroundRgba, Mat reference,
             LoosePieceDetectionPipeline.PieceSizeEstimate pieceSize) {
         int pieceCount = estimatedPieceCount(board, pieceSize);
+        Map<String, Object> report = new LinkedHashMap<>();
+        report.put("estimatedPieceCount", pieceCount);
+        if (pieceSize != null) {
+            report.put("pieceWidth", pieceSize.width());
+            report.put("pieceHeight", pieceSize.height());
+        }
+        List<Map<String, Object>> attempts = new ArrayList<>();
+        report.put("calibrationAttempts", attempts);
         if (pieceCount == 0) {
             BoardReferenceCalibration.Result calibration = BoardReferenceCalibration.correct(
                     board, foregroundRgba, reference);
+            attempts.add(calibrationReport(calibration));
+            report.put("outcome", "original-mask-no-piece-scale");
             return new Result(null, calibration.correctedReference(),
                     "A usable loose-piece size estimate is unavailable; review the original board cutout. "
-                            + calibration.note());
+                            + calibration.note(), report);
         }
         try (MatScope scope = new MatScope()) {
             Mat original = scope.add(new Mat());
@@ -48,6 +61,7 @@ public final class BoardForegroundRefiner {
             Mat mask = original;
             ClassificationContext classification = null;
             BoardReferenceCalibration.Result calibration = null;
+            String rejectedIteration = "";
             for (int iteration = 0; iteration < ITERATIONS; iteration++) {
                 BoardReferenceCalibration.Result next;
                 try (MatScope iterationScope = new MatScope()) {
@@ -56,10 +70,13 @@ public final class BoardForegroundRefiner {
                     Core.insertChannel(resize(iterationScope, mask, board.size(), Imgproc.INTER_NEAREST), rgba, 3);
                     next = BoardReferenceCalibration.correct(board, rgba, reference);
                 }
+                attempts.add(calibrationReport(next));
                 if (!next.reliable()) {
                     if (calibration == null) {
-                        return new Result(null, null, next.note());
+                        report.put("outcome", "original-mask-calibration-rejected");
+                        return new Result(null, null, next.note(), report);
                     }
+                    rejectedIteration = " Later calibration rejected; retained the previous iteration. " + next.note();
                     break;
                 }
                 scope.add(next.correctedReference());
@@ -71,17 +88,73 @@ public final class BoardForegroundRefiner {
                     classification = classificationContext(scope, board, original, pieceCount);
                 }
                 Mat nextMask = scope.add(classify(classification, calibration.correctedReference()));
+                preserveUncertain(nextMask, original, foregroundRgba, calibration.correctedReference());
                 if (mask != original) {
                     scope.release(mask);
                 }
                 mask = nextMask;
             }
             Mat result = scope.add(snapToEdges(board, mask, pieceCount));
+            preserveUncertain(result, original, foregroundRgba, calibration.correctedReference());
+            double changedFraction = changedAreaFraction(original, result);
+            report.put("changedAreaFraction", changedFraction);
+            report.put("maximumChangedAreaFraction", MAXIMUM_CHANGED_AREA_FRACTION);
+            if (excessiveChange(changedFraction)) {
+                report.put("outcome", "original-mask-excessive-change");
+                scope.keep(calibration.correctedReference());
+                scope.keep(result);
+                return new Result(null, calibration.correctedReference(),
+                        "Board refinement rejected: proposed changes exceed 35% of the board; "
+                                + "keeping the original cutout. " + calibration.note() + rejectedIteration, report, result);
+            }
+            report.put("outcome", "refined-mask");
             scope.keep(result);
             scope.keep(calibration.correctedReference());
             return new Result(result, calibration.correctedReference(),
                     "Using an estimated piece scale equivalent to about " + pieceCount
-                            + " pieces; review the cutout. " + calibration.note());
+                            + " pieces; review the cutout. " + calibration.note() + rejectedIteration, report);
+        }
+    }
+
+    private static Map<String, Object> calibrationReport(BoardReferenceCalibration.Result calibration) {
+        Map<String, Object> report = new LinkedHashMap<>();
+        report.put("accepted", calibration.reliable());
+        report.put("reason", calibration.note());
+        report.put("metrics", calibration.metrics());
+        return report;
+    }
+
+    static double changedAreaFraction(Mat original, Mat candidate) {
+        Mat binary = new Mat();
+        Mat changed = new Mat();
+        try {
+            Imgproc.threshold(candidate, binary, 199, 255, Imgproc.THRESH_BINARY);
+            Core.compare(original, binary, changed, Core.CMP_NE);
+            return Core.countNonZero(changed) / original.size().area();
+        } finally {
+            changed.release();
+            binary.release();
+        }
+    }
+
+    static boolean excessiveChange(double fraction) {
+        return fraction > MAXIMUM_CHANGED_AREA_FRACTION;
+    }
+
+    static void preserveUncertain(Mat mask, Mat original, Mat rgba, Mat reference) {
+        try (MatScope temporary = new MatScope()) {
+            Mat resizedReference = resize(temporary, reference, mask.size(), Imgproc.INTER_AREA);
+            Mat unavailable = temporary.add(new Mat());
+            Core.inRange(resizedReference, new Scalar(0, 0, 0), new Scalar(3, 3, 3), unavailable);
+            Mat alpha = temporary.add(new Mat());
+            Core.extractChannel(rgba, alpha, 3);
+            Mat resizedAlpha = resize(temporary, alpha, mask.size(), Imgproc.INTER_NEAREST);
+            Mat partial = temporary.add(new Mat());
+            Core.inRange(resizedAlpha, new Scalar(1), new Scalar(254), partial);
+            Core.bitwise_or(unavailable, partial, unavailable);
+            Mat originalAtSize = resize(temporary, original, mask.size(), Imgproc.INTER_NEAREST);
+            originalAtSize.copyTo(mask, unavailable);
+            resizedAlpha.copyTo(mask, partial);
         }
     }
 
@@ -434,6 +507,9 @@ public final class BoardForegroundRefiner {
         }
     }
 
-    public record Result(Mat mask, Mat correctedReference, String note) {
+    public record Result(Mat mask, Mat correctedReference, String note, Map<String, Object> report, Mat rejectedProposal) {
+        public Result(Mat mask, Mat correctedReference, String note, Map<String, Object> report) {
+            this(mask, correctedReference, note, report, null);
+        }
     }
 }

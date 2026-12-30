@@ -1,5 +1,7 @@
 package com.jigsaw.solver.image.internal.annotation;
 
+import com.fasterxml.jackson.databind.ObjectMapper;
+import com.fasterxml.jackson.databind.SerializationFeature;
 import com.jigsaw.solver.image.JigsawImageService;
 import com.jigsaw.solver.image.internal.board.BoardBackgroundRemover;
 import com.jigsaw.solver.image.internal.board.BoardForegroundRefiner;
@@ -12,6 +14,7 @@ import com.jigsaw.solver.image.internal.model.AnnotationData;
 import com.jigsaw.solver.image.internal.opencv.OpenCvImages;
 import com.jigsaw.solver.image.internal.reference.CurvedReferenceRectifier;
 import org.opencv.core.Core;
+import org.opencv.core.CvType;
 import org.opencv.core.Mat;
 import org.opencv.core.MatOfPoint;
 import org.opencv.core.MatOfPoint2f;
@@ -25,6 +28,8 @@ import java.nio.file.Files;
 import java.nio.file.Path;
 import java.util.ArrayList;
 import java.util.List;
+import java.util.LinkedHashMap;
+import java.util.Map;
 import java.util.Objects;
 import java.util.concurrent.ExecutionException;
 import java.util.concurrent.ForkJoinPool;
@@ -37,6 +42,7 @@ import java.util.function.Consumer;
  * Input images are borrowed; this stage releases only the native images it creates.
  */
 final class DatasetAnnotationImageStages {
+    private static final ObjectMapper REFINEMENT_JSON = new ObjectMapper().enable(SerializationFeature.INDENT_OUTPUT);
     private final Consumer<String> progressListener;
     private final Consumer<JigsawImageService.ProcessingStage> stages;
 
@@ -276,13 +282,14 @@ final class DatasetAnnotationImageStages {
             BoardForegroundRefiner.Result result =
                     BoardForegroundRefiner.refine(board, boardWithoutBackground, reference, pieceSize);
             Path correctedPath = outputDirectory.resolve("reference-image-board-corrected.jpg");
-            if (result.correctedReference() == null) {
-                Files.deleteIfExists(correctedPath);
-                progressListener.accept("Board refinement was unavailable or uncertain; keeping the original "
-                        + "reference image and cutout. " + result.note());
-                return null;
-            }
             try {
+                writeRefinementEvidence(boardWithoutBackground, result, outputDirectory);
+                if (result.correctedReference() == null) {
+                    Files.deleteIfExists(correctedPath);
+                    progressListener.accept("Board refinement was unavailable or uncertain; keeping the original "
+                            + "reference image and cutout. " + result.note());
+                    return null;
+                }
                 if (result.mask() != null) {
                     Core.insertChannel(result.mask(), boardWithoutBackground, 3);
                 }
@@ -292,18 +299,91 @@ final class DatasetAnnotationImageStages {
                         : "Refined the board cutout and created a color-corrected reference. ") + result.note());
                 return result.correctedReference();
             } catch (IOException | RuntimeException | Error exception) {
-                result.correctedReference().release();
+                if (result.correctedReference() != null) {
+                    result.correctedReference().release();
+                }
                 throw exception;
             } finally {
                 if (result.mask() != null) {
                     result.mask().release();
                 }
+                if (result.rejectedProposal() != null) {
+                    result.rejectedProposal().release();
+                }
             }
+
         } finally {
             board.release();
             if (reference != null) {
                 reference.release();
             }
+        }
+    }
+
+    static void writeRefinementEvidence(Mat original, BoardForegroundRefiner.Result result, Path output)
+            throws IOException {
+        Mat alpha = new Mat();
+        Mat refined = new Mat();
+        Mat changes = new Mat();
+        Mat uncertain = new Mat();
+        Mat partial = new Mat();
+        Mat unavailable = new Mat();
+        try {
+            OpenCvImages.writeImage(output.resolve("board-reference-original.png"), original);
+            original.copyTo(refined);
+            Core.extractChannel(original, alpha, 3);
+            if (result.mask() != null) {
+                Core.insertChannel(result.mask(), refined, 3);
+                Core.compare(alpha, result.mask(), changes, Core.CMP_NE);
+                changes.copyTo(uncertain);
+                Core.inRange(alpha, new Scalar(1), new Scalar(254), partial);
+                Core.bitwise_or(uncertain, partial, uncertain);
+                Core.inRange(result.correctedReference(), new Scalar(0, 0, 0), new Scalar(3, 3, 3), unavailable);
+                Core.bitwise_or(uncertain, unavailable, uncertain);
+            } else {
+                changes.create(alpha.size(), CvType.CV_8U);
+                changes.setTo(new Scalar(0));
+                uncertain.create(alpha.size(), CvType.CV_8U);
+                uncertain.setTo(new Scalar(255));
+            }
+            OpenCvImages.writeImage(output.resolve("board-reference-refined.png"), refined);
+            OpenCvImages.writeImage(output.resolve("board-reference-changes.png"), changes);
+            OpenCvImages.writeImage(output.resolve("board-reference-uncertainty.png"), uncertain);
+            Path proposalPath = output.resolve("board-reference-rejected-proposal.png");
+            if (result.rejectedProposal() != null) {
+                Mat proposal = original.clone();
+                try {
+                    Core.insertChannel(result.rejectedProposal(), proposal, 3);
+                    OpenCvImages.writeImage(proposalPath, proposal);
+                } finally {
+                    proposal.release();
+                }
+            } else {
+                Files.deleteIfExists(proposalPath);
+            }
+            Map<String, Object> report = new LinkedHashMap<>(result.report());
+            report.put("reason", result.note());
+            report.put("inputs", List.of("board-region.jpg", "reference-image.jpg", "board-reference-original.png"));
+            report.put("outputs", List.of("board-reference-refined.png", "board-reference-changes.png",
+                    "board-reference-uncertainty.png"));
+            if (result.rejectedProposal() != null) {
+                report.put("rejectedProposal", "board-reference-rejected-proposal.png");
+            }
+            report.put("boardWidth", original.cols());
+            report.put("boardHeight", original.rows());
+            report.put("changedPixels", Core.countNonZero(changes));
+            report.put("uncertainPixels", Core.countNonZero(uncertain));
+            report.put("uncertaintyMeaning",
+                    "Changed pixels require review; partial original alpha and uncovered reference pixels are preserved. "
+                            + "All pixels are marked when refinement was unavailable.");
+            REFINEMENT_JSON.writeValue(output.resolve("board-reference-quality.json").toFile(), report);
+        } finally {
+            unavailable.release();
+            partial.release();
+            uncertain.release();
+            changes.release();
+            refined.release();
+            alpha.release();
         }
     }
 

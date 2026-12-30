@@ -16,7 +16,10 @@ import org.opencv.features2d.ORB;
 import org.opencv.imgproc.Imgproc;
 
 import java.util.ArrayList;
+import java.util.Arrays;
+import java.util.LinkedHashMap;
 import java.util.List;
+import java.util.Map;
 
 /** Feature-based alignment shared by annotation and slot matching. */
 public final class ReferenceRegistration {
@@ -30,7 +33,8 @@ public final class ReferenceRegistration {
     public static Registration registerReference(Mat board, Mat reference) {
         if (board.cols() == reference.cols() && board.rows() == reference.rows()
                 && Core.norm(board, reference, Core.NORM_L1) == 0) {
-            return new Registration(reference.clone(), true, "Reference and board dimensions match; using aligned pixels.");
+            return new Registration(reference.clone(), true, "Reference and board pixels are identical.",
+                    Map.of("method", "identical"));
         }
 
         double boardScale = Math.min(1, 1600.0 / Math.max(board.cols(), board.rows()));
@@ -84,9 +88,20 @@ public final class ReferenceRegistration {
                     target.add(new Point(referencePoint.x / referenceScale, referencePoint.y / referenceScale));
                 }
             }
-            if (source.size() < MINIMUM_REGISTRATION_INLIERS) {
+            if (source.size() < 12) {
                 transferredReference = true;
-                return noColorRegistration(alignedReference, "Too few board/reference features for color alignment.");
+                return new Registration(alignedReference, false,
+                        "Board/reference alignment rejected: found " + source.size()
+                                + " feature matches; at least 12 are required for fitting and validation.",
+                        Map.of("method", "orb-homography", "featureMatches", source.size()));
+            }
+            List<Point> validationSource = new ArrayList<>();
+            List<Point> validationTarget = new ArrayList<>();
+            for (int i = source.size() - 1; i >= 0; i--) {
+                if (i % 4 == 0) {
+                    validationSource.add(source.remove(i));
+                    validationTarget.add(target.remove(i));
+                }
             }
             boardPoints.fromList(source);
             referencePoints.fromList(target);
@@ -98,17 +113,51 @@ public final class ReferenceRegistration {
             }
             int inliers = Core.countNonZero(inlierMask);
             double inlierRatio = (double) inliers / source.size();
+            Map<String, Object> metrics = new LinkedHashMap<>();
+            metrics.put("method", "orb-homography");
+            metrics.put("limits", Map.of("minimumInliers", MINIMUM_REGISTRATION_INLIERS,
+                    "minimumInlierRatio", MINIMUM_REGISTRATION_INLIER_RATIO,
+                    "minimumInlierSpanFraction", 0.2, "maximumMedianReprojectionSamplePixels", 3,
+                    "minimumHeldOutMatches", 3, "minimumHeldOutMatchFraction", 0.35,
+                    "heldOutReprojectionToleranceSamplePixels", 4,
+                    "minimumProjectedAreaRatio", 0.1, "maximumProjectedAreaRatio", 10));
+            metrics.put("matches", source.size());
+            metrics.put("inliers", inliers);
+            metrics.put("inlierRatio", inlierRatio);
             if (inliers < MINIMUM_REGISTRATION_INLIERS || inlierRatio < MINIMUM_REGISTRATION_INLIER_RATIO
                     || Core.invert(homography, inverse, Core.DECOMP_LU) == 0) {
                 transferredReference = true;
-                return noColorRegistration(alignedReference, "Board/reference color alignment was not reliable.");
+                return new Registration(alignedReference, false,
+                        "Board/reference alignment has too few inliers or a singular homography.", metrics);
+            }
+            String geometryFailure = geometryFailure(source, target, inlierMask, homography,
+                    board.size(), reference.size(), referenceScale, metrics);
+            if (geometryFailure != null) {
+                transferredReference = true;
+                return new Registration(alignedReference, false, geometryFailure, metrics);
+            }
+            double[] h = new double[9];
+            homography.get(0, 0, h);
+            int validated = 0;
+            for (int i = 0; i < validationSource.size(); i++) {
+                Point p = project(h, validationSource.get(i));
+                Point expected = validationTarget.get(i);
+                if (Math.hypot(p.x - expected.x, p.y - expected.y) * referenceScale <= 4) validated++;
+            }
+            metrics.put("heldOutFeatures", validationSource.size());
+            metrics.put("heldOutReprojectionMatches", validated);
+            if (validated < 3 || validated < validationSource.size() * 0.35) {
+                transferredReference = true;
+                return new Registration(alignedReference, false,
+                        "Board/reference alignment rejected: held-out feature reprojection did not validate.", metrics);
             }
             Imgproc.warpPerspective(
                     reference, alignedReference, inverse, board.size(),
                     Imgproc.INTER_LINEAR, Core.BORDER_CONSTANT, new Scalar(0, 0, 0));
             transferredReference = true;
             return new Registration(alignedReference, true,
-                    "Reference color aligned to the board using " + inliers + " image-feature inliers.");
+                    "Reference aligned to the board using " + inliers + " spatially checked image-feature inliers.",
+                    metrics);
         } finally {
             boardSmall.release();
             referenceSmall.release();
@@ -134,9 +183,76 @@ public final class ReferenceRegistration {
     }
 
     private static Registration noColorRegistration(Mat alignedReference, String note) {
-        return new Registration(alignedReference, false, note);
+        return new Registration(alignedReference, false, note, Map.of("method", "orb-homography"));
     }
 
-    public record Registration(Mat alignedReference, boolean colorAvailable, String note) {
+    static String geometryFailure(List<Point> source, List<Point> target, Mat mask, Mat homography,
+            Size board, Size reference, double referenceScale, Map<String, Object> metrics) {
+        byte[] inlier = new byte[source.size()];
+        mask.get(0, 0, inlier);
+        double[] h = new double[9];
+        homography.get(0, 0, h);
+        double minX = board.width, minY = board.height, maxX = 0, maxY = 0;
+        double[] errors = new double[Core.countNonZero(mask)];
+        int count = 0;
+        for (int i = 0; i < source.size(); i++) {
+            if (inlier[i] == 0) continue;
+            Point p = source.get(i);
+            minX = Math.min(minX, p.x); maxX = Math.max(maxX, p.x);
+            minY = Math.min(minY, p.y); maxY = Math.max(maxY, p.y);
+            Point projected = project(h, p);
+            errors[count++] = Math.hypot(projected.x - target.get(i).x, projected.y - target.get(i).y);
+        }
+        Arrays.sort(errors);
+        double spanX = (maxX - minX) / board.width, spanY = (maxY - minY) / board.height;
+        double medianError = errors[errors.length / 2] * referenceScale;
+        metrics.put("inlierSpanX", spanX);
+        metrics.put("inlierSpanY", spanY);
+        metrics.put("medianReprojectionErrorSamplePixels", medianError);
+        if (spanX < 0.2 || spanY < 0.2 || !Double.isFinite(medianError) || medianError > 3) {
+            return "Board/reference alignment rejected: feature coverage or reprojection error is inadequate.";
+        }
+        Point[] corners = {new Point(0, 0), new Point(board.width - 1, 0),
+                new Point(board.width - 1, board.height - 1), new Point(0, board.height - 1)};
+        Point[] mapped = new Point[4];
+        double sign = 0, area = 0, denominatorSign = 0;
+        for (int i = 0; i < 4; i++) {
+            double denominator = h[6] * corners[i].x + h[7] * corners[i].y + h[8];
+            if (!Double.isFinite(denominator) || Math.abs(denominator) < 1e-9
+                    || (denominatorSign != 0 && denominator * denominatorSign <= 0)) {
+                return "Board/reference alignment rejected: homography crosses infinity.";
+            }
+            denominatorSign = denominator;
+            mapped[i] = project(h, corners[i]);
+            if (!Double.isFinite(mapped[i].x) || !Double.isFinite(mapped[i].y)
+                    || mapped[i].x < -2 * reference.width || mapped[i].x > 3 * reference.width
+                    || mapped[i].y < -2 * reference.height || mapped[i].y > 3 * reference.height) {
+                return "Board/reference alignment rejected: homography projects outside safe bounds.";
+            }
+        }
+        for (int i = 0; i < 4; i++) {
+            Point a = mapped[i], b = mapped[(i + 1) % 4], c = mapped[(i + 2) % 4];
+            double cross = (b.x - a.x) * (c.y - b.y) - (b.y - a.y) * (c.x - b.x);
+            if (cross <= 0 || (sign != 0 && cross * sign <= 0)) {
+                return "Board/reference alignment rejected: homography folds or reverses the board.";
+            }
+            sign = cross;
+            area += a.x * b.y - a.y * b.x;
+        }
+        double areaRatio = area / (2 * reference.area());
+        metrics.put("projectedAreaRatio", areaRatio);
+        if (areaRatio < 0.1 || areaRatio > 10) {
+            return "Board/reference alignment rejected: homography scale is unsafe.";
+        }
+        return null;
+    }
+
+    private static Point project(double[] h, Point p) {
+        double w = h[6] * p.x + h[7] * p.y + h[8];
+        return new Point((h[0] * p.x + h[1] * p.y + h[2]) / w,
+                (h[3] * p.x + h[4] * p.y + h[5]) / w);
+    }
+
+    public record Registration(Mat alignedReference, boolean colorAvailable, String note, Map<String, Object> metrics) {
     }
 }
