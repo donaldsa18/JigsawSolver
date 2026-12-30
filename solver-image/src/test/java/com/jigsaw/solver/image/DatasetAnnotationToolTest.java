@@ -70,8 +70,7 @@ class DatasetAnnotationToolTest {
             Mat boardGapOutline = Imgcodecs.imread(
                     outputDirectory.resolve("board-gap-outline.png").toString(),
                     Imgcodecs.IMREAD_UNCHANGED);
-            var boardTraceReport = new ObjectMapper().readTree(
-                    outputDirectory.resolve("board-piece-traces.json").toFile());
+            var boardTraceReport = new ObjectMapper().valueToTree(annotations.boardTrace());
             try {
                 assertEquals(100, board.cols());
                 assertEquals(80, board.rows());
@@ -134,7 +133,8 @@ class DatasetAnnotationToolTest {
                 new DatasetAnnotationTool.PixelPoint(55, 54),
                 new DatasetAnnotationTool.PixelPoint(20, 54));
         DatasetAnnotationTool.Annotations saved = new DatasetAnnotationTool.Annotations(
-                photo.toString(), 100, 100, board, loose, reference, referenceCorners, null, List.of());
+                photo.toString(), 100, 100, board, loose, reference, referenceCorners, null, List.of(),
+                1, "runs/annotation-test", null);
         ObjectMapper json = new ObjectMapper();
         com.fasterxml.jackson.databind.node.ObjectNode legacyJson = json.valueToTree(saved);
         legacyJson.remove("referenceImage");

@@ -15,6 +15,7 @@ import org.opencv.videoio.VideoCapture;
 import org.opencv.videoio.Videoio;
 
 import java.io.IOException;
+import java.nio.file.Files;
 import java.nio.file.Path;
 import java.util.List;
 import java.util.Map;
@@ -71,13 +72,33 @@ class JigsawImageServiceTest {
                         new DatasetAnnotationTool.PixelBounds(60, 50, 61, 41),
                         referenceCorners,
                         null,
-                        List.of()));
+                        List.of(), 1, "runs/annotation-seed", null));
 
         var result = new JigsawImageService().annotate(photoPath, outputDirectory, true);
         JsonNode annotations = JSON.readTree(outputDirectory.resolve("annotations.json").toFile());
         assertEquals(JSON.valueToTree(board), annotations.get("board"));
         assertEquals(JSON.valueToTree(referenceCorners), annotations.get("referenceCorners"));
         assertTrue(java.nio.file.Files.isRegularFile(result.previewPath()));
+        assertTrue(annotations.path("boardTrace").path("gaps").isArray());
+        assertFalse(Files.exists(result.previewPath().getParent().resolve("board-piece-traces.json")));
+
+        byte[] previous = Files.readAllBytes(outputDirectory.resolve("annotations.json"));
+        var failing = new JigsawImageService(message -> {
+            if (message.startsWith("Saving board crop")) {
+                throw new IllegalStateException("Simulated processing failure");
+            }
+        });
+        assertThrows(IllegalStateException.class, () -> failing.annotate(photoPath, outputDirectory, true));
+        assertTrue(java.util.Arrays.equals(previous, Files.readAllBytes(outputDirectory.resolve("annotations.json"))));
+        assertTrue(Files.isRegularFile(result.previewPath()));
+        var next = new JigsawImageService().annotate(photoPath, outputDirectory, true);
+        assertTrue(Files.isRegularFile(next.previewPath()));
+        assertTrue(Files.isRegularFile(result.previewPath()));
+        assertFalse(result.previewPath().equals(next.previewPath()));
+        JsonNode updated = JSON.readTree(outputDirectory.resolve("annotations.json").toFile());
+        JsonNode previousRun = updated.path("previousRuns").get(1);
+        assertEquals(result.previewPath().getParent(),
+                outputDirectory.resolve(previousRun.path("artifactDirectory").asText()));
     }
 
     @Test
@@ -94,9 +115,10 @@ class JigsawImageServiceTest {
     @Test
     void solveReusesCanonicalPieceImagesAndSavedPolygons(@TempDir Path directory) throws Exception {
         Path annotationDirectory = directory.resolve("annotations");
-        Path piecesDirectory = annotationDirectory.resolve("pieces");
+        Path artifacts = annotationDirectory.resolve("runs").resolve("annotation-test");
+        Path piecesDirectory = artifacts.resolve("pieces");
         java.nio.file.Files.createDirectories(piecesDirectory);
-        writeSolidImage(annotationDirectory.resolve("loose-pieces-rectified.jpg"),
+        writeSolidImage(artifacts.resolve("loose-pieces-rectified.jpg"),
                 99, 80, new Scalar(30, 40, 50));
         Mat reference = new Mat(80, 60, CvType.CV_8UC3, new Scalar(245, 245, 245));
         try {
@@ -107,15 +129,14 @@ class JigsawImageServiceTest {
                             new Scalar((row + column) % 2 == 0 ? 10 : 80, 20, 200), Imgproc.FILLED);
                 }
             }
-            OpenCvImages.writeImage(annotationDirectory.resolve("reference-image.jpg"), reference);
+            OpenCvImages.writeImage(artifacts.resolve("reference-image.jpg"), reference);
         } finally {
             reference.release();
         }
         java.nio.file.Files.copy(
-                annotationDirectory.resolve("reference-image.jpg"),
-                annotationDirectory.resolve("board-region.jpg"));
-        JSON.writeValue(annotationDirectory.resolve("board-piece-traces.json").toFile(),
-                Map.of(
+                artifacts.resolve("reference-image.jpg"),
+                artifacts.resolve("board-region.jpg"));
+        var traces = JSON.valueToTree(Map.of(
                         "boardWidth", 60,
                         "boardHeight", 80,
                         "estimatedPieceSize", Map.of("width", 10, "height", 10),
@@ -145,10 +166,13 @@ class JigsawImageServiceTest {
         List<DatasetAnnotationTool.PixelPoint> looseCorners = List.of(
                 new DatasetAnnotationTool.PixelPoint(0, 5), new DatasetAnnotationTool.PixelPoint(96, 5),
                 new DatasetAnnotationTool.PixelPoint(96, 81), new DatasetAnnotationTool.PixelPoint(0, 81));
-        JSON.writeValue(annotationDirectory.resolve("annotations.json").toFile(),
+        var annotationDocument = (com.fasterxml.jackson.databind.node.ObjectNode) JSON.valueToTree(
                 new DatasetAnnotationTool.Annotations(
                         "photo.jpg", 100, 100, boardCorners, looseCorners, null, null,
-                        new DatasetAnnotationTool.EstimatedPieceSize(20, 20), List.of(candidate)));
+                        new DatasetAnnotationTool.EstimatedPieceSize(20, 20), List.of(candidate),
+                        1, "runs/annotation-test", null));
+        annotationDocument.set("boardTrace", traces);
+        JSON.writeValue(annotationDirectory.resolve("annotations.json").toFile(), annotationDocument);
 
         Mat canonicalPiece = new Mat(20, 20, CvType.CV_8UC4, new Scalar(20, 30, 220, 255));
         try {
@@ -166,16 +190,16 @@ class JigsawImageServiceTest {
         }
 
         JigsawImageService service = new JigsawImageService();
-        assertEquals(0, service.solve(annotationDirectory, JigsawImageService.SolveOptions.defaults())
-                .suggestionCount());
+        var firstSolve = service.solve(annotationDirectory, JigsawImageService.SolveOptions.defaults());
+        assertEquals(0, firstSolve.suggestionCount());
 
         JsonNode report = JSON.readTree(annotationDirectory.resolve("matches.json").toFile());
         assertEquals(1, report.get("detectedPieces").size());
         assertFalse(report.has("suggestions"));
         assertFalse(report.has("piecesWithoutVisualMatch"));
         assertEquals(0, report.get("boardSlotSuggestions").size());
-        assertFalse(java.nio.file.Files.exists(annotationDirectory.resolve("solve-suggestions.gif")));
-        VideoCapture capture = new VideoCapture(annotationDirectory.resolve("solve-suggestions.mp4").toString());
+        assertFalse(Files.exists(annotationDirectory.resolve("board-slot-matches.json")));
+        VideoCapture capture = new VideoCapture(firstSolve.animation().toString());
         Mat decoded = new Mat();
         try {
             assertTrue(capture.isOpened());
@@ -187,30 +211,41 @@ class JigsawImageServiceTest {
             capture.release();
         }
         assertFalse(java.nio.file.Files.exists(annotationDirectory.resolve("guidance-preview.jpg")));
-        JsonNode slotReport = JSON.readTree(annotationDirectory.resolve("board-slot-matches.json").toFile());
+        JsonNode slotReport = report.get("boardSlotReport");
         assertEquals(0, slotReport.get("slotCount").asInt());
         assertEquals(0, slotReport.get("matches").size());
         assertTrue(slotReport.get("note").asText().contains("No saved grid"));
         assertFalse(java.nio.file.Files.exists(annotationDirectory.resolve("board-slot-matches.jpg")));
+        byte[] previousMatches = Files.readAllBytes(annotationDirectory.resolve("matches.json"));
+        var failingSolve = new JigsawImageService(message -> {
+            if (message.startsWith("Board-slot matches:")) {
+                throw new IllegalStateException("Simulated solve failure");
+            }
+        });
+        assertThrows(IllegalStateException.class,
+                () -> failingSolve.solve(annotationDirectory, JigsawImageService.SolveOptions.defaults()));
+        assertTrue(java.util.Arrays.equals(previousMatches, Files.readAllBytes(annotationDirectory.resolve("matches.json"))));
+        assertTrue(Files.isRegularFile(firstSolve.animation()));
 
-        Path correctedReferencePath = annotationDirectory.resolve("reference-image-board-corrected.jpg");
+        Path correctedReferencePath = artifacts.resolve("reference-image-board-corrected.jpg");
         java.nio.file.Files.copy(
-                annotationDirectory.resolve("reference-image.jpg"), correctedReferencePath);
-        var traces = (com.fasterxml.jackson.databind.node.ObjectNode) JSON.readTree(
-                annotationDirectory.resolve("board-piece-traces.json").toFile());
-        traces.remove("estimatedPieceSize");
-        traces.set("progress", JSON.valueToTree(Map.of("columns", 6, "rows", 8)));
-        JSON.writeValue(annotationDirectory.resolve("board-piece-traces.json").toFile(), traces);
+                artifacts.resolve("reference-image.jpg"), correctedReferencePath);
+        var traceObject = (com.fasterxml.jackson.databind.node.ObjectNode) traces;
+        traceObject.remove("estimatedPieceSize");
+        traceObject.set("progress", JSON.valueToTree(Map.of("columns", 6, "rows", 8)));
+        annotationDocument.set("boardTrace", traceObject);
+        JSON.writeValue(annotationDirectory.resolve("annotations.json").toFile(), annotationDocument);
         assertEquals(0, service.solve(annotationDirectory, JigsawImageService.SolveOptions.defaults())
                 .suggestionCount());
-        JsonNode missingMaskReport = JSON.readTree(annotationDirectory.resolve("board-slot-matches.json").toFile());
+        JsonNode missingMaskReport = JSON.readTree(annotationDirectory.resolve("matches.json").toFile())
+                .get("boardSlotReport");
         assertEquals(0, missingMaskReport.get("slotCount").asInt());
         assertTrue(missingMaskReport.get("note").asText().contains("completed-puzzle outline is missing"));
         Mat foreground = new Mat(80, 60, CvType.CV_8UC4, new Scalar(0, 0, 0, 255));
         try {
             Imgproc.rectangle(foreground, new org.opencv.core.Rect(10, 10, 20, 20),
                     new Scalar(0, 0, 0, 0), Imgproc.FILLED);
-            OpenCvImages.writeImage(annotationDirectory.resolve("board-gap-outline.png"), foreground);
+            OpenCvImages.writeImage(artifacts.resolve("board-gap-outline.png"), foreground);
         } finally {
             foreground.release();
         }
@@ -226,7 +261,7 @@ class JigsawImageServiceTest {
         double targetY = suggested.get("targetY").asDouble();
         assertTrue(Math.abs(targetX - 20) > 2 || Math.abs(targetY - 20) > 2,
                 "A four-cell opening must not be treated as one centered slot");
-        JsonNode gridReport = JSON.readTree(annotationDirectory.resolve("board-slot-matches.json").toFile());
+        JsonNode gridReport = correctedReport.get("boardSlotReport");
         assertEquals(4, gridReport.get("slotCount").asInt());
         assertEquals(1, correctedReport.get("boardSlotSuggestions").size());
         var mapping = PerspectiveCropper.boardToWorkspace(
@@ -234,9 +269,11 @@ class JigsawImageServiceTest {
                 DatasetAnnotationTool.toOpenCvPoints(looseCorners), 60, 80, 99, 80);
         int frameX = (int) Math.round(12 + mapping.x() + targetX * mapping.scale());
         int frameY = (int) Math.round(42 + mapping.y() + targetY * mapping.scale());
-        assertEquals(1, service.solve(annotationDirectory, new JigsawImageService.SolveOptions(
-                correctedReferencePath, true, false, 0, 0)).suggestionCount());
-        JsonNode noFlipReport = JSON.readTree(annotationDirectory.resolve("board-slot-matches.json").toFile());
+        var gifSolve = service.solve(annotationDirectory, new JigsawImageService.SolveOptions(
+                correctedReferencePath, true, false, 0, 0));
+        assertEquals(1, gifSolve.suggestionCount());
+        JsonNode noFlipReport = JSON.readTree(annotationDirectory.resolve("matches.json").toFile())
+                .get("boardSlotReport");
         assertTrue(noFlipReport.get("note").asText().contains("Flipped-piece matching is disabled"));
         assertTrue(noFlipReport.get("note").asText().contains("minimum score 0.0, minimum slot margin 0.0"));
         assertTrue(noFlipReport.get("matches").size() > 0);
@@ -246,8 +283,15 @@ class JigsawImageServiceTest {
         }
         JsonNode noFlipSolve = JSON.readTree(annotationDirectory.resolve("matches.json").toFile());
         assertTrue(noFlipSolve.get("note").asText().contains("Flipped-piece matching is disabled"));
+        assertEquals("runs/annotation-test", noFlipSolve.path("annotationArtifacts").asText());
+        assertEquals(gifSolve.animation(), annotationDirectory.resolve(noFlipSolve.path("animation").asText()));
+        assertEquals(firstSolve.animation(), annotationDirectory.resolve(
+                noFlipSolve.path("previousRuns").get(0).path("animation").asText()));
+        try (var files = Files.walk(annotationDirectory)) {
+            assertEquals(2, files.filter(path -> path.toString().endsWith(".json")).count());
+        }
         try (var stream = javax.imageio.ImageIO.createImageInputStream(
-                annotationDirectory.resolve("solve-suggestions.gif").toFile())) {
+                gifSolve.animation().toFile())) {
             var reader = javax.imageio.ImageIO.getImageReaders(stream).next();
             try {
                 reader.setInput(stream);
@@ -264,6 +308,14 @@ class JigsawImageServiceTest {
                 reader.dispose();
             }
         }
+    }
+
+    @Test
+    void rejectsLegacyAnnotations(@TempDir Path directory) throws Exception {
+        JSON.writeValue(directory.resolve("annotations.json").toFile(), Map.of("pieceCandidates", List.of()));
+        IOException error = assertThrows(IOException.class,
+                () -> new JigsawImageService().solve(directory, JigsawImageService.SolveOptions.defaults()));
+        assertTrue(error.getMessage().contains("Unsupported or incomplete annotation format"));
     }
 
     private static void writeSolidImage(Path path, int width, int height, Scalar color) throws IOException {

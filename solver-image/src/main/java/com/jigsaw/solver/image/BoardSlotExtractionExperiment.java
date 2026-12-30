@@ -40,22 +40,27 @@ final class BoardSlotExtractionExperiment {
         if (algorithm == null) {
             throw new IllegalArgumentException("A slot extraction algorithm must be selected.");
         }
-        Path boardPath = annotationDirectory.resolve("board-region.jpg");
-        Path maskPath = annotationDirectory.resolve("board-region-background-removed.png");
         Path annotationsPath = annotationDirectory.resolve("annotations.json");
-        Path tracesPath = annotationDirectory.resolve("board-piece-traces.json");
-        requireFiles(boardPath, maskPath, annotationsPath, tracesPath);
-
+        requireFiles(annotationsPath);
         JsonNode annotations = JSON.readTree(annotationsPath.toFile());
-        JsonNode traces = JSON.readTree(tracesPath.toFile());
+        if (annotations.path("formatVersion").asInt() != 1
+                || !annotations.path("artifactDirectory").isTextual()) {
+            throw new IOException("Unsupported annotation format: " + annotationsPath);
+        }
+        Path artifacts = JigsawImageService.resolveArtifactDirectory(
+                annotationDirectory, annotations.path("artifactDirectory").asText());
+        Path boardPath = artifacts.resolve("board-region.jpg");
+        Path maskPath = artifacts.resolve("board-region-background-removed.png");
+        requireFiles(boardPath, maskPath);
+        JsonNode traces = annotations.path("boardTrace");
         double workspacePieceWidth = requiredPositiveDouble(
                 annotations.path("estimatedPieceSize"), "width", annotationsPath);
         double workspacePieceHeight = requiredPositiveDouble(
                 annotations.path("estimatedPieceSize"), "height", annotationsPath);
         double boardPieceWidth = requiredPositiveDouble(
-                traces.path("estimatedPieceSize"), "width", tracesPath);
+                traces.path("estimatedPieceSize"), "width", annotationsPath);
         double boardPieceHeight = requiredPositiveDouble(
-                traces.path("estimatedPieceSize"), "height", tracesPath);
+                traces.path("estimatedPieceSize"), "height", annotationsPath);
 
         Mat board = OpenCvImages.readColor(boardPath);
         Mat rgbaMask = Imgcodecs.imread(maskPath.toString(), Imgcodecs.IMREAD_UNCHANGED);
@@ -103,7 +108,7 @@ final class BoardSlotExtractionExperiment {
             DirectSearchResult directSearch = new DirectSearchResult(List.of(), List.of());
             if (needsPieceMasks) {
                 templates = loadTemplates(
-                        annotations.path("pieceCandidates"), annotationDirectory,
+                        annotations.path("pieceCandidates"), artifacts,
                         boardPieceWidth / workspacePieceWidth * scale,
                         boardPieceHeight / workspacePieceHeight * scale);
                 try {

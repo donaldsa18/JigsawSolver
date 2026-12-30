@@ -1,5 +1,6 @@
 package com.jigsaw.solver.image;
 
+import com.fasterxml.jackson.annotation.JsonIgnoreProperties;
 import com.fasterxml.jackson.databind.ObjectMapper;
 import com.fasterxml.jackson.databind.SerializationFeature;
 import com.jigsaw.solver.core.NormalizedBounds;
@@ -164,7 +165,13 @@ final class DatasetAnnotationTool {
                             List.copyOf(pieces));
                     Mat foregroundMask = PieceImageExporter.tracePiecesMask(rectified.image(), candidates);
                     try {
-                        write(photo, processed, rectified, foregroundMask, outputDirectory);
+                        BoardPieceTraceReport boardTrace =
+                                write(photo, processed, rectified, foregroundMask, outputDirectory);
+                        processed = new Annotations(
+                                processed.photo(), processed.imageWidth(), processed.imageHeight(),
+                                processed.board(), processed.loosePieceRegion(), processed.referenceImage(),
+                                processed.referenceCorners(), processed.estimatedPieceSize(),
+                                processed.pieceCandidates(), 0, null, boardTrace);
                     } finally {
                         foregroundMask.release();
                     }
@@ -351,6 +358,10 @@ final class DatasetAnnotationTool {
             return null;
         }
         Annotations saved = JSON.readValue(annotationPath.toFile(), Annotations.class);
+        if (saved != null && saved.formatVersion() != 1) {
+            throw new IOException("Unsupported annotation format in " + annotationPath
+                    + ". Create a new annotation run in a new folder.");
+        }
         if (saved == null || saved.photo() == null
                 || !Path.of(saved.photo()).toAbsolutePath().normalize()
                         .equals(photoPath.toAbsolutePath().normalize())
@@ -367,7 +378,7 @@ final class DatasetAnnotationTool {
                 saved.board(), saved.loosePieceRegion(), saved.referenceImage(), saved.referenceCorners());
     }
 
-    private void write(
+    private BoardPieceTraceReport write(
             Mat photo,
             Annotations annotations,
             PerspectiveCropper.RectifiedRegion rectified,
@@ -378,6 +389,7 @@ final class DatasetAnnotationTool {
         Mat board = PerspectiveCropper.rectify(photo, boardCorners);
         LoosePieceDetectionPipeline.PieceSizeEstimate boardPieceSize = boardPieceSize(
                 board, rectified.excludedPolygon(), annotations.estimatedPieceSize());
+        BoardPieceTraceReport boardTrace;
         try {
             Mat boardWithoutBackground = new BoardBackgroundRemover()
                     .remove(board, photo, boardCorners, boardPieceSize);
@@ -399,7 +411,7 @@ final class DatasetAnnotationTool {
                                     board, correctedReference, annotations.pieceCandidates(), boardCorners),
                             boardCorners);
                     try {
-                        writeBoardPieceTraces(
+                        boardTrace = writeBoardPieceTraces(
                                 board, boardForegroundMask, puzzleForegroundMask, boardPieceSize, outputDirectory);
                     } finally {
                         puzzleForegroundMask.release();
@@ -482,6 +494,7 @@ final class DatasetAnnotationTool {
             loosePhoto.release();
             preview.release();
         }
+        return boardTrace;
     }
 
     private void writeReferenceImage(Mat photo, Annotations annotations, Path outputDirectory)
@@ -554,7 +567,7 @@ final class DatasetAnnotationTool {
         }
     }
 
-    private void writeBoardPieceTraces(
+    private BoardPieceTraceReport writeBoardPieceTraces(
             Mat board,
             Mat foregroundMask,
             Mat outlineForegroundMask,
@@ -608,8 +621,7 @@ final class DatasetAnnotationTool {
             }
             Files.createDirectories(outputDirectory);
             OpenCvImages.writeImage(outputDirectory.resolve("board-gap-outline.png"), gapOutline);
-            JSON.writeValue(outputDirectory.resolve("board-piece-traces.json").toFile(),
-                    new BoardPieceTraceReport(
+            return new BoardPieceTraceReport(
                             board.cols(),
                             board.rows(),
                             pieceSize == null ? null
@@ -617,7 +629,7 @@ final class DatasetAnnotationTool {
                             result.note(),
                             puzzleProgress,
                             List.copyOf(traces),
-                            List.copyOf(gaps)));
+                            List.copyOf(gaps));
         } finally {
             gapOutline.release();
         }
@@ -875,6 +887,7 @@ final class DatasetAnnotationTool {
             List<PixelPoint> referenceCorners) {
     }
 
+    @JsonIgnoreProperties("previousRuns")
     record Annotations(
             String photo,
             int imageWidth,
@@ -884,10 +897,19 @@ final class DatasetAnnotationTool {
             PixelBounds referenceImage,
             List<PixelPoint> referenceCorners,
             EstimatedPieceSize estimatedPieceSize,
-            List<PieceCandidateAnnotation> pieceCandidates) {
+            List<PieceCandidateAnnotation> pieceCandidates,
+            int formatVersion,
+            String artifactDirectory,
+            BoardPieceTraceReport boardTrace) {
+        Annotations(String photo, int imageWidth, int imageHeight, List<PixelPoint> board,
+                List<PixelPoint> loosePieceRegion, PixelBounds referenceImage, List<PixelPoint> referenceCorners,
+                EstimatedPieceSize estimatedPieceSize, List<PieceCandidateAnnotation> pieceCandidates) {
+            this(photo, imageWidth, imageHeight, board, loosePieceRegion, referenceImage, referenceCorners,
+                    estimatedPieceSize, pieceCandidates, 0, null, null);
+        }
     }
 
-    private record BoardPieceTraceReport(
+    record BoardPieceTraceReport(
             int boardWidth,
             int boardHeight,
             EstimatedPieceSize estimatedPieceSize,

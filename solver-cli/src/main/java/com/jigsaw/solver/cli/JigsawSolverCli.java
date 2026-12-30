@@ -161,9 +161,8 @@ public final class JigsawSolverCli {
         long started = System.nanoTime();
         SolveResult result = new JigsawImageService(System.out::println)
                 .solve(Path.of(args[1]), options);
-        System.out.printf("Board-slot suggestions: %d. "
-                        + "Reports: %s and %s%nSuggestion animation: %s%n",
-                result.suggestionCount(), result.matchReport(), result.boardSlotReport(), result.animation());
+        System.out.printf("Board-slot suggestions: %d. Report: %s%nSuggestion animation: %s%n",
+                result.suggestionCount(), result.matchReport(), result.animation());
         printElapsed(started);
         return 0;
     }

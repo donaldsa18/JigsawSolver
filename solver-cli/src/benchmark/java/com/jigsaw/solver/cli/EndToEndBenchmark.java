@@ -89,7 +89,8 @@ public final class EndToEndBenchmark {
         String path = output.toString();
         return text.replace(path.replace("\\", "\\\\"), "<run>")
                 .replace(path, "<run>")
-                .replace(output.getFileName().toString(), "<run>");
+                .replace(output.getFileName().toString(), "<run>")
+                .replaceAll("(annotation|solve)-[0-9]+", "$1-<id>");
     }
 
     /** One entry per output file and per console line. */
@@ -102,7 +103,7 @@ public final class EndToEndBenchmark {
                     content = withoutRunFolder(new String(content, StandardCharsets.UTF_8), output)
                             .getBytes(StandardCharsets.UTF_8);
                 }
-                manifest.add(sha256(content) + " " + output.relativize(file));
+                manifest.add(sha256(content) + " " + withoutRunFolder(output.relativize(file).toString(), output));
             }
         }
         consoleLines.stream()
