@@ -1,5 +1,6 @@
 package com.jigsaw.solver.image.internal.reference;
 
+import com.jigsaw.solver.image.internal.opencv.ParallelBlur;
 import org.opencv.core.Core;
 import org.opencv.core.CvType;
 import org.opencv.core.Mat;
@@ -127,8 +128,8 @@ public final class BoardReferenceCalibration {
             residuals.put(0, 0, residual);
             weights.put(0, 0, weight);
             double sigma = size.width / 24.0;
-            Imgproc.GaussianBlur(residuals, residuals, new Size(), sigma);
-            Imgproc.GaussianBlur(weights, weights, new Size(), sigma);
+            ParallelBlur.gaussian(residuals, residuals, sigma);
+            ParallelBlur.gaussian(weights, weights, sigma);
             Core.add(weights, new Scalar(1e-3), weights);
             Core.divide(residuals, weights, residuals);
             return residuals;

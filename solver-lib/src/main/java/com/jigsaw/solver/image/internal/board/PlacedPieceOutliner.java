@@ -1,5 +1,6 @@
 package com.jigsaw.solver.image.internal.board;
 
+import com.jigsaw.solver.image.internal.opencv.ParallelBlur;
 import org.opencv.core.Core;
 import org.opencv.core.CvType;
 import org.opencv.core.Mat;
@@ -176,7 +177,7 @@ public final class PlacedPieceOutliner {
                 Core.absdiff(xx, Scalar.all(0), activity);
                 Core.absdiff(yy, Scalar.all(0), other);
                 Core.add(activity, other, activity);
-                Imgproc.GaussianBlur(activity, activity, new Size(), 20);
+                ParallelBlur.gaussian(activity, activity, 20);
                 Core.add(activity, Scalar.all(4), activity);
                 // Gap edges are strong grooves too; ignore them so they cannot attract interior seams.
                 Imgproc.erode(mask, interior, kernel);
