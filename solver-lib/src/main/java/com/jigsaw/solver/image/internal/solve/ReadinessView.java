@@ -40,15 +40,8 @@ public final class ReadinessView {
 
     private static PuzzleReadiness.GridProvenance provenance(AnnotationData.Annotations annotations) {
         var trace = annotations.boardTrace();
-        String note = trace == null ? null : trace.note();
-        if ("synthetic".equals(annotations.photo())
-                && "Generated synthetic board with known slots.".equals(note)) {
-            return PuzzleReadiness.GridProvenance.EXACT;
-        }
-        if (note != null && note.contains("Grid inferred from board image seams.")) {
-            return PuzzleReadiness.GridProvenance.INFERRED;
-        }
-        return PuzzleReadiness.GridProvenance.UNKNOWN;
+        return trace == null || trace.gridProvenance() == null
+                ? PuzzleReadiness.GridProvenance.UNKNOWN : trace.gridProvenance();
     }
 
     private static String action(PuzzleReadiness.IssueCode code) {

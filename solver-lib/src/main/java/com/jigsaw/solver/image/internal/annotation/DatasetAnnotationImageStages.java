@@ -458,7 +458,8 @@ final class DatasetAnnotationImageStages {
                                     + " grid cells; placed count includes only confidently occupied cells."),
                     puzzleProgress,
                     List.copyOf(traces),
-                    List.copyOf(gaps));
+                    List.copyOf(gaps),
+                    puzzleProgress == null ? null : com.jigsaw.solver.image.PuzzleReadiness.GridProvenance.INFERRED);
         } finally {
             gapOutline.release();
         }

@@ -4,6 +4,7 @@ import com.fasterxml.jackson.databind.DeserializationFeature;
 import com.fasterxml.jackson.databind.ObjectMapper;
 import com.fasterxml.jackson.databind.SerializationFeature;
 import com.jigsaw.solver.image.SyntheticPuzzle;
+import com.jigsaw.solver.image.PuzzleReadiness.GridProvenance;
 import com.jigsaw.solver.image.SyntheticPuzzle.ArtworkSource;
 import com.jigsaw.solver.image.SyntheticPuzzle.CutStyle;
 import com.jigsaw.solver.image.SyntheticPuzzle.Dataset;
@@ -414,7 +415,7 @@ public final class SyntheticPuzzleGenerator {
                 new SolveBoardTrace(board.cols(), board.rows(), pieceSize,
                         "Generated synthetic board with known slots.", new SolveProgress(
                                 columns, rows, rows * columns, rows * columns - placements.size()),
-                        List.of(), gaps),
+                        List.of(), gaps, GridProvenance.EXACT),
                 new SolveAlignment(RunCache.fileFingerprint(boardPath),
                         RunCache.fileFingerprint(alignedReferencePath)),
                 artworkAvailable, true, cutStyle);
@@ -711,7 +712,8 @@ public final class SyntheticPuzzleGenerator {
             String note,
             SolveProgress progress,
             List<SolveTrace> traces,
-            List<SolveTrace> gaps) {
+            List<SolveTrace> gaps,
+            GridProvenance gridProvenance) {
     }
 
     private record SolveProgress(int columns, int rows, int totalPieces, int placedPieces) {

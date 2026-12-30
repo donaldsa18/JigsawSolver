@@ -74,9 +74,14 @@ class ReusableSolveTest {
         ObjectNode trace = (ObjectNode) annotations.path("boardTrace");
         trace.put("note", "Grid inferred from board image seams.");
         JSON.writeValue(path.toFile(), annotations);
+        assertEquals(PuzzleReadiness.GridProvenance.EXACT,
+                service.inspectReadiness(puzzle, options).grid().provenance());
+        trace.put("gridProvenance", "INFERRED");
+        JSON.writeValue(path.toFile(), annotations);
         assertEquals(PuzzleReadiness.GridProvenance.INFERRED,
                 service.inspectReadiness(puzzle, options).grid().provenance());
-        trace.put("note", "Legacy trace without provenance.");
+        trace.remove("gridProvenance");
+        trace.put("note", "Generated synthetic board with known slots.");
         JSON.writeValue(path.toFile(), annotations);
         assertEquals(PuzzleReadiness.GridProvenance.UNKNOWN,
                 service.inspectReadiness(puzzle, options).grid().provenance());

@@ -2,6 +2,7 @@ package com.jigsaw.solver.image.internal.model;
 
 import com.fasterxml.jackson.annotation.JsonIgnoreProperties;
 import com.fasterxml.jackson.annotation.JsonInclude;
+import com.jigsaw.solver.image.PuzzleReadiness.GridProvenance;
 import com.jigsaw.solver.image.SyntheticPuzzle.CutStyle;
 
 import java.util.List;
@@ -85,7 +86,13 @@ public final class AnnotationData {
             String note,
             PuzzleProgress progress,
             List<BoardPieceTraceAnnotation> traces,
-            List<BoardPieceTraceAnnotation> gaps) {
+            List<BoardPieceTraceAnnotation> gaps,
+            @JsonInclude(JsonInclude.Include.NON_NULL) GridProvenance gridProvenance) {
+        public BoardPieceTraceReport(int boardWidth, int boardHeight, EstimatedPieceSize estimatedPieceSize,
+                String note, PuzzleProgress progress, List<BoardPieceTraceAnnotation> traces,
+                List<BoardPieceTraceAnnotation> gaps) {
+            this(boardWidth, boardHeight, estimatedPieceSize, note, progress, traces, gaps, null);
+        }
     }
 
     public record PuzzleProgress(int columns, int rows, int totalPieces, int placedPieces) {
