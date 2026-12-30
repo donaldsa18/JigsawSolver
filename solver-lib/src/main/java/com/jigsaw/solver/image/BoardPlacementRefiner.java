@@ -50,57 +50,62 @@ final class BoardPlacementRefiner {
         Map<String, PieceCandidate> candidatesById = new HashMap<>();
         candidates.forEach(candidate -> candidatesById.put(candidate.piece().id(), candidate));
         Map<BoardSlotMatcher.BoardSlotMatch, BoardSlotMatcher.BoardSlotMatch> refined = new HashMap<>();
-        int rejected = 0;
+        Set<String> originallyAssigned = new HashSet<>();
+        matches.stream().filter(BoardSlotMatcher.BoardSlotMatch::globallyAssigned)
+                .forEach(match -> originallyAssigned.add(match.slotId()));
+        Set<String> placedSlots = new HashSet<>();
+        Set<String> placedPieces = new HashSet<>();
+        Set<BoardSlotMatcher.BoardSlotMatch> failed = new HashSet<>();
+        Map<String, Integer> consideredPerSlot = new HashMap<>();
+        List<BoardSlotMatcher.BoardSlotMatch> shortlist = new ArrayList<>();
+        matches.stream().filter(BoardSlotMatcher.BoardSlotMatch::eligible)
+                .sorted(Comparator.comparing(BoardSlotMatcher.BoardSlotMatch::slotId)
+                        .thenComparingInt(BoardSlotMatcher.BoardSlotMatch::rank)
+                        .thenComparing(BoardSlotMatcher.BoardSlotMatch::pieceId))
+                .forEach(match -> {
+                    int count = consideredPerSlot.merge(match.slotId(), 1, Integer::sum);
+                    if (count <= MAXIMUM_FIT_CANDIDATES || match.globallyAssigned()) {
+                        shortlist.add(match);
+                    }
+                });
         Mat solvedEdges = null;
         try (BoardGridSlots.GapMask gapMask = BoardGridSlots.mask(width, height, originalGaps, foreground)) {
             solvedEdges = BoardGridSlots.edgeBand(gapMask, foreground);
-            List<BoardSlotMatcher.BoardSlotMatch> assigned = matches.stream()
-                    .filter(BoardSlotMatcher.BoardSlotMatch::globallyAssigned)
-                    .sorted(Comparator.comparing(BoardSlotMatcher.BoardSlotMatch::slotId))
-                    .toList();
-            Set<String> reserved = new HashSet<>();
-            assigned.forEach(match -> reserved.add(match.pieceId()));
-            Map<String, List<BoardSlotMatcher.BoardSlotMatch>> bySlot = new HashMap<>();
-            matches.stream().filter(BoardSlotMatcher.BoardSlotMatch::eligible)
-                    .forEach(match -> bySlot.computeIfAbsent(match.slotId(), ignored -> new ArrayList<>()).add(match));
-            bySlot.values().forEach(options -> options.sort(Comparator.comparingInt(
-                    BoardSlotMatcher.BoardSlotMatch::rank)));
-            for (BoardSlotMatcher.BoardSlotMatch match : assigned) {
-                reserved.remove(match.pieceId());
-                refined.put(match, copy(match, false, null, null, match.rotationDegrees()));
-                int slotIndex = Integer.parseInt(match.slotId().substring("slot-".length())) - 1;
-                Rect bounds = slots.get(slotIndex).bounds();
-                double pitchX = (double) width / columns;
-                double pitchY = (double) height / rows;
-                int column = Math.min(columns - 1, (int) ((bounds.x + bounds.width / 2.0) / pitchX));
-                int row = Math.min(rows - 1, (int) ((bounds.y + bounds.height / 2.0) / pitchY));
-                double centerX = (column + 0.5) * pitchX * gapMask.scaleX();
-                double centerY = (row + 0.5) * pitchY * gapMask.scaleY();
-                List<BoardSlotMatcher.BoardSlotMatch> options = new ArrayList<>();
-                options.add(match);
-                bySlot.get(match.slotId()).stream().filter(option -> !option.equals(match)).forEach(options::add);
-                boolean placed = false;
-                int attempted = 0;
-                for (BoardSlotMatcher.BoardSlotMatch option : options) {
-                    if (reserved.contains(option.pieceId())) {
-                        continue;
-                    }
-                    if (attempted++ >= MAXIMUM_FIT_CANDIDATES) {
-                        break;
-                    }
-                    PieceCandidate candidate = candidatesById.get(option.pieceId());
+            while (true) {
+                List<BoardSlotMatcher.BoardSlotMatch> remaining = shortlist.stream()
+                        .filter(match -> !placedSlots.contains(match.slotId())
+                                && !placedPieces.contains(match.pieceId()) && !failed.contains(match))
+                        .toList();
+                List<BoardSlotMatcher.BoardSlotMatch> assigned =
+                        BoardSlotMatcher.assignedCandidates(remaining).stream()
+                                .sorted(Comparator.comparing(BoardSlotMatcher.BoardSlotMatch::slotId))
+                                .toList();
+                if (assigned.isEmpty()) {
+                    break;
+                }
+                for (BoardSlotMatcher.BoardSlotMatch match : assigned) {
+                    int slotIndex = Integer.parseInt(match.slotId().substring("slot-".length())) - 1;
+                    Rect bounds = slots.get(slotIndex).bounds();
+                    double pitchX = (double) width / columns;
+                    double pitchY = (double) height / rows;
+                    int column = Math.min(columns - 1, (int) ((bounds.x + bounds.width / 2.0) / pitchX));
+                    int row = Math.min(rows - 1, (int) ((bounds.y + bounds.height / 2.0) / pitchY));
+                    double centerX = (column + 0.5) * pitchX * gapMask.scaleX();
+                    double centerY = (row + 0.5) * pitchY * gapMask.scaleY();
+                    PieceCandidate candidate = candidatesById.get(match.pieceId());
                     if (candidate == null) {
-                        throw new IOException("Cannot locate suggested piece " + option.pieceId() + ".");
+                        throw new IOException("Cannot locate suggested piece " + match.pieceId() + ".");
                     }
-                    try (PieceMask piece = pieceMask(candidate, canonicalPieces.get(option.pieceId()))) {
-                        if (option.flipped()) {
+                    try (PieceMask piece = pieceMask(candidate, canonicalPieces.get(match.pieceId()))) {
+                        if (match.flipped()) {
                             Core.flip(piece.mask(), piece.mask(), 1);
                         }
-                        Placement placement = findPlacement(gapMask.pixels(), solvedEdges, piece, option.rotationDegrees(),
+                        Placement placement = findPlacement(gapMask.pixels(), solvedEdges, piece, match.rotationDegrees(),
                                 Math.max(boardSize.width(), boardSize.height()), typicalWorkspaceSize,
                                 (gapMask.scaleX() + gapMask.scaleY()) / 2,
                                 centerX, centerY, pitchX * gapMask.scaleX(), pitchY * gapMask.scaleY());
                         if (placement == null) {
+                            failed.add(match);
                             continue;
                         }
                         try {
@@ -112,20 +117,16 @@ final class BoardPlacementRefiner {
                             } finally {
                                 region.release();
                             }
-                            refined.put(option, copy(option, true,
+                            refined.put(match, copy(match, true,
                                     (placement.x() + placement.mask().cols() / 2.0) / gapMask.scaleX(),
                                     (placement.y() + placement.mask().rows() / 2.0) / gapMask.scaleY(),
                                     placement.rotation()));
-                            reserved.add(option.pieceId());
-                            placed = true;
+                            placedSlots.add(match.slotId());
+                            placedPieces.add(match.pieceId());
                         } finally {
                             placement.mask().release();
                         }
-                        break;
                     }
-                }
-                if (!placed) {
-                    rejected++;
                 }
             }
         } finally {
@@ -135,8 +136,9 @@ final class BoardPlacementRefiner {
         }
         List<BoardSlotMatcher.BoardSlotMatch> result = new ArrayList<>(matches.size());
         for (BoardSlotMatcher.BoardSlotMatch match : matches) {
-            result.add(refined.getOrDefault(match, match));
+            result.add(refined.getOrDefault(match, copy(match, false, null, null, match.rotationDegrees())));
         }
+        int rejected = (int) originallyAssigned.stream().filter(slot -> !placedSlots.contains(slot)).count();
         return new Result(List.copyOf(result), rejected);
     }
 

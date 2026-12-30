@@ -592,6 +592,71 @@ class BoardSlotMatcherTest {
     }
 
     @Test
+    void reassignsAPieceFreedByAnInfeasibleLaterSlot() throws IOException {
+        Mat foreground = new Mat(160, 200, CvType.CV_8UC1, new Scalar(255));
+        PieceCandidate large = squareCandidate("large", 50);
+        PieceCandidate small = squareCandidate("small", 30);
+        Mat largeImage = new Mat(50, 50, CvType.CV_8UC4, new Scalar(0, 0, 200, 255));
+        Mat smallImage = new Mat(30, 30, CvType.CV_8UC4, new Scalar(0, 0, 200, 255));
+        try {
+            Imgproc.rectangle(foreground, new Rect(40, 40, 40, 40), new Scalar(0), Imgproc.FILLED);
+            Imgproc.rectangle(foreground, new Rect(90, 40, 10, 40), new Scalar(0), Imgproc.FILLED);
+            var first = rectangleGap(40, 40, 40, 40);
+            var second = rectangleGap(80, 40, 40, 40);
+            var assignedLarge = new BoardSlotMatcher.BoardSlotMatch(
+                    "slot-0001", "large", 0, 1, 0, 1.0, 1, 1, 0, true);
+            var alternateSmall = new BoardSlotMatcher.BoardSlotMatch(
+                    "slot-0001", "small", 0, 0.9, 0, 1.0, 0.9, 2, 0, false);
+            var assignedSmall = new BoardSlotMatcher.BoardSlotMatch(
+                    "slot-0002", "small", 0, 1, 0, 1.0, 1, 1, 0, true);
+            var size = new DatasetAnnotationTool.EstimatedPieceSize(50, 50);
+            var result = BoardPlacementRefiner.refine(200, 160, 5, 4,
+                    List.of(first, second), foreground, List.of(first, second), size, size,
+                    List.of(large, small), Map.of("large", largeImage, "small", smallImage),
+                    List.of(assignedLarge, alternateSmall, assignedSmall));
+
+            assertFalse(result.matches().get(0).globallyAssigned());
+            assertTrue(result.matches().get(1).globallyAssigned());
+            assertFalse(result.matches().get(2).globallyAssigned());
+            assertEquals(1, result.rejected());
+        } finally {
+            foreground.release();
+            large.close();
+            small.close();
+            largeImage.release();
+            smallImage.release();
+        }
+    }
+
+    @Test
+    void assignsAnInitiallyUnassignedSlotAfterTheOriginalFitFails() throws IOException {
+        Mat foreground = new Mat(160, 200, CvType.CV_8UC1, new Scalar(255));
+        PieceCandidate piece = squareCandidate("piece", 30);
+        Mat image = new Mat(30, 30, CvType.CV_8UC4, new Scalar(0, 0, 200, 255));
+        try {
+            Imgproc.rectangle(foreground, new Rect(50, 40, 10, 40), new Scalar(0), Imgproc.FILLED);
+            Imgproc.rectangle(foreground, new Rect(80, 40, 40, 40), new Scalar(0), Imgproc.FILLED);
+            var first = rectangleGap(40, 40, 40, 40);
+            var second = rectangleGap(80, 40, 40, 40);
+            var original = new BoardSlotMatcher.BoardSlotMatch(
+                    "slot-0001", "piece", 0, 1, 0, 1.0, 1, 1, 0, true);
+            var alternate = new BoardSlotMatcher.BoardSlotMatch(
+                    "slot-0002", "piece", 0, 0.9, 0, 1.0, 0.9, 1, 0, false);
+            var size = new DatasetAnnotationTool.EstimatedPieceSize(30, 30);
+            var result = BoardPlacementRefiner.refine(200, 160, 5, 4,
+                    List.of(first, second), foreground, List.of(first, second), size, size,
+                    List.of(piece), Map.of("piece", image), List.of(original, alternate));
+
+            assertFalse(result.matches().get(0).globallyAssigned());
+            assertTrue(result.matches().get(1).globallyAssigned());
+        } finally {
+            foreground.release();
+            piece.close();
+            image.release();
+        }
+    }
+
+    @Test
     void foregroundMaskPreventsPlacementsOverAnOccupiedIslandInsideAGapContour() throws IOException {
         var gap = rectangleGap(40, 40, 80, 80);
         Mat foreground = new Mat(160, 160, CvType.CV_8UC1, new Scalar(255));

@@ -793,6 +793,13 @@ final class BoardSlotMatcher {
         return Set.copyOf(assigned);
     }
 
+    static List<BoardSlotMatch> assignedCandidates(List<BoardSlotMatch> matches) {
+        Set<MatchKey> assigned = globallyAssign(matches);
+        return matches.stream()
+                .filter(match -> assigned.contains(new MatchKey(match.slotId(), match.pieceId())))
+                .toList();
+    }
+
     private static int[] minimumCostAssignment(double[][] costs) {
         int rowCount = costs.length;
         int columnCount = costs[0].length;
