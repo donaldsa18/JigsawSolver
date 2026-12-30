@@ -8,8 +8,8 @@ This specification is the version-controlled source of truth for product behavio
 
 ### 0.1 Project constitution
 
-- **Stack:** Java 17 or newer, Maven, and OpenCV for image processing. Keep Java-only domain value types free of image dependencies; image processing and matching live in `solver-image` behind its public service API. Platform-specific runtime and UI concerns require adapters.
-- **Current layout:** the Maven reactor contains `solver-image` and `solver-cli`. `solver-image` owns OpenCV-backed processing, persistence, and the public path-based `JigsawImageService` API; `solver-cli` owns argument parsing, console output, desktop region and reference-file selection, and the executable adapter, and depends on the library. Keep Java-only domain types free of OpenCV imports. Do not create a third solver-core module unless a reviewed platform/dependency need justifies it.
+- **Stack:** Java 17 or newer, Maven, and OpenCV for image processing. Keep Java-only domain value types free of image dependencies; image processing and matching live in `solver-lib` behind its public service API. Platform-specific runtime and UI concerns require adapters.
+- **Current layout:** the Maven reactor contains `solver-lib` and `solver-cli`. `solver-lib` owns OpenCV-backed processing, persistence, and the public path-based `JigsawImageService` API; `solver-cli` owns argument parsing, console output, desktop region and reference-file selection, and the executable adapter, and depends on the library. Keep Java-only domain types free of OpenCV imports. Do not create a third solver-core module unless a reviewed platform/dependency need justifies it.
 - **Coding style:** use explicit imports, standard Java naming, four-space indentation, and braces on the same line. Keep methods focused, prefer immutable value types (including records where appropriate), and keep implementation types no more visible than required. Preserve the existing package and test layout. Linting tools MUST enforce these conventions as described in §0.3.
 - **Types and boundaries:** represent domain concepts with meaningful types rather than loosely structured strings or positional values. Keep image coordinates and transforms explicit; do not mix source-photo, rectified-board, and reference-image coordinate spaces.
 - **Errors:** reject invalid inputs with actionable errors. Do not swallow exceptions, silently substitute invalid data, or report success after an incomplete operation. CLI failures must retain a nonzero exit status and useful stderr output.
@@ -230,7 +230,7 @@ Each stage must be callable independently for tests and diagnostics.
 
 ## 6. Shared architecture and platforms
 
-- `solver-image` MUST expose processing through a stable library API rather than requiring callers to invoke CLI commands. Keep image paths, options, results, and progress reporting at this public boundary; keep OpenCV `Mat` values and implementation classes internal.
+- `solver-lib` MUST expose processing through a stable library API rather than requiring callers to invoke CLI commands. Keep image paths, options, results, and progress reporting at this public boundary; keep OpenCV `Mat` values and implementation classes internal.
 - `solver-cli` MUST remain an adapter: parse arguments, collect CLI-side file selections, call the image library, and render results/errors to the console. It MUST NOT depend on OpenCV or image-implementation APIs directly.
 - The image library receives region selections from its caller rather than opening selection windows. It remains desktop-oriented: its OpenCV loader and AWT-based animation rendering require adaptation and validation before Android use.
 - Make the CLI suitable for batch processing and repeatable experiments.
@@ -293,7 +293,7 @@ Performance benchmarks SHOULD isolate expensive stages, use repeatable inputs, a
 
 ## 10. Current prototype status
 
-The current Java/OpenCV prototype is split into the `solver-image` library and a `solver-cli` client with `annotate`, `solve`, and `help` commands. The library exposes path-based annotation and solve operations while keeping native image types internal; the CLI translates command-line inputs and progress/results to console output. Annotation uses saved or user-selected image regions, perspective correction, piece candidates and cutouts, and experimental board traces. Piece slicing selects a warm-table-specific approach when the background and estimated piece scale are suitable; otherwise, it uses the threshold detector. Board refinement uses detected piece scale when available. These are heuristics and require review.
+The current Java/OpenCV prototype is split into the `solver-lib` library and a `solver-cli` client with `annotate`, `solve`, and `help` commands. The library exposes path-based annotation and solve operations while keeping native image types internal; the CLI translates command-line inputs and progress/results to console output. Annotation uses saved or user-selected image regions, perspective correction, piece candidates and cutouts, and experimental board traces. Piece slicing selects a warm-table-specific approach when the background and estimated piece scale are suitable; otherwise, it uses the threshold detector. Board refinement uses detected piece scale when available. These are heuristics and require review.
 
 Board outputs include approximate grid guides, foreground/gap outlines, and experimental traces. Grid guides indicate estimated cells only; they are not confirmed piece boundaries. Reference-based cleanup and seam tracing can be inaccurate, particularly with poor alignment, shadows, glare, or textured artwork.
 

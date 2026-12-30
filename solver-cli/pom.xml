@@ -16,7 +16,7 @@
     <dependencies>
         <dependency>
             <groupId>com.jigsaw</groupId>
-            <artifactId>solver-image</artifactId>
+            <artifactId>solver-lib</artifactId>
             <version>${project.version}</version>
         </dependency>
         <dependency>

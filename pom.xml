@@ -10,7 +10,7 @@
     <packaging>pom</packaging>
 
     <modules>
-        <module>solver-image</module>
+        <module>solver-lib</module>
         <module>solver-cli</module>
     </modules>
 

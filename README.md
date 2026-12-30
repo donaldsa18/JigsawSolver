@@ -15,7 +15,7 @@ mvn package
 
 The CLI is packaged as `solver-cli\target\solver-cli-0.1.0-SNAPSHOT.jar`.
 
-The Maven reactor has two modules: `solver-image` owns image processing, OpenCV/Jackson dependencies, and the public `JigsawImageService` API; `solver-cli` owns command parsing, desktop region and reference-file selection, console output, and the shaded executable. The CLI depends on the library and does not import OpenCV or image-implementation classes.
+The Maven reactor has two modules: `solver-lib` owns image processing, OpenCV/Jackson dependencies, and the public `JigsawImageService` API; `solver-cli` owns command parsing, desktop region and reference-file selection, console output, and the shaded executable. The CLI depends on the library and does not import OpenCV or image-implementation classes.
 
 Library clients can call `annotate(photo, output, selector)` with a `RegionSelector` that returns the board, loose-piece, and reference quadrilaterals in original-photo pixel coordinates, ordered top-left, top-right, bottom-right, bottom-left. The selector receives a scaled PNG preview, the original dimensions, and any saved regions; it owns the selection UI. Call `annotateSaved(photo, output)` to reuse saved selections without a selector. The former boolean-based `annotate` overload has been replaced by these methods.
 
@@ -97,14 +97,14 @@ Run the full test suite and generate JaCoCo line/branch coverage reports with:
 mvn clean verify
 ```
 
-The image-library coverage report is written to `solver-image\target\site\jacoco\index.html`; the CLI report is in `solver-cli\target\site\jacoco\index.html`. Swing selection behavior is tested through its panels; dialog-launch tests are skipped when running without a desktop.
+The image-library coverage report is written to `solver-lib\target\site\jacoco\index.html`; the CLI report is in `solver-cli\target\site\jacoco\index.html`. Swing selection behavior is tested through its panels; dialog-launch tests are skipped when running without a desktop.
 
 The optional JMH benchmarks use deterministic synthetic workspaces with 80 and 900 piece-shaped contours. Their setup checks candidate counts before timing:
 
 ```powershell
-mvn -pl solver-image -am -Pbenchmarks install
-mvn -f solver-image\pom.xml -Pbenchmarks exec:exec "-Dexec.executable=java" "-Dexec.args=-classpath %classpath org.openjdk.jmh.Main PieceDetectorBenchmark -wi 3 -i 5 -f 2"
-mvn -f solver-image\pom.xml -Pbenchmarks exec:exec "-Dexec.executable=java" "-Dexec.args=-classpath %classpath org.openjdk.jmh.Main LoosePieceDetectionBenchmark -wi 3 -i 5 -f 2"
+mvn -pl solver-lib -am -Pbenchmarks install
+mvn -f solver-lib\pom.xml -Pbenchmarks exec:exec "-Dexec.executable=java" "-Dexec.args=-classpath %classpath org.openjdk.jmh.Main PieceDetectorBenchmark -wi 3 -i 5 -f 2"
+mvn -f solver-lib\pom.xml -Pbenchmarks exec:exec "-Dexec.executable=java" "-Dexec.args=-classpath %classpath org.openjdk.jmh.Main LoosePieceDetectionBenchmark -wi 3 -i 5 -f 2"
 ```
 
 `BoardRefinementBenchmark`, `BoardSlotMatcherBenchmark`, and `FillHolesBenchmark` cover image-library operations and run the same way.
