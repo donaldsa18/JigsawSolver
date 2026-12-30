@@ -56,4 +56,18 @@ class ReusableSolveTest {
                 () -> service.solve(directory, JigsawImageService.SolveOptions.defaults()));
         assertTrue(error.getMessage().contains("No solve renderer"));
     }
+
+    @Test
+    void retainsMatcherOrderWhenPlacementFittingIsUnavailable() {
+        var first = new BoardSlotMatcher.BoardSlotMatch(
+                "slot-0002", "first", 0, 1, 0, null, 0.9, 1, 0.4, true);
+        var rejected = new BoardSlotMatcher.BoardSlotMatch(
+                "slot-0001", "rejected", 0, 1, 0, null, 0.8, 1, 0.2, false);
+        var second = new BoardSlotMatcher.BoardSlotMatch(
+                "slot-0001", "second", 0, 1, 0, null, 0.7, 2, 0.2, true);
+        var report = new JigsawImageService.BoardSlotReport(
+                null, null, 2, false, "", List.of(first, rejected, second));
+        var result = new BoardMatchingStage.Result(report, null);
+        assertEquals(List.of(first, second), result.suggestions());
+    }
 }

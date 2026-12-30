@@ -57,6 +57,8 @@ final class BoardMatchingStage {
                     input.canonicalPieces(), input.allowFlipped(), input.acceptanceThresholds(),
                     verifiedAlignment, !input.artworkAvailable() || input.reference() == null);
             List<BoardSlotMatcher.BoardSlotMatch> matches = result.matches();
+            List<BoardSlotMatcher.BoardSlotMatch> suggestions = matches.stream()
+                    .filter(BoardSlotMatcher.BoardSlotMatch::globallyAssigned).toList();
             String note = "Algorithm: " + input.algorithm().cliName() + ". " + result.note();
             if (traces.columns() == 0) {
                 note += " No saved grid is available; edge-only placement matching was skipped.";
@@ -74,6 +76,7 @@ final class BoardMatchingStage {
                             input.workspacePieceSize(), input.pieces(), input.canonicalPieces(), matches,
                             input.synthetic());
                     matches = refined.matches();
+                    suggestions = refined.suggestions();
                     note += " Grid-aligned placement fitting rejected " + refined.rejected()
                             + " suggestions that could not touch a completed edge without overlap.";
                 } finally {
@@ -90,7 +93,7 @@ final class BoardMatchingStage {
             progress.accept(String.format(
                     "Board-slot matches: %d slots, %d ranked piece/angle candidates; %s",
                     result.slotCount(), matches.size(), note));
-            return new Result(report, traces);
+            return new Result(report, traces, suggestions);
         } finally {
             board.release();
         }
@@ -104,6 +107,11 @@ final class BoardMatchingStage {
             JigsawImageService.SolveAlgorithm algorithm, boolean synthetic, boolean artworkAvailable) {
     }
 
-    record Result(JigsawImageService.BoardSlotReport report, BoardTraceStage.Result traces) {
+    record Result(JigsawImageService.BoardSlotReport report, BoardTraceStage.Result traces,
+            List<BoardSlotMatcher.BoardSlotMatch> suggestions) {
+        Result(JigsawImageService.BoardSlotReport report, BoardTraceStage.Result traces) {
+            this(report, traces, report.matches().stream()
+                    .filter(BoardSlotMatcher.BoardSlotMatch::globallyAssigned).toList());
+        }
     }
 }

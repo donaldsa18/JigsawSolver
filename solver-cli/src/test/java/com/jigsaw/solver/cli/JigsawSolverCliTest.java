@@ -2,6 +2,8 @@ package com.jigsaw.solver.cli;
 
 import org.junit.jupiter.api.Test;
 import org.junit.jupiter.api.io.TempDir;
+import org.junit.jupiter.params.ParameterizedTest;
+import org.junit.jupiter.params.provider.ValueSource;
 import com.jigsaw.solver.image.JigsawImageService;
 import com.jigsaw.solver.image.JigsawImageService.ProcessingStage;
 
@@ -130,8 +132,9 @@ class JigsawSolverCliTest {
         assertFalse(Files.exists(partial.resolve("matches.json")));
     }
 
-    @Test
-    void generatedPuzzleCanBeSolvedByCli(@TempDir Path directory) throws Exception {
+    @ParameterizedTest
+    @ValueSource(strings = {"baseline", "lab-histogram"})
+    void generatedPuzzleCanBeSolvedByCli(String algorithm, @TempDir Path directory) throws Exception {
         Path puzzle = directory.resolve("synthetic");
         JigsawSolverCli.run(new String[] {
                 "generate", puzzle.toString(), "-white", "-pieces", "9", "-seed", "42"
@@ -149,7 +152,9 @@ class JigsawSolverCliTest {
         var original = System.out;
         try {
             System.setOut(new PrintStream(console, true));
-            assertEquals(0, JigsawSolverCli.run(new String[] {"solve", puzzle.toString(), "-gif"}));
+            assertEquals(0, JigsawSolverCli.run(new String[] {
+                    "solve", puzzle.toString(), "-gif", "-algorithm", algorithm
+            }));
         } finally {
             System.setOut(original);
         }
@@ -159,6 +164,9 @@ class JigsawSolverCliTest {
         assertEquals(annotationRun, report.path("annotationArtifacts").asText());
         assertTrue(report.path("boardSlotReport").path("slotCount").asInt() > 0, console.toString());
         assertTrue(report.path("boardSlotSuggestions").size() > 0, console.toString());
+        assertTrue(report.path("boardSlotSuggestions").get(0).path("shapeOverlap").isNumber());
+        assertTrue(report.path("boardSlotSuggestions").get(0).path("outsideSlotFraction").isNumber());
+        assertTrue(report.path("boardSlotSuggestions").get(0).path("slotMargin").isNumber());
         assertTrue(Files.isRegularFile(puzzle.resolve(report.path("animation").asText())));
 
         assertEquals(0, JigsawSolverCli.run(new String[] {
@@ -171,7 +179,9 @@ class JigsawSolverCliTest {
         assertTrue(Files.isRegularFile(puzzle.resolve(annotationRun).resolve("board-gap-outline.png")));
         assertEquals(annotationRun, json.readTree(puzzle.resolve("matches.json").toFile())
                 .path("annotationArtifacts").asText());
-        assertEquals(0, JigsawSolverCli.run(new String[] {"solve", puzzle.toString(), "-gif"}));
+        assertEquals(0, JigsawSolverCli.run(new String[] {
+                "solve", puzzle.toString(), "-gif", "-algorithm", algorithm
+        }));
         assertEquals(newRun, json.readTree(puzzle.resolve("matches.json").toFile())
                 .path("annotationArtifacts").asText());
     }

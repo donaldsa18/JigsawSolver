@@ -737,6 +737,47 @@ class BoardSlotMatcherTest {
             largeImage.release();
             smallImage.release();
         }
+
+    }
+
+    @Test
+    void preservesSuccessfulPlacementOrderAcrossReassignmentRounds() throws IOException {
+        Mat foreground = new Mat(160, 200, CvType.CV_8UC1, new Scalar(255));
+        PieceCandidate large = squareCandidate("large", 50);
+        PieceCandidate small = squareCandidate("small", 30);
+        PieceCandidate other = squareCandidate("other", 30);
+        Mat largeImage = new Mat(50, 50, CvType.CV_8UC4, new Scalar(0, 0, 200, 255));
+        Mat smallImage = new Mat(30, 30, CvType.CV_8UC4, new Scalar(0, 0, 200, 255));
+        try {
+            Imgproc.rectangle(foreground, new Rect(40, 40, 40, 40), new Scalar(0), Imgproc.FILLED);
+            Imgproc.rectangle(foreground, new Rect(120, 40, 40, 40), new Scalar(0), Imgproc.FILLED);
+            var first = rectangleGap(40, 40, 40, 40);
+            var second = rectangleGap(120, 40, 40, 40);
+            var original = new BoardSlotMatcher.BoardSlotMatch(
+                    "slot-0001", "large", 0, 1, 0, 1.0, 1, 1, 0, true);
+            var alternative = new BoardSlotMatcher.BoardSlotMatch(
+                    "slot-0001", "small", 0, 0.9, 0, 1.0, 0.9, 2, 0, false);
+            var later = new BoardSlotMatcher.BoardSlotMatch(
+                    "slot-0002", "other", 0, 1, 0, 1.0, 1, 1, 0, true);
+            var size = new DatasetAnnotationTool.EstimatedPieceSize(50, 50);
+            var result = BoardPlacementRefiner.refine(200, 160, 5, 4,
+                    List.of(first, second), foreground, List.of(first, second), size, size,
+                    List.of(large, small, other),
+                    Map.of("large", largeImage, "small", smallImage, "other", smallImage),
+                    List.of(original, alternative, later));
+
+            assertEquals(List.of("other", "small"),
+                    result.suggestions().stream().map(BoardSlotMatcher.BoardSlotMatch::pieceId).toList());
+            assertEquals(List.of("large", "small", "other"),
+                    result.matches().stream().map(BoardSlotMatcher.BoardSlotMatch::pieceId).toList());
+        } finally {
+            foreground.release();
+            large.close();
+            small.close();
+            other.close();
+            largeImage.release();
+            smallImage.release();
+        }
     }
 
     @Test

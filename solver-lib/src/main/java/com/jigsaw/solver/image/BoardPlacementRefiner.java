@@ -15,6 +15,7 @@ import java.util.ArrayList;
 import java.util.Comparator;
 import java.util.HashMap;
 import java.util.HashSet;
+import java.util.LinkedHashMap;
 import java.util.List;
 import java.util.Map;
 import java.util.Set;
@@ -62,7 +63,7 @@ final class BoardPlacementRefiner {
         }
         Map<String, PieceCandidate> candidatesById = new HashMap<>();
         candidates.forEach(candidate -> candidatesById.put(candidate.piece().id(), candidate));
-        Map<BoardSlotMatcher.BoardSlotMatch, BoardSlotMatcher.BoardSlotMatch> refined = new HashMap<>();
+        Map<BoardSlotMatcher.BoardSlotMatch, BoardSlotMatcher.BoardSlotMatch> refined = new LinkedHashMap<>();
         Set<String> originallyAssigned = new HashSet<>();
         matches.stream().filter(BoardSlotMatcher.BoardSlotMatch::globallyAssigned)
                 .forEach(match -> originallyAssigned.add(match.slotId()));
@@ -154,7 +155,7 @@ final class BoardPlacementRefiner {
             result.add(refined.getOrDefault(match, copy(match, false, null, null, match.rotationDegrees())));
         }
         int rejected = (int) originallyAssigned.stream().filter(slot -> !placedSlots.contains(slot)).count();
-        return new Result(List.copyOf(result), rejected);
+        return new Result(List.copyOf(result), rejected, List.copyOf(refined.values()));
     }
 
     private static BoardSlotMatcher.BoardSlotMatch copy(
@@ -325,7 +326,8 @@ final class BoardPlacementRefiner {
         }
     }
 
-    record Result(List<BoardSlotMatcher.BoardSlotMatch> matches, int rejected) {
+    record Result(List<BoardSlotMatcher.BoardSlotMatch> matches, int rejected,
+            List<BoardSlotMatcher.BoardSlotMatch> suggestions) {
     }
 
     private record PieceMask(Mat mask, double sourceFactor) implements AutoCloseable {

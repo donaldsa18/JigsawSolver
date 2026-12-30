@@ -182,11 +182,11 @@ class SolveAnimationTest {
                 new DatasetAnnotationTool.PieceCandidateAnnotation(
                         "second", secondBounds, List.of(), secondBounds, List.of(), 1, 4, "second.png", 0));
         var gaps = List.of(
-                new BoardPieceTracer.BoundaryTrace(firstPoints, new Rect(10, 10, 20, 20), 1),
-                new BoardPieceTracer.BoundaryTrace(secondGap, new Rect(40, 10, 20, 20), 1));
+                new BoardPieceTracer.BoundaryTrace(secondGap, new Rect(40, 10, 20, 20), 1),
+                new BoardPieceTracer.BoundaryTrace(firstPoints, new Rect(10, 10, 20, 20), 1));
         var matches = List.of(
-                new BoardSlotMatcher.BoardSlotMatch("slot-0001", "first", 0, 1, 0, 1.0, 0.27, 1, 1, true),
-                new BoardSlotMatcher.BoardSlotMatch("slot-0002", "second", 0, 1, 0, 1.0, 0.83, 1, 1, true));
+                new BoardSlotMatcher.BoardSlotMatch("slot-0002", "first", 0, 1, 0, 1.0, 0.27, 1, 1, true),
+                new BoardSlotMatcher.BoardSlotMatch("slot-0001", "second", 0, 1, 0, 1.0, 0.83, 1, 1, true));
         var mapping = new PerspectiveCropper.WorkspaceMapping(150, 0, 1);
         var size = new DatasetAnnotationTool.EstimatedPieceSize(20, 20);
         try {

@@ -314,7 +314,7 @@ public final class JigsawImageService {
                             inputs.artwork().available()), progress);
             BoardSlotReport boardSlotReport = boardSlots.report();
             List<BoardSlotMatcher.BoardSlotMatch> boardSlotSuggestions =
-                    bestBoardSlotSuggestions(boardSlotReport.matches(), options.algorithm());
+                    boardSlots.suggestions();
             SolveData data = new SolveData(inputs.annotationDirectory(), workspacePath,
                     inputs.referencePath(), workspace.cols(), workspace.rows(),
                     reference == null ? 0 : reference.cols(), reference == null ? 0 : reference.rows(),
@@ -570,15 +570,6 @@ public final class JigsawImageService {
 
     private static List<SolveRenderer.Point> renderPoints(List<DatasetAnnotationTool.PixelPoint> points) {
         return points.stream().map(point -> new SolveRenderer.Point(point.x(), point.y())).toList();
-    }
-
-    private static List<BoardSlotMatcher.BoardSlotMatch> bestBoardSlotSuggestions(
-            List<BoardSlotMatcher.BoardSlotMatch> matches, SolveAlgorithm algorithm) {
-        var selected = matches.stream().filter(BoardSlotMatcher.BoardSlotMatch::globallyAssigned);
-        if (algorithm != SolveAlgorithm.ZOLVER) {
-            selected = selected.sorted(java.util.Comparator.comparing(BoardSlotMatcher.BoardSlotMatch::slotId));
-        }
-        return selected.toList();
     }
 
     private static List<PieceCandidate> createCandidates(
