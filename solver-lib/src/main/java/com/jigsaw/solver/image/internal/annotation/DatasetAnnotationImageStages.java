@@ -485,6 +485,8 @@ final class DatasetAnnotationImageStages {
 
     /** Closing waits for the thread, which reads the photo, and releases the result. */
     record PendingBoardCut(Thread thread, FutureTask<BoardCut> task) implements AutoCloseable {
+        // Propagate the original worker failure unchanged.
+        @SuppressWarnings("PMD.PreserveStackTrace")
         BoardCut await() {
             boolean interrupted = false;
             try {

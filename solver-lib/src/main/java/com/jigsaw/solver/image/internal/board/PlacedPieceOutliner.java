@@ -16,6 +16,7 @@ import java.util.LinkedHashMap;
 import java.util.List;
 import java.util.Map;
 import java.util.PriorityQueue;
+import java.util.Queue;
 import java.util.stream.Collectors;
 import java.util.stream.IntStream;
 
@@ -504,7 +505,7 @@ public final class PlacedPieceOutliner {
             int start = ((int) from.y - window.y) * width + (int) from.x - window.x;
             int goal = ((int) to.y - window.y) * width + (int) to.x - window.x;
             cost[start] = 0;
-            PriorityQueue<double[]> queue = new PriorityQueue<>((a, b) -> Double.compare(a[0], b[0]));
+            Queue<double[]> queue = new PriorityQueue<>((a, b) -> Double.compare(a[0], b[0]));
             queue.add(new double[] {0, start});
             while (!queue.isEmpty()) {
                 double[] head = queue.poll();

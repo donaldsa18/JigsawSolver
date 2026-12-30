@@ -19,6 +19,10 @@ public final class PerspectiveCropper {
         double width = Math.max(distance(corners[0], corners[1]), distance(corners[3], corners[2]));
         double height = Math.max(distance(corners[0], corners[3]), distance(corners[1], corners[2]));
         Size outputSize = new Size(Math.max(1, Math.round(width)), Math.max(1, Math.round(height)));
+        return rectify(source, corners, outputSize);
+    }
+
+    public static Mat rectify(Mat source, Point[] corners, Size outputSize) {
         MatOfPoint2f inputPoints = new MatOfPoint2f(corners);
         MatOfPoint2f outputPoints = new MatOfPoint2f(
                 new Point(0, 0),

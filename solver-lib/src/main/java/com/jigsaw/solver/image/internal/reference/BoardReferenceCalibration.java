@@ -331,8 +331,9 @@ public final class BoardReferenceCalibration {
             return new ChannelLookup(values, atValue, between);
         }
 
+        // The negated comparison also sends NaN to the lowest rank.
+        @SuppressWarnings("PMD.LogicInversion")
         float map(float value) {
-            // The negated comparison also sends NaN to the lowest rank.
             if (values.length == 0 || !(value >= values[0])) {
                 return between[0];
             }

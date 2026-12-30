@@ -185,6 +185,8 @@ public final class RunCache {
     }
 
     public static final class Fingerprint {
+        // Current callers confine each fingerprint to one thread.
+        @SuppressWarnings("PMD.AvoidMessageDigestField")
         private final MessageDigest digest = digest();
 
         public void add(String value) {
@@ -244,7 +246,7 @@ public final class RunCache {
     }
 
     public static void verifyFileUnchanged(Path path, String expected) throws IOException {
-        if (!expected.equals(RunCache.fileFingerprint(path))) {
+        if (!expected.equals(fileFingerprint(path))) {
             throw new IOException("Input file changed during processing: " + path);
         }
     }

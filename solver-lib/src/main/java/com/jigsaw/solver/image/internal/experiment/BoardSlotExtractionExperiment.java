@@ -25,6 +25,7 @@ import java.util.Comparator;
 import java.util.EnumMap;
 import java.util.HashSet;
 import java.util.List;
+import java.util.Map;
 import java.util.Set;
 
 final class BoardSlotExtractionExperiment {
@@ -125,7 +126,7 @@ final class BoardSlotExtractionExperiment {
                     : new HybridResult(List.of(), List.of(), 0, 0);
             List<Placement> placements = directSearch.displayed();
 
-            EnumMap<SlotAlgorithm, Mat> previews = new EnumMap<>(SlotAlgorithm.class);
+            Map<SlotAlgorithm, Mat> previews = new EnumMap<>(SlotAlgorithm.class);
             Mat comparison = null;
             try {
                 for (SlotAlgorithm method : methods) {
@@ -313,6 +314,21 @@ final class BoardSlotExtractionExperiment {
         }
     }
 
+    private static Region directRegion(
+            Mat stats, int component, Mat voidMask, double expectedArea, double pitchX, double pitchY) {
+        int x = (int) stats.get(component, Imgproc.CC_STAT_LEFT)[0];
+        int y = (int) stats.get(component, Imgproc.CC_STAT_TOP)[0];
+        int width = (int) stats.get(component, Imgproc.CC_STAT_WIDTH)[0];
+        int height = (int) stats.get(component, Imgproc.CC_STAT_HEIGHT)[0];
+        int area = (int) stats.get(component, Imgproc.CC_STAT_AREA)[0];
+        if (x == 0 || y == 0 || x + width >= voidMask.cols() || y + height >= voidMask.rows()
+                || area < expectedArea * 0.12
+                || width < pitchX * 0.25 || height < pitchY * 0.25) {
+            return null;
+        }
+        return new Region(component, new Rect(x, y, width, height), area / expectedArea);
+    }
+
     private static DirectSearchResult findDirectMaskPlacements(
             Mat voidMask, List<Template> templates, double pitchX, double pitchY) {
         Mat labels = new Mat();
@@ -324,17 +340,10 @@ final class BoardSlotExtractionExperiment {
             double expectedArea = pitchX * pitchY;
             List<Region> regions = new ArrayList<>();
             for (int component = 1; component < componentCount; component++) {
-                int x = (int) stats.get(component, Imgproc.CC_STAT_LEFT)[0];
-                int y = (int) stats.get(component, Imgproc.CC_STAT_TOP)[0];
-                int width = (int) stats.get(component, Imgproc.CC_STAT_WIDTH)[0];
-                int height = (int) stats.get(component, Imgproc.CC_STAT_HEIGHT)[0];
-                int area = (int) stats.get(component, Imgproc.CC_STAT_AREA)[0];
-                if (x == 0 || y == 0 || x + width >= voidMask.cols() || y + height >= voidMask.rows()
-                        || area < expectedArea * 0.12
-                        || width < pitchX * 0.25 || height < pitchY * 0.25) {
-                    continue;
+                Region region = directRegion(stats, component, voidMask, expectedArea, pitchX, pitchY);
+                if (region != null) {
+                    regions.add(region);
                 }
-                regions.add(new Region(component, new Rect(x, y, width, height), area / expectedArea));
             }
 
             List<Placement> candidates = new ArrayList<>();

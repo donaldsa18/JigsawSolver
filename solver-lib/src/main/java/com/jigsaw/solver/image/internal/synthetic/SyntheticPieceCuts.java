@@ -23,6 +23,8 @@ final class SyntheticPieceCuts {
     private SyntheticPieceCuts() {
     }
 
+    // All current cut styles are listed; an unrecognized future value previously did nothing.
+    @SuppressWarnings("PMD.NonExhaustiveSwitch")
     static Mat labels(int rows, int columns, CutStyle style, Random random) {
         Mat labels = Mat.zeros(rows * TILE, columns * TILE, CvType.CV_32SC1);
         boolean complete = false;
@@ -73,8 +75,12 @@ final class SyntheticPieceCuts {
                 double x = column == columns ? labels.cols() - 1 : column * TILE;
                 double y = row == rows ? labels.rows() - 1 : row * TILE;
                 if (jittered) {
-                    if (column > 0 && column < columns) x += random.nextInt(9) - 4;
-                    if (row > 0 && row < rows) y += random.nextInt(9) - 4;
+                    if (column > 0 && column < columns) {
+                        x += random.nextInt(9) - 4;
+                    }
+                    if (row > 0 && row < rows) {
+                        y += random.nextInt(9) - 4;
+                    }
                 }
                 vertices[row][column] = new Point(x, y);
             }
@@ -150,7 +156,9 @@ final class SyntheticPieceCuts {
 
     private static void append(List<Point> polygon, List<Point> edge, boolean reverse) {
         if (reverse) {
-            for (int index = edge.size() - 1; index >= 0; index--) polygon.add(edge.get(index));
+            for (int index = edge.size() - 1; index >= 0; index--) {
+                polygon.add(edge.get(index));
+            }
         } else {
             polygon.addAll(edge);
         }

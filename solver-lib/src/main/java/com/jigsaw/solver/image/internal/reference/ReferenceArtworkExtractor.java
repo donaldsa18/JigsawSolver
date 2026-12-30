@@ -1,5 +1,6 @@
 package com.jigsaw.solver.image.internal.reference;
 
+import com.jigsaw.solver.image.internal.geometry.PerspectiveCropper;
 import com.jigsaw.solver.image.internal.opencv.OpenCvImages;
 import org.opencv.core.Mat;
 import org.opencv.core.MatOfPoint;
@@ -184,22 +185,7 @@ final class ReferenceArtworkExtractor {
         double width = Math.max(distance(corners[0], corners[1]), distance(corners[3], corners[2]));
         double height = Math.max(distance(corners[0], corners[3]), distance(corners[1], corners[2]));
         Size outputSize = new Size(Math.max(64, width), Math.max(64, height));
-        MatOfPoint2f inputPoints = new MatOfPoint2f(corners);
-        MatOfPoint2f outputPoints = new MatOfPoint2f(
-                new Point(0, 0),
-                new Point(outputSize.width - 1, 0),
-                new Point(outputSize.width - 1, outputSize.height - 1),
-                new Point(0, outputSize.height - 1));
-        Mat transform = Imgproc.getPerspectiveTransform(inputPoints, outputPoints);
-        Mat rectified = new Mat();
-        try {
-            Imgproc.warpPerspective(source, rectified, transform, outputSize);
-            return rectified;
-        } finally {
-            inputPoints.release();
-            outputPoints.release();
-            transform.release();
-        }
+        return PerspectiveCropper.rectify(source, corners, outputSize);
     }
 
     private static double intersectionOverUnion(Quad first, Quad second) {
