@@ -123,9 +123,12 @@ Generate paired shape-only and artwork puzzles using the same piece count and se
 ```powershell
 java -jar solver-cli\target\solver-cli-0.1.0-SNAPSHOT.jar generate white-puzzle -white -pieces 9 -seed 42
 java -jar solver-cli\target\solver-cli-0.1.0-SNAPSHOT.jar generate art-puzzle -image path\to\high-res.png -pieces 9 -seed 42
+java -jar solver-cli\target\solver-cli-0.1.0-SNAPSHOT.jar generate met-puzzle -pieces 9 -seed 42
 java -jar solver-cli\target\solver-cli-0.1.0-SNAPSHOT.jar generate unstarted -white -pieces 9 -completion 0 -seed 42
 java -jar solver-cli\target\solver-cli-0.1.0-SNAPSHOT.jar generate quarter-done -white -pieces 9 -completion 25 -seed 42
 ```
+
+Without `-white` or `-image`, the CLI contacts [The Metropolitan Museum of Art Collection API](https://metmuseum.github.io/) and downloads a public-domain highlighted painting. No puzzle photo or other local image is uploaded. The selected artwork and its source are printed; the original JPEG and its title, artist, credit, object ID, and URLs are saved in the annotation run as `source-artwork.jpg` and `artwork-source.json`. Supply the saved JPEG with `-image` to reproduce the artwork without network access. The seed determines selection from the current search results, but the museum's collection and ordering can change. If the service is unavailable or no suitable image is found, generation fails; use `-image` or `-white` for offline generation. Only HTTPS Met image hosts are accepted, and downloads and image dimensions are bounded.
 
 `-pieces` requests an approximate piece count (default: 1000). The generator uses a near-square grid with at least the requested count: rows are the square root rounded down (minimum 2), and columns are rounded up to fit (minimum 2). For example, 1000 produces a 31×33 grid with 1023 pieces. The CLI prints the actual dimensions and count. Larger puzzles require more time, memory, and disk space; image dimensions and available resources impose practical limits. If omitted, the random seed is printed and saved so a run can be reproduced. Use a new directory or an existing generated-puzzle directory; other existing directories are not overwritten. Image mode center-crops to the board aspect ratio and downsamples the source; the cropped image must be at least `64 * columns` by `64 * rows` pixels. The source image is not modified.
 

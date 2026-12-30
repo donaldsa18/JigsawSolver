@@ -68,9 +68,19 @@ public final class SyntheticPuzzle {
             boolean artworkAvailable, long matchingNanos) {
     }
 
+    /** Provenance for an externally sourced artwork copied into a generated run. */
+    public record ArtworkSource(String provider, int objectId, String title, String artist,
+            String creditLine, String objectUrl, String imageUrl) {
+    }
+
     /** Creates a puzzle or publishes another run in an existing synthetic puzzle directory. */
     public static Dataset generate(Path output, Options options) throws IOException {
         return SyntheticPuzzleGenerator.generate(output, options);
+    }
+
+    /** Copies the supplied source image and its provenance into the published run. */
+    public static Dataset generate(Path output, Options options, ArtworkSource source) throws IOException {
+        return SyntheticPuzzleGenerator.generate(output, options, source);
     }
 
     public static Result evaluate(Path directory, JigsawImageService.SolveAlgorithm algorithm) throws IOException {

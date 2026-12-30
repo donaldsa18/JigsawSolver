@@ -7,6 +7,7 @@ import com.jigsaw.solver.core.NormalizedBounds;
 import com.jigsaw.solver.core.PuzzlePiece;
 import com.jigsaw.solver.image.JigsawImageService;
 import com.jigsaw.solver.image.OpenCvRuntime;
+import com.jigsaw.solver.image.SyntheticPuzzle.ArtworkSource;
 import com.jigsaw.solver.image.SyntheticPuzzle.Dataset;
 import com.jigsaw.solver.image.SyntheticPuzzle.Options;
 import com.jigsaw.solver.image.SyntheticPuzzle.Pixel;
@@ -63,8 +64,15 @@ public final class SyntheticPuzzleGenerator {
 
     /** Creates a puzzle or publishes another run in an existing synthetic puzzle directory. */
     public static Dataset generate(Path output, Options options) throws IOException {
+        return generate(output, options, null);
+    }
+
+    public static Dataset generate(Path output, Options options, ArtworkSource source) throws IOException {
         Objects.requireNonNull(output, "output");
         Objects.requireNonNull(options, "options");
+        if (source != null && options.image() == null) {
+            throw new IllegalArgumentException("Artwork provenance requires a source image.");
+        }
         OpenCvImages.loadRuntime();
         Path target = output.toAbsolutePath().normalize();
         Path parent = target.getParent();
@@ -74,14 +82,14 @@ public final class SyntheticPuzzleGenerator {
         if (Files.exists(target)) {
             validateExistingOutput(target);
             try (RunPublication run = new RunPublication(target, "annotation")) {
-                return generateInto(run.temporaryDirectory(), options, run);
+                return generateInto(run.temporaryDirectory(), options, source, run);
             }
         }
         Path temporary = Files.createTempDirectory(parent, ".synthetic-puzzle-");
         try {
             Dataset dataset;
             try (RunPublication run = new RunPublication(temporary, "annotation")) {
-                dataset = generateInto(run.temporaryDirectory(), options, run);
+                dataset = generateInto(run.temporaryDirectory(), options, source, run);
             }
             Files.move(temporary, target);
             return dataset;
@@ -113,7 +121,8 @@ public final class SyntheticPuzzleGenerator {
         }
     }
 
-    private static Dataset generateInto(Path output, Options options, RunPublication run) throws IOException {
+    private static Dataset generateInto(
+            Path output, Options options, ArtworkSource source, RunPublication run) throws IOException {
         int width = options.columns() * TILE;
         int height = options.rows() * TILE;
         Mat reference = createReference(options.image(), width, height);
@@ -241,6 +250,10 @@ public final class SyntheticPuzzleGenerator {
                 OpenCvImages.writeImage(output.resolve("board.png"), board);
                 OpenCvImages.writeImage(output.resolve("workspace.png"), workspace);
                 JSON.writeValue(output.resolve("ground-truth.json").toFile(), dataset);
+                if (source != null) {
+                    Files.copy(options.image(), output.resolve("source-artwork.jpg"));
+                    JSON.writeValue(output.resolve("artwork-source.json").toFile(), source);
+                }
                 SolveAnnotations annotations = writeSolveInputs(output, run.relativeDirectory(), board, reference,
                         workspace, labels, missingIds, placements, options.rows(), options.columns(),
                         options.image() != null);
