@@ -239,6 +239,10 @@ Each stage must be callable independently for tests and diagnostics.
 
 ## 7. Data and result contracts
 
+The current CLI workflow writes one versioned `annotations.json` and one versioned `matches.json`. Annotation board traces are embedded in `boardTrace`; ranked match details are embedded in `boardSlotReport`. Each document points to its run-specific artifacts and retains prior published metadata under `previousRuns`. A solve result identifies the annotation run it used. Previous-format annotation files are not supported.
+
+Generate artifacts in a temporary run directory and atomically publish the completed run and its JSON only after all processing succeeds. Failed runs must leave prior published JSON and artifacts unchanged. Keep completed runs; report an error if the filesystem cannot provide the required atomic moves.
+
 Every detected object should have a stable session ID, source/rectified geometry, confidence, and review state. A placement hypothesis should include:
 
 - piece ID, slot ID, target location, and rotation;
@@ -259,7 +263,7 @@ Known unresolved decisions, to be closed before their relevant release phase:
 
 - Representative labeled dataset composition and numeric accuracy thresholds.
 - Supported maximum image dimensions, piece counts, and target-device performance limits.
-- Persisted session schema versioning and migration policy for cross-version use.
+- Persisted session schema migration policy for future format versions.
 - Android camera/AR tracking stack and supported device capabilities.
 
 Measure each stage separately:
