@@ -19,12 +19,12 @@ The Maven reactor has two modules: `solver-lib` owns image processing, the publi
 
 The public library entry points remain in `com.jigsaw.solver.image`; Java-only domain types remain in `com.jigsaw.solver.core`. Implementation code lives under `com.jigsaw.solver.image.internal`:
 
-- `solve.zolver` and `solve.puzzlesolver` contain algorithm-specific assemblers and adapters. `solve.contour` owns shared contour extraction, edge models and search support, including the best-buddy, loop-constraints and genetic assemblers.
+- `solve.zolver` and `solve.puzzlesolver` contain algorithm-specific assemblers. `solve.contour` owns the contour-based solvers' shared adapter, extraction and edge models, plus the shared-search best-buddy, loop-constraints and genetic assemblers.
 - `solve` owns computational preparation, readiness reconciliation, common assembly screening and file-backed matching adapters. `model` owns saved annotation records, independent of annotation processing or a particular solver.
 - `annotation`, `detection`, `board` and `reference` separate annotation orchestration, loose-piece processing, board processing and reference alignment/correction.
-- `geometry` and `opencv` contain shared image/coordinate helpers; `run` owns caching, history and publication; `synthetic` implements the public synthetic-puzzle facade; `experiment` contains diagnostic experiments.
+- `geometry` and `opencv` contain shared image/coordinate helpers; `run` owns caching, history and publication; `synthetic` implements the public synthetic-puzzle facade. Diagnostic experiments used only by tests live in test sources.
 
-Internal types are not a supported client API. Cross-package collaborators have public visibility where Java requires it, while algorithm-local helpers remain package-private. The CLI keeps desktop selection in `cli.desktop`, native loading in `cli.runtime`, and animation in `cli.render`. Tests and benchmarks follow their subject's package; external-client tests intentionally use a separate package to check the public boundary.
+Internal types are not a supported client API. Cross-package collaborators have public visibility where Java requires it, while algorithm-local helpers remain package-private. Scene detection details and synthetic scene variants are available through `SyntheticPuzzle`, without requiring CLI imports of library internals. The CLI keeps desktop selection in `cli.desktop`, native loading in `cli.runtime`, and animation in `cli.render`. Tests and benchmarks follow their subject's package; external-client tests intentionally use a separate package to check the public boundary.
 
 Library clients can call `annotate(photo, output, selector)` with a `RegionSelector` that returns the board, loose-piece, and reference quadrilaterals in original-photo pixel coordinates, ordered top-left, top-right, bottom-right, bottom-left. The selector receives a scaled PNG preview, the original dimensions, and any saved regions; it owns the selection UI. Call `annotateSaved(photo, output)` to reuse saved selections without a selector. The former boolean-based `annotate` overload has been replaced by these methods.
 

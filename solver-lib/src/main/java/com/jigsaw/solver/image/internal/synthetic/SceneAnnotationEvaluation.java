@@ -2,6 +2,7 @@ package com.jigsaw.solver.image.internal.synthetic;
 
 import com.fasterxml.jackson.databind.JsonNode;
 import com.fasterxml.jackson.databind.ObjectMapper;
+import com.jigsaw.solver.image.SyntheticPuzzle.DetectionEvaluation;
 import com.jigsaw.solver.image.SyntheticPuzzle.SceneEvaluation;
 import com.jigsaw.solver.image.JigsawImageService;
 import com.jigsaw.solver.image.internal.opencv.OpenCvImages;
@@ -30,17 +31,6 @@ public final class SceneAnnotationEvaluation {
     private static final int BOUNDARY_TOLERANCE_PIXELS = 2;
 
     private SceneAnnotationEvaluation() {
-    }
-
-    public record DetectionEvaluation(SceneEvaluation metrics, Map<String, String> detectedToExpected,
-            List<String> missedPieceIds, List<String> extraDetectionIds,
-            double matchIouThreshold, int boundaryTolerancePixels,
-            Double boundaryPrecision, Double boundaryRecall, Double boundaryF1) {
-        public DetectionEvaluation {
-            detectedToExpected = Map.copyOf(detectedToExpected);
-            missedPieceIds = List.copyOf(missedPieceIds);
-            extraDetectionIds = List.copyOf(extraDetectionIds);
-        }
     }
 
     public static JigsawImageService.AnnotationResult annotate(Path groundTruth, Path output) throws IOException {

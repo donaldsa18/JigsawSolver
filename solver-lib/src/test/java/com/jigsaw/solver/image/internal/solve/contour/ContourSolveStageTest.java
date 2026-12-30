@@ -1,7 +1,4 @@
-package com.jigsaw.solver.image.internal.solve.puzzlesolver;
-
-import com.jigsaw.solver.image.internal.solve.contour.ContourExtractor;
-import com.jigsaw.solver.image.internal.solve.contour.ContourEdge;
+package com.jigsaw.solver.image.internal.solve.contour;
 
 import com.fasterxml.jackson.databind.ObjectMapper;
 import com.jigsaw.solver.core.NormalizedBounds;
@@ -38,7 +35,7 @@ import static org.junit.jupiter.api.Assertions.assertEquals;
 import static org.junit.jupiter.api.Assertions.assertThrows;
 import static org.junit.jupiter.api.Assertions.assertTrue;
 
-class PuzzleSolverSolveStageTest {
+class ContourSolveStageTest {
     @BeforeAll
     static void loadOpenCv() {
         OpenCV.loadLocally();
@@ -129,7 +126,7 @@ class PuzzleSolverSolveStageTest {
                 }
             }
             var input = input(artifacts, annotations.boardTrace(), annotations.estimatedPieceSize(), candidates, cutouts);
-            var result = PuzzleSolverSolveStage.process(input, board, message -> {});
+            var result = ContourSolveStage.process(input, board, message -> {});
             assertEquals(truth.placements().size(), result.suggestions().size());
             for (var match : result.suggestions()) {
                 var expected = truth.placements().stream().filter(piece -> piece.pieceId().equals(match.pieceId()))
@@ -143,7 +140,7 @@ class PuzzleSolverSolveStageTest {
                 assertTrue(Math.abs(Math.IEEEremainder(match.rotationDegrees() + expected.rotationDegrees(), 360)) < 10);
             }
             var invalid = input(artifacts, annotations.boardTrace(), null, candidates, cutouts);
-            assertThrows(IOException.class, () -> PuzzleSolverSolveStage.process(invalid, board, message -> {}));
+            assertThrows(IOException.class, () -> ContourSolveStage.process(invalid, board, message -> {}));
         } finally {
             board.release();
             candidates.forEach(PieceCandidate::close);

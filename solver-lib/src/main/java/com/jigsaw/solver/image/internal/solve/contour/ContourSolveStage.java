@@ -1,4 +1,4 @@
-package com.jigsaw.solver.image.internal.solve.puzzlesolver;
+package com.jigsaw.solver.image.internal.solve.contour;
 
 import com.jigsaw.solver.core.AssemblySummary;
 
@@ -13,11 +13,7 @@ import com.jigsaw.solver.image.internal.solve.BoardSlotMatch;
 import com.jigsaw.solver.image.internal.solve.BoardSlotReport;
 import com.jigsaw.solver.image.internal.solve.BoardTraceStage;
 import com.jigsaw.solver.image.internal.solve.PreparedPuzzle;
-import com.jigsaw.solver.image.internal.solve.contour.ContourAssembly;
-import com.jigsaw.solver.image.internal.solve.contour.BestBuddyAssembly;
-import com.jigsaw.solver.image.internal.solve.contour.GeneticAssembly;
-import com.jigsaw.solver.image.internal.solve.contour.LoopAssembly;
-import com.jigsaw.solver.image.internal.solve.contour.ContourExtractor;
+import com.jigsaw.solver.image.internal.solve.puzzlesolver.PuzzleSolverAssembly;
 import org.opencv.core.CvType;
 import org.opencv.core.Mat;
 import org.opencv.core.Rect;
@@ -32,9 +28,9 @@ import java.util.Map;
 import java.util.Set;
 import java.util.function.Consumer;
 
-/** Adapts saved cutouts and fixed board silhouettes to the contour-cluster assembler. */
-public final class PuzzleSolverSolveStage {
-    private PuzzleSolverSolveStage() {
+/** Adapts saved cutouts and fixed board silhouettes to the contour assemblers. */
+public final class ContourSolveStage {
+    private ContourSolveStage() {
     }
 
     public static BoardMatchingStage.Result process(BoardMatchingStage.Input input, Mat board,

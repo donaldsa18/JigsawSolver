@@ -2,7 +2,7 @@ package com.jigsaw.solver.image.internal.solve;
 
 import com.jigsaw.solver.image.JigsawImageService.SolveAlgorithm;
 import com.jigsaw.solver.image.internal.board.GridOccupancy;
-import com.jigsaw.solver.image.internal.solve.puzzlesolver.PuzzleSolverSolveStage;
+import com.jigsaw.solver.image.internal.solve.contour.ContourSolveStage;
 import com.jigsaw.solver.image.internal.solve.zolver.ZolverSolveStage;
 import nu.pattern.OpenCV;
 import org.junit.jupiter.api.BeforeAll;
@@ -105,7 +105,7 @@ class PreparedPuzzleTest {
                 if (algorithm == SolveAlgorithm.ZOLVER) {
                     assertThrows(java.io.IOException.class, () -> ZolverSolveStage.assemble(prepared));
                 } else {
-                    var assembly = PuzzleSolverSolveStage.assemble(prepared, ignored -> {});
+                    var assembly = ContourSolveStage.assemble(prepared, ignored -> {});
                     assertTrue(assembly.summary().complete());
                     assertEquals(4, assembly.slots().size());
                     assertTrue(assembly.matches().isEmpty());

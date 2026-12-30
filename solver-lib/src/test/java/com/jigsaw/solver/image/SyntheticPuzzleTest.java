@@ -2,7 +2,6 @@ package com.jigsaw.solver.image;
 
 import com.fasterxml.jackson.databind.ObjectMapper;
 import com.jigsaw.solver.image.internal.geometry.PerspectiveCropper;
-import com.jigsaw.solver.image.internal.synthetic.SceneAnnotationEvaluation;
 import nu.pattern.OpenCV;
 import org.junit.jupiter.api.BeforeAll;
 import org.junit.jupiter.api.Test;
@@ -278,7 +277,7 @@ class SyntheticPuzzleTest {
         assertEquals(0.75, result.recall());
         assertEquals(0, result.meanBoardCornerErrorPixels(), 0.0001);
         assertEquals(1, result.meanMatchedIntersectionOverUnion(), 0.0001);
-        var detailed = SceneAnnotationEvaluation.detailedEvaluate(truthFile, annotationFile);
+        var detailed = SyntheticPuzzle.evaluateSceneDetailed(truthFile, annotationFile);
         assertEquals(3, detailed.detectedToExpected().size());
         assertEquals(1, detailed.missedPieceIds().size());
         assertEquals(List.of("false-positive"), detailed.extraDetectionIds());
@@ -289,6 +288,57 @@ class SyntheticPuzzleTest {
         annotation.put("photo", run.resolve("workspace.png").toString());
         json.writeValue(annotationFile.toFile(), annotation);
         assertThrows(IOException.class, () -> SyntheticPuzzle.evaluateScene(truthFile, annotationFile));
+    }
+
+    @Test
+    void sceneVariantsKeepTruthAlignedAndProtectTheSource(@TempDir Path directory) throws Exception {
+        Path puzzle = directory.resolve("puzzle");
+        SyntheticPuzzle.generate(puzzle, new SyntheticPuzzle.Options(2, 2, 42, null, 50, true));
+        Path source = artifactDirectory(puzzle);
+        Path sourceTruth = source.resolve("scene-ground-truth.json");
+        var json = new ObjectMapper();
+        var original = json.readTree(sourceTruth.toFile());
+        assertThrows(IOException.class, () -> SyntheticPuzzle.writeSceneVariant(
+                sourceTruth, source, SyntheticPuzzle.SceneVariant.SCALE_080));
+        for (var variant : SyntheticPuzzle.SceneVariant.values()) {
+            Path output = directory.resolve(variant.name());
+            Path truthFile = SyntheticPuzzle.writeSceneVariant(sourceTruth, output, variant);
+            var truth = json.readTree(truthFile.toFile());
+            assertEquals((int) Math.round(original.path("width").asInt() * variant.scale()),
+                    truth.path("width").asInt());
+            assertEquals((int) Math.round(original.path("height").asInt() * variant.scale()),
+                    truth.path("height").asInt());
+            var annotation = json.createObjectNode();
+            annotation.put("photo", output.resolve("scene.png").toString());
+            annotation.put("imageWidth", truth.path("width").asInt());
+            annotation.put("imageHeight", truth.path("height").asInt());
+            annotation.set("board", truth.path("board"));
+            var candidates = annotation.putArray("pieceCandidates");
+            for (var piece : truth.path("loosePieces")) {
+                candidates.addObject().put("id", piece.path("id").asText())
+                        .set("polygon", piece.path("polygon"));
+            }
+            Path annotations = output.resolve("annotations.json");
+            json.writeValue(annotations.toFile(), annotation);
+            var result = SyntheticPuzzle.evaluateSceneDetailed(truthFile, annotations);
+            assertEquals(truth.path("loosePieces").size(), result.metrics().matchedPieces());
+            assertEquals(0, result.metrics().meanBoardCornerErrorPixels(), 0.0001);
+        }
+        assertEquals(original, json.readTree(sourceTruth.toFile()));
+        var invalidTruth = (com.fasterxml.jackson.databind.node.ObjectNode) original.deepCopy();
+        invalidTruth.put("width", original.path("width").asInt() + 1);
+        Path invalidTruthFile = source.resolve("invalid-truth.json");
+        json.writeValue(invalidTruthFile.toFile(), invalidTruth);
+        assertThrows(IOException.class, () -> SyntheticPuzzle.writeSceneVariant(
+                invalidTruthFile, directory.resolve("invalid-size"), SyntheticPuzzle.SceneVariant.SCALE_080));
+        invalidTruth.put("width", original.path("width").asInt());
+        invalidTruth.put("board", "invalid");
+        json.writeValue(invalidTruthFile.toFile(), invalidTruth);
+        assertThrows(IOException.class, () -> SyntheticPuzzle.writeSceneVariant(
+                invalidTruthFile, directory.resolve("invalid-polygon"), SyntheticPuzzle.SceneVariant.SCALE_080));
+        Files.write(source.resolve("scene.png"), new byte[] {1, 2, 3});
+        assertThrows(IOException.class, () -> SyntheticPuzzle.writeSceneVariant(
+                sourceTruth, directory.resolve("invalid"), SyntheticPuzzle.SceneVariant.BRIGHTER));
     }
 
     @Test

@@ -12,7 +12,6 @@ import com.jigsaw.solver.image.JigsawImageService.SolveData;
 import com.jigsaw.solver.image.JigsawImageService.SolveOptions;
 import com.jigsaw.solver.image.PuzzleReadiness;
 import com.jigsaw.solver.image.SyntheticPuzzle;
-import com.jigsaw.solver.image.internal.synthetic.SceneAnnotationEvaluation;
 import org.opencv.core.Core;
 import org.opencv.core.Mat;
 import org.opencv.core.MatOfPoint2f;
@@ -189,8 +188,7 @@ final class SceneSolveEvaluation {
                         ? annotations.path("pieceCandidates").size() : null;
                 grid = gridInference(annotations, context.generated().dataset().rows(),
                         context.generated().dataset().columns());
-                SceneAnnotationEvaluation.DetectionEvaluation detection =
-                        SceneAnnotationEvaluation.detailedEvaluate(groundTruth, annotationsPath);
+                var detection = SyntheticPuzzle.evaluateSceneDetailed(groundTruth, annotationsPath);
                 var metrics = detection.metrics();
                 segmentation = new Segmentation(metrics.expectedPieces(), metrics.detectedPieces(),
                         metrics.matchedPieces(), metrics.expectedPieces() - metrics.matchedPieces(),

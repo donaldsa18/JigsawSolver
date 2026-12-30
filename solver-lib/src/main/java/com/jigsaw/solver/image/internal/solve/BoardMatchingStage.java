@@ -6,7 +6,7 @@ import com.jigsaw.solver.image.internal.detection.PieceCandidate;
 import com.jigsaw.solver.image.internal.geometry.PieceGeometrySupport;
 import com.jigsaw.solver.image.internal.model.AnnotationData;
 import com.jigsaw.solver.image.internal.opencv.OpenCvImages;
-import com.jigsaw.solver.image.internal.solve.puzzlesolver.PuzzleSolverSolveStage;
+import com.jigsaw.solver.image.internal.solve.contour.ContourSolveStage;
 import com.jigsaw.solver.image.internal.solve.zolver.ZolverSolveStage;
 import org.opencv.core.Mat;
 import org.opencv.core.Core;
@@ -59,7 +59,7 @@ public final class BoardMatchingStage {
         if (input.algorithm() == JigsawImageService.SolveAlgorithm.ZOLVER) {
             return ZolverSolveStage.process(input, prepared, progress);
         }
-        return PuzzleSolverSolveStage.process(input, prepared, progress);
+        return ContourSolveStage.process(input, prepared, progress);
     }
 
     /** Borrows the board while loading and releasing the associated foreground mask. */

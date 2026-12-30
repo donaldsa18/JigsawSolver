@@ -2,20 +2,14 @@ package com.jigsaw.solver.cli;
 
 import com.fasterxml.jackson.databind.JsonNode;
 import com.fasterxml.jackson.databind.ObjectMapper;
-import com.fasterxml.jackson.databind.node.ArrayNode;
-import com.fasterxml.jackson.databind.node.ObjectNode;
-import com.jigsaw.solver.image.internal.opencv.OpenCvImages;
-import com.jigsaw.solver.image.internal.run.RunCache;
-import org.opencv.core.Mat;
-import org.opencv.core.Size;
-import org.opencv.imgproc.Imgproc;
+import com.jigsaw.solver.image.SyntheticPuzzle;
+import com.jigsaw.solver.image.SyntheticPuzzle.SceneVariant;
 
 import java.io.ByteArrayOutputStream;
 import java.io.IOException;
 import java.io.PrintStream;
 import java.nio.file.Files;
 import java.nio.file.Path;
-import java.nio.file.StandardCopyOption;
 import java.util.ArrayList;
 import java.util.List;
 import java.util.Locale;
@@ -24,9 +18,9 @@ import java.util.Locale;
 final class SceneScenarioSuite {
     private static final ObjectMapper JSON = new ObjectMapper();
     private static final List<Scenario> SCENARIOS = List.of(
-            new Scenario("baseline", 1, 1, 0),
-            new Scenario("lighting-brighter", 1, 1.08, 18),
-            new Scenario("scale-080", 0.8, 1, 0));
+            new Scenario("baseline", SceneVariant.ORIGINAL),
+            new Scenario("lighting-brighter", SceneVariant.BRIGHTER),
+            new Scenario("scale-080", SceneVariant.SCALE_080));
 
     record ScenarioResult(String name, double scale, double brightnessMultiplier, double brightnessOffset,
             int exitCode, JsonNode evaluation) {
@@ -89,7 +83,7 @@ final class SceneScenarioSuite {
             Path scenarioDirectory = output.resolve(scenario.name());
             Files.createDirectories(scenarioDirectory);
             Path scenarioTruth = scenario.name().equals("baseline")
-                    ? sourceTruth : materialize(sourceTruth, context.sceneImage(), scenarioDirectory, scenario);
+                    ? sourceTruth : SyntheticPuzzle.writeSceneVariant(sourceTruth, scenarioDirectory, scenario.variant());
             List<String> evaluationArgs = new ArrayList<>(List.of(
                     "evaluate", scenarioTruth.toString(), scenarioDirectory.resolve("annotations").toString(),
                     "-repeat", Integer.toString(repetitions), "-json"));
@@ -107,8 +101,8 @@ final class SceneScenarioSuite {
                 System.setOut(original);
             }
             JsonNode evaluation = JSON.readTree(captured.toByteArray());
-            results.add(new ScenarioResult(scenario.name(), scenario.scale(),
-                    scenario.brightnessMultiplier(), scenario.brightnessOffset(), exitCode, evaluation));
+            results.add(new ScenarioResult(scenario.name(), scenario.variant().scale(),
+                    scenario.variant().brightnessMultiplier(), scenario.variant().brightnessOffset(), exitCode, evaluation));
         }
         Report report = new Report(sourceTruth.toString(), List.copyOf(results), List.of(
                 "Lighting variant is a global brightness/contrast proxy, not localized illumination or shadow variation.",
@@ -121,72 +115,6 @@ final class SceneScenarioSuite {
             print(report);
         }
         return results.stream().anyMatch(result -> result.exitCode() != 0) ? 1 : 0;
-    }
-
-    private static Path materialize(Path sourceTruth, Path sourceImage, Path directory, Scenario scenario)
-            throws IOException {
-        Path outputImage = directory.resolve("scene.png");
-        ObjectNode truth = (ObjectNode) JSON.readTree(sourceTruth.toFile());
-        if (scenario.scale() == 1 && scenario.brightnessMultiplier() == 1
-                && scenario.brightnessOffset() == 0) {
-            Files.copy(sourceImage, outputImage, StandardCopyOption.REPLACE_EXISTING);
-        } else {
-            Mat source = OpenCvImages.readColor(sourceImage);
-            Mat transformed = new Mat();
-            try {
-                if (scenario.scale() != 1) {
-                    int width = Math.max(1, (int) Math.round(source.cols() * scenario.scale()));
-                    int height = Math.max(1, (int) Math.round(source.rows() * scenario.scale()));
-                    Imgproc.resize(source, transformed, new Size(width, height), 0, 0, Imgproc.INTER_AREA);
-                } else {
-                    source.convertTo(transformed, -1,
-                            scenario.brightnessMultiplier(), scenario.brightnessOffset());
-                }
-                OpenCvImages.writeImage(outputImage, transformed);
-            } finally {
-                source.release();
-                transformed.release();
-            }
-        }
-        if (scenario.scale() != 1) {
-            int sourceWidth = truth.path("width").asInt();
-            int sourceHeight = truth.path("height").asInt();
-            int width = Math.max(1, (int) Math.round(sourceWidth * scenario.scale()));
-            int height = Math.max(1, (int) Math.round(sourceHeight * scenario.scale()));
-            double scaleX = (double) width / sourceWidth;
-            double scaleY = (double) height / sourceHeight;
-            for (String name : List.of("board", "reference", "loosePieceRegion")) {
-                scalePoints(truth.withArray(name), scaleX, scaleY, width, height);
-            }
-            for (String group : List.of("loosePieces", "placedPieces")) {
-                for (JsonNode outline : truth.path(group)) {
-                    scalePoints((ArrayNode) outline.path("polygon"), scaleX, scaleY, width, height);
-                }
-            }
-            JsonNode planeToPhoto = truth.path("planeToPhoto");
-            for (int column = 0; column < 3; column++) {
-                ArrayNode rowX = (ArrayNode) planeToPhoto.path(0);
-                ArrayNode rowY = (ArrayNode) planeToPhoto.path(1);
-                rowX.set(column, JSON.getNodeFactory().numberNode(rowX.get(column).asDouble() * scaleX));
-                rowY.set(column, JSON.getNodeFactory().numberNode(rowY.get(column).asDouble() * scaleY));
-            }
-            truth.put("width", width);
-            truth.put("height", height);
-        }
-        truth.put("photoFingerprint", RunCache.fileFingerprint(outputImage));
-        Path outputTruth = directory.resolve("scene-ground-truth.json");
-        JSON.writeValue(outputTruth.toFile(), truth);
-        return outputTruth;
-    }
-
-    private static void scalePoints(ArrayNode points, double scaleX, double scaleY, int width, int height) {
-        for (JsonNode value : points) {
-            ObjectNode point = (ObjectNode) value;
-            int x = Math.max(0, Math.min(width - 1, (int) Math.round(point.path("x").asDouble() * scaleX)));
-            int y = Math.max(0, Math.min(height - 1, (int) Math.round(point.path("y").asDouble() * scaleY)));
-            point.put("x", x);
-            point.put("y", y);
-        }
     }
 
     private static void print(Report report) {
@@ -204,6 +132,6 @@ final class SceneScenarioSuite {
         }
     }
 
-    private record Scenario(String name, double scale, double brightnessMultiplier, double brightnessOffset) {
+    private record Scenario(String name, SceneVariant variant) {
     }
 }
