@@ -5,6 +5,7 @@ import com.fasterxml.jackson.annotation.JsonValue;
 import com.jigsaw.solver.image.internal.synthetic.SyntheticPuzzleGenerator;
 import com.jigsaw.solver.image.internal.synthetic.SceneAnnotationEvaluation;
 
+import javax.imageio.ImageIO;
 import java.io.IOException;
 import java.nio.file.Path;
 import java.util.List;
@@ -90,7 +91,35 @@ public final class SyntheticPuzzle {
             }
             int rows = Math.max(2, (int) Math.sqrt(count));
             int columns = Math.max(2, (int) (((long) count + rows - 1) / rows));
+            double aspect = aspectRatio(image);
+            if (aspect > 0) {
+                // Follow the supplied picture's shape so that little of it is cropped away.
+                rows = (int) Math.max(2, Math.round(Math.sqrt(count / aspect)));
+                columns = (int) Math.max(2, Math.round((double) count / rows));
+            }
             return new Options(rows, columns, seed, image, completionPercentage);
+        }
+
+        private static double aspectRatio(Path image) {
+            if (image == null) {
+                return 0;
+            }
+            try (var input = ImageIO.createImageInputStream(image.toFile())) {
+                var readers = input == null ? null : ImageIO.getImageReaders(input);
+                if (readers == null || !readers.hasNext()) {
+                    return 0;
+                }
+                var reader = readers.next();
+                try {
+                    reader.setInput(input);
+                    return (double) reader.getWidth(0) / reader.getHeight(0);
+                } finally {
+                    reader.dispose();
+                }
+            } catch (IOException exception) {
+                // Generation reports unreadable artwork itself.
+                return 0;
+            }
         }
     }
 

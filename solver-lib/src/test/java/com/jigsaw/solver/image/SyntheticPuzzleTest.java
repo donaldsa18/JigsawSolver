@@ -346,40 +346,18 @@ class SyntheticPuzzleTest {
                 + matrix.get(2).get(2).asDouble());
     }
 
+    /** A level camera with a shifted frame: square pixels and exactly vertical box edges. */
     private static void assertBoxCamera(com.fasterxml.jackson.databind.JsonNode truth) {
         var plane = truth.path("planeToPhoto");
         var top = truth.path("boxTopToPhoto");
-        double cx = truth.path("width").asDouble() / 2, cy = truth.path("height").asDouble() / 2;
-        double[] x = new double[3], y = new double[3], z = new double[3];
-        for (int i = 0; i < 2; i++) {
-            z[i] = plane.get(2).get(i).asDouble();
-            x[i] = plane.get(0).get(i).asDouble() - cx * z[i];
-            y[i] = plane.get(1).get(i).asDouble() - cy * z[i];
-        }
-        double a = x[0] * x[1], b = y[0] * y[1];
-        double c = x[0] * x[0] - x[1] * x[1], d = y[0] * y[0] - y[1] * y[1];
-        double r = -z[0] * z[1], s = z[1] * z[1] - z[0] * z[0];
-        double invFx2 = (r * d - b * s) / (a * d - b * c);
-        double invFy2 = (a * s - r * c) / (a * d - b * c);
-        assertTrue(invFx2 > 0 && invFy2 > 0);
-        assertEquals(invFx2, invFy2, invFx2 * 1e-8);
-        double elevation = truth.path("boxHeight").asDouble();
-        z[2] = (top.get(2).get(2).asDouble() - plane.get(2).get(2).asDouble()) / elevation;
-        x[2] = (top.get(0).get(2).asDouble() - plane.get(0).get(2).asDouble()) / elevation - cx * z[2];
-        y[2] = (top.get(1).get(2).asDouble() - plane.get(1).get(2).asDouble()) / elevation - cy * z[2];
-        double[] norm = new double[3];
-        for (int i = 0; i < 3; i++) {
-            norm[i] = x[i] * x[i] * invFx2 + y[i] * y[i] * invFy2 + z[i] * z[i];
-            for (int j = 0; j < i; j++) {
-                double dot = x[i] * x[j] * invFx2 + y[i] * y[j] * invFy2 + z[i] * z[j];
-                assertEquals(0, dot, norm[j] * 1e-8);
-            }
-        }
-        assertEquals(norm[0], norm[2], norm[0] * 1e-8);
-        double handedness = (y[0] * z[1] - z[0] * y[1]) * x[2]
-                + (z[0] * x[1] - x[0] * z[1]) * y[2]
-                + (x[0] * y[1] - y[0] * x[1]) * z[2];
-        assertTrue(handedness < 0, "box rises toward the camera");
+        assertEquals(0, plane.get(1).get(0).asDouble(), 1e-12, "no roll");
+        assertEquals(0, plane.get(2).get(0).asDouble(), 1e-12, "no yaw");
+        assertEquals(plane.get(0).get(2).asDouble(), top.get(0).get(2).asDouble(), 1e-9, "vertical edges");
+        assertEquals(plane.get(2).get(2).asDouble(), top.get(2).get(2).asDouble(), 1e-12, "parallel verticals");
+        double rise = (plane.get(1).get(2).asDouble() - top.get(1).get(2).asDouble())
+                / truth.path("boxHeight").asDouble();
+        double across = plane.get(0).get(0).asDouble();
+        assertEquals(across, rise, across * 1e-8, "heights and widths share one scale");
     }
 
     private static void assertProjected(com.fasterxml.jackson.databind.JsonNode plane,

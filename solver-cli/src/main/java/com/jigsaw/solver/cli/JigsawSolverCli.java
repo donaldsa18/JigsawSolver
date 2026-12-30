@@ -395,7 +395,8 @@ public final class JigsawSolverCli {
                     Generate a seeded, solve-ready partial puzzle with transparent pieces and ground truth.
                     The scene form also writes an angled scene and photo-space ground truth.
                     Without -white or -image, download a public-domain painting from The Met.
-                    -pieces requests an approximate piece count (default: 1000); the near-square grid rounds up.
+                    -pieces requests an approximate piece count (default: 1000); the grid is near-square,
+                      or follows the shape of the -image picture.
                     -completion sets the percent of placed pieces; 0 starts with an empty board.
                     -cut selects random (default), classic, jittered-grid, or rounded.
                     Random selection is seeded.
