@@ -149,14 +149,14 @@ public final class JigsawSolverCli {
             }
             if (option.equals("-white")) {
                 white = true;
-                continue;
+                    continue;
             }
             if (option.equals("-scene")) {
                 if (mode == GenerateMode.PUZZLE) {
                     throw new IllegalArgumentException("generate puzzle does not accept -scene; use generate scene");
                 }
                 scene = true;
-                continue;
+                    continue;
             }
             if (++index >= args.length) {
                 throw new IllegalArgumentException(option + " requires a value");
@@ -268,67 +268,16 @@ public final class JigsawSolverCli {
                     "solve expects an annotation folder, an optional reference-image path or 'choose', "
                             + "and optional -gif, -no-flip, -min-score, -min-margin, -algorithm, and -force options");
         }
-        String referenceArgument = null;
-        boolean gif = false;
-        boolean allowFlipped = true;
-        boolean force = false;
-        double minimumScore = SolveOptions.DEFAULT_MINIMUM_SCORE;
-        double minimumMargin = SolveOptions.DEFAULT_MINIMUM_MARGIN;
-        boolean minimumScoreSpecified = false;
-        boolean minimumMarginSpecified = false;
-        SolveAlgorithm algorithm = SolveOptions.defaults().algorithm();
-        boolean algorithmSpecified = false;
-        for (int index = 2; index < args.length; index++) {
-            if (args[index].equals("-gif")) {
-                if (gif) {
-                    throw new IllegalArgumentException("solve accepts -gif only once");
-                }
-                gif = true;
-            } else if (args[index].equals("-no-flip")) {
-                if (!allowFlipped) {
-                    throw new IllegalArgumentException("solve accepts -no-flip only once");
-                }
-                allowFlipped = false;
-            } else if (args[index].equals("-force")) {
-                if (force) {
-                    throw new IllegalArgumentException("solve accepts -force only once");
-                }
-                force = true;
-            } else if (args[index].equals("-min-score")) {
-                if (minimumScoreSpecified) {
-                    throw new IllegalArgumentException("solve accepts -min-score only once");
-                }
-                if (++index >= args.length) {
-                    throw new IllegalArgumentException("-min-score requires a value between 0 and 1");
-                }
-                minimumScore = parseThreshold(args[index], "-min-score");
-                minimumScoreSpecified = true;
-            } else if (args[index].equals("-min-margin")) {
-                if (minimumMarginSpecified) {
-                    throw new IllegalArgumentException("solve accepts -min-margin only once");
-                }
-                if (++index >= args.length) {
-                    throw new IllegalArgumentException("-min-margin requires a value between 0 and 1");
-                }
-                minimumMargin = parseThreshold(args[index], "-min-margin");
-                minimumMarginSpecified = true;
-            } else if (args[index].equals("-algorithm")) {
-                if (algorithmSpecified) {
-                    throw new IllegalArgumentException("solve accepts -algorithm only once");
-                }
-                if (++index >= args.length) {
-                    throw new IllegalArgumentException("-algorithm requires a solver name; see help for available algorithms");
-                }
-                algorithm = SolveAlgorithm.fromCliName(args[index]);
-                algorithmSpecified = true;
-            } else if (args[index].startsWith("-")) {
-                throw new IllegalArgumentException("Unknown solve option: " + args[index]);
-            } else if (referenceArgument != null) {
-                throw new IllegalArgumentException("solve accepts only one reference image");
-            } else {
-                referenceArgument = args[index];
-            }
-        }
+        SolveArguments parsed = parseSolveArguments(args);
+        String referenceArgument = parsed.referenceArgument();
+        boolean gif = parsed.gif();
+        boolean allowFlipped = parsed.allowFlipped();
+        boolean force = parsed.force();
+        double minimumScore = parsed.minimumScore();
+        double minimumMargin = parsed.minimumMargin();
+        boolean minimumScoreSpecified = parsed.minimumScoreSpecified();
+        boolean minimumMarginSpecified = parsed.minimumMarginSpecified();
+        SolveAlgorithm algorithm = parsed.algorithm();
 
         Path referencePath = referenceArgument == null
                 ? null
@@ -353,6 +302,98 @@ public final class JigsawSolverCli {
         System.out.printf("Board-slot suggestions: %d. Report: %s%nSuggestion animation: %s%n",
                 result.suggestionCount(), result.matchReport(), result.animation());
         return 0;
+    }
+
+    private record SolveArguments(String referenceArgument, boolean gif, boolean allowFlipped, boolean force,
+            double minimumScore, double minimumMargin, boolean minimumScoreSpecified,
+            boolean minimumMarginSpecified, SolveAlgorithm algorithm) {
+    }
+
+    private static SolveArguments parseSolveArguments(String[] args) {
+        String referenceArgument = null;
+        boolean gif = false;
+        boolean allowFlipped = true;
+        boolean force = false;
+        double minimumScore = SolveOptions.DEFAULT_MINIMUM_SCORE;
+        double minimumMargin = SolveOptions.DEFAULT_MINIMUM_MARGIN;
+        boolean minimumScoreSpecified = false;
+        boolean minimumMarginSpecified = false;
+        SolveAlgorithm algorithm = SolveOptions.defaults().algorithm();
+        boolean algorithmSpecified = false;
+        for (int index = 2; index < args.length; index++) {
+            if (args[index].equals("-gif")) {
+                if (gif) {
+                    throw new IllegalArgumentException("solve accepts -gif only once");
+                }
+                gif = true;
+                continue;
+            }
+            if (args[index].equals("-no-flip")) {
+                if (!allowFlipped) {
+                    throw new IllegalArgumentException("solve accepts -no-flip only once");
+                }
+                allowFlipped = false;
+                continue;
+            }
+            if (args[index].equals("-force")) {
+                force = enableForce(force);
+                continue;
+            }
+            if (args[index].equals("-min-score")) {
+                if (minimumScoreSpecified) {
+                    throw new IllegalArgumentException("solve accepts -min-score only once");
+                }
+                if (++index >= args.length) {
+                    throw new IllegalArgumentException("-min-score requires a value between 0 and 1");
+                }
+                minimumScore = parseThreshold(args[index], "-min-score");
+                minimumScoreSpecified = true;
+                continue;
+            }
+            if (args[index].equals("-min-margin")) {
+                if (minimumMarginSpecified) {
+                    throw new IllegalArgumentException("solve accepts -min-margin only once");
+                }
+                if (++index >= args.length) {
+                    throw new IllegalArgumentException("-min-margin requires a value between 0 and 1");
+                }
+                minimumMargin = parseThreshold(args[index], "-min-margin");
+                minimumMarginSpecified = true;
+                continue;
+            }
+            if (args[index].equals("-algorithm")) {
+                if (algorithmSpecified) {
+                    throw new IllegalArgumentException("solve accepts -algorithm only once");
+                }
+                if (++index >= args.length) {
+                    throw new IllegalArgumentException("-algorithm requires a solver name; see help for available algorithms");
+                }
+                algorithm = SolveAlgorithm.fromCliName(args[index]);
+                algorithmSpecified = true;
+                continue;
+            }
+            referenceArgument = parseSolveReference(args[index], referenceArgument);
+        }
+
+        return new SolveArguments(referenceArgument, gif, allowFlipped, force, minimumScore, minimumMargin,
+                minimumScoreSpecified, minimumMarginSpecified, algorithm);
+    }
+
+    private static boolean enableForce(boolean force) {
+        if (force) {
+            throw new IllegalArgumentException("solve accepts -force only once");
+        }
+        return true;
+    }
+
+    private static String parseSolveReference(String argument, String referenceArgument) {
+        if (argument.startsWith("-")) {
+            throw new IllegalArgumentException("Unknown solve option: " + argument);
+        } else if (referenceArgument != null) {
+            throw new IllegalArgumentException("solve accepts only one reference image");
+        } else {
+            return argument;
+        }
     }
 
     static double parseThreshold(String value, String optionName) {
