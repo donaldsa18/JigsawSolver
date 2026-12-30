@@ -4,11 +4,13 @@ import com.fasterxml.jackson.annotation.JsonCreator;
 import com.fasterxml.jackson.annotation.JsonValue;
 import com.jigsaw.solver.image.internal.synthetic.SyntheticPuzzleGenerator;
 import com.jigsaw.solver.image.internal.synthetic.SceneAnnotationEvaluation;
+import com.jigsaw.solver.image.internal.synthetic.SceneVariantGenerator;
 
 import javax.imageio.ImageIO;
 import java.io.IOException;
 import java.nio.file.Path;
 import java.util.List;
+import java.util.Map;
 import java.util.Objects;
 import java.util.Random;
 
@@ -164,6 +166,45 @@ public final class SyntheticPuzzle {
             double meanBoardCornerErrorPixels) {
     }
 
+    /** Detection metrics and evaluation-only mapping from detected IDs to ground-truth IDs. */
+    public record DetectionEvaluation(SceneEvaluation metrics, Map<String, String> detectedToExpected,
+            List<String> missedPieceIds, List<String> extraDetectionIds,
+            double matchIouThreshold, int boundaryTolerancePixels,
+            Double boundaryPrecision, Double boundaryRecall, Double boundaryF1) {
+        public DetectionEvaluation {
+            detectedToExpected = Map.copyOf(detectedToExpected);
+            missedPieceIds = List.copyOf(missedPieceIds);
+            extraDetectionIds = List.copyOf(extraDetectionIds);
+        }
+    }
+
+    /** Fixed transformations used by the synthetic scene evaluation suite. */
+    public enum SceneVariant {
+        ORIGINAL(1, 1, 0), BRIGHTER(1, 1.08, 18), SCALE_080(0.8, 1, 0);
+
+        private final double scale;
+        private final double brightnessMultiplier;
+        private final double brightnessOffset;
+
+        SceneVariant(double scale, double brightnessMultiplier, double brightnessOffset) {
+            this.scale = scale;
+            this.brightnessMultiplier = brightnessMultiplier;
+            this.brightnessOffset = brightnessOffset;
+        }
+
+        public double scale() {
+            return scale;
+        }
+
+        public double brightnessMultiplier() {
+            return brightnessMultiplier;
+        }
+
+        public double brightnessOffset() {
+            return brightnessOffset;
+        }
+    }
+
     /** Provenance for an externally sourced artwork copied into a generated run. */
     public record ArtworkSource(String provider, int objectId, String title, String artist,
             String creditLine, String objectUrl, String imageUrl) {
@@ -187,6 +228,16 @@ public final class SyntheticPuzzle {
     /** Evaluates photo-space loose-piece polygons against a generated scene at 0.5 IoU. */
     public static SceneEvaluation evaluateScene(Path groundTruth, Path annotations) throws IOException {
         return SceneAnnotationEvaluation.evaluate(groundTruth, annotations);
+    }
+
+    /** Evaluates detections and returns evaluation-only truth mappings and boundary metrics. */
+    public static DetectionEvaluation evaluateSceneDetailed(Path groundTruth, Path annotations) throws IOException {
+        return SceneAnnotationEvaluation.detailedEvaluate(groundTruth, annotations);
+    }
+
+    /** Writes a scene variant and matching ground truth to a separate output directory. */
+    public static Path writeSceneVariant(Path groundTruth, Path output, SceneVariant variant) throws IOException {
+        return SceneVariantGenerator.write(groundTruth, output, Objects.requireNonNull(variant, "variant"));
     }
 
     /** Runs annotation using the scene's known regions rather than interactive selection. */

@@ -294,6 +294,7 @@ public final class LoosePieceDetectionPipeline {
         return sorted.get(sorted.size() / 2);
     }
 
+    @SuppressWarnings("PMD.CompareObjectsWithEquals") // Identity decides which native contour to release.
     private static void releaseUnretainedContours(
             List<MatOfPoint> contours, List<PieceCandidate> retained) {
         for (MatOfPoint contour : contours) {

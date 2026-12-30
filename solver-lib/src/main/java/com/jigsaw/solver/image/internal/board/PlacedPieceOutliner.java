@@ -16,6 +16,7 @@ import java.util.LinkedHashMap;
 import java.util.List;
 import java.util.Map;
 import java.util.PriorityQueue;
+import java.util.Queue;
 import java.util.stream.Collectors;
 import java.util.stream.IntStream;
 
@@ -40,7 +41,10 @@ public final class PlacedPieceOutliner {
     /**
      * Seams are polylines in board pixels. Columns, rows and placed pieces are zero when no grid was found.
      */
-    public record Result(int columns, int rows, int placedPieces, List<Point[]> seams) {
+    public record Result(int columns, int rows, int placedPieces, List<Point[]> seams, int uncertainPieces) {
+        public Result(int columns, int rows, int placedPieces, List<Point[]> seams) {
+            this(columns, rows, placedPieces, seams, 0);
+        }
         public int totalPieces() {
             return columns * rows;
         }
@@ -71,7 +75,10 @@ public final class PlacedPieceOutliner {
                     seam[i] = new Point(seam[i].x * scaleX, seam[i].y * scaleY);
                 }
             }
-            return new Result(grid.columns(), grid.rows(), placedPieces(foregroundMask, grid), seams);
+            var cells = GridOccupancy.classify(foregroundMask, grid.columns(), grid.rows());
+            int placed = (int) cells.stream().filter(cell -> cell.state() == GridOccupancy.State.OCCUPIED).count();
+            int uncertain = (int) cells.stream().filter(cell -> cell.state() == GridOccupancy.State.UNCERTAIN).count();
+            return new Result(grid.columns(), grid.rows(), placed, seams, uncertain);
         } finally {
             work.release();
             mask.release();
@@ -113,19 +120,6 @@ public final class PlacedPieceOutliner {
         } finally {
             work.release();
             mask.release();
-        }
-    }
-
-    /** Grid cells that are mostly covered by puzzle. */
-    private static int placedPieces(Mat foregroundMask, Grid grid) {
-        Mat coverage = new Mat();
-        try {
-            Imgproc.resize(foregroundMask, coverage, new Size(grid.columns(), grid.rows()), 0, 0,
-                    Imgproc.INTER_AREA);
-            Imgproc.threshold(coverage, coverage, 127, 255, Imgproc.THRESH_BINARY);
-            return Core.countNonZero(coverage);
-        } finally {
-            coverage.release();
         }
     }
 
@@ -504,7 +498,7 @@ public final class PlacedPieceOutliner {
             int start = ((int) from.y - window.y) * width + (int) from.x - window.x;
             int goal = ((int) to.y - window.y) * width + (int) to.x - window.x;
             cost[start] = 0;
-            PriorityQueue<double[]> queue = new PriorityQueue<>((a, b) -> Double.compare(a[0], b[0]));
+            Queue<double[]> queue = new PriorityQueue<>((a, b) -> Double.compare(a[0], b[0]));
             queue.add(new double[] {0, start});
             while (!queue.isEmpty()) {
                 double[] head = queue.poll();

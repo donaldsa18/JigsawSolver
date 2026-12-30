@@ -1,7 +1,6 @@
 package com.jigsaw.solver.cli.render;
 
 import com.jigsaw.solver.image.JigsawImageService;
-import com.jigsaw.solver.image.PieceGeometry;
 import com.jigsaw.solver.image.SolveRenderer;
 import nu.pattern.OpenCV;
 import org.junit.jupiter.api.BeforeAll;

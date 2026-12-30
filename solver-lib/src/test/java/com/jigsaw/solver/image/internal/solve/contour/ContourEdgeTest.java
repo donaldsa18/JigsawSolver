@@ -1,4 +1,4 @@
-package com.jigsaw.solver.image.internal.solve.puzzlesolver;
+package com.jigsaw.solver.image.internal.solve.contour;
 
 import org.junit.jupiter.api.Test;
 

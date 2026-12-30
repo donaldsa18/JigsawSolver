@@ -1,5 +1,7 @@
 package com.jigsaw.solver.image;
 
+import com.fasterxml.jackson.databind.ObjectMapper;
+import com.fasterxml.jackson.databind.node.ObjectNode;
 import com.jigsaw.solver.image.internal.solve.BoardMatchingStage;
 import com.jigsaw.solver.image.internal.solve.BoardSlotMatch;
 import com.jigsaw.solver.image.internal.solve.BoardSlotReport;
@@ -7,6 +9,12 @@ import nu.pattern.OpenCV;
 import org.junit.jupiter.api.BeforeAll;
 import org.junit.jupiter.api.Test;
 import org.junit.jupiter.api.io.TempDir;
+import org.opencv.core.Core;
+import org.opencv.core.CvType;
+import org.opencv.core.Mat;
+import org.opencv.core.Rect;
+import org.opencv.core.Scalar;
+import org.opencv.imgcodecs.Imgcodecs;
 
 import java.io.IOException;
 import java.nio.file.Files;
@@ -19,6 +27,7 @@ import static org.junit.jupiter.api.Assertions.assertThrows;
 import static org.junit.jupiter.api.Assertions.assertTrue;
 
 class ReusableSolveTest {
+    private static final ObjectMapper JSON = new ObjectMapper();
     @BeforeAll
     static void loadOpenCv() {
         OpenCV.loadLocally();
@@ -36,11 +45,187 @@ class ReusableSolveTest {
         assertEquals(2, result.detectedPieces().size());
         assertEquals(2, result.suggestions().size());
         assertTrue(result.note().contains("Algorithm: genetic"));
+        assertEquals(2, result.validation().placements().size());
+        assertTrue(result.validation().note().contains("not proof"));
         assertFalse(Files.exists(puzzle.resolve("matches.json")));
 
         IOException error = assertThrows(IOException.class,
                 () -> service.solve(puzzle, defaults));
         assertTrue(error.getMessage().contains("No solve renderer"));
+    }
+
+    @Test
+    void preflightReportsValidGeneratedGridWithoutPublishing(@TempDir Path directory) throws Exception {
+        Path puzzle = directory.resolve("valid");
+        SyntheticPuzzle.generate(puzzle, new SyntheticPuzzle.Options(2, 2, 42, null, 0));
+        var service = new JigsawImageService();
+        var options = JigsawImageService.SolveOptions.defaults();
+        var readiness = service.inspectReadiness(puzzle, options);
+        assertTrue(readiness.ready(), readiness.issues().toString());
+        assertEquals(PuzzleReadiness.GridProvenance.EXACT, readiness.grid().provenance());
+        assertEquals(4, readiness.cells().size());
+        assertEquals(4, readiness.expectedLoosePieces());
+        assertEquals(4, readiness.detectedLoosePieces());
+        assertEquals(4, readiness.empty());
+        assertTrue(readiness.capabilities().fixedPlacements());
+        assertFalse(Files.exists(puzzle.resolve("matches.json")));
+        Path path = puzzle.resolve("annotations.json");
+        ObjectNode annotations = (ObjectNode) JSON.readTree(path.toFile());
+        ObjectNode trace = (ObjectNode) annotations.path("boardTrace");
+        trace.put("note", "Grid inferred from board image seams.");
+        JSON.writeValue(path.toFile(), annotations);
+        assertEquals(PuzzleReadiness.GridProvenance.EXACT,
+                service.inspectReadiness(puzzle, options).grid().provenance());
+        trace.put("gridProvenance", "INFERRED");
+        JSON.writeValue(path.toFile(), annotations);
+        assertEquals(PuzzleReadiness.GridProvenance.INFERRED,
+                service.inspectReadiness(puzzle, options).grid().provenance());
+        trace.remove("gridProvenance");
+        trace.put("note", "Generated synthetic board with known slots.");
+        JSON.writeValue(path.toFile(), annotations);
+        assertEquals(PuzzleReadiness.GridProvenance.UNKNOWN,
+                service.inspectReadiness(puzzle, options).grid().provenance());
+    }
+
+    @Test
+    void reportsDuplicateAndEachBadCutoutAndThrowsTypedSolveFailure(@TempDir Path directory) throws Exception {
+        Path puzzle = directory.resolve("broken");
+        SyntheticPuzzle.generate(puzzle, new SyntheticPuzzle.Options(2, 2, 42, null, 0));
+        Path annotationPath = puzzle.resolve("annotations.json");
+        ObjectNode annotations = (ObjectNode) JSON.readTree(annotationPath.toFile());
+        var candidates = annotations.withArray("pieceCandidates");
+        var first = (ObjectNode) candidates.get(0);
+        var second = (ObjectNode) candidates.get(1);
+        second.put("id", first.path("id").asText());
+        second.put("imageFile", "missing-cutout.png");
+        Path artifacts = puzzle.resolve(annotations.path("artifactDirectory").asText());
+        Path invalid = artifacts.resolve(candidates.get(2).path("imageFile").asText());
+        Path empty = artifacts.resolve(candidates.get(3).path("imageFile").asText());
+        ((ObjectNode) candidates.get(2)).putNull("rectifiedBounds");
+        ((ObjectNode) candidates.get(3)).putNull("id");
+        Mat rgb = new Mat(16, 16, CvType.CV_8UC3, new Scalar(0, 0, 0));
+        Mat transparent = Mat.zeros(16, 16, CvType.CV_8UC4);
+        try {
+            assertTrue(Imgcodecs.imwrite(invalid.toString(), rgb));
+            assertTrue(Imgcodecs.imwrite(empty.toString(), transparent));
+        } finally {
+            rgb.release();
+            transparent.release();
+        }
+        JSON.writeValue(annotationPath.toFile(), annotations);
+        var service = new JigsawImageService();
+        var options = JigsawImageService.SolveOptions.defaults();
+        var report = service.inspectReadiness(puzzle, options);
+        assertFalse(report.ready());
+        assertEquals(4, report.detectedLoosePieces());
+        var codes = report.issues().stream().map(PuzzleReadiness.Issue::code).toList();
+        assertTrue(codes.containsAll(List.of(PuzzleReadiness.IssueCode.DUPLICATE_ID,
+                PuzzleReadiness.IssueCode.MISSING_CUTOUT, PuzzleReadiness.IssueCode.INVALID_CUTOUT,
+                PuzzleReadiness.IssueCode.EMPTY_CUTOUT, PuzzleReadiness.IssueCode.INVALID_ID,
+                PuzzleReadiness.IssueCode.INVALID_CANDIDATE)), codes.toString());
+        assertTrue(report.issues().stream().allMatch(issue -> !issue.action().isBlank()));
+        var error = assertThrows(PuzzleNotReadyException.class, () -> service.solveWithoutPublishing(puzzle, options));
+        assertEquals(report, error.readiness());
+        assertEquals(report, assertThrows(PuzzleNotReadyException.class,
+                () -> service.solve(puzzle, options)).readiness());
+        var publishing = new JigsawImageService(ignored -> {}, ignored -> {},
+                request -> { throw new AssertionError("A rejected puzzle must not be rendered"); });
+        assertEquals(report, assertThrows(PuzzleNotReadyException.class,
+                () -> publishing.solve(puzzle, options)).readiness());
+        assertFalse(Files.exists(puzzle.resolve("matches.json")));
+    }
+
+    @Test
+    void preflightReportsUncertainCellAndReconciliationAdvice(@TempDir Path directory) throws Exception {
+        Path puzzle = directory.resolve("uncertain");
+        SyntheticPuzzle.generate(puzzle, new SyntheticPuzzle.Options(2, 2, 42, null, 0));
+        Path annotationPath = puzzle.resolve("annotations.json");
+        ObjectNode annotations = (ObjectNode) JSON.readTree(annotationPath.toFile());
+        var candidates = annotations.withArray("pieceCandidates");
+        candidates.remove(0);
+        JSON.writeValue(annotationPath.toFile(), annotations);
+        Path foregroundPath = puzzle.resolve(annotations.path("artifactDirectory").asText())
+                .resolve("board-gap-outline.png");
+        Mat image = Imgcodecs.imread(foregroundPath.toString(), Imgcodecs.IMREAD_UNCHANGED);
+        Mat alpha = new Mat();
+        Mat half = null;
+        try {
+            Core.extractChannel(image, alpha, 3);
+            alpha.setTo(new Scalar(0));
+            half = alpha.submat(new Rect(24, 24, 8, 16));
+            half.setTo(new Scalar(255));
+            Core.insertChannel(alpha, image, 3);
+            assertTrue(Imgcodecs.imwrite(foregroundPath.toString(), image));
+        } finally {
+            if (half != null) half.release();
+            alpha.release();
+            image.release();
+        }
+        var report = new JigsawImageService().inspectReadiness(puzzle, JigsawImageService.SolveOptions.defaults());
+        assertEquals(1, report.uncertain());
+        assertEquals(PuzzleReadiness.CellState.UNCERTAIN, report.cells().get(0).state());
+        assertTrue(report.issues().stream().anyMatch(i -> i.code() == PuzzleReadiness.IssueCode.UNCERTAIN_OCCUPANCY));
+        assertTrue(report.issues().stream().anyMatch(i -> i.code() == PuzzleReadiness.IssueCode.INVENTORY_MISMATCH
+                && i.action().contains("split") && i.action().contains("remove")));
+    }
+
+    @Test
+    void missingBoardAndWorkspaceAreReportedAsPreconditions(@TempDir Path directory) throws Exception {
+        Path puzzle = directory.resolve("missing");
+        SyntheticPuzzle.generate(puzzle, new SyntheticPuzzle.Options(2, 2, 42, null, 0));
+        var annotations = JSON.readTree(puzzle.resolve("annotations.json").toFile());
+        Path artifacts = puzzle.resolve(annotations.path("artifactDirectory").asText());
+        Files.delete(artifacts.resolve("board-region.jpg"));
+        Files.delete(artifacts.resolve("loose-pieces-rectified.jpg"));
+        var service = new JigsawImageService();
+        var options = JigsawImageService.SolveOptions.defaults();
+        var report = service.inspectReadiness(puzzle, options);
+        var codes = report.issues().stream().map(PuzzleReadiness.Issue::code).toList();
+        assertTrue(codes.contains(PuzzleReadiness.IssueCode.MISSING_BOARD));
+        assertTrue(codes.contains(PuzzleReadiness.IssueCode.MISSING_WORKSPACE));
+        assertEquals(-1, report.expectedLoosePieces());
+        assertEquals(report, assertThrows(PuzzleNotReadyException.class,
+                () -> service.solveWithoutPublishing(puzzle, options)).readiness());
+    }
+
+    @Test
+    void persistedTransformsReplaceEstimatedPhotoPieceScaling(@TempDir Path directory) throws Exception {
+        Path puzzle = directory.resolve("transforms");
+        SyntheticPuzzle.generate(puzzle, new SyntheticPuzzle.Options(2, 2, 42, null, 0));
+        Path path = puzzle.resolve("annotations.json");
+        ObjectNode annotations = (ObjectNode) JSON.readTree(path.toFile());
+        annotations.put("photo", "transform-fixture.png");
+        annotations.putNull("estimatedPieceSize");
+        ((ObjectNode) annotations.path("boardTrace")).putNull("estimatedPieceSize");
+        JSON.writeValue(path.toFile(), annotations);
+        var service = new JigsawImageService();
+        var options = JigsawImageService.SolveOptions.defaults();
+        var readiness = service.inspectReadiness(puzzle, options);
+        assertTrue(readiness.ready(), readiness.issues().toString());
+        var solved = service.solveWithoutPublishing(puzzle, options);
+        assertEquals(solved.suggestions().size(), solved.validation().placements().size());
+
+        annotations.remove("coordinateMetadata");
+        JSON.writeValue(path.toFile(), annotations);
+        var legacy = service.inspectReadiness(puzzle, options);
+        assertFalse(legacy.ready());
+        assertTrue(legacy.issues().stream().anyMatch(issue -> issue.code() == PuzzleReadiness.IssueCode.INVALID_SCALE));
+    }
+
+    @Test
+    void rejectsNonuniformCutoutTransformsInsteadOfGuessingAScale(@TempDir Path directory) throws Exception {
+        Path puzzle = directory.resolve("nonuniform");
+        SyntheticPuzzle.generate(puzzle, new SyntheticPuzzle.Options(2, 2, 42, null, 0));
+        Path path = puzzle.resolve("annotations.json");
+        ObjectNode annotations = (ObjectNode) JSON.readTree(path.toFile());
+        ObjectNode transform = (ObjectNode) annotations.withArray("pieceCandidates").get(0)
+                .path("canonicalToWorkspace");
+        transform.withArray("matrix").set(0, JSON.getNodeFactory().numberNode(2));
+        JSON.writeValue(path.toFile(), annotations);
+        var report = new JigsawImageService().inspectReadiness(puzzle, JigsawImageService.SolveOptions.defaults());
+        assertFalse(report.ready());
+        assertTrue(report.issues().stream().anyMatch(issue ->
+                issue.code() == PuzzleReadiness.IssueCode.INVALID_SCALE && issue.message().contains("uniform")));
     }
 
     @Test
@@ -55,5 +240,19 @@ class ReusableSolveTest {
                 null, null, 2, false, "", List.of(first, rejected, second));
         var result = new BoardMatchingStage.Result(report, null);
         assertEquals(List.of(first, second), result.suggestions());
+    }
+
+    @Test
+    void screensEveryAssemblerWithoutPublishing(@TempDir Path directory) throws Exception {
+        Path puzzle = directory.resolve("puzzle");
+        SyntheticPuzzle.generate(puzzle, new SyntheticPuzzle.Options(2, 2, 42, null, 0));
+        JigsawImageService service = new JigsawImageService();
+        for (var algorithm : JigsawImageService.SolveAlgorithm.values()) {
+            var result = service.solveWithoutPublishing(puzzle,
+                    new JigsawImageService.SolveOptions(null, false, false, 0, 0, algorithm));
+            assertEquals(result.suggestions().size(), result.validation().placements().size(), algorithm.cliName());
+            assertTrue(result.note().contains("Post-assembly geometry screen"), algorithm.cliName());
+            assertFalse(Files.exists(puzzle.resolve("matches.json")));
+        }
     }
 }

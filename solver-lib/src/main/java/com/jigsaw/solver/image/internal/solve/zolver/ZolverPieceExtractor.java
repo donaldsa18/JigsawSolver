@@ -15,7 +15,7 @@ import java.util.List;
 final class ZolverPieceExtractor {
     private static final int SAMPLES = 32;
 
-    record Extracted(ZolverAssembly.Piece piece, double firstEdgeAngle) {
+    record Extracted(ZolverAssembly.Piece piece, double firstEdgeAngle, double centerX, double centerY) {
     }
 
     private ZolverPieceExtractor() {
@@ -86,8 +86,14 @@ final class ZolverPieceExtractor {
             }
             Point a = contour[corners[0]];
             Point b = contour[corners[1]];
+            double centerX = 0;
+            double centerY = 0;
+            for (int corner : corners) {
+                centerX += contour[corner].x / 4;
+                centerY += contour[corner].y / 4;
+            }
             return new Extracted(new ZolverAssembly.Piece(id, edges),
-                    Math.toDegrees(Math.atan2(b.y - a.y, b.x - a.x)));
+                    Math.toDegrees(Math.atan2(b.y - a.y, b.x - a.x)), centerX, centerY);
         } finally {
             alpha.release();
             hierarchy.release();

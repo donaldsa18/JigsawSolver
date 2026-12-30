@@ -52,6 +52,39 @@ public final class BoardTraceStage {
         if (report.gaps() == null) {
             return new Result(List.of(), List.of(), pieceSize, columns, rows);
         }
+        List<BoardPieceTracer.BoundaryTrace> gaps = validateGaps(report, board);
+        List<BoardPieceTracer.BoundaryTrace> originalGaps = List.copyOf(gaps);
+        if (columns == 0) {
+            return new Result(List.of(), originalGaps, pieceSize, columns, rows);
+        }
+        Mat foreground = readForeground(artifacts, board);
+        try {
+            List<BoardPieceTracer.BoundaryTrace> slots = foreground == null ? List.of()
+                    : BoardGridSlots.split(board.cols(), board.rows(), columns, rows, originalGaps, foreground);
+            if (individualGaps) {
+                // Individual generated gaps already describe pieces; grid clipping would remove their tabs.
+                var frontier = new java.util.HashSet<Long>();
+                for (var slot : slots) {
+                    frontier.add(cellIndex(slot.bounds(), board.cols(), board.rows(), columns, rows));
+                }
+                List<BoardPieceTracer.BoundaryTrace> individualSlots = new ArrayList<>();
+                for (var gap : originalGaps) {
+                    if (frontier.contains(cellIndex(gap.bounds(), board.cols(), board.rows(), columns, rows))) {
+                        individualSlots.add(gap);
+                    }
+                }
+                slots = individualSlots;
+            }
+            return new Result(slots, originalGaps, pieceSize, columns, rows);
+        } finally {
+            if (foreground != null) {
+                foreground.release();
+            }
+        }
+    }
+
+    private static List<BoardPieceTracer.BoundaryTrace> validateGaps(
+            AnnotationData.BoardPieceTraceReport report, Mat board) throws IOException {
         List<BoardPieceTracer.BoundaryTrace> gaps = new ArrayList<>();
         for (AnnotationData.BoardPieceTraceAnnotation gap : report.gaps()) {
             if (gap == null || gap.bounds() == null || gap.polygon() == null || gap.polygon().size() < 4) {
@@ -83,34 +116,7 @@ public final class BoardTraceStage {
             }
             gaps.add(new BoardPieceTracer.BoundaryTrace(polygon, new Rect(x, y, width, height), confidence));
         }
-        List<BoardPieceTracer.BoundaryTrace> originalGaps = List.copyOf(gaps);
-        if (columns == 0) {
-            return new Result(List.of(), originalGaps, pieceSize, columns, rows);
-        }
-        Mat foreground = readForeground(artifacts, board);
-        try {
-            List<BoardPieceTracer.BoundaryTrace> slots = foreground == null ? List.of()
-                    : BoardGridSlots.split(board.cols(), board.rows(), columns, rows, originalGaps, foreground);
-            if (individualGaps) {
-                // Individual generated gaps already describe pieces; grid clipping would remove their tabs.
-                var frontier = new java.util.HashSet<Long>();
-                for (var slot : slots) {
-                    frontier.add(cellIndex(slot.bounds(), board.cols(), board.rows(), columns, rows));
-                }
-                List<BoardPieceTracer.BoundaryTrace> individualSlots = new ArrayList<>();
-                for (var gap : originalGaps) {
-                    if (frontier.contains(cellIndex(gap.bounds(), board.cols(), board.rows(), columns, rows))) {
-                        individualSlots.add(gap);
-                    }
-                }
-                slots = individualSlots;
-            }
-            return new Result(slots, originalGaps, pieceSize, columns, rows);
-        } finally {
-            if (foreground != null) {
-                foreground.release();
-            }
-        }
+        return gaps;
     }
 
     private static long cellIndex(Rect bounds, int width, int height, int columns, int rows) {

@@ -1,0 +1,35 @@
+<?xml version="1.0" encoding="UTF-8"?>
+<ruleset name="jigsaw-solver"
+         xmlns="http://pmd.sourceforge.net/ruleset/2.0.0"
+         xmlns:xsi="http://www.w3.org/2001/XMLSchema-instance"
+         xsi:schemaLocation="http://pmd.sourceforge.net/ruleset/2.0.0 https://pmd.sourceforge.io/ruleset_2_0_0.xsd">
+    <description>Coding standard for JigsawSolver: PMD quickstart plus a complexity limit.</description>
+
+    <rule ref="rulesets/java/quickstart.xml">
+        <!-- Cleanup-and-rethrow of RuntimeException | Error is how native Mat ownership is kept safe. -->
+        <exclude name="AvoidCatchingGenericException"/>
+        <!-- OpenCV ownership is transferred to records and lists, which PMD cannot follow. -->
+        <exclude name="CloseResource"/>
+        <!-- Reordering equals() hides unexpected nulls instead of failing on them. -->
+        <exclude name="LiteralsFirstInComparisons"/>
+        <!-- null means "no result", which differs from an empty result. -->
+        <exclude name="ReturnEmptyCollectionRatherThanNull"/>
+        <!-- The Google Java Style Guide recommends grouping parentheses. -->
+        <exclude name="UselessParentheses"/>
+        <!-- Reconfigured below. -->
+        <exclude name="AssignmentInOperand"/>
+    </rule>
+
+    <rule ref="category/java/errorprone.xml/AssignmentInOperand">
+        <properties>
+            <property name="allowWhile" value="true"/>
+            <property name="allowIncrementDecrement" value="true"/>
+        </properties>
+    </rule>
+
+    <rule ref="category/java/design.xml/CognitiveComplexity">
+        <properties>
+            <property name="reportLevel" value="40"/>
+        </properties>
+    </rule>
+</ruleset>

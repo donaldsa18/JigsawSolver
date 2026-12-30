@@ -32,6 +32,72 @@ class BoardForegroundRefinerTest {
     }
 
     @Test
+    void preservesPartialAlphaAndReportsCalibrationEvidence() {
+        Mat board = new Mat(240, 320, CvType.CV_8UC3, new Scalar(80, 120, 160));
+        Mat foreground = new Mat();
+        Imgproc.cvtColor(board, foreground, Imgproc.COLOR_BGR2BGRA);
+        foreground.put(100, 100, new byte[] {80, 120, (byte) 160, 100});
+        try {
+            BoardForegroundRefiner.Result result = BoardForegroundRefiner.refine(board, foreground, board,
+                    new LoosePieceDetectionPipeline.PieceSizeEstimate(40, 40));
+            try {
+                assertEquals(100, result.mask().get(100, 100)[0]);
+                assertEquals("refined-mask", result.report().get("outcome"));
+                assertFalse(((List<?>) result.report().get("calibrationAttempts")).isEmpty());
+            } finally {
+                result.mask().release();
+                result.correctedReference().release();
+            }
+
+        } finally {
+            foreground.release();
+            board.release();
+        }
+    }
+
+    @Test
+    void excessiveAreaChangeIsRejectedWithoutCountingPartialAlphaAsForegroundChange() {
+        Mat original = new Mat(10, 10, CvType.CV_8U, new Scalar(255));
+        Mat candidate = original.clone();
+        Mat changed = candidate.submat(new Rect(0, 0, 4, 9));
+        try {
+            changed.setTo(new Scalar(0));
+            candidate.put(9, 9, 220);
+            assertEquals(0.36, BoardForegroundRefiner.changedAreaFraction(original, candidate));
+            assertTrue(BoardForegroundRefiner.excessiveChange(
+                    BoardForegroundRefiner.changedAreaFraction(original, candidate)));
+            candidate.put(0, 0, 255);
+            assertFalse(BoardForegroundRefiner.excessiveChange(
+                    BoardForegroundRefiner.changedAreaFraction(original, candidate)));
+        } finally {
+            changed.release();
+            candidate.release();
+            original.release();
+        }
+    }
+
+    @Test
+    void preservesOriginalWhereReferenceIsUncoveredOrAlphaIsPartial() {
+        Mat original = new Mat(10, 10, CvType.CV_8U, new Scalar(255));
+        Mat mask = Mat.zeros(10, 10, CvType.CV_8U);
+        Mat rgba = new Mat(10, 10, CvType.CV_8UC4, new Scalar(80, 90, 100, 255));
+        Mat reference = new Mat(10, 10, CvType.CV_8UC3, new Scalar(80, 90, 100));
+        rgba.put(2, 2, new byte[] {80, 90, 100, 120});
+        reference.put(1, 1, new byte[] {0, 0, 0});
+        try {
+            BoardForegroundRefiner.preserveUncertain(mask, original, rgba, reference);
+            assertEquals(255, mask.get(1, 1)[0]);
+            assertEquals(120, mask.get(2, 2)[0]);
+            assertEquals(0, mask.get(3, 3)[0]);
+        } finally {
+            reference.release();
+            rgba.release();
+            mask.release();
+            original.release();
+        }
+    }
+
+    @Test
     void releasesScopedMatsOnFailureAndPreservesTransferredOutput() {
         Mat temporary = new Mat(10, 10, CvType.CV_8U, new Scalar(1));
         Mat output = new Mat(10, 10, CvType.CV_8U, new Scalar(1));
@@ -245,6 +311,8 @@ class BoardForegroundRefinerTest {
     }
 
     @Test
+    // Exercise the private implementation against an independent OpenCV reference.
+    @SuppressWarnings("PMD.AvoidAccessibilityAlteration")
     void largeComponentsMatchesPerLabelComparison() throws Exception {
         Mat parent = Mat.zeros(105, 107, CvType.CV_8U);
         Mat mask = parent.submat(new Rect(1, 1, 104, 102));
@@ -286,6 +354,8 @@ class BoardForegroundRefinerTest {
     }
 
     @Test
+    // Compare the private parallel implementation against sequential results.
+    @SuppressWarnings("PMD.AvoidAccessibilityAlteration")
     void parallelNormalizedBlurMatchesSequentialBits() throws Exception {
         Mat image = new Mat(61, 79, CvType.CV_32FC3);
         float[] pixels = new float[61 * 79 * 3];

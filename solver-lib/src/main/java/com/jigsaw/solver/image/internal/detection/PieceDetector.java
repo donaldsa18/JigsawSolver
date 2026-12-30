@@ -1,5 +1,7 @@
 package com.jigsaw.solver.image.internal.detection;
 
+import static com.jigsaw.solver.image.internal.geometry.RectangleOverlap.intersectionOverUnion;
+
 import com.jigsaw.solver.core.NormalizedBounds;
 import com.jigsaw.solver.core.PuzzlePiece;
 import org.opencv.core.Core;
@@ -47,6 +49,7 @@ final class PieceDetector {
         }
     }
 
+    @SuppressWarnings("PMD.CompareObjectsWithEquals") // Identity decides which native contour to release.
     private List<PieceCandidate> detect(
             Mat photo, Rect excludedRegion, MatOfPoint excludedPolygon, MatOfPoint includedPolygon) {
         Mat gray = new Mat();
@@ -178,16 +181,6 @@ final class PieceDetector {
                 }
             }
         }
-    }
-
-    private static double intersectionOverUnion(Rect first, Rect second) {
-        int left = Math.max(first.x, second.x);
-        int top = Math.max(first.y, second.y);
-        int right = Math.min(first.x + first.width, second.x + second.width);
-        int bottom = Math.min(first.y + first.height, second.y + second.height);
-        double intersection = (double) Math.max(0, right - left) * Math.max(0, bottom - top);
-        double union = (double) first.width * first.height + (double) second.width * second.height - intersection;
-        return union > 0 ? intersection / union : 0;
     }
 
     private static boolean intersects(Rect first, Rect second) {

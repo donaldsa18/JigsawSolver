@@ -18,6 +18,7 @@ import java.util.Comparator;
 import java.util.HexFormat;
 import java.util.List;
 import java.util.Locale;
+import java.util.Set;
 import java.util.TreeSet;
 import java.util.stream.Stream;
 
@@ -65,8 +66,8 @@ public final class EndToEndBenchmark {
                 annotateSeconds, solveSeconds, annotateSeconds + solveSeconds);
 
         if (args.length == 5) {
-            TreeSet<String> expected = new TreeSet<>(Files.readAllLines(Path.of(args[4])));
-            TreeSet<String> actual = new TreeSet<>(manifest);
+            Set<String> expected = new TreeSet<>(Files.readAllLines(Path.of(args[4])));
+            Set<String> actual = new TreeSet<>(manifest);
             if (!expected.equals(actual)) {
                 expected.stream().filter(line -> !actual.contains(line))
                         .forEach(line -> System.out.println("EXPECTED " + line));

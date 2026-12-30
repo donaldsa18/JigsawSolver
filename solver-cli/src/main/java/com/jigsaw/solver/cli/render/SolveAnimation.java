@@ -84,7 +84,6 @@ final class SolveAnimation {
         int margin = MARGIN * uiScale;
         int top = TOP * uiScale;
         double workspaceScale = scale(workspace, format, margin, top);
-        double boardScale = boardMapping == null ? 0 : boardMapping.scale() * workspaceScale;
         double typicalWorkspaceSize = workspacePieceSize != null
                 ? Math.max(workspacePieceSize.width(), workspacePieceSize.height())
                 : candidates.stream().mapToInt(candidate ->
@@ -102,67 +101,9 @@ final class SolveAnimation {
         Mat resizedMask = new Mat();
         Mat cleanedWorkspace = new Mat();
         try {
-            for (JigsawImageService.SlotMatch match : matches) {
-                SolveRenderer.PieceGeometry candidate = candidatesById.get(match.pieceId());
-                SolveRenderer.SlotGeometry slot = slotsById.get(match.slotId());
-                if (candidate == null || slot == null || boardMapping == null) {
-                    throw new IOException("Animation cannot locate a suggested piece or board slot: "
-                            + match.pieceId() + ", " + match.slotId());
-                }
-                Point[] sourceContour = points(candidate.workspaceContour());
-                Point[] targetContour = points(slot.contour());
-                if (sourceContour.length < 3 || targetContour.length < 3) {
-                    throw new IOException("Animation requires piece and slot contours: "
-                            + match.pieceId() + ", " + match.slotId());
-                }
-                MatOfPoint contour = new MatOfPoint(sourceContour);
-                try {
-                    Imgproc.fillPoly(mask, List.of(contour), new Scalar(255));
-                } finally {
-                    contour.release();
-                }
-                Mat canonical = canonicalPieces.get(match.pieceId());
-                Sprite sprite = canonical == null
-                        ? spriteFromWorkspace(workspace, candidate, sourceContour)
-                        : spriteFromCanonical(canonical, candidate.canonicalRotationDegrees());
-                SolveRenderer.Bounds source = candidate.workspaceBounds();
-                SolveRenderer.Bounds target = slot.bounds();
-                double sourceFactor = canonical == null ? 1 : PieceGeometry.sourceScale(candidate, sprite.area());
-                // Generated cutouts are padded workspace images, not rotations of the tight source bounds.
-                double sourceX = margin + (source.x() + source.width() / 2.0
-                        + (synthetic ? 0 : sprite.sourceOffsetX()) * sourceFactor) * workspaceScale;
-                double sourceY = top + (source.y() + source.height() / 2.0
-                        + (synthetic ? 0 : sprite.sourceOffsetY()) * sourceFactor) * workspaceScale;
-                double targetBoardX = match.targetX() == null ? target.x() + target.width() / 2.0 : match.targetX();
-                double targetBoardY = match.targetY() == null ? target.y() + target.height() / 2.0 : match.targetY();
-                double targetWorkspaceX = boardMapping.x() + targetBoardX * boardMapping.scale();
-                double targetWorkspaceY = boardMapping.y() + targetBoardY * boardMapping.scale();
-                if (targetWorkspaceX < 0 || targetWorkspaceX >= workspace.cols()
-                        || targetWorkspaceY < 0 || targetWorkspaceY >= workspace.rows()) {
-                    throw new IOException("Suggested slot " + match.slotId()
-                            + " is outside the saved workspace; select a loose-piece region covering the board.");
-                }
-                double targetX = margin + targetWorkspaceX * workspaceScale;
-                double targetY = top + targetWorkspaceY * workspaceScale;
-                double destinationScale = workspaceScale * sourceFactor;
-                if (boardPieceSize != null && typicalWorkspaceSize > 0) {
-                    destinationScale = boardScale * (synthetic && canonical != null
-                            ? 1 : PieceGeometry.destinationScale(
-                                    sprite.silhouette(), sourceFactor,
-                                    Math.max(boardPieceSize.width(), boardPieceSize.height()), typicalWorkspaceSize,
-                                    match.rotationDegrees(), match.flipped()));
-                }
-                pieces.add(new MovingPiece(sprite.image(), sourceX, sourceY, targetX, targetY,
-                        workspaceScale * sourceFactor, destinationScale, sprite.sourceAngle(),
-                        -Math.toRadians(match.rotationDegrees()),
-                        outline(sourceContour, workspaceScale, margin, top),
-                        outline(targetContour, boardScale,
-                                margin + boardMapping.x() * workspaceScale,
-                                top + boardMapping.y() * workspaceScale),
-                        format == Format.MP4 ? spriteOutline(sprite.image()) : null,
-                        Color.getHSBColor((float) ((pieces.size() * 0.61803398875) % 1), 0.9f, 1),
-                        match.flipped(), match.score()));
-            }
+            prepareMovingPieces(matches, candidatesById, slotsById, boardMapping, workspace, canonicalPieces,
+                    mask, pieces, margin, top, workspaceScale, boardPieceSize, typicalWorkspaceSize,
+                    synthetic, format);
 
             Size workspaceSize = new Size(scaledWidth(workspace, workspaceScale),
                     scaledHeight(workspace, workspaceScale));
@@ -188,6 +129,76 @@ final class SolveAnimation {
             resizedWorkspace.release();
             resizedMask.release();
             cleanedWorkspace.release();
+        }
+    }
+
+    private static void prepareMovingPieces(List<JigsawImageService.SlotMatch> matches,
+            Map<String, SolveRenderer.PieceGeometry> candidatesById,
+            Map<String, SolveRenderer.SlotGeometry> slotsById, SolveRenderer.BoardToWorkspace boardMapping,
+            Mat workspace, Map<String, Mat> canonicalPieces, Mat mask, List<MovingPiece> pieces,
+            int margin, int top, double workspaceScale,
+            JigsawImageService.PieceSize boardPieceSize, double typicalWorkspaceSize, boolean synthetic, Format format)
+            throws IOException {
+        for (JigsawImageService.SlotMatch match : matches) {
+            SolveRenderer.PieceGeometry candidate = candidatesById.get(match.pieceId());
+            SolveRenderer.SlotGeometry slot = slotsById.get(match.slotId());
+            if (candidate == null || slot == null || boardMapping == null) {
+                throw new IOException("Animation cannot locate a suggested piece or board slot: "
+                        + match.pieceId() + ", " + match.slotId());
+            }
+            Point[] sourceContour = points(candidate.workspaceContour());
+            Point[] targetContour = points(slot.contour());
+            if (sourceContour.length < 3 || targetContour.length < 3) {
+                throw new IOException("Animation requires piece and slot contours: "
+                        + match.pieceId() + ", " + match.slotId());
+            }
+            MatOfPoint contour = new MatOfPoint(sourceContour);
+            try {
+                Imgproc.fillPoly(mask, List.of(contour), new Scalar(255));
+            } finally {
+                contour.release();
+            }
+            Mat canonical = canonicalPieces.get(match.pieceId());
+            Sprite sprite = canonical == null
+                    ? spriteFromWorkspace(workspace, candidate, sourceContour)
+                    : spriteFromCanonical(canonical, candidate.canonicalRotationDegrees());
+            SolveRenderer.Bounds source = candidate.workspaceBounds();
+            SolveRenderer.Bounds target = slot.bounds();
+            double sourceFactor = canonical == null ? 1 : PieceGeometry.sourceScale(candidate, sprite.area());
+            // Generated cutouts are padded workspace images, not rotations of the tight source bounds.
+            double sourceX = margin + (source.x() + source.width() / 2.0
+                    + (synthetic ? 0 : sprite.sourceOffsetX()) * sourceFactor) * workspaceScale;
+            double sourceY = top + (source.y() + source.height() / 2.0
+                    + (synthetic ? 0 : sprite.sourceOffsetY()) * sourceFactor) * workspaceScale;
+            double targetBoardX = match.targetX() == null ? target.x() + target.width() / 2.0 : match.targetX();
+            double targetBoardY = match.targetY() == null ? target.y() + target.height() / 2.0 : match.targetY();
+            var targetWorkspace = boardMapping.map(targetBoardX, targetBoardY);
+            double targetWorkspaceX = targetWorkspace.x();
+            double targetWorkspaceY = targetWorkspace.y();
+            double boardScale = boardMapping.scaleAt(targetBoardX, targetBoardY) * workspaceScale;
+            if (targetWorkspaceX < 0 || targetWorkspaceX >= workspace.cols()
+                    || targetWorkspaceY < 0 || targetWorkspaceY >= workspace.rows()) {
+                throw new IOException("Suggested slot " + match.slotId()
+                        + " is outside the saved workspace; select a loose-piece region covering the board.");
+            }
+            double targetX = margin + targetWorkspaceX * workspaceScale;
+            double targetY = top + targetWorkspaceY * workspaceScale;
+            double destinationScale = workspaceScale * sourceFactor;
+            if (boardPieceSize != null && typicalWorkspaceSize > 0) {
+                destinationScale = boardScale * (synthetic && canonical != null
+                        ? 1 : PieceGeometry.destinationScale(
+                                sprite.silhouette(), sourceFactor,
+                                Math.max(boardPieceSize.width(), boardPieceSize.height()), typicalWorkspaceSize,
+                                match.rotationDegrees(), match.flipped()));
+            }
+            pieces.add(new MovingPiece(sprite.image(), sourceX, sourceY, targetX, targetY,
+                    workspaceScale * sourceFactor, destinationScale, sprite.sourceAngle(),
+                    -Math.toRadians(match.rotationDegrees()),
+                    outline(sourceContour, workspaceScale, margin, top),
+                    outlineMapped(targetContour, boardMapping, workspaceScale, margin, top),
+                    format == Format.MP4 ? spriteOutline(sprite.image()) : null,
+                    Color.getHSBColor((float) ((pieces.size() * 0.61803398875) % 1), 0.9f, 1),
+                    match.flipped(), match.score()));
         }
     }
 
@@ -441,31 +452,7 @@ final class SolveAnimation {
             graphics.fillRect(0, 0, frame.getWidth(), frame.getHeight());
             graphics.setColor(Color.WHITE);
             graphics.setFont(new Font(Font.SANS_SERIF, Font.BOLD, 13 * uiScale));
-            boolean partial = assembly != null && !assembly.complete();
-            graphics.drawString(partial ? "PARTIAL assembly" : pieces.isEmpty() ? "No board-slot suggestions available"
-                    : pieces.stream().anyMatch(MovingPiece::flipped)
-                            ? "Suggested placements - FLIP pieces have unknown artwork"
-                            : "Suggested placements - not confirmed", MARGIN * uiScale, 19 * uiScale);
-            if (!pieces.isEmpty() || algorithm != null || partial) {
-                String label = algorithm == null ? "" : "Algorithm: " + algorithm.cliName();
-                if (partial) {
-                    label += (label.isEmpty() ? "" : "  |  ") + assembly.assembledPieces() + "/"
-                            + assembly.totalPieces() + " assembled; " + assembly.unresolvedPieceIds().size() + " unresolved";
-                } else if (!pieces.isEmpty()) {
-                    MovingPiece current = pieces.get(Math.min(movingIndex, pieces.size() - 1));
-                    label += (label.isEmpty() ? "" : "  |  ")
-                            + (Double.isNaN(current.score()) ? "Match score: n/a"
-                                    : String.format(Locale.ROOT, "Match score: %.2f", current.score()));
-                }
-                graphics.setFont(new Font(Font.SANS_SERIF, Font.PLAIN, 11 * uiScale));
-                int textWidth = graphics.getFontMetrics().stringWidth(label);
-                int available = frame.getWidth() - 2 * MARGIN * uiScale;
-                if ((algorithm != null || partial) && textWidth > available) {
-                    graphics.setFont(graphics.getFont().deriveFont(
-                            graphics.getFont().getSize2D() * available / textWidth));
-                }
-                graphics.drawString(label, MARGIN * uiScale, 35 * uiScale);
-            }
+            drawFrameLabels(graphics, frame, pieces, movingIndex, uiScale, algorithm, assembly);
             graphics.drawImage(workspace, MARGIN * uiScale, TOP * uiScale, null);
             for (int index = 0; index < pieces.size(); index++) {
                 double position = index < movingIndex ? 1 : index == movingIndex ? progress : 0;
@@ -484,6 +471,35 @@ final class SolveAnimation {
             }
         } finally {
             graphics.dispose();
+        }
+    }
+
+    private static void drawFrameLabels(Graphics2D graphics, BufferedImage frame, List<MovingPiece> pieces,
+            int movingIndex, int uiScale, JigsawImageService.SolveAlgorithm algorithm, AssemblySummary assembly) {
+        boolean partial = assembly != null && !assembly.complete();
+        graphics.drawString(partial ? "PARTIAL assembly" : pieces.isEmpty() ? "No board-slot suggestions available"
+                : pieces.stream().anyMatch(MovingPiece::flipped)
+                        ? "Suggested placements - FLIP pieces have unknown artwork"
+                        : "Suggested placements - not confirmed", MARGIN * uiScale, 19 * uiScale);
+        if (!pieces.isEmpty() || algorithm != null || partial) {
+            String label = algorithm == null ? "" : "Algorithm: " + algorithm.cliName();
+            if (partial) {
+                label += (label.isEmpty() ? "" : "  |  ") + assembly.assembledPieces() + "/"
+                        + assembly.totalPieces() + " assembled; " + assembly.unresolvedPieceIds().size() + " unresolved";
+            } else if (!pieces.isEmpty()) {
+                MovingPiece current = pieces.get(Math.min(movingIndex, pieces.size() - 1));
+                label += (label.isEmpty() ? "" : "  |  ")
+                        + (Double.isNaN(current.score()) ? "Match score: n/a"
+                                : String.format(Locale.ROOT, "Match score: %.2f", current.score()));
+            }
+            graphics.setFont(new Font(Font.SANS_SERIF, Font.PLAIN, 11 * uiScale));
+            int textWidth = graphics.getFontMetrics().stringWidth(label);
+            int available = frame.getWidth() - 2 * MARGIN * uiScale;
+            if ((algorithm != null || partial) && textWidth > available) {
+                graphics.setFont(graphics.getFont().deriveFont(
+                        graphics.getFont().getSize2D() * available / textWidth));
+            }
+            graphics.drawString(label, MARGIN * uiScale, 35 * uiScale);
         }
     }
 
@@ -549,6 +565,19 @@ final class SolveAnimation {
         path.moveTo(offsetX + points[0].x * scale, offsetY + points[0].y * scale);
         for (int index = 1; index < points.length; index++) {
             path.lineTo(offsetX + points[index].x * scale, offsetY + points[index].y * scale);
+        }
+        path.closePath();
+        return path;
+    }
+
+    private static Path2D outlineMapped(Point[] points, SolveRenderer.BoardToWorkspace mapping,
+            double workspaceScale, double offsetX, double offsetY) {
+        Path2D path = new Path2D.Double();
+        var first = mapping.map(points[0].x, points[0].y);
+        path.moveTo(offsetX + first.x() * workspaceScale, offsetY + first.y() * workspaceScale);
+        for (int index = 1; index < points.length; index++) {
+            var point = mapping.map(points[index].x, points[index].y);
+            path.lineTo(offsetX + point.x() * workspaceScale, offsetY + point.y() * workspaceScale);
         }
         path.closePath();
         return path;

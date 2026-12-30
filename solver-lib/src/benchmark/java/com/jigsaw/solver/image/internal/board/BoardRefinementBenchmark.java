@@ -1,7 +1,6 @@
 package com.jigsaw.solver.image.internal.board;
 
 import com.jigsaw.solver.image.internal.benchmark.BenchmarkFixtures;
-import com.jigsaw.solver.image.internal.board.BoardForegroundRefiner;
 import com.jigsaw.solver.image.internal.reference.BoardReferenceCalibration;
 import nu.pattern.OpenCV;
 import org.opencv.core.Core;

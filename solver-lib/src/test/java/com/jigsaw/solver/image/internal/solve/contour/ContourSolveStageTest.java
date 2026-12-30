@@ -1,4 +1,4 @@
-package com.jigsaw.solver.image.internal.solve.puzzlesolver;
+package com.jigsaw.solver.image.internal.solve.contour;
 
 import com.fasterxml.jackson.databind.ObjectMapper;
 import com.jigsaw.solver.core.NormalizedBounds;
@@ -35,7 +35,7 @@ import static org.junit.jupiter.api.Assertions.assertEquals;
 import static org.junit.jupiter.api.Assertions.assertThrows;
 import static org.junit.jupiter.api.Assertions.assertTrue;
 
-class PuzzleSolverSolveStageTest {
+class ContourSolveStageTest {
     @BeforeAll
     static void loadOpenCv() {
         OpenCV.loadLocally();
@@ -126,7 +126,7 @@ class PuzzleSolverSolveStageTest {
                 }
             }
             var input = input(artifacts, annotations.boardTrace(), annotations.estimatedPieceSize(), candidates, cutouts);
-            var result = PuzzleSolverSolveStage.process(input, board, message -> {});
+            var result = ContourSolveStage.process(input, board, message -> {});
             assertEquals(truth.placements().size(), result.suggestions().size());
             for (var match : result.suggestions()) {
                 var expected = truth.placements().stream().filter(piece -> piece.pieceId().equals(match.pieceId()))
@@ -140,7 +140,7 @@ class PuzzleSolverSolveStageTest {
                 assertTrue(Math.abs(Math.IEEEremainder(match.rotationDegrees() + expected.rotationDegrees(), 360)) < 10);
             }
             var invalid = input(artifacts, annotations.boardTrace(), null, candidates, cutouts);
-            assertThrows(IOException.class, () -> PuzzleSolverSolveStage.process(invalid, board, message -> {}));
+            assertThrows(IOException.class, () -> ContourSolveStage.process(invalid, board, message -> {}));
         } finally {
             board.release();
             candidates.forEach(PieceCandidate::close);
@@ -162,7 +162,7 @@ class PuzzleSolverSolveStageTest {
             Mat alpha = new Mat();
             try {
                 org.opencv.core.Core.extractChannel(image, alpha, 3);
-                var extracted = PuzzleSolverExtractor.extract(piece.pieceId(), alpha, true);
+                var extracted = ContourExtractor.extract(piece.pieceId(), alpha, true);
                 double angle = piece.rotationDegrees() + extracted.alignmentDegrees();
                 assertTrue(Math.abs(Math.IEEEremainder(angle, 90)) < 5, piece.pieceId());
                 int rotation = Math.floorMod(-(int) Math.round(angle / 90), 4);
@@ -197,13 +197,26 @@ class PuzzleSolverSolveStageTest {
     }
 
     @Test
+    void reportsSnappedCornerCenterInUnpaddedMaskCoordinates() throws Exception {
+        Mat mask = Mat.zeros(100, 140, CvType.CV_8UC1);
+        try {
+            Imgproc.rectangle(mask, new Point(15, 20), new Point(85, 80), new Scalar(255), -1);
+            var extracted = ContourExtractor.extract("shifted", mask, false);
+            assertEquals(50, extracted.centerX(), 2);
+            assertEquals(50, extracted.centerY(), 2);
+        } finally {
+            mask.release();
+        }
+    }
+
+    @Test
     void rejectsEmptyAndDisconnectedPieceMasks() {
         Mat mask = Mat.zeros(100, 100, CvType.CV_8UC1);
         try {
-            assertThrows(IOException.class, () -> PuzzleSolverExtractor.extract("empty", mask, true));
+            assertThrows(IOException.class, () -> ContourExtractor.extract("empty", mask, true));
             Imgproc.rectangle(mask, new Point(5, 5), new Point(35, 35), new Scalar(255), -1);
             Imgproc.rectangle(mask, new Point(65, 65), new Point(95, 95), new Scalar(255), -1);
-            assertThrows(IOException.class, () -> PuzzleSolverExtractor.extract("disconnected", mask, true));
+            assertThrows(IOException.class, () -> ContourExtractor.extract("disconnected", mask, true));
         } finally {
             mask.release();
         }

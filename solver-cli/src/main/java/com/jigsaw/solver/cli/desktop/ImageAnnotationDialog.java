@@ -304,6 +304,12 @@ final class ImageAnnotationDialog {
                     (int) Math.round(bounds.getY() + point.y * bounds.getHeight() / image.getHeight()));
         }
 
+        final Rectangle2D viewRectangle(Rectangle source) {
+            java.awt.Point first = toView(new java.awt.Point(source.x, source.y));
+            java.awt.Point second = toView(new java.awt.Point(source.x + source.width, source.y + source.height));
+            return new Rectangle2D.Double(first.x, first.y, second.x - first.x, second.y - first.y);
+        }
+
         @Override
         protected final void paintComponent(Graphics graphics) {
             super.paintComponent(graphics);
@@ -371,12 +377,6 @@ final class ImageAnnotationDialog {
                 graphics.setStroke(new BasicStroke(3));
                 graphics.draw(viewRectangle(selection));
             }
-        }
-
-        private Rectangle2D viewRectangle(Rectangle source) {
-            java.awt.Point first = toView(new java.awt.Point(source.x, source.y));
-            java.awt.Point second = toView(new java.awt.Point(source.x + source.width, source.y + source.height));
-            return new Rectangle2D.Double(first.x, first.y, second.x - first.x, second.y - first.y);
         }
     }
 
@@ -609,12 +609,6 @@ final class ImageAnnotationDialog {
                 status.setText("Loose pieces labeled: " + boxes.size());
                 repaint();
             }
-        }
-
-        private Rectangle2D viewRectangle(Rectangle source) {
-            java.awt.Point first = toView(new java.awt.Point(source.x, source.y));
-            java.awt.Point second = toView(new java.awt.Point(source.x + source.width, source.y + source.height));
-            return new Rectangle2D.Double(first.x, first.y, second.x - first.x, second.y - first.y);
         }
 
         private Polygon boardInView() {

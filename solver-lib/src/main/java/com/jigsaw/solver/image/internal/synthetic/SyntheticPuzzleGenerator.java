@@ -4,6 +4,7 @@ import com.fasterxml.jackson.databind.DeserializationFeature;
 import com.fasterxml.jackson.databind.ObjectMapper;
 import com.fasterxml.jackson.databind.SerializationFeature;
 import com.jigsaw.solver.image.SyntheticPuzzle;
+import com.jigsaw.solver.image.PuzzleReadiness.GridProvenance;
 import com.jigsaw.solver.image.SyntheticPuzzle.ArtworkSource;
 import com.jigsaw.solver.image.SyntheticPuzzle.CutStyle;
 import com.jigsaw.solver.image.SyntheticPuzzle.Dataset;
@@ -11,6 +12,8 @@ import com.jigsaw.solver.image.SyntheticPuzzle.Options;
 import com.jigsaw.solver.image.SyntheticPuzzle.Pixel;
 import com.jigsaw.solver.image.SyntheticPuzzle.Placement;
 import com.jigsaw.solver.image.internal.geometry.PerspectiveCropper;
+import com.jigsaw.solver.image.internal.model.AnnotationData.CoordinateMetadata;
+import com.jigsaw.solver.image.CoordinateTransform;
 import com.jigsaw.solver.image.internal.opencv.OpenCvImages;
 import com.jigsaw.solver.image.internal.run.RunCache;
 import com.jigsaw.solver.image.internal.run.RunPublication;
@@ -396,7 +399,8 @@ public final class SyntheticPuzzleGenerator {
                 }
 
                 Path sourcePiece = artifactPieces.resolve(placement.pieceId() + ".png");
-                candidates.add(readSolveCandidate(sourcePiece, placement, workspaceScale));
+                candidates.add(readSolveCandidate(
+                        sourcePiece, placement, workspaceScale, solveWidth, solveHeight));
             }
         } finally {
             foreground.release();
@@ -407,16 +411,25 @@ public final class SyntheticPuzzleGenerator {
         SolvePieceSize pieceSize = new SolvePieceSize(TILE, TILE);
         int scaledPieceSize = Math.max(1, (int) Math.round(TILE * workspaceScale));
         SolvePieceSize workspacePieceSize = new SolvePieceSize(scaledPieceSize, scaledPieceSize);
+        CoordinateTransform photoToWorkspace = CoordinateTransform.affine(
+                "photo", "rectified-workspace", imageWidth, imageHeight, solveWidth, solveHeight,
+                workspaceScale, 0, 0, 0, workspaceScale, 0);
+        CoordinateTransform photoToBoard = PerspectiveCropper.photoToBoard(
+                points(boardCorners), imageWidth, imageHeight, board.cols(), board.rows());
+        CoordinateTransform boardToWorkspace = CoordinateTransform.affine(
+                "rectified-board", "rectified-workspace", board.cols(), board.rows(),
+                solveWidth, solveHeight, mapping.scale(), 0, mapping.x(), 0, mapping.scale(), mapping.y());
         return new SolveAnnotations(
                 "synthetic", imageWidth, imageHeight, boardCorners, loosePieceRegion, null, null,
                 workspacePieceSize, candidates, 1, artifactDirectory,
                 new SolveBoardTrace(board.cols(), board.rows(), pieceSize,
                         "Generated synthetic board with known slots.", new SolveProgress(
                                 columns, rows, rows * columns, rows * columns - placements.size()),
-                        List.of(), gaps),
+                        List.of(), gaps, GridProvenance.EXACT),
                 new SolveAlignment(RunCache.fileFingerprint(boardPath),
                         RunCache.fileFingerprint(alignedReferencePath)),
-                artworkAvailable, true, cutStyle);
+                artworkAvailable, true, cutStyle,
+                new CoordinateMetadata(photoToWorkspace, photoToBoard, boardToWorkspace, workspaceScale));
     }
 
     private static int solveRegionMaxCoordinate(int workspaceExtent, int boardExtent) {
@@ -428,7 +441,8 @@ public final class SyntheticPuzzleGenerator {
     }
 
     private static SolveCandidate readSolveCandidate(
-            Path sourcePiece, Placement placement, double workspaceScale) throws IOException {
+            Path sourcePiece, Placement placement, double workspaceScale, int workspaceWidth, int workspaceHeight)
+            throws IOException {
         Mat image = Imgcodecs.imread(sourcePiece.toAbsolutePath().toString(), Imgcodecs.IMREAD_UNCHANGED);
         Mat alpha = new Mat();
         Mat hierarchy = new Mat();
@@ -465,7 +479,11 @@ public final class SyntheticPuzzleGenerator {
             return new SolveCandidate(placement.pieceId(), bounds, polygon,
                     new SolveBounds(rectifiedBounds.x, rectifiedBounds.y,
                             rectifiedBounds.width, rectifiedBounds.height), rectifiedPolygon,
-                    1, points.length, "pieces/" + placement.pieceId() + ".png", 0);
+                    1, points.length, "pieces/" + placement.pieceId() + ".png", 0,
+                    CoordinateTransform.affine("canonical-cutout", "rectified-workspace",
+                            image.cols(), image.rows(), workspaceWidth, workspaceHeight,
+                            workspaceScale, 0, placement.workspaceX() * workspaceScale,
+                            0, workspaceScale, placement.workspaceY() * workspaceScale));
         } finally {
             image.release();
             alpha.release();
@@ -682,7 +700,8 @@ public final class SyntheticPuzzleGenerator {
             SolveAlignment referenceAlignment,
             boolean artworkAvailable,
             boolean referenceAvailable,
-            CutStyle cutStyle) {
+            CutStyle cutStyle,
+            CoordinateMetadata coordinateMetadata) {
     }
 
     private record SolveCandidate(
@@ -694,7 +713,8 @@ public final class SyntheticPuzzleGenerator {
             double confidence,
             int contourPointCount,
             String imageFile,
-            double canonicalRotationDegrees) {
+            double canonicalRotationDegrees,
+            CoordinateTransform canonicalToWorkspace) {
     }
 
     private record SolveBounds(int x, int y, int width, int height) {
@@ -710,7 +730,8 @@ public final class SyntheticPuzzleGenerator {
             String note,
             SolveProgress progress,
             List<SolveTrace> traces,
-            List<SolveTrace> gaps) {
+            List<SolveTrace> gaps,
+            GridProvenance gridProvenance) {
     }
 
     private record SolveProgress(int columns, int rows, int totalPieces, int placedPieces) {
