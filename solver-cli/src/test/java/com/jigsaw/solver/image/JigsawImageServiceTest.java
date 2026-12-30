@@ -4,6 +4,11 @@ import com.fasterxml.jackson.databind.JsonNode;
 import com.fasterxml.jackson.databind.ObjectMapper;
 import com.fasterxml.jackson.databind.node.ObjectNode;
 import com.jigsaw.solver.client.ExternalRendererProbe;
+import com.jigsaw.solver.image.internal.annotation.DatasetAnnotationTool;
+import com.jigsaw.solver.image.internal.geometry.PerspectiveCropper;
+import com.jigsaw.solver.image.internal.model.AnnotationData;
+import com.jigsaw.solver.image.internal.opencv.OpenCvImages;
+import com.jigsaw.solver.image.internal.run.RunCache;
 import nu.pattern.OpenCV;
 import org.junit.jupiter.api.BeforeAll;
 import org.junit.jupiter.api.Test;
@@ -156,29 +161,29 @@ class JigsawImageServiceTest {
         } finally {
             photo.release();
         }
-        List<DatasetAnnotationTool.PixelPoint> board = List.of(
-                new DatasetAnnotationTool.PixelPoint(40, 30),
-                new DatasetAnnotationTool.PixelPoint(160, 30),
-                new DatasetAnnotationTool.PixelPoint(160, 130),
-                new DatasetAnnotationTool.PixelPoint(40, 130));
-        List<DatasetAnnotationTool.PixelPoint> looseRegion = List.of(
-                new DatasetAnnotationTool.PixelPoint(10, 10),
-                new DatasetAnnotationTool.PixelPoint(190, 10),
-                new DatasetAnnotationTool.PixelPoint(190, 150),
-                new DatasetAnnotationTool.PixelPoint(10, 150));
-        List<DatasetAnnotationTool.PixelPoint> referenceCorners = List.of(
-                new DatasetAnnotationTool.PixelPoint(60, 50),
-                new DatasetAnnotationTool.PixelPoint(120, 50),
-                new DatasetAnnotationTool.PixelPoint(120, 90),
-                new DatasetAnnotationTool.PixelPoint(60, 90));
+        List<AnnotationData.PixelPoint> board = List.of(
+                new AnnotationData.PixelPoint(40, 30),
+                new AnnotationData.PixelPoint(160, 30),
+                new AnnotationData.PixelPoint(160, 130),
+                new AnnotationData.PixelPoint(40, 130));
+        List<AnnotationData.PixelPoint> looseRegion = List.of(
+                new AnnotationData.PixelPoint(10, 10),
+                new AnnotationData.PixelPoint(190, 10),
+                new AnnotationData.PixelPoint(190, 150),
+                new AnnotationData.PixelPoint(10, 150));
+        List<AnnotationData.PixelPoint> referenceCorners = List.of(
+                new AnnotationData.PixelPoint(60, 50),
+                new AnnotationData.PixelPoint(120, 50),
+                new AnnotationData.PixelPoint(120, 90),
+                new AnnotationData.PixelPoint(60, 90));
         JSON.writeValue(outputDirectory.resolve("annotations.json").toFile(),
-                new DatasetAnnotationTool.Annotations(
+                new AnnotationData.Annotations(
                         photoPath.toAbsolutePath().toString(),
                         200,
                         160,
                         board,
                         looseRegion,
-                        new DatasetAnnotationTool.PixelBounds(60, 50, 61, 41),
+                        new AnnotationData.PixelBounds(60, 50, 61, 41),
                         referenceCorners,
                         null,
                         List.of(), 1, "runs/annotation-seed", null));
@@ -285,26 +290,26 @@ class JigsawImageServiceTest {
                                         Map.of("x", 10, "y", 29)),
                                 "confidence", 1.0))));
 
-        DatasetAnnotationTool.PixelBounds bounds = new DatasetAnnotationTool.PixelBounds(10, 10, 20, 20);
-        List<DatasetAnnotationTool.PixelPoint> polygon = List.of(
-                new DatasetAnnotationTool.PixelPoint(10, 10),
-                new DatasetAnnotationTool.PixelPoint(30, 10),
-                new DatasetAnnotationTool.PixelPoint(30, 30),
-                new DatasetAnnotationTool.PixelPoint(10, 30));
-        DatasetAnnotationTool.PieceCandidateAnnotation candidate =
-                new DatasetAnnotationTool.PieceCandidateAnnotation(
+        AnnotationData.PixelBounds bounds = new AnnotationData.PixelBounds(10, 10, 20, 20);
+        List<AnnotationData.PixelPoint> polygon = List.of(
+                new AnnotationData.PixelPoint(10, 10),
+                new AnnotationData.PixelPoint(30, 10),
+                new AnnotationData.PixelPoint(30, 30),
+                new AnnotationData.PixelPoint(10, 30));
+        AnnotationData.PieceCandidateAnnotation candidate =
+                new AnnotationData.PieceCandidateAnnotation(
                         "piece-0001", bounds, polygon, bounds, polygon, 0.8, 4,
                         "pieces/piece-0001.png", -90);
-        List<DatasetAnnotationTool.PixelPoint> boardCorners = List.of(
-                new DatasetAnnotationTool.PixelPoint(30, 5), new DatasetAnnotationTool.PixelPoint(90, 5),
-                new DatasetAnnotationTool.PixelPoint(90, 85), new DatasetAnnotationTool.PixelPoint(30, 85));
-        List<DatasetAnnotationTool.PixelPoint> looseCorners = List.of(
-                new DatasetAnnotationTool.PixelPoint(0, 5), new DatasetAnnotationTool.PixelPoint(96, 5),
-                new DatasetAnnotationTool.PixelPoint(96, 81), new DatasetAnnotationTool.PixelPoint(0, 81));
+        List<AnnotationData.PixelPoint> boardCorners = List.of(
+                new AnnotationData.PixelPoint(30, 5), new AnnotationData.PixelPoint(90, 5),
+                new AnnotationData.PixelPoint(90, 85), new AnnotationData.PixelPoint(30, 85));
+        List<AnnotationData.PixelPoint> looseCorners = List.of(
+                new AnnotationData.PixelPoint(0, 5), new AnnotationData.PixelPoint(96, 5),
+                new AnnotationData.PixelPoint(96, 81), new AnnotationData.PixelPoint(0, 81));
         var annotationDocument = (com.fasterxml.jackson.databind.node.ObjectNode) JSON.valueToTree(
-                new DatasetAnnotationTool.Annotations(
+                new AnnotationData.Annotations(
                         "photo.jpg", 100, 100, boardCorners, looseCorners, null, null,
-                        new DatasetAnnotationTool.EstimatedPieceSize(20, 20), List.of(candidate),
+                        new AnnotationData.EstimatedPieceSize(20, 20), List.of(candidate),
                         1, "runs/annotation-test", null));
         annotationDocument.set("boardTrace", traces);
         JSON.writeValue(annotationDirectory.resolve("annotations.json").toFile(), annotationDocument);

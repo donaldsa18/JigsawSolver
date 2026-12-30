@@ -2,6 +2,11 @@ package com.jigsaw.solver.image;
 
 import com.fasterxml.jackson.databind.ObjectMapper;
 import com.fasterxml.jackson.databind.node.ObjectNode;
+import com.jigsaw.solver.image.internal.model.AnnotationData;
+import com.jigsaw.solver.image.internal.opencv.OpenCvImages;
+import com.jigsaw.solver.image.internal.solve.BoardMatchingStage;
+import com.jigsaw.solver.image.internal.solve.BoardSlotMatch;
+import com.jigsaw.solver.image.internal.solve.BoardSlotReport;
 import nu.pattern.OpenCV;
 import org.junit.jupiter.api.BeforeAll;
 import org.junit.jupiter.api.Test;
@@ -38,7 +43,7 @@ class ReusableSolveTest {
             image.release();
         }
         ObjectMapper json = new ObjectMapper();
-        ObjectNode annotations = json.valueToTree(new DatasetAnnotationTool.Annotations(
+        ObjectNode annotations = json.valueToTree(new AnnotationData.Annotations(
                 "photo.jpg", 40, 30, List.of(), List.of(), null, null, null, List.of(),
                 1, "runs/annotation-test", null));
         annotations.set("boardTrace", json.valueToTree(Map.of("boardWidth", 40, "boardHeight", 30)));
@@ -59,13 +64,13 @@ class ReusableSolveTest {
 
     @Test
     void retainsMatcherOrderWhenPlacementFittingIsUnavailable() {
-        var first = new BoardSlotMatcher.BoardSlotMatch(
+        var first = new BoardSlotMatch(
                 "slot-0002", "first", 0, 1, 0, null, 0.9, 1, 0.4, true);
-        var rejected = new BoardSlotMatcher.BoardSlotMatch(
+        var rejected = new BoardSlotMatch(
                 "slot-0001", "rejected", 0, 1, 0, null, 0.8, 1, 0.2, false);
-        var second = new BoardSlotMatcher.BoardSlotMatch(
+        var second = new BoardSlotMatch(
                 "slot-0001", "second", 0, 1, 0, null, 0.7, 2, 0.2, true);
-        var report = new JigsawImageService.BoardSlotReport(
+        var report = new BoardSlotReport(
                 null, null, 2, false, "", List.of(first, rejected, second));
         var result = new BoardMatchingStage.Result(report, null);
         assertEquals(List.of(first, second), result.suggestions());

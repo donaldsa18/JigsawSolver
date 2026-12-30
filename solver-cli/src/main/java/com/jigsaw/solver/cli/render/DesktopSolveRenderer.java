@@ -1,8 +1,8 @@
 package com.jigsaw.solver.cli.render;
 
 import com.jigsaw.solver.image.OpenCvRuntime;
+import com.jigsaw.solver.image.PieceGeometry;
 import com.jigsaw.solver.image.SolveRenderer;
-
 import org.opencv.core.Core;
 import org.opencv.core.Mat;
 import org.opencv.imgcodecs.Imgcodecs;

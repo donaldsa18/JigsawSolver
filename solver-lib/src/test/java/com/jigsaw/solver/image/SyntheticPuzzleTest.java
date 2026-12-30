@@ -1,7 +1,8 @@
 package com.jigsaw.solver.image;
 
-import nu.pattern.OpenCV;
 import com.fasterxml.jackson.databind.ObjectMapper;
+import com.jigsaw.solver.image.internal.geometry.PerspectiveCropper;
+import nu.pattern.OpenCV;
 import org.junit.jupiter.api.BeforeAll;
 import org.junit.jupiter.api.Test;
 import org.junit.jupiter.api.io.TempDir;

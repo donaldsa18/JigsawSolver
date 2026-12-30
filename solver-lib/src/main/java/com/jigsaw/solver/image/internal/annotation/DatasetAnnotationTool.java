@@ -1,0 +1,522 @@
+package com.jigsaw.solver.image.internal.annotation;
+
+import com.fasterxml.jackson.databind.JsonNode;
+import com.fasterxml.jackson.databind.ObjectMapper;
+import com.fasterxml.jackson.databind.SerializationFeature;
+import com.jigsaw.solver.core.NormalizedBounds;
+import com.jigsaw.solver.core.PuzzlePiece;
+import com.jigsaw.solver.image.JigsawImageService;
+import com.jigsaw.solver.image.internal.detection.GrabCutPieceSlicer;
+import com.jigsaw.solver.image.internal.detection.LoosePieceDetectionPipeline;
+import com.jigsaw.solver.image.internal.detection.PieceCandidate;
+import com.jigsaw.solver.image.internal.detection.PieceCandidateSplitter;
+import com.jigsaw.solver.image.internal.detection.PieceImageExporter;
+import com.jigsaw.solver.image.internal.geometry.PerspectiveCropper;
+import com.jigsaw.solver.image.internal.model.AnnotationData.Annotations;
+import com.jigsaw.solver.image.internal.model.AnnotationData.BoardPieceTraceReport;
+import com.jigsaw.solver.image.internal.model.AnnotationData.EstimatedPieceSize;
+import com.jigsaw.solver.image.internal.model.AnnotationData.PieceCandidateAnnotation;
+import com.jigsaw.solver.image.internal.model.AnnotationData.PixelBounds;
+import com.jigsaw.solver.image.internal.model.AnnotationData.PixelPoint;
+import com.jigsaw.solver.image.internal.opencv.OpenCvImages;
+import org.opencv.core.Core;
+import org.opencv.core.CvType;
+import org.opencv.core.Mat;
+import org.opencv.core.MatOfPoint;
+import org.opencv.core.MatOfPoint2f;
+import org.opencv.core.Point;
+import org.opencv.core.Rect;
+import org.opencv.imgproc.Imgproc;
+
+import java.io.IOException;
+import java.nio.file.DirectoryStream;
+import java.nio.file.Files;
+import java.nio.file.Path;
+import java.util.ArrayList;
+import java.util.Comparator;
+import java.util.List;
+import java.util.Objects;
+import java.util.Optional;
+import java.util.function.Consumer;
+
+public final class DatasetAnnotationTool {
+    private static final ObjectMapper JSON = new ObjectMapper().enable(SerializationFeature.INDENT_OUTPUT);
+    private final Consumer<String> progressListener;
+    private final Consumer<JigsawImageService.ProcessingStage> stages;
+    private final DatasetAnnotationImageStages imageStages;
+
+    public DatasetAnnotationTool() {
+        this(message -> { });
+    }
+
+    public DatasetAnnotationTool(Consumer<String> progressListener) {
+        this(progressListener, stage -> { });
+    }
+
+    public DatasetAnnotationTool(Consumer<String> progressListener, Consumer<JigsawImageService.ProcessingStage> stages) {
+        this.progressListener = Objects.requireNonNull(progressListener, "progressListener");
+        this.stages = Objects.requireNonNull(stages, "stages");
+        this.imageStages = new DatasetAnnotationImageStages(this.progressListener, this.stages);
+    }
+
+    public Annotations annotate(
+            Mat photo, Path photoPath, Path outputDirectory, JigsawImageService.RegionSelector selector)
+            throws IOException {
+        InitialRegions initial = loadExistingRegions(
+                outputDirectory.resolve("annotations.json"), photoPath, photo.cols(), photo.rows());
+        List<PixelPoint> savedReferenceCorners = initial == null ? null : initial.referenceCorners();
+        if (savedReferenceCorners == null && initial != null && initial.referenceImage() != null) {
+            savedReferenceCorners = cornersOf(initial.referenceImage());
+        }
+        JigsawImageService.AnnotationRegions previous = initial == null ? null
+                : new JigsawImageService.AnnotationRegions(
+                        toPublicPoints(initial.board()), toPublicPoints(initial.loosePieceRegion()),
+                        toPublicPoints(savedReferenceCorners));
+        JigsawImageService.AnnotationRegions selection =
+                selector.select(OpenCvImages.selectionPreview(photo), Optional.ofNullable(previous));
+        if (selection == null) {
+            throw new IOException("Region selector returned no selection.");
+        }
+        List<PixelPoint> board = toPixelPoints(selection.board());
+        List<PixelPoint> looseRegion = toPixelPoints(selection.loosePieceRegion());
+        List<PixelPoint> referenceCorners = toPixelPoints(selection.referenceCorners());
+        validateCorners(board, photo.cols(), photo.rows(), "board");
+        validateCorners(looseRegion, photo.cols(), photo.rows(), "loose-piece area");
+        if (referenceCorners != null) {
+            validateCorners(referenceCorners, photo.cols(), photo.rows(), "reference-artwork");
+        }
+        PixelBounds referenceImage = referenceCorners == null ? null
+                : boundsOf(referenceCorners, photo.cols(), photo.rows());
+        return new Annotations(
+                photoPath.toAbsolutePath().toString(),
+                photo.cols(),
+                photo.rows(),
+                List.copyOf(board),
+                List.copyOf(looseRegion),
+                referenceImage,
+                referenceCorners == null ? null : List.copyOf(referenceCorners),
+                null,
+                List.of());
+    }
+
+    public Annotations annotateSavedRegions(Mat photo, Path photoPath, Path outputDirectory) throws IOException {
+        Path annotationPath = outputDirectory.resolve("annotations.json");
+        InitialRegions initial = loadExistingRegions(annotationPath, photoPath, photo.cols(), photo.rows());
+        if (initial == null) {
+            throw new IOException("Silent annotation requires existing regions in " + annotationPath);
+        }
+        List<PixelPoint> referenceCorners = initial.referenceCorners();
+        if (referenceCorners == null && initial.referenceImage() != null) {
+            referenceCorners = cornersOf(initial.referenceImage());
+        }
+        if (referenceCorners == null && !Boolean.FALSE.equals(initial.referenceAvailable())) {
+            throw new IOException("Silent annotation requires saved reference-artwork coordinates in "
+                    + annotationPath);
+        }
+        return new Annotations(
+                photoPath.toAbsolutePath().toString(),
+                photo.cols(),
+                photo.rows(),
+                initial.board(),
+                initial.loosePieceRegion(),
+                initial.referenceImage(),
+                referenceCorners,
+                null,
+                List.of());
+    }
+
+    public Annotations process(Mat photo, Annotations selection, Path outputDirectory) throws IOException {
+        stages.accept(JigsawImageService.ProcessingStage.RECTIFY_WORKSPACE);
+        Point[] boardCorners = toOpenCvPoints(selection.board());
+        Point[] looseCorners = toOpenCvPoints(selection.loosePieceRegion());
+        try (PerspectiveCropper.RectifiedRegion rectified =
+                     PerspectiveCropper.rectifyRegion(photo, boardCorners, looseCorners)) {
+            stages.accept(JigsawImageService.ProcessingStage.DETECT_PIECES);
+            progressListener.accept("Detecting loose pieces outside the board...");
+            try (LoosePieceDetectionPipeline.DetectionResult looseDetection =
+                         new LoosePieceDetectionPipeline().detect(
+                                 rectified.image(), rectified.excludedPolygon(), rectified.includedPolygon())) {
+                stages.accept(JigsawImageService.ProcessingStage.CUT_PIECES);
+                progressListener.accept("Cutting out the pieces...");
+                LoosePieceDetectionPipeline.PieceSizeEstimate size = looseDetection.pieceSize();
+                Optional<List<MatOfPoint>> outlines = GrabCutPieceSlicer.slice(
+                        photo, looseCorners, boardCorners, photoPieceSize(size, rectified));
+                progressListener.accept(outlines.isPresent()
+                        ? "A warm background appears dominant; using the warm-table slicer. Review the piece outlines."
+                        : "Warm-table slicing was unsuitable or piece size was unavailable; using the "
+                                + "threshold detector instead. Review the piece outlines.");
+                List<PieceCandidate> candidates = new ArrayList<>();
+                try {
+                    deletePieceImages(outputDirectory.resolve("pieces"));
+                    List<PieceCandidateAnnotation> pieces = outlines.isPresent()
+                            ? exportSlicedPieces(photo, rectified, outlines.get(), candidates, outputDirectory)
+                            : exportDetectedPieces(photo, rectified, looseDetection, candidates, outputDirectory);
+                    Annotations processed = new Annotations(
+                            selection.photo(),
+                            selection.imageWidth(),
+                            selection.imageHeight(),
+                            selection.board(),
+                            selection.loosePieceRegion(),
+                            selection.referenceImage(),
+                            selection.referenceCorners(),
+                            size == null ? null : new EstimatedPieceSize(size.width(), size.height()),
+                            List.copyOf(pieces));
+                    Mat foregroundMask = PieceImageExporter.tracePiecesMask(rectified.image(), candidates);
+                    try {
+                        BoardPieceTraceReport boardTrace = imageStages.process(
+                                new DatasetAnnotationImageStages.BoardStageInput(
+                                        photo, processed, rectified, foregroundMask, outputDirectory));
+                        processed = new Annotations(
+                                processed.photo(), processed.imageWidth(), processed.imageHeight(),
+                                processed.board(), processed.loosePieceRegion(), processed.referenceImage(),
+                                processed.referenceCorners(), processed.estimatedPieceSize(),
+                                processed.pieceCandidates(), 0, null, boardTrace);
+                    } finally {
+                        foregroundMask.release();
+                    }
+                    return processed;
+                } finally {
+                    candidates.forEach(PieceCandidate::close);
+                    outlines.ifPresent(list -> list.forEach(MatOfPoint::release));
+                }
+            }
+        }
+    }
+
+    /** Fallback for photos the GrabCut slicer declines: threshold detection on the workspace image. */
+    private List<PieceCandidateAnnotation> exportDetectedPieces(
+            Mat photo,
+            PerspectiveCropper.RectifiedRegion rectified,
+            LoosePieceDetectionPipeline.DetectionResult looseDetection,
+            List<PieceCandidate> candidates,
+            Path outputDirectory) throws IOException {
+        progressListener.accept("Checking the board area for loose pieces...");
+        try (LoosePieceDetectionPipeline.DetectionResult boardDetection = new LoosePieceDetectionPipeline()
+                .detect(rectified.image(), null, rectified.excludedPolygon(), looseDetection.pieceSize())) {
+            reportDiscardedCandidates("outside the board", looseDetection);
+            reportDiscardedCandidates("on the board", boardDetection);
+            List<PieceCandidate> detected = new ArrayList<>(looseDetection.candidates());
+            detected.addAll(boardDetection.candidates());
+            PieceCandidateSplitter splitter = new PieceCandidateSplitter();
+            for (int index = 0; index < detected.size(); index++) {
+                candidates.addAll(splitter.split(rectified.image(), detected.get(index),
+                        looseDetection.pieceSize(), String.format("piece-%04d", index + 1)));
+            }
+            List<PieceCandidateAnnotation> pieces = new ArrayList<>();
+            for (PieceCandidate candidate : candidates) {
+                String id = candidate.piece().id();
+                PieceImageExporter.Metadata image = PieceImageExporter.write(
+                        rectified.image(), candidate, id, outputDirectory.resolve("pieces"));
+                pieces.add(toAnnotation(
+                        candidate, id, rectified.inverseTransform(), photo.cols(), photo.rows(), image));
+            }
+            return pieces;
+        }
+    }
+
+    private void reportDiscardedCandidates(
+            String location, LoosePieceDetectionPipeline.DetectionResult detection) {
+        if (detection.discardedCandidates() > 0) {
+            progressListener.accept("The threshold detector omitted " + detection.discardedCandidates()
+                    + " candidates " + location + " because its candidate limit was reached. "
+                    + "Use a less crowded selection and review the results.");
+        }
+    }
+
+    /**
+     * Turns outlines found on the photo into workspace candidates, saving each cutout perspective-corrected at
+     * the board's native resolution rather than the workspace's.
+     */
+    private static List<PieceCandidateAnnotation> exportSlicedPieces(
+            Mat photo,
+            PerspectiveCropper.RectifiedRegion rectified,
+            List<MatOfPoint> outlines,
+            List<PieceCandidate> candidates,
+            Path outputDirectory) throws IOException {
+        Mat toWorkspace = new Mat();
+        Mat enlarge = Mat.eye(3, 3, CvType.CV_64F);
+        Mat toNative = new Mat();
+        Mat empty = new Mat();
+        try {
+            Core.invert(rectified.inverseTransform(), toWorkspace);
+            enlarge.put(0, 0, 1 / rectified.scale());
+            enlarge.put(1, 1, 1 / rectified.scale());
+            Core.gemm(enlarge, toWorkspace, 1, empty, 0, toNative);
+            List<MatOfPoint> ordered = outlines.stream()
+                    .sorted(Comparator.comparingInt((MatOfPoint outline) -> Imgproc.boundingRect(outline).y)
+                            .thenComparingInt(outline -> Imgproc.boundingRect(outline).x))
+                    .toList();
+            List<PieceCandidateAnnotation> pieces = new ArrayList<>();
+            for (MatOfPoint outline : ordered) {
+                String id = String.format("piece-%04d", candidates.size() + 1);
+                PieceCandidate candidate =
+                        workspaceCandidate(rectified.image(), transform(outline, toWorkspace), id);
+                candidates.add(candidate);
+                PieceImageExporter.Metadata image =
+                        writeNativeCutout(photo, outline, toNative, candidate.piece(), outputDirectory);
+                pieces.add(toAnnotation(
+                        candidate, id, rectified.inverseTransform(), photo.cols(), photo.rows(), image));
+            }
+            return pieces;
+        } finally {
+            toWorkspace.release();
+            enlarge.release();
+            toNative.release();
+            empty.release();
+        }
+    }
+
+    private static PieceCandidate workspaceCandidate(Mat workspace, MatOfPoint contour, String id) {
+        Rect bounds = Imgproc.boundingRect(contour);
+        double aspectScore =
+                1 - Math.min(1, Math.abs(Math.log((double) bounds.width / bounds.height)) / Math.log(2.5));
+        double rectangularity = Imgproc.contourArea(contour) / ((double) bounds.width * bounds.height);
+        PuzzlePiece piece = new PuzzlePiece(
+                id,
+                new NormalizedBounds(
+                        (double) bounds.x / workspace.cols(),
+                        (double) bounds.y / workspace.rows(),
+                        (double) bounds.width / workspace.cols(),
+                        (double) bounds.height / workspace.rows()),
+                contour.rows(),
+                Math.max(0, Math.min(1, 0.65 * (1 - rectangularity) + 0.35 * aspectScore)));
+        return new PieceCandidate(piece, contour, bounds);
+    }
+
+    private static PieceImageExporter.Metadata writeNativeCutout(
+            Mat photo, MatOfPoint outline, Mat toNative, PuzzlePiece piece, Path outputDirectory)
+            throws IOException {
+        MatOfPoint contour = transform(outline, toNative);
+        Mat shift = Mat.eye(3, 3, CvType.CV_64F);
+        Mat toCutout = new Mat();
+        Mat cutout = new Mat();
+        MatOfPoint local = null;
+        try {
+            Rect bounds = Imgproc.boundingRect(contour);
+            shift.put(0, 2, -bounds.x);
+            shift.put(1, 2, -bounds.y);
+            Core.gemm(shift, toNative, 1, new Mat(), 0, toCutout);
+            Imgproc.warpPerspective(photo, cutout, toCutout, bounds.size(), Imgproc.INTER_CUBIC);
+            local = new MatOfPoint(java.util.Arrays.stream(contour.toArray())
+                    .map(point -> new Point(point.x - bounds.x, point.y - bounds.y))
+                    .toArray(Point[]::new));
+            PieceCandidate candidate = new PieceCandidate(
+                    piece, local, new Rect(0, 0, bounds.width, bounds.height));
+            return PieceImageExporter.write(cutout, candidate, piece.id(), outputDirectory.resolve("pieces"));
+        } finally {
+            contour.release();
+            shift.release();
+            toCutout.release();
+            cutout.release();
+            if (local != null) {
+                local.release();
+            }
+        }
+    }
+
+    private static MatOfPoint transform(MatOfPoint contour, Mat homography) {
+        MatOfPoint2f source = new MatOfPoint2f(contour.toArray());
+        MatOfPoint2f target = new MatOfPoint2f();
+        try {
+            Core.perspectiveTransform(source, target, homography);
+            return new MatOfPoint(java.util.Arrays.stream(target.toArray())
+                    .map(point -> new Point(Math.round(point.x), Math.round(point.y)))
+                    .toArray(Point[]::new));
+        } finally {
+            source.release();
+            target.release();
+        }
+    }
+
+    /** The workspace piece size estimate expressed in photo pixels, measured around the board. */
+    private static LoosePieceDetectionPipeline.PieceSizeEstimate photoPieceSize(
+            LoosePieceDetectionPipeline.PieceSizeEstimate size, PerspectiveCropper.RectifiedRegion rectified) {
+        if (size == null) {
+            return null;
+        }
+        Point[] board = rectified.excludedPolygon();
+        double x = java.util.Arrays.stream(board).mapToDouble(point -> point.x).average().orElseThrow();
+        double y = java.util.Arrays.stream(board).mapToDouble(point -> point.y).average().orElseThrow();
+        MatOfPoint2f source = new MatOfPoint2f(
+                new Point(x, y), new Point(x + size.width(), y), new Point(x, y + size.height()));
+        MatOfPoint2f target = new MatOfPoint2f();
+        try {
+            Core.perspectiveTransform(source, target, rectified.inverseTransform());
+            Point[] points = target.toArray();
+            return new LoosePieceDetectionPipeline.PieceSizeEstimate(
+                    (int) Math.round(distance(points[0], points[1])),
+                    (int) Math.round(distance(points[0], points[2])));
+        } finally {
+            source.release();
+            target.release();
+        }
+    }
+
+    /** Removes cutouts left by an earlier run, which would otherwise look like current pieces. */
+    private static void deletePieceImages(Path directory) throws IOException {
+        if (!Files.isDirectory(directory)) {
+            return;
+        }
+        try (DirectoryStream<Path> images = Files.newDirectoryStream(directory, "piece-[0-9]*.png")) {
+            for (Path image : images) {
+                Files.delete(image);
+            }
+        }
+    }
+
+    static InitialRegions loadExistingRegions(
+            Path annotationPath, Path photoPath, int imageWidth, int imageHeight) throws IOException {
+        if (!Files.isRegularFile(annotationPath)) {
+            return null;
+        }
+        Annotations saved = readAnnotations(annotationPath);
+        if (saved != null && saved.formatVersion() != 1) {
+            throw new IOException("Unsupported annotation format in " + annotationPath
+                    + ". Create a new annotation run in a new folder.");
+        }
+        if (saved == null || saved.photo() == null
+                || !Path.of(saved.photo()).toAbsolutePath().normalize()
+                        .equals(photoPath.toAbsolutePath().normalize())
+                || saved.imageWidth() != imageWidth || saved.imageHeight() != imageHeight) {
+            throw new IOException("Existing annotation regions belong to a different photo or image size.");
+        }
+        validateCorners(saved.board(), imageWidth, imageHeight, "board");
+        validateCorners(saved.loosePieceRegion(), imageWidth, imageHeight, "loose-piece area");
+        validateBounds(saved.referenceImage(), imageWidth, imageHeight);
+        if (saved.referenceCorners() != null) {
+            validateCorners(saved.referenceCorners(), imageWidth, imageHeight, "reference-artwork");
+        }
+        if (Boolean.FALSE.equals(saved.referenceAvailable())
+                && (saved.referenceCorners() != null || saved.referenceImage() != null)) {
+            throw new IOException("Existing annotations mark the reference unavailable but contain reference regions.");
+        }
+        return new InitialRegions(
+                saved.board(), saved.loosePieceRegion(), saved.referenceImage(), saved.referenceCorners(),
+                saved.referenceAvailable());
+    }
+
+    public static Annotations readAnnotations(Path path) throws IOException {
+        JsonNode document = JSON.readTree(path.toFile());
+        if (document != null) {
+            if (document.has("referenceAvailable") && !document.get("referenceAvailable").isBoolean()) {
+                throw new IOException("Annotation referenceAvailable must be a boolean: " + path);
+            }
+            if (document.hasNonNull("artworkAvailable") && !document.get("artworkAvailable").isBoolean()) {
+                throw new IOException("Annotation artworkAvailable must be a boolean: " + path);
+            }
+        }
+        return JSON.treeToValue(document, Annotations.class);
+    }
+
+    private static double distance(Point first, Point second) {
+        return Math.hypot(first.x - second.x, first.y - second.y);
+    }
+
+    private static PieceCandidateAnnotation toAnnotation(
+            PieceCandidate candidate,
+            String id,
+            Mat inverseTransform,
+            int sourceWidth,
+            int sourceHeight,
+            PieceImageExporter.Metadata image) {
+        MatOfPoint2f contour = new MatOfPoint2f(candidate.contour().toArray());
+        MatOfPoint2f simplified = new MatOfPoint2f();
+        MatOfPoint2f sourceContour = new MatOfPoint2f();
+        try {
+            // pieces are small in the workspace, so a coarser tolerance would flatten their tabs
+            Imgproc.approxPolyDP(contour, simplified, 1, true);
+            Core.perspectiveTransform(simplified, sourceContour, inverseTransform);
+            List<PixelPoint> rectifiedPolygon = toPixelPoints(simplified.toArray());
+            List<PixelPoint> sourcePolygon = toPixelPoints(sourceContour.toArray());
+            PixelBounds sourceBounds = boundsOf(sourcePolygon, sourceWidth, sourceHeight);
+            Rect rectifiedBounds = candidate.pixelBounds();
+            return new PieceCandidateAnnotation(
+                    id,
+                    sourceBounds,
+                    sourcePolygon,
+                    new PixelBounds(
+                            rectifiedBounds.x, rectifiedBounds.y, rectifiedBounds.width, rectifiedBounds.height),
+                    rectifiedPolygon,
+                    candidate.piece().shapeConfidence(),
+                    candidate.piece().contourPointCount(),
+                    image.imageFile(),
+                    image.canonicalRotationDegrees());
+        } finally {
+            contour.release();
+            simplified.release();
+            sourceContour.release();
+        }
+    }
+
+    private static List<PixelPoint> toPixelPoints(Point[] points) {
+        return java.util.Arrays.stream(points)
+                .map(point -> new PixelPoint((int) Math.round(point.x), (int) Math.round(point.y)))
+                .toList();
+    }
+
+    private static PixelBounds boundsOf(List<PixelPoint> points, int imageWidth, int imageHeight) {
+        int minX = points.stream().mapToInt(PixelPoint::x).min().orElse(0);
+        int minY = points.stream().mapToInt(PixelPoint::y).min().orElse(0);
+        int maxX = points.stream().mapToInt(PixelPoint::x).max().orElse(minX);
+        int maxY = points.stream().mapToInt(PixelPoint::y).max().orElse(minY);
+        minX = Math.max(0, Math.min(imageWidth - 1, minX));
+        minY = Math.max(0, Math.min(imageHeight - 1, minY));
+        maxX = Math.max(minX, Math.min(imageWidth - 1, maxX));
+        maxY = Math.max(minY, Math.min(imageHeight - 1, maxY));
+        return new PixelBounds(minX, minY, maxX - minX + 1, maxY - minY + 1);
+    }
+
+    private static List<JigsawImageService.AnnotationPoint> toPublicPoints(List<PixelPoint> points) {
+        return points == null ? null : points.stream()
+                .map(point -> new JigsawImageService.AnnotationPoint(point.x(), point.y())).toList();
+    }
+
+    private static List<PixelPoint> toPixelPoints(List<JigsawImageService.AnnotationPoint> points) {
+        return points == null ? null : points.stream()
+                .map(point -> point == null ? null : new PixelPoint(point.x(), point.y())).toList();
+    }
+
+    public static void validateCorners(
+            List<PixelPoint> points, int imageWidth, int imageHeight, String regionName) throws IOException {
+        if (points == null || points.size() != 4
+                || points.stream().anyMatch(point -> point == null || point.x() < 0 || point.x() >= imageWidth
+                        || point.y() < 0 || point.y() >= imageHeight)) {
+            throw new IOException("Invalid " + regionName + " corners.");
+        }
+    }
+
+    private static void validateBounds(PixelBounds bounds, int imageWidth, int imageHeight) throws IOException {
+        if (bounds != null && (bounds.x() < 0 || bounds.y() < 0 || bounds.width() <= 0 || bounds.height() <= 0
+                || (long) bounds.x() + bounds.width() > imageWidth
+                || (long) bounds.y() + bounds.height() > imageHeight)) {
+            throw new IOException("Existing reference-artwork rectangle is invalid.");
+        }
+    }
+
+    private static List<PixelPoint> cornersOf(PixelBounds bounds) {
+        return List.of(
+                new PixelPoint(bounds.x(), bounds.y()),
+                new PixelPoint(bounds.x() + bounds.width() - 1, bounds.y()),
+                new PixelPoint(bounds.x() + bounds.width() - 1, bounds.y() + bounds.height() - 1),
+                new PixelPoint(bounds.x(), bounds.y() + bounds.height() - 1));
+    }
+
+    public static Point[] toOpenCvPoints(List<PixelPoint> points) {
+        return points.stream()
+                .map(point -> new Point(point.x(), point.y()))
+                .toArray(Point[]::new);
+    }
+
+    record InitialRegions(
+            List<PixelPoint> board,
+            List<PixelPoint> loosePieceRegion,
+            PixelBounds referenceImage,
+            List<PixelPoint> referenceCorners,
+            Boolean referenceAvailable) {
+        InitialRegions(List<PixelPoint> board, List<PixelPoint> loosePieceRegion,
+                PixelBounds referenceImage, List<PixelPoint> referenceCorners) {
+            this(board, loosePieceRegion, referenceImage, referenceCorners, null);
+        }
+    }
+
+}

@@ -1,12 +1,14 @@
 package com.jigsaw.solver.cli;
 
+import com.jigsaw.solver.cli.desktop.DesktopRegionSelector;
+import com.jigsaw.solver.cli.desktop.ReferenceImageChooser;
 import com.jigsaw.solver.image.JigsawImageService;
-import com.jigsaw.solver.image.SyntheticPuzzle;
 import com.jigsaw.solver.image.JigsawImageService.AnnotationResult;
 import com.jigsaw.solver.image.JigsawImageService.PieceSize;
-import com.jigsaw.solver.image.JigsawImageService.SolveOptions;
 import com.jigsaw.solver.image.JigsawImageService.SolveAlgorithm;
+import com.jigsaw.solver.image.JigsawImageService.SolveOptions;
 import com.jigsaw.solver.image.JigsawImageService.SolveResult;
+import com.jigsaw.solver.image.SyntheticPuzzle;
 
 import java.io.IOException;
 import java.nio.file.Path;

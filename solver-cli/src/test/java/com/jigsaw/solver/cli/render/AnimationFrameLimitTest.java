@@ -1,6 +1,7 @@
 package com.jigsaw.solver.cli.render;
 
 import com.jigsaw.solver.image.JigsawImageService;
+import com.jigsaw.solver.image.PieceGeometry;
 import com.jigsaw.solver.image.SolveRenderer;
 import nu.pattern.OpenCV;
 import org.junit.jupiter.api.BeforeAll;
@@ -12,8 +13,6 @@ import org.opencv.core.Scalar;
 import org.opencv.videoio.VideoCapture;
 import org.opencv.videoio.Videoio;
 
-import javax.imageio.ImageIO;
-import javax.imageio.metadata.IIOMetadataNode;
 import java.awt.Color;
 import java.nio.file.Path;
 import java.util.ArrayList;
@@ -21,6 +20,8 @@ import java.util.HashMap;
 import java.util.List;
 import java.util.Map;
 import java.util.Optional;
+import javax.imageio.ImageIO;
+import javax.imageio.metadata.IIOMetadataNode;
 
 import static org.junit.jupiter.api.Assertions.assertEquals;
 import static org.junit.jupiter.api.Assertions.assertTrue;

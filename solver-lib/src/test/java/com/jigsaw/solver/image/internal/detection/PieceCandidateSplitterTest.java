@@ -1,0 +1,108 @@
+package com.jigsaw.solver.image.internal.detection;
+
+import com.jigsaw.solver.core.NormalizedBounds;
+import com.jigsaw.solver.core.PuzzlePiece;
+import nu.pattern.OpenCV;
+import org.junit.jupiter.api.BeforeAll;
+import org.junit.jupiter.api.Test;
+import org.opencv.core.CvType;
+import org.opencv.core.Mat;
+import org.opencv.core.MatOfPoint;
+import org.opencv.core.Point;
+import org.opencv.core.Rect;
+import org.opencv.core.Scalar;
+import org.opencv.imgproc.Imgproc;
+
+import java.util.ArrayList;
+import java.util.List;
+
+import static org.junit.jupiter.api.Assertions.assertEquals;
+import static org.junit.jupiter.api.Assertions.assertTrue;
+
+class PieceCandidateSplitterTest {
+    @BeforeAll
+    static void loadOpenCv() {
+        OpenCV.loadLocally();
+    }
+
+    @Test
+    void splitsTouchingPiecesIntoSeparateCandidates() {
+        Mat workspace = new Mat(100, 150, CvType.CV_8UC3, new Scalar(0, 0, 0));
+        Mat silhouette = Mat.zeros(100, 150, CvType.CV_8UC1);
+        Imgproc.circle(workspace, new Point(45, 50), 30, new Scalar(20, 90, 230), Imgproc.FILLED);
+        Imgproc.circle(workspace, new Point(95, 50), 30, new Scalar(230, 90, 20), Imgproc.FILLED);
+        Imgproc.circle(silhouette, new Point(45, 50), 30, new Scalar(255), Imgproc.FILLED);
+        Imgproc.circle(silhouette, new Point(95, 50), 30, new Scalar(255), Imgproc.FILLED);
+        List<MatOfPoint> contours = findContours(silhouette);
+        PieceCandidate source = candidate(contours.get(0), workspace, "source");
+        List<PieceCandidate> split = new PieceCandidateSplitter().split(
+                workspace, source, new LoosePieceDetectionPipeline.PieceSizeEstimate(80, 70), "piece-0001");
+
+        try {
+            assertEquals(2, split.size());
+            assertEquals("piece-0001-part-01", split.get(0).piece().id());
+            assertEquals("piece-0001-part-02", split.get(1).piece().id());
+            assertTrue(split.get(0).pixelBounds().x < split.get(1).pixelBounds().x);
+            assertTrue(split.stream().allMatch(piece -> piece.pixelBounds().width >= 40));
+        } finally {
+            split.forEach(PieceCandidate::close);
+            source.close();
+            contours.forEach(MatOfPoint::release);
+            silhouette.release();
+            workspace.release();
+        }
+    }
+
+    @Test
+    void preservesSinglePieceCandidates() {
+        Mat workspace = new Mat(100, 120, CvType.CV_8UC3, new Scalar(0, 0, 0));
+        Mat silhouette = Mat.zeros(100, 120, CvType.CV_8UC1);
+        Imgproc.circle(workspace, new Point(60, 50), 30, new Scalar(20, 90, 230), Imgproc.FILLED);
+        Imgproc.circle(silhouette, new Point(60, 50), 30, new Scalar(255), Imgproc.FILLED);
+        List<MatOfPoint> contours = findContours(silhouette);
+        PieceCandidate source = candidate(contours.get(0), workspace, "source");
+        List<PieceCandidate> split = new PieceCandidateSplitter().split(
+                workspace, source, new LoosePieceDetectionPipeline.PieceSizeEstimate(80, 70), "piece-0001");
+
+        try {
+            assertEquals(1, split.size());
+            assertEquals("piece-0001", split.get(0).piece().id());
+            assertEquals(source.pixelBounds().x, split.get(0).pixelBounds().x);
+            assertEquals(source.pixelBounds().y, split.get(0).pixelBounds().y);
+        } finally {
+            split.forEach(PieceCandidate::close);
+            source.close();
+            contours.forEach(MatOfPoint::release);
+            silhouette.release();
+            workspace.release();
+        }
+    }
+
+    private static List<MatOfPoint> findContours(Mat silhouette) {
+        Mat working = silhouette.clone();
+        Mat hierarchy = new Mat();
+        List<MatOfPoint> contours = new ArrayList<>();
+        try {
+            Imgproc.findContours(working, contours, hierarchy, Imgproc.RETR_EXTERNAL, Imgproc.CHAIN_APPROX_SIMPLE);
+            return contours;
+        } finally {
+            working.release();
+            hierarchy.release();
+        }
+    }
+
+    private static PieceCandidate candidate(MatOfPoint contour, Mat workspace, String id) {
+        Rect bounds = Imgproc.boundingRect(contour);
+        MatOfPoint ownedContour = new MatOfPoint(contour.toArray());
+        PuzzlePiece piece = new PuzzlePiece(
+                id,
+                new NormalizedBounds(
+                        (double) bounds.x / workspace.cols(),
+                        (double) bounds.y / workspace.rows(),
+                        (double) bounds.width / workspace.cols(),
+                        (double) bounds.height / workspace.rows()),
+                ownedContour.rows(),
+                0.8);
+        return new PieceCandidate(piece, ownedContour, bounds);
+    }
+}
