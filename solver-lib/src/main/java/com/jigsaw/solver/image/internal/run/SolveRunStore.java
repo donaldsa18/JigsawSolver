@@ -10,7 +10,6 @@ import com.jigsaw.solver.image.JigsawImageService.SolveData;
 import com.jigsaw.solver.image.JigsawImageService.SolveOptions;
 import com.jigsaw.solver.image.JigsawImageService.SolveResult;
 import com.jigsaw.solver.image.SolveRenderer;
-import com.jigsaw.solver.image.internal.solve.AcceptanceThresholds;
 import com.jigsaw.solver.image.internal.solve.BoardSlotMatch;
 import com.jigsaw.solver.image.internal.solve.BoardSlotReport;
 import com.jigsaw.solver.image.internal.solve.ComputedSolve;
@@ -77,15 +76,7 @@ public final class SolveRunStore {
                     inputs.annotations().artifactDirectory(), run.relativeDirectory() + "/" + animationFile,
                     options.algorithm().cliName(),
                     false, false, null,
-                    options.algorithm().isAssembly() ? data.note()
-                    : "Board-slot suggestions use traced gap shape, available reference color, "
-                            + "and a global one-piece-per-slot assignment; they are heuristic hypotheses, not "
-                            + "confirmed placements or neighbor-edge-validated placements."
-                            + (options.allowFlipped()
-                                    ? " Flipped candidates use shape only; their hidden artwork is unknown."
-                                    : " Flipped-piece matching is disabled.")
-                            + " " + new AcceptanceThresholds(
-                                    options.minimumScore(), options.minimumMargin()).note());
+                    data.note());
             stages.accept(ProcessingStage.PUBLISH_SOLVE);
             if (!input.equals(fingerprint(inputs, options, activeRenderer))) {
                 throw new IOException("Solve inputs changed during processing.");

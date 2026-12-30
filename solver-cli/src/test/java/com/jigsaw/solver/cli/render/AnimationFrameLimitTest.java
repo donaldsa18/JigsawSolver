@@ -55,7 +55,7 @@ class AnimationFrameLimitTest {
                 Path output = directory.resolve("placements" + (gif ? ".gif" : ".mp4"));
                 List<String> messages = new ArrayList<>();
                 var request = new SolveRenderer.Request(output, data,
-                        JigsawImageService.SolveAlgorithm.BASELINE, gif, geometry, messages::add);
+                        JigsawImageService.SolveAlgorithm.GENETIC, gif, geometry, messages::add);
                 SolveAnimation.write(request, workspace, Map.of("p", cutout));
                 assertTrue(messages.stream().anyMatch(
                         message -> message.contains("0/2 frames (0.0%)")));
@@ -141,7 +141,7 @@ class AnimationFrameLimitTest {
         Path output = directory.resolve("default-limit.mp4");
         try {
             SolveAnimation.write(new SolveRenderer.Request(output, data,
-                    JigsawImageService.SolveAlgorithm.BASELINE, false, geometry, message -> { }),
+                    JigsawImageService.SolveAlgorithm.GENETIC, false, geometry, message -> { }),
                     workspace, cutouts);
             VideoCapture capture = new VideoCapture(output.toString());
             try {

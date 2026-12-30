@@ -11,7 +11,6 @@ import com.jigsaw.solver.image.JigsawImageService.SolveResult;
 import com.jigsaw.solver.image.SyntheticPuzzle;
 
 import java.io.IOException;
-import java.nio.file.Files;
 import java.nio.file.Path;
 import java.util.HashSet;
 import java.util.Set;
@@ -68,21 +67,13 @@ public final class JigsawSolverCli {
     }
 
     private static int evaluate(String[] args) throws IOException {
-        if (args.length > 1 && args[1].equals("--")) {
-            return SolveEvaluation.run(withoutSecondArgument(args));
-        }
-        if (args.length >= 3 && args[1].equals("solve")
-                && (args.length == 3 && !Files.isRegularFile(Path.of(args[2]))
-                        || args.length >= 4 && args[3].startsWith("-"))) {
+        if (args.length >= 3 && args[1].equals("solve")) {
             return GeneratedSolveEvaluation.run(withoutSecondArgument(args));
-        }
-        if (args.length >= 4 && args[1].equals("solve")) {
-            return SolveEvaluation.run(withoutSecondArgument(args));
         }
         if (args.length >= 4 && args[1].equals("scene")) {
             return evaluateScene(withoutSecondArgument(args));
         }
-        return SolveEvaluation.run(args);
+        throw new IllegalArgumentException("evaluate expects solve <generated-puzzle-folder> or scene <ground-truth> <annotations>");
     }
 
     private static int generate(String[] args, ArtworkDownloader downloader) throws IOException {
@@ -285,7 +276,7 @@ public final class JigsawSolverCli {
         double minimumMargin = SolveOptions.DEFAULT_MINIMUM_MARGIN;
         boolean minimumScoreSpecified = false;
         boolean minimumMarginSpecified = false;
-        SolveAlgorithm algorithm = SolveAlgorithm.BASELINE;
+        SolveAlgorithm algorithm = SolveOptions.defaults().algorithm();
         boolean algorithmSpecified = false;
         for (int index = 2; index < args.length; index++) {
             if (args[index].equals("-gif")) {
@@ -344,6 +335,9 @@ public final class JigsawSolverCli {
                 : "choose".equalsIgnoreCase(referenceArgument)
                         ? ReferenceImageChooser.choose()
                         : Path.of(referenceArgument);
+        if (!allowFlipped || minimumScoreSpecified || minimumMarginSpecified) {
+            System.out.println("Face-down and slot-score options are ignored by the remaining assembly solvers.");
+        }
         SolveOptions options = new SolveOptions(
                 referencePath, gif, allowFlipped, minimumScore, minimumMargin, algorithm);
         CliProgress progress = new CliProgress(System.out);
@@ -383,16 +377,12 @@ public final class JigsawSolverCli {
                     -silent reuses saved regions from annotations.json without opening selection windows.
                   java -jar jigsaw-solver.jar solve <annotation-folder> [reference-image|choose] [-gif] [-no-flip]
                     [-min-score 0..1] [-min-margin 0..1] [-algorithm <name>] [-force]
-                    Rank board-slot candidates and create an MP4 of unconfirmed suggestions.
+                    Assemble pieces and create an MP4 of unconfirmed suggestions.
                     -gif creates a GIF instead of an MP4.
-                    -no-flip disables face-down piece matching.
-                    -min-score and -min-margin set provisional abstention thresholds (defaults: 0.55 and 0.01).
-                    -algorithm selects the solver (default: baseline); zolver requires an unstarted puzzle.
-                    Names: baseline, lab-histogram, zolver, puzzlesolver, best-buddy, loop-constraints, genetic.
+                    -no-flip, -min-score, and -min-margin are accepted for compatibility but ignored.
+                    -algorithm selects the solver (default: genetic); zolver requires an unstarted puzzle.
+                    Names: zolver, puzzlesolver, best-buddy, loop-constraints, genetic.
                     The contour assemblers support unstarted and partially assembled puzzles; existing pieces remain fixed.
-                  java -jar jigsaw-solver.jar evaluate solve <annotation-folder> <reviewed-placements.json> [reference-image]
-                    [-no-flip] [-min-score 0..1] [-min-margin 0..1]
-                    Compare both algorithms against reviewed piece/slot placements without publishing a solve.
                   java -jar jigsaw-solver.jar evaluate solve <generated-puzzle-folder>
                     [-algorithm <name>] [-repeat 1..10] [-json]
                     Compare all solvers with generated ground truth, without publishing a solve or animation.
@@ -409,9 +399,8 @@ public final class JigsawSolverCli {
                     -completion sets the percent of placed pieces; 0 starts with an empty board.
                     -cut selects random (default), classic, jittered-grid, or rounded.
                     Random selection is seeded.
-                  Legacy generate <output-directory> [-scene], evaluate <annotation-folder> ..., and
-                  evaluate-scene ... remain available. Use generate -- <output-directory> or
-                  evaluate -- <annotation-folder> ... to disambiguate legacy paths from subcommands.
+                  Legacy generate <output-directory> [-scene] and evaluate-scene ... remain available.
+                  Use generate -- <output-directory> to disambiguate legacy paths from subcommands.
                   Annotate and solve reuse unchanged results unless -force is specified.
 
                 Workflow:

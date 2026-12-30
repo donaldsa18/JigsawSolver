@@ -258,15 +258,15 @@ class SyntheticPuzzleTest {
         assertFalse(whiteResult.candidates().isEmpty());
         assertFalse(whiteResult.colorAvailable());
         assertTrue(whiteResult.candidates().stream().allMatch(match -> match.colorSimilarity() == null));
-        assertTrue(colorResult.colorAvailable());
+        assertFalse(colorResult.colorAvailable());
         assertFalse(colorResult.candidates().isEmpty());
-        assertNotNull(colorResult.candidates().get(0).colorSimilarity());
+        assertNull(colorResult.candidates().get(0).colorSimilarity());
 
         var colorAnnotations = (com.fasterxml.jackson.databind.node.ObjectNode)
                 json.readTree(colored.resolve("annotations.json").toFile());
         colorAnnotations.remove("artworkAvailable");
         json.writeValue(colored.resolve("annotations.json").toFile(), colorAnnotations);
-        assertTrue(service.solveWithoutPublishing(colored, options).colorAvailable());
+        assertFalse(service.solveWithoutPublishing(colored, options).colorAvailable());
 
         var annotations = (com.fasterxml.jackson.databind.node.ObjectNode)
                 json.readTree(white.resolve("annotations.json").toFile());
@@ -300,7 +300,7 @@ class SyntheticPuzzleTest {
         json.writeValue(white.resolve("ground-truth.json").toFile(), groundTruth);
         publishing.solve(white, options);
         assertEquals(2, renderCount.get());
-        assertTrue(json.readTree(white.resolve("matches.json").toFile())
+        assertFalse(json.readTree(white.resolve("matches.json").toFile())
                 .path("boardSlotReport").path("colorAvailable").asBoolean());
 
         groundTruth.put("mode", "unknown");
@@ -350,7 +350,7 @@ class SyntheticPuzzleTest {
         assertFalse(without.colorAvailable());
         assertFalse(without.candidates().isEmpty());
         assertTrue(without.candidates().stream().allMatch(match -> match.colorSimilarity() == null));
-        assertTrue(without.note().contains("No reference image"));
+        assertTrue(without.note().contains("Algorithm: genetic"));
         service.solve(puzzle, options);
         service.solve(puzzle, options);
         assertEquals(1, rendererCount.get());
@@ -359,14 +359,14 @@ class SyntheticPuzzleTest {
         var withReference = service.solveWithoutPublishing(puzzle,
                 new JigsawImageService.SolveOptions(reference, true, false, 0, 0));
         assertEquals(reference.toAbsolutePath().normalize(), withReference.referenceImage());
-        assertTrue(withReference.colorAvailable());
-        assertNotNull(withReference.candidates().get(0).colorSimilarity());
+        assertFalse(withReference.colorAvailable());
+        assertNull(withReference.candidates().get(0).colorSimilarity());
         assertThrows(IOException.class, () -> service.solveWithoutPublishing(puzzle,
                 new JigsawImageService.SolveOptions(directory.resolve("missing.png"), true, false, 0, 0)));
 
         annotations.remove("referenceAvailable");
         json.writeValue(annotationPath.toFile(), annotations);
-        assertTrue(service.solveWithoutPublishing(puzzle, options).colorAvailable());
+        assertNotNull(service.solveWithoutPublishing(puzzle, options).referenceImage());
         annotations.put("referenceAvailable", "false");
         json.writeValue(annotationPath.toFile(), annotations);
         assertThrows(IOException.class, () -> service.solveWithoutPublishing(puzzle, options));
@@ -446,13 +446,7 @@ class SyntheticPuzzleTest {
                 alpha.release();
                 outline.release();
             }
-            if (placed == 4) {
-                assertThrows(IOException.class,
-                        () -> SyntheticPuzzle.evaluate(puzzle, JigsawImageService.SolveAlgorithm.BASELINE));
-            } else if (placed == 0) {
-                var result = SyntheticPuzzle.evaluate(puzzle, JigsawImageService.SolveAlgorithm.BASELINE);
-                assertEquals(4, result.slots());
-            }
+            assertEquals(dataset, SyntheticPuzzle.readGenerated(puzzle).dataset());
         }
         var rounded = SyntheticPuzzle.generate(directory.resolve("rounded"),
                 new SyntheticPuzzle.Options(3, 3, 42, null, 50));
@@ -638,34 +632,8 @@ class SyntheticPuzzleTest {
             whiteReference.release();
             colorReference.release();
         }
-        var baseline = SyntheticPuzzle.evaluate(white, JigsawImageService.SolveAlgorithm.BASELINE);
-        var histogram = SyntheticPuzzle.evaluate(white, JigsawImageService.SolveAlgorithm.LAB_HISTOGRAM);
-        assertFalse(baseline.artworkAvailable());
-        assertEquals(baseline.top1(), histogram.top1());
-        assertEquals(baseline.top3(), histogram.top3());
-        assertEquals(baseline.correctAssigned(), histogram.correctAssigned());
-        assertEquals(whitePuzzle.placements().size(), baseline.slots());
-        assertTrue(baseline.top1() <= baseline.top3());
-        if (baseline.meanTop1RotationErrorDegrees() != null) {
-            assertTrue(baseline.meanTop1RotationErrorDegrees() >= 0);
-            assertTrue(baseline.meanTop1RotationErrorDegrees() <= 180);
-        }
-        var colorResult = SyntheticPuzzle.evaluate(colored, JigsawImageService.SolveAlgorithm.LAB_HISTOGRAM);
-        assertTrue(colorResult.artworkAvailable());
-        assertEquals(colorPuzzle.placements().size(), colorResult.slots());
-
-        Path legacy = Files.createDirectory(directory.resolve("legacy"));
-        for (String file : new String[] {"ground-truth.json", "board.png", "reference.png", "workspace.png"}) {
-            Files.copy(whiteArtifacts.resolve(file), legacy.resolve(file));
-        }
-        Path legacyPieces = Files.createDirectory(legacy.resolve("pieces"));
-        for (var placement : whitePuzzle.placements()) {
-            String filename = placement.pieceId() + ".png";
-            Files.copy(whiteArtifacts.resolve("pieces").resolve(filename), legacyPieces.resolve(filename));
-        }
-        var legacyResult = SyntheticPuzzle.evaluate(legacy, JigsawImageService.SolveAlgorithm.BASELINE);
-        assertEquals(baseline.top1(), legacyResult.top1());
-        assertEquals(baseline.slots(), legacyResult.slots());
+        assertEquals(whitePuzzle, SyntheticPuzzle.readGenerated(white).dataset());
+        assertEquals(colorPuzzle, SyntheticPuzzle.readGenerated(colored).dataset());
     }
 
     private static void assertBackgroundRemovedMatchesBoard(Path puzzle) throws IOException {
@@ -717,9 +685,7 @@ class SyntheticPuzzleTest {
             piece.release();
             alpha.release();
         }
-        var result = SyntheticPuzzle.evaluate(puzzle, JigsawImageService.SolveAlgorithm.BASELINE);
-        assertTrue(result.artworkAvailable());
-        assertEquals(dataset.placements().size(), result.slots());
+        assertEquals(dataset, SyntheticPuzzle.readGenerated(puzzle).dataset());
     }
 
     @Test
@@ -767,8 +733,7 @@ class SyntheticPuzzleTest {
         assertThrows(IllegalArgumentException.class, () -> new SyntheticPuzzle.Options(1, 2, 1, null));
         assertThrows(IOException.class, () -> SyntheticPuzzle.generate(
                 directory.resolve("missing"), new SyntheticPuzzle.Options(2, 2, 1, directory.resolve("missing.png"))));
-        assertThrows(IOException.class, () -> SyntheticPuzzle.evaluate(
-                directory.resolve("missing"), JigsawImageService.SolveAlgorithm.BASELINE));
+        assertThrows(IOException.class, () -> SyntheticPuzzle.readGenerated(directory.resolve("missing")));
     }
 
     @Test
@@ -792,8 +757,7 @@ class SyntheticPuzzleTest {
                 annotations.path("previousRuns").get(0).path("report").asText())));
         assertEquals(3, first.placements().size());
         assertEquals(4, second.placements().size());
-        assertEquals(second.placements().size(),
-                SyntheticPuzzle.evaluate(puzzle, JigsawImageService.SolveAlgorithm.BASELINE).slots());
+        assertEquals(second, SyntheticPuzzle.readGenerated(puzzle).dataset());
 
         byte[] currentReport = Files.readAllBytes(puzzle.resolve("annotations.json"));
         assertThrows(IOException.class, () -> SyntheticPuzzle.generate(puzzle,
@@ -820,8 +784,7 @@ class SyntheticPuzzleTest {
         var current = json.readTree(puzzle.resolve("annotations.json").toFile());
         assertEquals("runs/synthetic", current.path("previousRuns").get(0).path("artifactDirectory").asText());
         assertTrue(Files.isRegularFile(puzzle.resolve("ground-truth.json")));
-        assertEquals(regenerated.placements().size(),
-                SyntheticPuzzle.evaluate(puzzle, JigsawImageService.SolveAlgorithm.BASELINE).slots());
+        assertEquals(regenerated, SyntheticPuzzle.readGenerated(puzzle).dataset());
     }
 
     private static Path artifactDirectory(Path puzzle) throws IOException {

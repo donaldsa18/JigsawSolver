@@ -15,7 +15,6 @@ import com.jigsaw.solver.image.internal.run.OptionalMetricSerializer;
 import com.jigsaw.solver.image.internal.run.RunCache;
 import com.jigsaw.solver.image.internal.run.RunPublication;
 import com.jigsaw.solver.image.internal.run.SolveRunStore;
-import com.jigsaw.solver.image.internal.solve.AcceptanceThresholds;
 import com.jigsaw.solver.image.internal.solve.BoardMatchingStage;
 import com.jigsaw.solver.image.internal.solve.BoardSlotMatch;
 import com.jigsaw.solver.image.internal.solve.BoardSlotReport;
@@ -199,43 +198,6 @@ public final class JigsawImageService {
         return result;
     }
 
-    /** Runs each algorithm against the same saved artifacts without publishing reports or animations. */
-    public List<AlgorithmRun> compareAlgorithms(Path annotationDirectory, SolveOptions options) throws IOException {
-        return compareAlgorithmsInternal(annotationDirectory, options, null);
-    }
-
-    /** Compares algorithms only when the reviewed labels refer to the current annotation run. */
-    public List<AlgorithmRun> compareAlgorithms(
-            Path annotationDirectory, SolveOptions options, String expectedAnnotationArtifacts) throws IOException {
-        return compareAlgorithmsInternal(annotationDirectory, options,
-                Objects.requireNonNull(expectedAnnotationArtifacts, "expectedAnnotationArtifacts"));
-    }
-
-    private List<AlgorithmRun> compareAlgorithmsInternal(
-            Path annotationDirectory, SolveOptions options, String expectedAnnotationArtifacts) throws IOException {
-        SolveInputs inputs = loadSolveInputs(annotationDirectory, options);
-        if (expectedAnnotationArtifacts != null
-                && !expectedAnnotationArtifacts.equals(inputs.annotations().artifactDirectory())) {
-            throw new IOException("Reviewed placements refer to a different annotation run: "
-                    + expectedAnnotationArtifacts + " (current: " + inputs.annotations().artifactDirectory() + ")");
-        }
-        String fingerprint = solveArtifactsFingerprint(inputs);
-        RunCache.verifyFileUnchanged(inputs.annotationsPath(), inputs.annotationFingerprint());
-        List<AlgorithmRun> results = new ArrayList<>();
-        for (SolveAlgorithm algorithm : List.of(SolveAlgorithm.BASELINE, SolveAlgorithm.LAB_HISTOGRAM)) {
-            SolveOptions selected = new SolveOptions(options.referenceImage(), options.gif(), options.allowFlipped(),
-                    options.minimumScore(), options.minimumMargin(), algorithm);
-            long start = System.nanoTime();
-            SolveData data = computeSolve(inputs, selected, null, null).data();
-            long elapsed = System.nanoTime() - start;
-            if (!fingerprint.equals(solveArtifactsFingerprint(inputs))) {
-                throw new IOException("Solve inputs changed while comparing algorithms.");
-            }
-            results.add(new AlgorithmRun(algorithm, data, elapsed));
-        }
-        return List.copyOf(results);
-    }
-
     /**
      * Measures solver computation on the same saved inputs, without publication or animation.
      * Each algorithm receives one untimed warmup. I/O failures are returned per algorithm.
@@ -332,10 +294,8 @@ public final class JigsawImageService {
             referencePath = null;
         }
         referencePath = referencePath == null ? null : referencePath.toAbsolutePath().normalize();
-        boolean referenceAlreadyAligned = referencePath != null
-                && referencePath.equals(correctedReferencePath.toAbsolutePath().normalize());
         return new SolveInputs(annotationDirectory, annotationsPath, annotationFingerprint, annotations,
-                artifactDirectory, referencePath, referenceAlreadyAligned, artwork);
+                artifactDirectory, referencePath, artwork);
     }
 
     private static AnnotationData.Annotations normalizeSyntheticPieceRotations(
@@ -377,15 +337,10 @@ public final class JigsawImageService {
             BoardMatchingStage.Result boardSlots =
                     BoardMatchingStage.process(new BoardMatchingStage.Input(
                             inputs.artifactDirectory(), inputs.annotations().boardTrace(),
-                            inputs.referencePath(), reference, inputs.referenceAlreadyAligned(),
-                            inputs.annotations().referenceAlignment(), workspace, pieces, canonicalPieces,
-                            inputs.annotations().estimatedPieceSize(), options.allowFlipped(),
-                            new AcceptanceThresholds(options.minimumScore(), options.minimumMargin()),
+                            inputs.referencePath(), pieces, canonicalPieces,
+                            inputs.annotations().estimatedPieceSize(),
                             options.algorithm(), "synthetic".equals(inputs.annotations().photo()),
-                            inputs.artwork().available()), progress,
-                            "synthetic".equals(inputs.annotations().photo())
-                                    && (inputs.annotations().cutStyle() == SyntheticPuzzle.CutStyle.CLASSIC
-                                            || inputs.annotations().cutStyle() == SyntheticPuzzle.CutStyle.JITTERED_GRID));
+                            inputs.artwork().available()), progress);
             BoardSlotReport boardSlotReport = boardSlots.report();
             List<BoardSlotMatch> boardSlotSuggestions =
                     boardSlots.suggestions();
@@ -471,9 +426,6 @@ public final class JigsawImageService {
     public record SolveResult(int suggestionCount, Path matchReport, Path animation) {
     }
 
-    public record AlgorithmRun(SolveAlgorithm algorithm, SolveData data, long elapsedNanos) {
-    }
-
     /** A failed measurement contains its error and any samples collected before the failure. */
     public record AlgorithmMeasurement(SolveAlgorithm algorithm, SolveData data, List<Long> elapsedNanos,
             boolean stable, String error) {
@@ -529,7 +481,7 @@ public final class JigsawImageService {
     }
 
     public enum SolveAlgorithm {
-        BASELINE("baseline"), LAB_HISTOGRAM("lab-histogram"), ZOLVER("zolver"), PUZZLESOLVER("puzzlesolver"),
+        ZOLVER("zolver"), PUZZLESOLVER("puzzlesolver"),
         BEST_BUDDY("best-buddy"), LOOP_CONSTRAINTS("loop-constraints"), GENETIC("genetic");
 
         private final String cliName;
@@ -557,7 +509,7 @@ public final class JigsawImageService {
                 }
             }
             throw new IllegalArgumentException("Unknown solve algorithm: " + name
-                    + " (choose baseline, lab-histogram, zolver, puzzlesolver, best-buddy, loop-constraints, or genetic)");
+                    + " (choose zolver, puzzlesolver, best-buddy, loop-constraints, or genetic)");
         }
     }
 
@@ -568,10 +520,8 @@ public final class JigsawImageService {
             double minimumScore,
             double minimumMargin,
             SolveAlgorithm algorithm) {
-        public static final double DEFAULT_MINIMUM_SCORE =
-                AcceptanceThresholds.PROVISIONAL_DEFAULTS.minimumScore();
-        public static final double DEFAULT_MINIMUM_MARGIN =
-                AcceptanceThresholds.PROVISIONAL_DEFAULTS.minimumMargin();
+        public static final double DEFAULT_MINIMUM_SCORE = 0.55;
+        public static final double DEFAULT_MINIMUM_MARGIN = 0.01;
 
         public SolveOptions {
             Objects.requireNonNull(algorithm, "algorithm");
@@ -583,7 +533,7 @@ public final class JigsawImageService {
 
         public SolveOptions(Path referenceImage, boolean gif, boolean allowFlipped,
                 double minimumScore, double minimumMargin) {
-            this(referenceImage, gif, allowFlipped, minimumScore, minimumMargin, SolveAlgorithm.BASELINE);
+            this(referenceImage, gif, allowFlipped, minimumScore, minimumMargin, SolveAlgorithm.GENETIC);
         }
 
         public static SolveOptions defaults() {

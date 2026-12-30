@@ -191,7 +191,8 @@ class JigsawSolverCliTest {
                     annotations.path("boardTrace").path("progress").path("placedPieces").asInt());
             assertEquals(0, JigsawSolverCli.run(new String[] {"solve", puzzle.toString(), "-gif"}));
             var report = json.readTree(puzzle.resolve("matches.json").toFile());
-            assertEquals(0, report.path("boardSlotSuggestions").size());
+            assertEquals(completion == 0 ? 4 : 0, report.path("boardSlotSuggestions").size());
+            assertEquals("genetic", report.path("algorithm").asText());
         }
     }
 
@@ -418,9 +419,8 @@ class JigsawSolverCliTest {
         }
     }
 
-    @ParameterizedTest
-    @ValueSource(strings = {"baseline", "lab-histogram"})
-    void generatedPuzzleCanBeSolvedByCli(String algorithm, @TempDir Path directory) throws Exception {
+    @Test
+    void generatedPuzzleCanBeSolvedByDefaultAndRegenerated(@TempDir Path directory) throws Exception {
         Path puzzle = directory.resolve("synthetic");
         JigsawSolverCli.run(new String[] {
                 "generate", puzzle.toString(), "-white", "-pieces", "9", "-seed", "42"
@@ -439,7 +439,7 @@ class JigsawSolverCliTest {
         try {
             System.setOut(new PrintStream(console, true));
             assertEquals(0, JigsawSolverCli.run(new String[] {
-                    "solve", puzzle.toString(), "-gif", "-algorithm", algorithm
+                    "solve", puzzle.toString(), "-gif"
             }));
         } finally {
             System.setOut(original);
@@ -447,13 +447,25 @@ class JigsawSolverCliTest {
 
         var report = new com.fasterxml.jackson.databind.ObjectMapper()
                 .readTree(puzzle.resolve("matches.json").toFile());
+        assertEquals("genetic", report.path("algorithm").asText());
         assertEquals(annotationRun, report.path("annotationArtifacts").asText());
         assertTrue(report.path("boardSlotReport").path("slotCount").asInt() > 0, console.toString());
         assertTrue(report.path("boardSlotSuggestions").size() > 0, console.toString());
-        assertTrue(report.path("boardSlotSuggestions").get(0).path("shapeOverlap").isNumber());
-        assertTrue(report.path("boardSlotSuggestions").get(0).path("outsideSlotFraction").isNumber());
-        assertTrue(report.path("boardSlotSuggestions").get(0).path("slotMargin").isNumber());
+        assertTrue(report.path("boardSlotSuggestions").get(0).path("shapeOverlap").isNull());
+        assertTrue(report.path("boardSlotSuggestions").get(0).path("outsideSlotFraction").isNull());
+        assertTrue(report.path("boardSlotSuggestions").get(0).path("slotMargin").isNull());
         assertTrue(Files.isRegularFile(puzzle.resolve(report.path("animation").asText())));
+
+        console.reset();
+        try {
+            System.setOut(new PrintStream(console, true));
+            assertEquals(0, JigsawSolverCli.run(new String[] {
+                    "solve", puzzle.toString(), "-gif", "-no-flip", "-min-score", "0.5", "-min-margin", "0.02"
+            }));
+        } finally {
+            System.setOut(original);
+        }
+        assertTrue(console.toString().contains("options are ignored"));
 
         assertEquals(0, JigsawSolverCli.run(new String[] {
                 "generate", puzzle.toString(), "-white", "-pieces", "9", "-seed", "43", "-completion", "25"
@@ -466,7 +478,7 @@ class JigsawSolverCliTest {
         assertEquals(annotationRun, json.readTree(puzzle.resolve("matches.json").toFile())
                 .path("annotationArtifacts").asText());
         assertEquals(0, JigsawSolverCli.run(new String[] {
-                "solve", puzzle.toString(), "-gif", "-algorithm", algorithm
+                "solve", puzzle.toString(), "-gif"
         }));
         assertEquals(newRun, json.readTree(puzzle.resolve("matches.json").toFile())
                 .path("annotationArtifacts").asText());
@@ -533,86 +545,29 @@ class JigsawSolverCliTest {
         } finally {
             System.setOut(original);
         }
+
         assertTrue(console.toString().contains("[failed] Load inputs and check solve cache"));
         assertFalse(console.toString().contains("Finished in "));
     }
 
     @Test
-    void solvePublishesOneReportAndPrintsItsAnimationPath(@TempDir Path directory) throws Exception {
-        String annotationRun = "annotation-20261230T032011.792012300Z-v0.1.0-SNAPSHOT-ge4d3b9f1-bbad2af34c5cd";
-        Path artifacts = Files.createDirectories(directory.resolve("runs").resolve(annotationRun));
-        BufferedImage image = new BufferedImage(40, 40, BufferedImage.TYPE_3BYTE_BGR);
-        ImageIO.write(image, "jpg", artifacts.resolve("loose-pieces-rectified.jpg").toFile());
-        ImageIO.write(image, "jpg", artifacts.resolve("reference-image.jpg").toFile());
-        Files.writeString(directory.resolve("annotations.json"), """
-                {
-                  "formatVersion": 1,
-                  "artifactDirectory": "runs/%s",
-                  "photo": "photo.jpg",
-                  "imageWidth": 40,
-                  "imageHeight": 40,
-                  "pieceCandidates": [],
-                  "boardTrace": {"boardWidth": 40, "boardHeight": 40, "gaps": []}
-                }
-                """.formatted(annotationRun));
-        var console = new java.io.ByteArrayOutputStream();
-        var original = System.out;
-        try {
-            System.setOut(new java.io.PrintStream(console, true));
-            assertEquals(0, JigsawSolverCli.run(new String[] {"solve", directory.toString(), "-gif"}));
-            var json = new com.fasterxml.jackson.databind.ObjectMapper();
-            Path report = directory.resolve("matches.json");
-            String firstAnimation = json.readTree(report.toFile()).path("animation").asText();
-            assertTrue(firstAnimation.startsWith("runs/solve-20261230T032011Z-v"));
-            assertTrue(console.toString().contains("[stage] Match pieces to board slots"));
-            assertTrue(console.toString().contains("[done] Create suggestion animation"));
-            console.reset();
-            assertEquals(0, JigsawSolverCli.run(new String[] {"solve", directory.toString(), "-gif"}));
-            assertEquals(firstAnimation, json.readTree(report.toFile()).path("animation").asText());
-            assertTrue(console.toString().contains("Reusing cached solve results"));
-            assertFalse(console.toString().contains("[stage] Match pieces to board slots"));
-            assertEquals(0, JigsawSolverCli.run(new String[] {"solve", directory.toString(), "-gif", "-force"}));
-            String forcedAnimation = json.readTree(report.toFile()).path("animation").asText();
-            assertNotEquals(firstAnimation, forcedAnimation);
-            assertTrue(forcedAnimation.startsWith("runs/solve-20261230T032011Z-v"));
-            assertTrue(Files.isRegularFile(directory.resolve(firstAnimation)));
-            Files.delete(directory.resolve(forcedAnimation));
-            assertEquals(0, JigsawSolverCli.run(new String[] {"solve", directory.toString(), "-gif"}));
-            String regenerated = json.readTree(report.toFile()).path("animation").asText();
-            assertNotEquals(forcedAnimation, regenerated);
-            image.setRGB(0, 0, 0xffffff);
-            ImageIO.write(image, "jpg", artifacts.resolve("reference-image.jpg").toFile());
-            assertEquals(0, JigsawSolverCli.run(new String[] {"solve", directory.toString(), "-gif"}));
-            String changedReference = json.readTree(report.toFile()).path("animation").asText();
-            assertNotEquals(regenerated, changedReference);
-            assertEquals(0, JigsawSolverCli.run(new String[] {"solve", directory.toString(), "-gif", "-no-flip"}));
-            String baseline = json.readTree(report.toFile()).path("animation").asText();
-            assertNotEquals(changedReference, baseline);
-            assertEquals("baseline", json.readTree(report.toFile()).path("algorithm").asText());
-            assertEquals(0, JigsawSolverCli.run(new String[] {
-                    "solve", directory.toString(), "-gif", "-no-flip", "-algorithm", "lab-histogram"
-            }));
-            var histogram = json.readTree(report.toFile());
-            assertNotEquals(baseline, histogram.path("animation").asText());
-            assertEquals("lab-histogram", histogram.path("algorithm").asText());
-            console.reset();
-            assertEquals(0, JigsawSolverCli.run(new String[] {
-                    "solve", directory.toString(), "-gif", "-no-flip", "-algorithm", "lab-histogram"
-            }));
-            assertTrue(console.toString().contains("Reusing cached solve results"));
-        } finally {
-            System.setOut(original);
-        }
-        assertTrue(Files.isRegularFile(directory.resolve("matches.json")));
-        assertTrue(console.toString().contains("solve-suggestions.gif"));
-        var savedReport = new com.fasterxml.jackson.databind.ObjectMapper()
-                .readTree(directory.resolve("matches.json").toFile());
-        assertTrue(Files.isRegularFile(directory.resolve(savedReport.path("report").asText())));
-        assertTrue(Files.isRegularFile(
-                directory.resolve(savedReport.path("previousRuns").get(0).path("report").asText())));
-        try (var files = Files.list(directory)) {
-            assertEquals(2, files.filter(path -> path.toString().endsWith(".json")).count());
-        }
+    void solveCacheDistinguishesTheDefaultAndExplicitAlgorithms(@TempDir Path directory) throws Exception {
+        Path puzzle = directory.resolve("puzzle");
+        assertEquals(0, JigsawSolverCli.run(new String[] {
+                "generate", "puzzle", puzzle.toString(), "-white", "-pieces", "4", "-seed", "42",
+                "-completion", "50"
+        }));
+        var json = new com.fasterxml.jackson.databind.ObjectMapper();
+        assertEquals(0, JigsawSolverCli.run(new String[] {"solve", puzzle.toString(), "-gif"}));
+        var first = json.readTree(puzzle.resolve("matches.json").toFile());
+        assertEquals("genetic", first.path("algorithm").asText());
+        String firstAnimation = first.path("animation").asText();
+        assertEquals(0, JigsawSolverCli.run(new String[] {"solve", puzzle.toString(), "-gif", "-algorithm", "genetic"}));
+        assertEquals(firstAnimation, json.readTree(puzzle.resolve("matches.json").toFile()).path("animation").asText());
+        assertEquals(0, JigsawSolverCli.run(new String[] {"solve", puzzle.toString(), "-gif", "-algorithm", "best-buddy"}));
+        var second = json.readTree(puzzle.resolve("matches.json").toFile());
+        assertEquals("best-buddy", second.path("algorithm").asText());
+        assertNotEquals(firstAnimation, second.path("animation").asText());
     }
 
     @Test
@@ -699,9 +654,13 @@ class JigsawSolverCliTest {
                 () -> JigsawSolverCli.run(new String[] {"solve", "annotations", "-algorithm"}));
         assertThrows(IllegalArgumentException.class,
                 () -> JigsawSolverCli.run(new String[] {"solve", "annotations", "-algorithm", "unknown"}));
+        for (String removed : List.of("baseline", "lab-histogram")) {
+            assertThrows(IllegalArgumentException.class,
+                    () -> JigsawSolverCli.run(new String[] {"solve", "annotations", "-algorithm", removed}));
+        }
         assertThrows(IllegalArgumentException.class,
                 () -> JigsawSolverCli.run(new String[] {
-                        "solve", "annotations", "-algorithm", "baseline", "-algorithm", "lab-histogram"
+                        "solve", "annotations", "-algorithm", "genetic", "-algorithm", "best-buddy"
                 }));
         assertThrows(IllegalArgumentException.class,
                 () -> JigsawSolverCli.run(new String[] {"solve", "annotations", "-min-score", "1.1"}));

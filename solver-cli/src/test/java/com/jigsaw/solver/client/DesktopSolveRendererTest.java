@@ -81,7 +81,7 @@ class DesktopSolveRendererTest {
         Path output = directory.resolve("result.gif");
         List<String> progress = new ArrayList<>();
         new DesktopSolveRenderer().render(new SolveRenderer.Request(output, data,
-                JigsawImageService.SolveAlgorithm.BASELINE, true, geometry, progress::add));
+                JigsawImageService.SolveAlgorithm.GENETIC, true, geometry, progress::add));
 
         assertTrue(progress.get(0).contains("Board piece size is unavailable"));
         assertTrue(progress.stream().anyMatch(message -> message.contains("0/2 frames (0.0%)")));

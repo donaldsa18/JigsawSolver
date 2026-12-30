@@ -11,7 +11,7 @@ import java.util.List;
 import java.util.Objects;
 import java.util.Random;
 
-/** Reproducible synthetic puzzle generation and oracle-contour matching benchmarks. */
+/** Reproducible synthetic puzzle generation and scene evaluation. */
 public final class SyntheticPuzzle {
     private static final int TILE = 64;
 
@@ -130,12 +130,6 @@ public final class SyntheticPuzzle {
     public record Generated(Dataset dataset, String annotationArtifacts, int boardWidth, int boardHeight) {
     }
 
-    /** Rotation error is measured only for correctly top-ranked pieces, before placement refinement. */
-    public record Result(JigsawImageService.SolveAlgorithm algorithm, int slots, int top1, int top3,
-            int correctAssigned, int assigned, Double meanTop1RotationErrorDegrees,
-            boolean artworkAvailable, long matchingNanos) {
-    }
-
     public record SceneEvaluation(int expectedPieces, int detectedPieces, int matchedPieces,
             Double precision, Double recall, Double meanMatchedIntersectionOverUnion,
             double meanBoardCornerErrorPixels) {
@@ -159,10 +153,6 @@ public final class SyntheticPuzzle {
     /** Reads and validates the ground truth belonging to the current generated annotation run. */
     public static Generated readGenerated(Path directory) throws IOException {
         return SyntheticPuzzleGenerator.readGenerated(directory);
-    }
-
-    public static Result evaluate(Path directory, JigsawImageService.SolveAlgorithm algorithm) throws IOException {
-        return SyntheticPuzzleGenerator.evaluate(directory, algorithm);
     }
 
     /** Evaluates photo-space loose-piece polygons against a generated scene at 0.5 IoU. */

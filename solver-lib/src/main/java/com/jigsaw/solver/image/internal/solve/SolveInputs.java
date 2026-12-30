@@ -8,5 +8,5 @@ import java.nio.file.Path;
 public record SolveInputs(
         Path annotationDirectory, Path annotationsPath, String annotationFingerprint,
         AnnotationData.Annotations annotations, Path artifactDirectory, Path referencePath,
-        boolean referenceAlreadyAligned, PuzzleArtwork.Availability artwork) {
+        PuzzleArtwork.Availability artwork) {
 }

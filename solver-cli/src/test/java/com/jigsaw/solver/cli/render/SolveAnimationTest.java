@@ -157,7 +157,39 @@ class SolveAnimationTest {
         var service = new JigsawImageService(message -> { }, stage -> { }, request -> {
             assertEquals(0, request.geometry().pieces().get(0).canonicalRotationDegrees());
             assertTrue(request.geometry().synthetic());
-            new DesktopSolveRenderer().render(request);
+            // Use ground truth so this renderer test does not depend on heuristic solver accuracy.
+            var data = request.result();
+            var original = data.suggestions().get(0);
+            int minX = placement.slotContour().stream().mapToInt(SyntheticPuzzle.Pixel::x).min().orElseThrow();
+            int maxX = placement.slotContour().stream().mapToInt(SyntheticPuzzle.Pixel::x).max().orElseThrow();
+            int minY = placement.slotContour().stream().mapToInt(SyntheticPuzzle.Pixel::y).min().orElseThrow();
+            int maxY = placement.slotContour().stream().mapToInt(SyntheticPuzzle.Pixel::y).max().orElseThrow();
+            int left = cutout.getWidth(), right = -1, top = cutout.getHeight(), bottom = -1;
+            for (int y = 0; y < cutout.getHeight(); y++) {
+                for (int x = 0; x < cutout.getWidth(); x++) {
+                    if ((cutout.getRGB(x, y) >>> 24) > 8) {
+                        left = Math.min(left, x);
+                        right = Math.max(right, x);
+                        top = Math.min(top, y);
+                        bottom = Math.max(bottom, y);
+                    }
+                }
+            }
+            double dx = (left + right + 1 - cutout.getWidth()) / 2.0;
+            double dy = (top + bottom + 1 - cutout.getHeight()) / 2.0;
+            double angle = -Math.toRadians(Math.floorMod(-placement.rotationDegrees(), 360));
+            double targetX = (minX + maxX + 1) / 2.0 + Math.cos(angle) * dx - Math.sin(angle) * dy;
+            double targetY = (minY + maxY + 1) / 2.0 + Math.sin(angle) * dx + Math.cos(angle) * dy;
+            var exact = new JigsawImageService.SlotMatch(original.slotId(), original.pieceId(),
+                    Math.floorMod(-placement.rotationDegrees(), 360), original.shapeOverlap(),
+                    original.outsideSlotFraction(), original.colorSimilarity(), original.score(), original.rank(),
+                    original.slotMargin(), original.globallyAssigned(), targetX, targetY, false, original.eligible());
+            var expected = new JigsawImageService.SolveData(data.annotationDirectory(), data.workspaceImage(),
+                    data.referenceImage(), data.workspaceWidth(), data.workspaceHeight(), data.referenceWidth(),
+                    data.referenceHeight(), data.detectedPieces(), data.slotCount(), data.colorAvailable(), data.note(),
+                    List.of(exact), List.of(exact), data.assembly());
+            new DesktopSolveRenderer().render(new SolveRenderer.Request(request.output(), expected,
+                    request.algorithm(), request.gif(), request.geometry(), request.progress()));
         });
         var options = new JigsawImageService.SolveOptions(null, true, false, 0, 0);
         var freshSolve = service.solve(puzzle, options, true);
@@ -283,7 +315,7 @@ class SolveAnimationTest {
             Path video = directory.resolve("scores.mp4");
             writeAnimation(video, workspace, board, gaps, mapping, size, size,
                     List.of(first, second), annotations, Map.of("first", canonical, "second", canonical),
-                    matches, Format.MP4, JigsawImageService.SolveAlgorithm.LAB_HISTOGRAM);
+                    matches, Format.MP4, JigsawImageService.SolveAlgorithm.BEST_BUDDY);
             VideoCapture capture = new VideoCapture(video.toString());
             Mat frame = new Mat();
             Mat firstLabel = null;
@@ -295,19 +327,19 @@ class SolveAnimationTest {
                         Mat region = frame.submat(new Rect(0, 46, 448, 32));
                         firstLabel = region.clone();
                         region.release();
-                        assertVideoLabel(frame, 448, "Algorithm: lab-histogram  |  Match score: 0.27",
-                                "Algorithm: baseline  |  Match score: 0.27");
+                        assertVideoLabel(frame, 448, "Algorithm: best-buddy  |  Match score: 0.27",
+                                "Algorithm: genetic  |  Match score: 0.27");
                         Mat closeup = frame.colRange(448, 896);
                         try {
-                            assertVideoLabel(closeup, 448, "Algorithm: lab-histogram  |  Match score: 0.27",
-                                    "Algorithm: baseline  |  Match score: 0.27");
+                            assertVideoLabel(closeup, 448, "Algorithm: best-buddy  |  Match score: 0.27",
+                                    "Algorithm: genetic  |  Match score: 0.27");
                         } finally {
                             closeup.release();
                         }
                     }
                     if (index == 2) {
-                        assertVideoLabel(frame, 448, "Algorithm: lab-histogram  |  Match score: 0.83",
-                                "Algorithm: baseline  |  Match score: 0.83");
+                        assertVideoLabel(frame, 448, "Algorithm: best-buddy  |  Match score: 0.83",
+                                "Algorithm: genetic  |  Match score: 0.83");
                         double[] previousSlot = frame.get(134, 448 + 182);
                         assertTrue(previousSlot[1] > 160 && previousSlot[2] < 100,
                                 "The next close-up must show the original slot, not the previous suggestion");
@@ -574,7 +606,7 @@ class SolveAnimationTest {
             try {
                 assertTrue(capture.isOpened());
                 assertTrue(capture.read(decoded));
-                assertVideoLabel(decoded, 1668, "Algorithm: baseline", "Algorithm: lab-histogram");
+                assertVideoLabel(decoded, 1668, "Algorithm: genetic", "Algorithm: best-buddy");
                 assertEquals(1668, decoded.cols());
                 assertEquals(1080, decoded.rows());
                 assertEquals(15, capture.get(Videoio.CAP_PROP_FPS), 0.01);
@@ -999,7 +1031,7 @@ class SolveAnimationTest {
             Map<String, Mat> canonical, List<BoardSlotMatch> matches,
             Format format) throws Exception {
         writeAnimation(output, workspace, board, gaps, mapping, boardSize, workspaceSize, candidates, annotations,
-                canonical, matches, format, JigsawImageService.SolveAlgorithm.BASELINE);
+                canonical, matches, format, JigsawImageService.SolveAlgorithm.GENETIC);
     }
 
     private static void writeAnimation(Path output, Mat workspace, Mat board,

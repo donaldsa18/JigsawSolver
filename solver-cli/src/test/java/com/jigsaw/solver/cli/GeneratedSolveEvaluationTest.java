@@ -111,7 +111,7 @@ class GeneratedSolveEvaluationTest {
     }
 
     @Test
-    void comparesGeneratedPuzzleAndKeepsReviewedEvaluationSeparate(@TempDir Path directory) throws Exception {
+    void comparesGeneratedPuzzleWithRemainingSolvers(@TempDir Path directory) throws Exception {
         Path root = directory.resolve("generated");
         SyntheticPuzzle.generate(root, new SyntheticPuzzle.Options(2, 2, 42, null, 50));
         var output = new ByteArrayOutputStream();
@@ -128,7 +128,7 @@ class GeneratedSolveEvaluationTest {
         assertEquals(42, report.path("seed").asInt());
         assertEquals(2, report.path("placedPieces").asInt());
         assertEquals(2, report.path("loosePieces").asInt());
-        assertEquals(7, report.path("algorithms").size());
+        assertEquals(5, report.path("algorithms").size());
         for (var algorithm : report.path("algorithms")) {
             if (algorithm.path("algorithm").asText().equals("zolver")) {
                 assertEquals("unsupported", algorithm.path("status").asText());
@@ -189,22 +189,14 @@ class GeneratedSolveEvaluationTest {
     }
 
     @Test
-    void identifiesSlotMatchersAsUnsupportedForAnUnstartedPuzzle(@TempDir Path directory) throws Exception {
+    void rejectsRemovedAlgorithms(@TempDir Path directory) throws Exception {
         Path root = directory.resolve("generated");
         SyntheticPuzzle.generate(root, new SyntheticPuzzle.Options(2, 2, 43, null, 0));
-        var output = new ByteArrayOutputStream();
-        PrintStream original = System.out;
-        try {
-            System.setOut(new PrintStream(output, true));
-            assertEquals(0, JigsawSolverCli.run(new String[] {
-                    "evaluate", "solve", root.toString(), "-algorithm", "baseline", "-json"
+        for (String algorithm : List.of("baseline", "lab-histogram")) {
+            assertThrows(IllegalArgumentException.class, () -> JigsawSolverCli.run(new String[] {
+                    "evaluate", "solve", root.toString(), "-algorithm", algorithm, "-json"
             }));
-        } finally {
-            System.setOut(original);
         }
-        var result = new ObjectMapper().readTree(output.toByteArray()).path("algorithms").get(0);
-        assertEquals("unsupported", result.path("status").asText());
-        assertTrue(result.path("error").asText().contains("existing assembled boundary"));
     }
 
     private static SyntheticPuzzle.Generated puzzle(List<SyntheticPuzzle.Placement> placements) {

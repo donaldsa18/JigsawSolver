@@ -3,10 +3,6 @@ package com.jigsaw.solver.image.internal.synthetic;
 import com.fasterxml.jackson.databind.DeserializationFeature;
 import com.fasterxml.jackson.databind.ObjectMapper;
 import com.fasterxml.jackson.databind.SerializationFeature;
-import com.jigsaw.solver.core.NormalizedBounds;
-import com.jigsaw.solver.core.PuzzlePiece;
-import com.jigsaw.solver.image.JigsawImageService;
-import com.jigsaw.solver.image.OpenCvRuntime;
 import com.jigsaw.solver.image.SyntheticPuzzle;
 import com.jigsaw.solver.image.SyntheticPuzzle.ArtworkSource;
 import com.jigsaw.solver.image.SyntheticPuzzle.CutStyle;
@@ -14,16 +10,10 @@ import com.jigsaw.solver.image.SyntheticPuzzle.Dataset;
 import com.jigsaw.solver.image.SyntheticPuzzle.Options;
 import com.jigsaw.solver.image.SyntheticPuzzle.Pixel;
 import com.jigsaw.solver.image.SyntheticPuzzle.Placement;
-import com.jigsaw.solver.image.SyntheticPuzzle.Result;
-import com.jigsaw.solver.image.internal.board.BoardPieceTracer;
-import com.jigsaw.solver.image.internal.detection.PieceCandidate;
 import com.jigsaw.solver.image.internal.geometry.PerspectiveCropper;
 import com.jigsaw.solver.image.internal.opencv.OpenCvImages;
 import com.jigsaw.solver.image.internal.run.RunCache;
 import com.jigsaw.solver.image.internal.run.RunPublication;
-import com.jigsaw.solver.image.internal.solve.AcceptanceThresholds;
-import com.jigsaw.solver.image.internal.solve.BoardSlotMatch;
-import com.jigsaw.solver.image.internal.solve.slot.BoardSlotMatcher;
 import org.opencv.core.Core;
 import org.opencv.core.CvType;
 import org.opencv.core.Mat;
@@ -41,15 +31,13 @@ import java.nio.file.Path;
 import java.util.ArrayList;
 import java.util.Collections;
 import java.util.Comparator;
-import java.util.HashMap;
 import java.util.HashSet;
 import java.util.List;
-import java.util.Map;
 import java.util.Objects;
 import java.util.Random;
 import java.util.Set;
 
-/** Reproducible, oracle-contour benchmarks for piece-to-slot matching. */
+/** Reproducible synthetic puzzle generation. */
 public final class SyntheticPuzzleGenerator {
     private static final int TILE = 64;
     private static final int PIECE_CANVAS = 160;
@@ -572,146 +560,6 @@ public final class SyntheticPuzzleGenerator {
             destination.release();
             color.release();
             alpha.release();
-        }
-    }
-
-    /**
-     * Evaluates known slot outlines and transparent cutouts, not image detection or full assembly.
-     * The caller must initialize OpenCV or supply an OpenCvRuntime.
-     */
-    public static Result evaluate(Path directory, JigsawImageService.SolveAlgorithm algorithm) throws IOException {
-        Objects.requireNonNull(directory, "directory");
-        Objects.requireNonNull(algorithm, "algorithm");
-        if (algorithm.isAssembly()) {
-            throw new IOException(algorithm.cliName() + " assembles puzzles and cannot use the oracle slot benchmark.");
-        }
-        if (Files.exists(directory.resolve("annotations.json"))) {
-            var annotations = JSON.readTree(directory.resolve("annotations.json").toFile());
-            if (annotations == null || !annotations.path("artifactDirectory").isTextual()) {
-                throw new IOException("Synthetic puzzle annotations have no artifact directory: " + directory);
-            }
-            directory = resolveDatasetDirectory(directory, annotations.path("artifactDirectory").asText());
-        }
-        Dataset dataset = JSON.readValue(directory.resolve("ground-truth.json").toFile(), Dataset.class);
-        validateDataset(dataset);
-        if (dataset.placements().isEmpty()) {
-            throw new IOException("Cannot evaluate a synthetic puzzle with no loose pieces.");
-        }
-        OpenCvImages.loadRuntime();
-        Mat board = OpenCvImages.readColor(directory.resolve("board.png"));
-        Mat reference = null;
-        Mat workspace = null;
-        List<PieceCandidate> candidates = new ArrayList<>();
-        Map<String, Mat> canonical = new HashMap<>();
-        List<BoardPieceTracer.BoundaryTrace> slots = new ArrayList<>();
-        try {
-            reference = OpenCvImages.readColor(directory.resolve("reference.png"));
-            workspace = OpenCvImages.readColor(directory.resolve("workspace.png"));
-            if (board.cols() != dataset.columns() * TILE || board.rows() != dataset.rows() * TILE
-                    || reference.cols() != board.cols() || reference.rows() != board.rows()) {
-                throw new IOException("Synthetic puzzle board or reference dimensions do not match ground truth.");
-            }
-            for (Placement placement : dataset.placements()) {
-                Point[] points = placement.slotContour().stream()
-                        .map(pixel -> new Point(pixel.x(), pixel.y())).toArray(Point[]::new);
-                MatOfPoint slotContour = new MatOfPoint(points);
-                try {
-                    if (Imgproc.contourArea(slotContour) <= 0) {
-                        throw new IOException("Empty synthetic slot: " + placement.slotId());
-                    }
-                    slots.add(new BoardPieceTracer.BoundaryTrace(points, Imgproc.boundingRect(slotContour), 1));
-                } finally {
-                    slotContour.release();
-                }
-                if ((long) placement.workspaceX() + PIECE_CANVAS > workspace.cols()
-                        || (long) placement.workspaceY() + PIECE_CANVAS > workspace.rows()) {
-                    throw new IOException("Piece lies outside the synthetic workspace: " + placement.pieceId());
-                }
-                Path piecePath = directory.resolve("pieces").resolve(placement.pieceId() + ".png");
-                Mat piece = Imgcodecs.imread(piecePath.toAbsolutePath().toString(), Imgcodecs.IMREAD_UNCHANGED);
-                if (piece.empty() || piece.type() != CvType.CV_8UC4
-                        || piece.cols() != PIECE_CANVAS || piece.rows() != PIECE_CANVAS) {
-                    piece.release();
-                    throw new IOException("Expected a transparent synthetic piece image: " + piecePath);
-                }
-                canonical.put(placement.pieceId(), piece);
-                Mat alpha = new Mat();
-                Mat hierarchy = new Mat();
-                List<MatOfPoint> contours = new ArrayList<>();
-                try {
-                    Core.extractChannel(piece, alpha, 3);
-                    Imgproc.findContours(alpha, contours, hierarchy, Imgproc.RETR_EXTERNAL, Imgproc.CHAIN_APPROX_SIMPLE);
-                    MatOfPoint largest = contours.stream().max(Comparator.comparingDouble(Imgproc::contourArea))
-                            .orElseThrow(() -> new IOException("Piece image has no silhouette: " + piecePath));
-                    if (Imgproc.contourArea(largest) <= 0) {
-                        throw new IOException("Piece image has an empty silhouette: " + piecePath);
-                    }
-                    Point[] shifted = largest.toArray();
-                    for (Point point : shifted) {
-                        point.x += placement.workspaceX();
-                        point.y += placement.workspaceY();
-                    }
-                    Rect bounds = new Rect(placement.workspaceX(), placement.workspaceY(), PIECE_CANVAS, PIECE_CANVAS);
-                    candidates.add(new PieceCandidate(new PuzzlePiece(placement.pieceId(),
-                            new NormalizedBounds((double) bounds.x / workspace.cols(),
-                                    (double) bounds.y / workspace.rows(),
-                                    (double) bounds.width / workspace.cols(),
-                                    (double) bounds.height / workspace.rows()),
-                            shifted.length, 1), new MatOfPoint(shifted), bounds));
-                } finally {
-                    alpha.release();
-                    hierarchy.release();
-                    contours.forEach(MatOfPoint::release);
-                }
-            }
-            long start = System.nanoTime();
-            BoardSlotMatcher.Result matched = new BoardSlotMatcher(algorithm).match(
-                    board, workspace, reference, slots, candidates, canonical, false,
-                    AcceptanceThresholds.PROVISIONAL_DEFAULTS, true, dataset.mode().equals("white"));
-            long elapsed = System.nanoTime() - start;
-            int top1 = 0;
-            int top3 = 0;
-            int assigned = 0;
-            int correctAssigned = 0;
-            double rotationError = 0;
-            Set<String> found = new HashSet<>();
-            for (BoardSlotMatch match : matched.matches()) {
-                int index = Integer.parseInt(match.slotId().substring("slot-".length())) - 1;
-                Placement expected = dataset.placements().get(index);
-                if (match.pieceId().equals(expected.pieceId())) {
-                    found.add(match.slotId());
-                    if (match.rank() == 1) {
-                        top1++;
-                        double difference = Math.abs(match.rotationDegrees()
-                                - ((360 - expected.rotationDegrees()) % 360));
-                        rotationError += Math.min(difference, 360 - difference);
-                    }
-                    if (match.rank() <= 3) {
-                        top3++;
-                    }
-                    if (match.globallyAssigned()) {
-                        correctAssigned++;
-                    }
-                }
-                if (match.globallyAssigned()) {
-                    assigned++;
-                }
-            }
-            if (found.size() != dataset.placements().size()) {
-                throw new IOException("Matcher omitted a synthetic ground-truth piece from its rankings.");
-            }
-            return new Result(algorithm, slots.size(), top1, top3, correctAssigned, assigned,
-                    top1 == 0 ? null : rotationError / top1, matched.colorAvailable(), elapsed);
-        } finally {
-            board.release();
-            if (reference != null) {
-                reference.release();
-            }
-            if (workspace != null) {
-                workspace.release();
-            }
-            candidates.forEach(PieceCandidate::close);
-            canonical.values().forEach(Mat::release);
         }
     }
 

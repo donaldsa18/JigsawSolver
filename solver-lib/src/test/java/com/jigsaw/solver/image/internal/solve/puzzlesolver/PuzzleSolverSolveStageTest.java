@@ -7,7 +7,6 @@ import com.jigsaw.solver.image.JigsawImageService;
 import com.jigsaw.solver.image.SyntheticPuzzle;
 import com.jigsaw.solver.image.internal.detection.PieceCandidate;
 import com.jigsaw.solver.image.internal.model.AnnotationData;
-import com.jigsaw.solver.image.internal.solve.AcceptanceThresholds;
 import com.jigsaw.solver.image.internal.solve.BoardMatchingStage;
 import nu.pattern.OpenCV;
 import org.junit.jupiter.api.BeforeAll;
@@ -75,15 +74,6 @@ class PuzzleSolverSolveStageTest {
             if (completion > 0) {
                 assertTrue(looseSlots.contains(suggestion.slotId()), "A fixed board cell must not be overwritten.");
             }
-        }
-    }
-
-    @Test
-    void assemblersDoNotUseTheOracleSlotMatcherBenchmark(@TempDir Path directory) {
-        for (var algorithm : List.of(JigsawImageService.SolveAlgorithm.BEST_BUDDY,
-                JigsawImageService.SolveAlgorithm.LOOP_CONSTRAINTS, JigsawImageService.SolveAlgorithm.GENETIC)) {
-            var error = assertThrows(IOException.class, () -> SyntheticPuzzle.evaluate(directory, algorithm));
-            assertTrue(error.getMessage().contains("cannot use the oracle slot benchmark"));
         }
     }
 
@@ -221,8 +211,7 @@ class PuzzleSolverSolveStageTest {
 
     private static BoardMatchingStage.Input input(Path artifacts, AnnotationData.BoardPieceTraceReport trace,
             AnnotationData.EstimatedPieceSize workspaceSize, List<PieceCandidate> candidates, Map<String, Mat> cutouts) {
-        return new BoardMatchingStage.Input(artifacts, trace, null, null, false, null, null, candidates, cutouts,
-                workspaceSize, false, AcceptanceThresholds.PROVISIONAL_DEFAULTS,
+        return new BoardMatchingStage.Input(artifacts, trace, null, candidates, cutouts, workspaceSize,
                 JigsawImageService.SolveAlgorithm.PUZZLESOLVER, false, false);
     }
 }

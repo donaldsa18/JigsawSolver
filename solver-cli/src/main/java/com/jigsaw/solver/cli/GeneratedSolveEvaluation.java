@@ -105,7 +105,7 @@ final class GeneratedSolveEvaluation {
         }
         var defaults = SolveOptions.defaults();
         var options = new SolveOptions(null, false, false, defaults.minimumScore(), defaults.minimumMargin(),
-                SolveAlgorithm.BASELINE);
+                SolveAlgorithm.GENETIC);
         var service = new JigsawImageService(message -> {});
         List<AlgorithmMeasurement> measurements = selected.isEmpty() ? List.of() : service.measureAlgorithms(
                 directory, options, generated.annotationArtifacts(), selected, repetitions);
@@ -157,9 +157,6 @@ final class GeneratedSolveEvaluation {
     private static String unsupportedReason(SolveAlgorithm algorithm, int placed) {
         if (algorithm == SolveAlgorithm.ZOLVER && placed > 0) {
             return "Zolver requires an unstarted puzzle.";
-        }
-        if (!algorithm.isAssembly() && placed == 0) {
-            return "Slot matchers require an existing assembled boundary.";
         }
         return null;
     }
