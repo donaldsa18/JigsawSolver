@@ -39,6 +39,7 @@ class JigsawSolverCliTest {
             System.setOut(original);
         }
         assertTrue(Files.isRegularFile(artifactDirectory(puzzle).resolve("ground-truth.json")));
+        assertFalse(Files.exists(artifactDirectory(puzzle).resolve("scene.png")));
         assertThrows(IllegalArgumentException.class, () -> JigsawSolverCli.run(new String[] {
                 "generate", directory.resolve("invalid").toString(), "-white", "-image", "image.png"
         }));
@@ -53,6 +54,28 @@ class JigsawSolverCliTest {
         }));
         assertThrows(IllegalArgumentException.class, () -> JigsawSolverCli.run(new String[] {
                 "generate", directory.resolve("invalid").toString(), "-white", "-rows", "2"
+        }));
+    }
+
+    @Test
+    void generatesAndEvaluatesSceneFromCli(@TempDir Path directory) throws IOException {
+        Path puzzle = directory.resolve("scene");
+        assertEquals(0, JigsawSolverCli.run(new String[] {
+                "generate", puzzle.toString(), "-white", "-pieces", "4", "-seed", "42",
+                "-completion", "50", "-scene"
+        }));
+        Path run = artifactDirectory(puzzle);
+        Path truth = run.resolve("scene-ground-truth.json");
+        assertTrue(Files.isRegularFile(run.resolve("scene.png")));
+        Path annotation = directory.resolve("scene-annotation");
+        assertEquals(0, JigsawSolverCli.run(new String[] {
+                "annotate-scene", truth.toString(), annotation.toString()
+        }));
+        assertEquals(0, JigsawSolverCli.run(new String[] {
+                "evaluate-scene", truth.toString(), annotation.resolve("annotations.json").toString()
+        }));
+        assertThrows(IllegalArgumentException.class, () -> JigsawSolverCli.run(new String[] {
+                "generate", directory.resolve("invalid").toString(), "-white", "-scene", "-scene"
         }));
     }
 

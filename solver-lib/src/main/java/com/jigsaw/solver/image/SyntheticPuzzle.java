@@ -1,6 +1,7 @@
 package com.jigsaw.solver.image;
 
 import com.jigsaw.solver.image.internal.synthetic.SyntheticPuzzleGenerator;
+import com.jigsaw.solver.image.internal.synthetic.SceneAnnotationEvaluation;
 
 import java.io.IOException;
 import java.nio.file.Path;
@@ -13,7 +14,8 @@ public final class SyntheticPuzzle {
     private SyntheticPuzzle() {
     }
 
-    public record Options(int rows, int columns, long seed, Path image, Integer completionPercentage) {
+    public record Options(int rows, int columns, long seed, Path image, Integer completionPercentage,
+            boolean scene) {
         public Options {
             if (rows < 2 || columns < 2
                     || (long) rows * columns > Integer.MAX_VALUE
@@ -27,7 +29,11 @@ public final class SyntheticPuzzle {
         }
 
         public Options(int rows, int columns, long seed, Path image) {
-            this(rows, columns, seed, image, null);
+            this(rows, columns, seed, image, null, false);
+        }
+
+        public Options(int rows, int columns, long seed, Path image, Integer completionPercentage) {
+            this(rows, columns, seed, image, completionPercentage, false);
         }
 
         public static Options forPieceCount(int count, long seed, Path image, Integer completionPercentage) {
@@ -68,6 +74,11 @@ public final class SyntheticPuzzle {
             boolean artworkAvailable, long matchingNanos) {
     }
 
+    public record SceneEvaluation(int expectedPieces, int detectedPieces, int matchedPieces,
+            Double precision, Double recall, Double meanMatchedIntersectionOverUnion,
+            double meanBoardCornerErrorPixels) {
+    }
+
     /** Provenance for an externally sourced artwork copied into a generated run. */
     public record ArtworkSource(String provider, int objectId, String title, String artist,
             String creditLine, String objectUrl, String imageUrl) {
@@ -85,5 +96,16 @@ public final class SyntheticPuzzle {
 
     public static Result evaluate(Path directory, JigsawImageService.SolveAlgorithm algorithm) throws IOException {
         return SyntheticPuzzleGenerator.evaluate(directory, algorithm);
+    }
+
+    /** Evaluates photo-space loose-piece polygons against a generated scene at 0.5 IoU. */
+    public static SceneEvaluation evaluateScene(Path groundTruth, Path annotations) throws IOException {
+        return SceneAnnotationEvaluation.evaluate(groundTruth, annotations);
+    }
+
+    /** Runs annotation using the scene's known regions rather than interactive selection. */
+    public static JigsawImageService.AnnotationResult annotateScene(Path groundTruth, Path output)
+            throws IOException {
+        return SceneAnnotationEvaluation.annotate(groundTruth, output);
     }
 }

@@ -1,0 +1,4 @@
+Wood Table diffuse texture by Dimitrios Savva, Poly Haven.
+Source: https://polyhaven.com/a/wood_table
+File: https://dl.polyhaven.org/file/ph-assets/Textures/jpg/1k/wood_table/wood_table_diff_1k.jpg
+License: CC0 1.0 Universal, https://creativecommons.org/publicdomain/zero/1.0/

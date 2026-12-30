@@ -34,6 +34,173 @@ class SyntheticPuzzleTest {
     }
 
     @Test
+    void sceneProvidesRepeatablePhotoSpaceGroundTruth(@TempDir Path directory) throws Exception {
+        Path first = directory.resolve("first");
+        Path second = directory.resolve("second");
+        var options = new SyntheticPuzzle.Options(3, 3, 42, null, 50, true);
+        SyntheticPuzzle.generate(first, options);
+        SyntheticPuzzle.generate(second, options);
+        Path firstRun = artifactDirectory(first);
+        Path secondRun = artifactDirectory(second);
+        assertTrue(java.util.Arrays.equals(Files.readAllBytes(firstRun.resolve("scene.png")),
+                Files.readAllBytes(secondRun.resolve("scene.png"))));
+        var truth = new ObjectMapper().readTree(firstRun.resolve("scene-ground-truth.json").toFile());
+        assertEquals(4, truth.path("board").size());
+        assertEquals(4, truth.path("reference").size());
+        assertEquals(4, truth.path("loosePieceRegion").size());
+        assertEquals(4, truth.path("loosePieces").size());
+        assertEquals(5, truth.path("placedPieces").size());
+        assertTrue(truth.path("loosePieces").get(0).path("polygon").size() >= 4);
+        assertProjected(truth.path("boardPlane"), truth.path("board"), truth.path("planeToPhoto"));
+        assertProjected(truth.path("referencePlane"), truth.path("reference"), truth.path("planeToPhoto"));
+        assertProjected(truth.path("loosePieceRegionPlane"), truth.path("loosePieceRegion"),
+                truth.path("planeToPhoto"));
+        for (String group : new String[] {"loosePieces", "placedPieces"}) {
+            for (var piece : truth.path(group)) {
+                assertProjected(piece.path("planePolygon"), piece.path("polygon"), truth.path("planeToPhoto"));
+            }
+        }
+        var transform = truth.path("planeToPhoto");
+        double width = truth.path("width").asDouble();
+        double height = truth.path("height").asDouble();
+        double farWidth = projectX(transform, width * 0.6, height * 0.2)
+                - projectX(transform, width * 0.4, height * 0.2);
+        double nearWidth = projectX(transform, width * 0.6, height * 0.8)
+                - projectX(transform, width * 0.4, height * 0.8);
+        assertTrue(nearWidth > farWidth * 1.05);
+        double leftConvergence = projectX(transform, width * 0.1, height * 0.8)
+                - projectX(transform, width * 0.1, height * 0.2);
+        double rightConvergence = projectX(transform, width * 0.9, height * 0.8)
+                - projectX(transform, width * 0.9, height * 0.2);
+        assertTrue(leftConvergence < 0 && rightConvergence > 0);
+        int topWidth = truth.path("board").get(1).path("x").asInt()
+                - truth.path("board").get(0).path("x").asInt();
+        int bottomWidth = truth.path("board").get(2).path("x").asInt()
+                - truth.path("board").get(3).path("x").asInt();
+        assertTrue(bottomWidth > topWidth);
+        Mat photo = Imgcodecs.imread(firstRun.resolve("scene.png").toString());
+        try {
+            assertEquals(truth.path("width").asInt(), photo.cols());
+            assertEquals(truth.path("height").asInt(), photo.rows());
+            for (var point : truth.path("board")) {
+                assertTrue(point.path("x").asInt() >= 0 && point.path("x").asInt() < photo.cols());
+                assertTrue(point.path("y").asInt() >= 0 && point.path("y").asInt() < photo.rows());
+            }
+        } finally {
+            photo.release();
+        }
+        assertTrue(Files.exists(firstRun.resolve("ground-truth.json")));
+        assertTrue(Files.exists(first.resolve("annotations.json")));
+    }
+
+    private static double projectX(com.fasterxml.jackson.databind.JsonNode matrix, double x, double y) {
+        return (matrix.get(0).get(0).asDouble() * x + matrix.get(0).get(1).asDouble() * y
+                + matrix.get(0).get(2).asDouble())
+                / (matrix.get(2).get(0).asDouble() * x + matrix.get(2).get(1).asDouble() * y
+                + matrix.get(2).get(2).asDouble());
+    }
+
+    private static void assertProjected(com.fasterxml.jackson.databind.JsonNode plane,
+            com.fasterxml.jackson.databind.JsonNode photo, com.fasterxml.jackson.databind.JsonNode matrix) {
+        assertEquals(plane.size(), photo.size());
+        for (int i = 0; i < plane.size(); i++) {
+            double x = plane.get(i).path("x").asDouble();
+            double y = plane.get(i).path("y").asDouble();
+            double denominator = matrix.get(2).get(0).asDouble() * x
+                    + matrix.get(2).get(1).asDouble() * y + matrix.get(2).get(2).asDouble();
+            double projectedX = (matrix.get(0).get(0).asDouble() * x
+                    + matrix.get(0).get(1).asDouble() * y + matrix.get(0).get(2).asDouble()) / denominator;
+            double projectedY = (matrix.get(1).get(0).asDouble() * x
+                    + matrix.get(1).get(1).asDouble() * y + matrix.get(1).get(2).asDouble()) / denominator;
+            assertEquals(projectedX, photo.get(i).path("x").asInt(), 0.51);
+            assertEquals(projectedY, photo.get(i).path("y").asInt(), 0.51);
+        }
+    }
+
+    @Test
+    void sceneEvaluationCountsMissesAndFalseDetections(@TempDir Path directory) throws Exception {
+        Path puzzle = directory.resolve("puzzle");
+        SyntheticPuzzle.generate(puzzle, new SyntheticPuzzle.Options(3, 3, 42, null, 50, true));
+        Path run = artifactDirectory(puzzle);
+        Path truthFile = run.resolve("scene-ground-truth.json");
+        var json = new ObjectMapper();
+        var truth = json.readTree(truthFile.toFile());
+        var annotation = json.createObjectNode();
+        annotation.put("photo", run.resolve("scene.png").toString());
+        annotation.put("imageWidth", truth.path("width").asInt());
+        annotation.put("imageHeight", truth.path("height").asInt());
+        annotation.set("board", truth.path("board"));
+        var pieces = annotation.putArray("pieceCandidates");
+        for (int i = 0; i < 3; i++) {
+            pieces.addObject().set("polygon", truth.path("loosePieces").get(i).path("polygon"));
+        }
+        pieces.addObject().set("polygon", truth.path("placedPieces").get(0).path("polygon"));
+        Path annotationFile = directory.resolve("annotations.json");
+        json.writeValue(annotationFile.toFile(), annotation);
+        var result = SyntheticPuzzle.evaluateScene(truthFile, annotationFile);
+        assertEquals(4, result.expectedPieces());
+        assertEquals(4, result.detectedPieces());
+        assertEquals(3, result.matchedPieces());
+        assertEquals(0.75, result.precision());
+        assertEquals(0.75, result.recall());
+        assertEquals(0, result.meanBoardCornerErrorPixels(), 0.0001);
+        assertEquals(1, result.meanMatchedIntersectionOverUnion(), 0.0001);
+
+        annotation.put("photo", run.resolve("workspace.png").toString());
+        json.writeValue(annotationFile.toFile(), annotation);
+        assertThrows(IOException.class, () -> SyntheticPuzzle.evaluateScene(truthFile, annotationFile));
+    }
+
+    @Test
+    void sceneCanBeAnnotatedWithKnownRegionsAndEvaluated(@TempDir Path directory) throws Exception {
+        Path puzzle = directory.resolve("puzzle");
+        SyntheticPuzzle.generate(puzzle, new SyntheticPuzzle.Options(3, 3, 42, null, 50, true));
+        Path truth = artifactDirectory(puzzle).resolve("scene-ground-truth.json");
+        Path annotations = directory.resolve("annotation");
+        SyntheticPuzzle.annotateScene(truth, annotations);
+        var result = SyntheticPuzzle.evaluateScene(truth, annotations.resolve("annotations.json"));
+        assertEquals(4, result.expectedPieces());
+        assertEquals(0, result.meanBoardCornerErrorPixels(), 0.0001);
+        assertTrue(Files.isRegularFile(annotations.resolve("annotations.json")));
+    }
+
+    @Test
+    void sceneHandlesEmptyAndCompleteBoards(@TempDir Path directory) throws Exception {
+        var json = new ObjectMapper();
+        for (int completion : new int[] {0, 100}) {
+            Path puzzle = directory.resolve("scene-" + completion);
+            SyntheticPuzzle.generate(puzzle, new SyntheticPuzzle.Options(2, 2, 7, null, completion, true));
+            Path run = artifactDirectory(puzzle);
+            Path truthFile = run.resolve("scene-ground-truth.json");
+            var truth = json.readTree(truthFile.toFile());
+            assertEquals(completion == 0 ? 4 : 0, truth.path("loosePieces").size());
+            assertEquals(completion == 0 ? 0 : 4, truth.path("placedPieces").size());
+            for (String name : new String[] {"board", "reference", "loosePieceRegion"}) {
+                for (var point : truth.path(name)) {
+                    assertTrue(point.path("x").asInt() >= 0 && point.path("x").asInt() < truth.path("width").asInt());
+                    assertTrue(point.path("y").asInt() >= 0 && point.path("y").asInt() < truth.path("height").asInt());
+                }
+            }
+            var annotation = json.createObjectNode();
+            annotation.put("photo", run.resolve("scene.png").toString());
+            annotation.put("imageWidth", truth.path("width").asInt());
+            annotation.put("imageHeight", truth.path("height").asInt());
+            annotation.set("board", truth.path("board"));
+            annotation.putArray("pieceCandidates");
+            Path annotationFile = directory.resolve("annotations-" + completion + ".json");
+            json.writeValue(annotationFile.toFile(), annotation);
+            var result = SyntheticPuzzle.evaluateScene(truthFile, annotationFile);
+            assertNull(result.precision());
+            assertNull(result.meanMatchedIntersectionOverUnion());
+            if (completion == 0) {
+                assertEquals(0.0, result.recall());
+            } else {
+                assertNull(result.recall());
+            }
+        }
+    }
+
+    @Test
     void solveUsesArtworkAvailabilityForNewAndLegacyGeneratedPuzzles(@TempDir Path directory) throws Exception {
         Path artwork = directory.resolve("art.png");
         Mat image = new Mat(192, 192, CvType.CV_8UC3, new Scalar(20, 70, 180));

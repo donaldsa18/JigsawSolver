@@ -58,10 +58,39 @@ public final class JigsawSolverCli {
             }
             case "solve" -> solve(args);
             case "evaluate" -> SolveEvaluation.run(args);
+            case "evaluate-scene" -> evaluateScene(args);
+            case "annotate-scene" -> annotateScene(args);
             case "generate" -> generatePuzzle(args, downloader);
             case "annotate" -> annotate(args);
             default -> throw new IllegalArgumentException("Unknown command: " + args[0]);
         };
+    }
+
+    private static int annotateScene(String[] args) throws IOException {
+        if (args.length != 3) {
+            throw new IllegalArgumentException("annotate-scene expects scene-ground-truth.json and an output directory");
+        }
+        var result = SyntheticPuzzle.annotateScene(Path.of(args[1]), Path.of(args[2]));
+        System.out.printf("Annotated generated scene using known regions; detected %d loose-piece candidates.%n",
+                result.pieceCandidateCount());
+        return 0;
+    }
+
+    private static int evaluateScene(String[] args) throws IOException {
+        if (args.length != 3) {
+            throw new IllegalArgumentException("evaluate-scene expects scene-ground-truth.json and annotations.json");
+        }
+        var result = SyntheticPuzzle.evaluateScene(Path.of(args[1]), Path.of(args[2]));
+        System.out.printf("Loose pieces: %d matched, %d expected, %d detected (IoU >= 0.5)%n",
+                result.matchedPieces(), result.expectedPieces(), result.detectedPieces());
+        System.out.printf("Precision: %s; recall: %s; mean matched IoU: %s; board corner error: %.2f px%n",
+                metric(result.precision()), metric(result.recall()),
+                metric(result.meanMatchedIntersectionOverUnion()), result.meanBoardCornerErrorPixels());
+        return 0;
+    }
+
+    private static String metric(Double value) {
+        return value == null ? "n/a" : String.format(java.util.Locale.ROOT, "%.3f", value);
     }
 
     private static int generatePuzzle(String[] args, ArtworkDownloader downloader) throws IOException {
@@ -72,11 +101,12 @@ public final class JigsawSolverCli {
         long seed = ThreadLocalRandom.current().nextLong();
         Integer completion = null;
         boolean white = false;
+        boolean scene = false;
         Path image = null;
         Set<String> seen = new HashSet<>();
         for (int index = 2; index < args.length; index++) {
             String option = args[index];
-            if (!Set.of("-white", "-image", "-pieces", "-seed", "-completion").contains(option)) {
+            if (!Set.of("-white", "-image", "-pieces", "-seed", "-completion", "-scene").contains(option)) {
                 throw new IllegalArgumentException("Unknown generate option: " + option);
             }
             if (!seen.add(option)) {
@@ -84,6 +114,10 @@ public final class JigsawSolverCli {
             }
             if (option.equals("-white")) {
                 white = true;
+                continue;
+            }
+            if (option.equals("-scene")) {
+                scene = true;
                 continue;
             }
             if (++index >= args.length) {
@@ -106,6 +140,8 @@ public final class JigsawSolverCli {
             throw new IllegalArgumentException("Choose at most one of -white or -image <path>");
         }
         var options = SyntheticPuzzle.Options.forPieceCount(pieces, seed, image, completion);
+        options = new SyntheticPuzzle.Options(
+                options.rows(), options.columns(), seed, image, completion, scene);
         SyntheticPuzzle.Dataset dataset;
         if (!white && image == null) {
             System.out.println("Downloading a public-domain painting from The Metropolitan Museum of Art...");
@@ -113,7 +149,7 @@ public final class JigsawSolverCli {
                 var source = artwork.source();
                 System.out.printf("Artwork: %s - %s. %s%n", source.artist(), source.title(), source.objectUrl());
                 options = new SyntheticPuzzle.Options(
-                        options.rows(), options.columns(), seed, artwork.image(), completion);
+                        options.rows(), options.columns(), seed, artwork.image(), completion, scene);
                 dataset = SyntheticPuzzle.generate(Path.of(args[1]), options, source);
             }
         } else {
@@ -306,12 +342,17 @@ public final class JigsawSolverCli {
                   java -jar jigsaw-solver.jar evaluate <annotation-folder> <reviewed-placements.json> [reference-image]
                     [-no-flip] [-min-score 0..1] [-min-margin 0..1]
                     Compare both algorithms against reviewed piece/slot placements without publishing a solve.
+                  java -jar jigsaw-solver.jar evaluate-scene <scene-ground-truth.json> <annotations.json>
+                    Compare annotated loose-piece polygons and board corners against a generated scene.
+                  java -jar jigsaw-solver.jar annotate-scene <scene-ground-truth.json> <annotation-folder>
+                    Annotate a generated scene using its known board, workspace, and reference regions.
                   java -jar jigsaw-solver.jar generate <output-directory> [-white | -image <path>]
-                    [-pieces <count>] [-seed <integer>] [-completion 0..100]
+                    [-pieces <count>] [-seed <integer>] [-completion 0..100] [-scene]
                     Generate a seeded, solve-ready partial puzzle with transparent pieces and ground truth.
                     Without -white or -image, download a public-domain painting from The Met.
                     -pieces requests an approximate piece count (default: 1000); the near-square grid rounds up.
                     -completion sets the percent of placed pieces; 0 starts with an empty board.
+                    -scene also writes an angled scene and photo-space ground truth.
                   Annotate and solve reuse unchanged results unless -force is specified.
 
                 Workflow:
