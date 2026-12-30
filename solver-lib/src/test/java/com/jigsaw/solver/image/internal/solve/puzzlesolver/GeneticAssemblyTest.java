@@ -98,7 +98,7 @@ class GeneticAssemblyTest {
         assertThrows(IOException.class, () -> GeneticAssembly.solve(pieces, 2, 2, message -> {}));
     }
 
-    private static ArrayList<PuzzleSolverAssembly.Piece> pieces() {
+    private static List<PuzzleSolverAssembly.Piece> pieces() {
         return new ArrayList<>(List.of(
                 new PuzzleSolverAssembly.Piece("a", List.of(flat(), edge(40, true), edge(50, true), flat())),
                 new PuzzleSolverAssembly.Piece("b", List.of(edge(50, false), edge(60, true), flat(), flat())),

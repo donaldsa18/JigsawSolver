@@ -245,6 +245,8 @@ class BoardForegroundRefinerTest {
     }
 
     @Test
+    // Exercise the private implementation against an independent OpenCV reference.
+    @SuppressWarnings("PMD.AvoidAccessibilityAlteration")
     void largeComponentsMatchesPerLabelComparison() throws Exception {
         Mat parent = Mat.zeros(105, 107, CvType.CV_8U);
         Mat mask = parent.submat(new Rect(1, 1, 104, 102));
@@ -286,6 +288,8 @@ class BoardForegroundRefinerTest {
     }
 
     @Test
+    // Compare the private parallel implementation against sequential results.
+    @SuppressWarnings("PMD.AvoidAccessibilityAlteration")
     void parallelNormalizedBlurMatchesSequentialBits() throws Exception {
         Mat image = new Mat(61, 79, CvType.CV_32FC3);
         float[] pixels = new float[61 * 79 * 3];

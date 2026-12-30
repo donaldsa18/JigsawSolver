@@ -101,7 +101,7 @@ class LoopAssemblyTest {
         assertTrue(result.placements().isEmpty());
     }
 
-    private static ArrayList<PuzzleSolverAssembly.Piece> pieces() {
+    private static List<PuzzleSolverAssembly.Piece> pieces() {
         var flat = flat();
         return new ArrayList<>(List.of(
                 new PuzzleSolverAssembly.Piece("a", List.of(flat, edge(40, true), edge(50, true), flat)),

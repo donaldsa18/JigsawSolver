@@ -599,10 +599,10 @@ class JigsawSolverCliTest {
                         new JigsawImageService.AnnotationPoint(120, 90),
                         new JigsawImageService.AnnotationPoint(60, 90)));
         var result = new JigsawImageService().annotate(photo, output, (preview, previous) -> regions);
-        var console = new java.io.ByteArrayOutputStream();
+        var console = new ByteArrayOutputStream();
         var original = System.out;
         try {
-            System.setOut(new java.io.PrintStream(console, true));
+            System.setOut(new PrintStream(console, true));
             assertEquals(0, JigsawSolverCli.run(new String[] {
                     "annotate", photo.toString(), output.toString(), "-silent"
             }));

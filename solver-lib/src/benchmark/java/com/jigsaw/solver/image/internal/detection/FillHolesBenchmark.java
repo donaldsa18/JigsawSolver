@@ -1,6 +1,5 @@
 package com.jigsaw.solver.image.internal.detection;
 
-import com.jigsaw.solver.image.internal.detection.GrabCutPieceSlicer;
 import nu.pattern.OpenCV;
 import org.opencv.core.CvType;
 import org.opencv.core.Mat;

@@ -24,6 +24,9 @@ import java.util.Arrays;
 import java.util.List;
 import java.util.Locale;
 
+import static com.jigsaw.solver.image.internal.experiment.ExperimentColorConversions.fromLab;
+import static com.jigsaw.solver.image.internal.experiment.ExperimentColorConversions.toLab;
+
 import static org.junit.jupiter.api.Assertions.assertEquals;
 import static org.junit.jupiter.api.Assertions.assertTrue;
 
@@ -568,7 +571,7 @@ class ReferenceCorrectionExperimentTest {
         PixelSplit split = splitPixels(rawBytes, boardAlpha, rows, columns, pixelCount);
 
         float[] rawLab = toLab(rawBytes, rows, columns);
-        double[] anchor = errors(rawBytes, rawLab, boardLab, split.evaluation(), rows, columns);
+        double[] anchor = errors(rawLab, boardLab, split.evaluation(), rows, columns);
 
         Mat[] ecc = alignEcc(boardBgr, alpha, raw, affine);
         Mat[] flow = alignFlow(boardBgr, alpha, raw, affine);
@@ -607,7 +610,7 @@ class ReferenceCorrectionExperimentTest {
             double edges = edgeCorrelation(boardBgr, alpha, alignments[alignment][0]);
             for (int color = 0; color < images.length; color++) {
                 float[] lab = toLab(images[color], rows, columns);
-                double[] error = errors(images[color], lab, boardLab, split.evaluation(), rows, columns);
+                double[] error = errors(lab, boardLab, split.evaluation(), rows, columns);
                 double combined = combinedScore(error, anchor, 1, 1, 1);
                 csv.append(String.format(Locale.ROOT, "%s,%s,%.3f,%.3f,%.3f,%.3f,%.2f,%.2f,%.2f,%.4f%n",
                         alignmentNames[alignment], colorNames[color], error[0], error[1], error[2], error[3],
@@ -778,7 +781,7 @@ class ReferenceCorrectionExperimentTest {
 
     /** Returns mean DeltaE00, 8x8 tile Lab distribution gap, whole-image gap and chroma ratio. */
     private static double[] errors(
-            byte[] image, float[] lab, float[] boardLab, int[] pixels, int rows, int columns) {
+            float[] lab, float[] boardLab, int[] pixels, int rows, int columns) {
         List<List<Integer>> tiles = new ArrayList<>();
         for (int tile = 0; tile < TILE_COUNT * TILE_COUNT; tile++) {
             tiles.add(new ArrayList<>());
@@ -1182,42 +1185,6 @@ class ReferenceCorrectionExperimentTest {
         return new Candidate(name, fileName, image, error / evaluationPixels.length, rows, columns);
     }
 
-    private static float[] toLab(byte[] bgrBytes, int rows, int columns) {
-        Mat bgr = new Mat(rows, columns, CvType.CV_8UC3);
-        Mat bgrFloat = new Mat();
-        Mat lab = new Mat();
-        try {
-            bgr.put(0, 0, bgrBytes);
-            bgr.convertTo(bgrFloat, CvType.CV_32FC3, 1.0 / 255.0);
-            Imgproc.cvtColor(bgrFloat, lab, Imgproc.COLOR_BGR2Lab);
-            float[] result = new float[rows * columns * 3];
-            lab.get(0, 0, result);
-            return result;
-        } finally {
-            lab.release();
-            bgrFloat.release();
-            bgr.release();
-        }
-    }
-
-    private static byte[] fromLab(float[] labValues, int rows, int columns) {
-        Mat lab = new Mat(rows, columns, CvType.CV_32FC3);
-        Mat bgrFloat = new Mat();
-        Mat bgr = new Mat();
-        try {
-            lab.put(0, 0, labValues);
-            Imgproc.cvtColor(lab, bgrFloat, Imgproc.COLOR_Lab2BGR);
-            bgrFloat.convertTo(bgr, CvType.CV_8UC3, 255);
-            byte[] result = new byte[rows * columns * 3];
-            bgr.get(0, 0, result);
-            return result;
-        } finally {
-            bgr.release();
-            bgrFloat.release();
-            lab.release();
-        }
-    }
-
     private static byte[] applyMedianResidual(
             byte[] source,
             byte[] target,
@@ -1381,25 +1348,7 @@ class ReferenceCorrectionExperimentTest {
                 }
                 residuals[sample] = Math.sqrt(squaredError);
             }
-            double[] sortedResiduals = residuals.clone();
-            Arrays.sort(sortedResiduals);
-            double cutoff = sortedResiduals[Math.min(
-                    sortedResiduals.length - 1,
-                    (int) (0.8 * sortedResiduals.length))];
-            int retained = 0;
-            for (double residual : residuals) {
-                if (residual <= cutoff) {
-                    retained++;
-                }
-            }
-            int[] trimmedPixels = new int[retained];
-            int output = 0;
-            for (int sample = 0; sample < activePixels.length; sample++) {
-                if (residuals[sample] <= cutoff) {
-                    trimmedPixels[output++] = activePixels[sample];
-                }
-            }
-            activePixels = trimmedPixels;
+            activePixels = trimResiduals(activePixels, residuals);
         }
 
         byte[] corrected = new byte[pixelCount * 3];
@@ -1483,25 +1432,7 @@ class ReferenceCorrectionExperimentTest {
                 }
                 residuals[sample] = Math.sqrt(squaredError);
             }
-            double[] sortedResiduals = residuals.clone();
-            Arrays.sort(sortedResiduals);
-            double cutoff = sortedResiduals[Math.min(
-                    sortedResiduals.length - 1,
-                    (int) (0.8 * sortedResiduals.length))];
-            int retained = 0;
-            for (double residual : residuals) {
-                if (residual <= cutoff) {
-                    retained++;
-                }
-            }
-            int[] trimmedPixels = new int[retained];
-            int output = 0;
-            for (int sample = 0; sample < activePixels.length; sample++) {
-                if (residuals[sample] <= cutoff) {
-                    trimmedPixels[output++] = activePixels[sample];
-                }
-            }
-            activePixels = trimmedPixels;
+            activePixels = trimResiduals(activePixels, residuals);
         }
 
         byte[] corrected = new byte[pixelCount * 3];
@@ -1694,30 +1625,34 @@ class ReferenceCorrectionExperimentTest {
                 double targetChroma = Math.hypot(targetLab[offset + 1], targetLab[offset + 2]);
                 residuals[sample] = Math.abs(targetChroma - gain * sourceChroma);
             }
-            double[] sortedResiduals = residuals.clone();
-            Arrays.sort(sortedResiduals);
-            double cutoff = sortedResiduals[Math.min(
-                    sortedResiduals.length - 1,
-                    (int) (0.8 * sortedResiduals.length))];
-            int retained = 0;
-            for (double residual : residuals) {
-                if (residual <= cutoff) {
-                    retained++;
-                }
-            }
-            int[] trimmedPixels = new int[retained];
-            int output = 0;
-            for (int sample = 0; sample < activePixels.length; sample++) {
-                if (residuals[sample] <= cutoff) {
-                    trimmedPixels[output++] = activePixels[sample];
-                }
-            }
-            activePixels = trimmedPixels;
+            activePixels = trimResiduals(activePixels, residuals);
         }
         if (!Double.isFinite(gain) || gain <= 0) {
             throw new IllegalStateException("Estimated LCh chroma gain is invalid.");
         }
         return gain;
+    }
+
+    private static int[] trimResiduals(int[] activePixels, double[] residuals) {
+        double[] sortedResiduals = residuals.clone();
+        Arrays.sort(sortedResiduals);
+        double cutoff = sortedResiduals[Math.min(
+                sortedResiduals.length - 1,
+                (int) (0.8 * sortedResiduals.length))];
+        int retained = 0;
+        for (double residual : residuals) {
+            if (residual <= cutoff) {
+                retained++;
+            }
+        }
+        int[] trimmedPixels = new int[retained];
+        int output = 0;
+        for (int sample = 0; sample < activePixels.length; sample++) {
+            if (residuals[sample] <= cutoff) {
+                trimmedPixels[output++] = activePixels[sample];
+            }
+        }
+        return trimmedPixels;
     }
 
     private static int hueBin(double a, double b) {

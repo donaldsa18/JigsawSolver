@@ -2,7 +2,6 @@ package com.jigsaw.solver.cli.render;
 
 import com.fasterxml.jackson.databind.ObjectMapper;
 import com.fasterxml.jackson.databind.node.ObjectNode;
-import com.jigsaw.solver.cli.render.DesktopSolveRenderer;
 import com.jigsaw.solver.core.NormalizedBounds;
 import com.jigsaw.solver.core.AssemblySummary;
 import com.jigsaw.solver.core.PuzzlePiece;
@@ -49,6 +48,18 @@ class SolveAnimationTest {
     @BeforeAll
     static void loadOpenCv() {
         OpenCV.loadLocally();
+    }
+
+    private static PieceCandidate squareCandidate(Point[] points) {
+        return new PieceCandidate(
+                new PuzzlePiece("piece-1", new NormalizedBounds(0.1, 0.125, 0.2, 0.25), 4, 1),
+                new MatOfPoint(points), new Rect(10, 10, 20, 20));
+    }
+
+    private static AnnotationData.PieceCandidateAnnotation squareAnnotation(int rotation) {
+        var bounds = new AnnotationData.PixelBounds(10, 10, 20, 20);
+        return new AnnotationData.PieceCandidateAnnotation(
+                "piece-1", bounds, List.of(), bounds, List.of(), 1, 4, "piece.png", rotation);
     }
 
     @Test
@@ -164,7 +175,10 @@ class SolveAnimationTest {
             int maxX = placement.slotContour().stream().mapToInt(SyntheticPuzzle.Pixel::x).max().orElseThrow();
             int minY = placement.slotContour().stream().mapToInt(SyntheticPuzzle.Pixel::y).min().orElseThrow();
             int maxY = placement.slotContour().stream().mapToInt(SyntheticPuzzle.Pixel::y).max().orElseThrow();
-            int left = cutout.getWidth(), right = -1, top = cutout.getHeight(), bottom = -1;
+            int left = cutout.getWidth();
+            int right = -1;
+            int top = cutout.getHeight();
+            int bottom = -1;
             for (int y = 0; y < cutout.getHeight(); y++) {
                 for (int x = 0; x < cutout.getWidth(); x++) {
                     if ((cutout.getRGB(x, y) >>> 24) > 8) {
@@ -435,12 +449,8 @@ class SolveAnimationTest {
         Mat board = new Mat(80, 60, CvType.CV_8UC3, new Scalar(20, 100, 20));
         Mat canonical = new Mat(20, 20, CvType.CV_8UC4, new Scalar(0, 0, 240, 255));
         Point[] points = {new Point(10, 10), new Point(29, 10), new Point(29, 29), new Point(10, 29)};
-        PieceCandidate candidate = new PieceCandidate(
-                new PuzzlePiece("piece-1", new NormalizedBounds(0.1, 0.125, 0.2, 0.25), 4, 1),
-                new MatOfPoint(points), new Rect(10, 10, 20, 20));
-        var bounds = new AnnotationData.PixelBounds(10, 10, 20, 20);
-        var annotation = new AnnotationData.PieceCandidateAnnotation(
-                "piece-1", bounds, List.of(), bounds, List.of(), 1, 4, "piece.png", 0);
+        PieceCandidate candidate = squareCandidate(points);
+        var annotation = squareAnnotation(0);
         var gap = new BoardPieceTracer.BoundaryTrace(points, new Rect(10, 10, 20, 20), 1);
         var match = new BoardSlotMatch("slot-0001", "piece-1", 0, 1, 0, 1.0, 1, 1, 1, true);
         Path output = directory.resolve("animation.gif");
@@ -558,12 +568,8 @@ class SolveAnimationTest {
         right.setTo(new Scalar(0, 220, 0, 255));
         right.release();
         Point[] points = {new Point(10, 10), new Point(29, 10), new Point(29, 29), new Point(10, 29)};
-        PieceCandidate candidate = new PieceCandidate(
-                new PuzzlePiece("piece-1", new NormalizedBounds(0.1, 0.125, 0.2, 0.25), 4, 1),
-                new MatOfPoint(points), new Rect(10, 10, 20, 20));
-        var bounds = new AnnotationData.PixelBounds(10, 10, 20, 20);
-        var annotation = new AnnotationData.PieceCandidateAnnotation(
-                "piece-1", bounds, List.of(), bounds, List.of(), 1, 4, "piece.png", 0);
+        PieceCandidate candidate = squareCandidate(points);
+        var annotation = squareAnnotation(0);
         var gap = new BoardPieceTracer.BoundaryTrace(points, new Rect(10, 10, 20, 20), 1);
         var match = new BoardSlotMatch(
                 "slot-0001", "piece-1", 0, 1, 0, null, 1, 1, 1, true, true);
@@ -682,9 +688,7 @@ class SolveAnimationTest {
         PieceCandidate candidate = new PieceCandidate(
                 new PuzzlePiece("piece-1", new NormalizedBounds(0.1, 0.1, 0.2, 0.2), 4, 1),
                 new MatOfPoint(source), new Rect(10, 10, 20, 20));
-        var bounds = new AnnotationData.PixelBounds(10, 10, 20, 20);
-        var annotation = new AnnotationData.PieceCandidateAnnotation(
-                "piece-1", bounds, List.of(), bounds, List.of(), 1, 4, "piece.png", 0);
+        var annotation = squareAnnotation(0);
         var gap = new BoardPieceTracer.BoundaryTrace(target, new Rect(20, 20, 40, 40), 1);
         var match = new BoardSlotMatch("slot-0001", "piece-1", 0, 1, 0, 1.0, 1, 1, 1, true);
         Path output = directory.resolve("scaled.gif");
@@ -726,12 +730,8 @@ class SolveAnimationTest {
                 new Point(14, 27), new Point(0, 14));
         org.opencv.imgproc.Imgproc.fillPoly(canonical, List.of(diamond), new Scalar(0, 0, 240, 255));
         Point[] points = {new Point(10, 10), new Point(29, 10), new Point(29, 29), new Point(10, 29)};
-        PieceCandidate candidate = new PieceCandidate(
-                new PuzzlePiece("piece-1", new NormalizedBounds(0.1, 0.125, 0.2, 0.25), 4, 1),
-                new MatOfPoint(points), new Rect(10, 10, 20, 20));
-        var bounds = new AnnotationData.PixelBounds(10, 10, 20, 20);
-        var annotation = new AnnotationData.PieceCandidateAnnotation(
-                "piece-1", bounds, List.of(), bounds, List.of(), 1, 4, "piece.png", 45);
+        PieceCandidate candidate = squareCandidate(points);
+        var annotation = squareAnnotation(45);
         var gap = new BoardPieceTracer.BoundaryTrace(points, new Rect(10, 10, 20, 20), 1);
         var match = new BoardSlotMatch("slot-0001", "piece-1", 0, 1, 0, 1.0, 1, 1, 1, true);
         try {

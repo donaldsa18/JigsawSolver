@@ -165,7 +165,7 @@ class PuzzleSolverAssemblyTest {
         assertThrows(IOException.class, () -> PuzzleSolverAssembly.solve(invalid, 2, 2, message -> {}));
     }
 
-    private static ArrayList<PuzzleSolverAssembly.Piece> pieces(boolean falseJoin) {
+    private static List<PuzzleSolverAssembly.Piece> pieces(boolean falseJoin) {
         var flat = flat();
         return new ArrayList<>(List.of(
                 new PuzzleSolverAssembly.Piece("a", List.of(flat, edge(40, true), edge(50, true), flat)),
