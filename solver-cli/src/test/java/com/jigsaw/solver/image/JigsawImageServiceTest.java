@@ -2,6 +2,8 @@ package com.jigsaw.solver.image;
 
 import com.fasterxml.jackson.databind.JsonNode;
 import com.fasterxml.jackson.databind.ObjectMapper;
+import com.fasterxml.jackson.databind.node.ObjectNode;
+import com.jigsaw.solver.client.ExternalRendererProbe;
 import nu.pattern.OpenCV;
 import org.junit.jupiter.api.BeforeAll;
 import org.junit.jupiter.api.Test;
@@ -285,6 +287,15 @@ class JigsawImageServiceTest {
         JigsawImageService independent = new JigsawImageService(message -> { }, stage -> { }, request -> {
             throw new AssertionError("A renderer must not run for an unpublished solve.");
         });
+        var savedCandidate = (com.fasterxml.jackson.databind.node.ObjectNode)
+                annotationDocument.withArray("pieceCandidates").get(0);
+        savedCandidate.withArray("polygon").addNull();
+        JSON.writeValue(annotationDirectory.resolve("annotations.json").toFile(), annotationDocument);
+        IOException malformed = assertThrows(IOException.class, () -> independent.solveWithoutPublishing(
+                annotationDirectory, JigsawImageService.SolveOptions.defaults()));
+        assertTrue(malformed.getMessage().contains("incomplete piece candidate"));
+        savedCandidate.set("polygon", JSON.valueToTree(polygon));
+        JSON.writeValue(annotationDirectory.resolve("annotations.json").toFile(), annotationDocument);
         var unpublished = independent.solveWithoutPublishing(
                 annotationDirectory, JigsawImageService.SolveOptions.defaults());
         assertEquals(1, unpublished.detectedPieces().size());
@@ -343,6 +354,9 @@ class JigsawImageServiceTest {
         Path correctedReferencePath = artifacts.resolve("reference-image-board-corrected.jpg");
         java.nio.file.Files.copy(
                 artifacts.resolve("reference-image.jpg"), correctedReferencePath);
+        annotationDocument.set("referenceAlignment", JSON.valueToTree(Map.of(
+                "boardFingerprint", RunCache.fileFingerprint(artifacts.resolve("board-region.jpg")),
+                "referenceFingerprint", RunCache.fileFingerprint(correctedReferencePath))));
         var traceObject = (com.fasterxml.jackson.databind.node.ObjectNode) traces;
         traceObject.remove("estimatedPieceSize");
         traceObject.set("progress", JSON.valueToTree(Map.of("columns", 6, "rows", 8)));
@@ -367,6 +381,18 @@ class JigsawImageServiceTest {
         JsonNode correctedReport = JSON.readTree(annotationDirectory.resolve("matches.json").toFile());
         assertEquals(correctedReferencePath.toAbsolutePath().toString(),
                 correctedReport.get("referenceImage").asText());
+        assertTrue(correctedReport.get("boardSlotReport").get("note").asText().contains("previously aligned"));
+        ExternalRendererProbe probe = new ExternalRendererProbe();
+        var rendererService = new JigsawImageService(message -> { }, stage -> { }, probe);
+        IOException probeResult = assertThrows(IOException.class,
+                () -> rendererService.solve(annotationDirectory, JigsawImageService.SolveOptions.defaults(), true));
+        assertEquals("Renderer contract inspected", probeResult.getMessage());
+        var geometry = probe.geometry();
+        assertEquals("piece-0001", geometry.pieces().get(0).pieceId());
+        assertEquals(piecesDirectory.resolve("piece-0001.png").toAbsolutePath(),
+                geometry.pieces().get(0).canonicalImage().orElseThrow());
+        assertEquals("slot-0001", geometry.board().orElseThrow().slots().get(0).slotId());
+        assertThrows(UnsupportedOperationException.class, () -> geometry.pieces().clear());
         var suggested = correctedReport.get("boardSlotSuggestions").get(0);
         assertEquals("piece-0001", suggested.get("pieceId").asText());
         byte[] reportBeforeUnpublishedSolve = Files.readAllBytes(annotationDirectory.resolve("matches.json"));
@@ -378,6 +404,17 @@ class JigsawImageServiceTest {
         assertThrows(UnsupportedOperationException.class, () -> typed.suggestions().clear());
         assertTrue(java.util.Arrays.equals(reportBeforeUnpublishedSolve,
                 Files.readAllBytes(annotationDirectory.resolve("matches.json"))));
+        ObjectNode alignment = (ObjectNode) annotationDocument.get("referenceAlignment");
+        String originalFingerprint = alignment.path("referenceFingerprint").asText();
+        alignment.put("referenceFingerprint", "stale");
+        JSON.writeValue(annotationDirectory.resolve("annotations.json").toFile(), annotationDocument);
+        var notices = new java.util.ArrayList<String>();
+        var unverified = new JigsawImageService(notices::add).solveWithoutPublishing(
+                annotationDirectory, JigsawImageService.SolveOptions.defaults());
+        assertTrue(notices.stream().anyMatch(message -> message.contains("alignment could not be verified")));
+        assertFalse(unverified.note().contains("previously aligned"));
+        alignment.put("referenceFingerprint", originalFingerprint);
+        JSON.writeValue(annotationDirectory.resolve("annotations.json").toFile(), annotationDocument);
         assertTrue(suggested.has("flipped"));
         double targetX = suggested.get("targetX").asDouble();
         double targetY = suggested.get("targetY").asDouble();

@@ -230,12 +230,13 @@ public final class JigsawImageService {
             loadCanonicalPieceImages(inputs.annotations(), inputs.artifactDirectory(), canonicalPieces);
 
             stages.accept(ProcessingStage.MATCH_SLOTS);
-            BoardSlotReport boardSlotReport =
+            BoardSlotComputation boardSlots =
                     boardSlotMatches(inputs.artifactDirectory(), inputs.annotations().boardTrace(),
                             inputs.referencePath(), reference, inputs.referenceAlreadyAligned(),
                             inputs.annotations().referenceAlignment(), workspace, pieces, canonicalPieces,
                             inputs.annotations().estimatedPieceSize(), options.allowFlipped(),
                             new BoardSlotMatcher.AcceptanceThresholds(options.minimumScore(), options.minimumMargin()));
+            BoardSlotReport boardSlotReport = boardSlots.report();
             List<BoardSlotMatcher.BoardSlotMatch> boardSlotSuggestions =
                     bestBoardSlotSuggestions(boardSlotReport.matches());
             SolveData data = new SolveData(inputs.annotationDirectory(), workspacePath,
@@ -246,7 +247,9 @@ public final class JigsawImageService {
                     boardSlotSuggestions.stream().map(SlotMatch::from).toList());
             if (activeRenderer != null) {
                 stages.accept(ProcessingStage.WRITE_ANIMATION);
-                activeRenderer.render(new SolveRenderer.Request(animationPath, data, options.gif(), workspace,
+                SolveRenderer.Geometry geometry = rendererGeometry(
+                        inputs, workspace, boardSlots.traces(), !boardSlotSuggestions.isEmpty());
+                activeRenderer.render(new SolveRenderer.Request(animationPath, data, options.gif(), geometry, workspace,
                         inputs.annotations(), pieces, canonicalPieces, boardSlotSuggestions,
                         inputs.artifactDirectory(), progress));
                 if (!Files.isRegularFile(animationPath)) {
@@ -387,7 +390,7 @@ public final class JigsawImageService {
         }
     }
 
-    private BoardSlotReport boardSlotMatches(
+    private BoardSlotComputation boardSlotMatches(
             Path annotationDirectory,
             DatasetAnnotationTool.BoardPieceTraceReport boardTrace,
             Path referencePath,
@@ -412,7 +415,7 @@ public final class JigsawImageService {
             BoardSlotReport report = new BoardSlotReport(
                     null, referencePath.toAbsolutePath().toString(), 0, false, note, List.of());
             progress.accept(note);
-            return report;
+            return new BoardSlotComputation(report, null);
         }
 
         Mat board = OpenCvImages.readColor(boardPath);
@@ -473,10 +476,65 @@ public final class JigsawImageService {
             progress.accept(String.format(
                     "Board-slot matches: %d slots, %d ranked piece/angle candidates; %s",
                     result.slotCount(), matches.size(), note));
-            return report;
+            return new BoardSlotComputation(report, traces);
         } finally {
             board.release();
         }
+    }
+
+    private static SolveRenderer.Geometry rendererGeometry(
+            SolveInputs inputs, Mat workspace, BoardTraceData traces, boolean hasSuggestions) throws IOException {
+        DatasetAnnotationTool.Annotations annotations = inputs.annotations();
+        List<SolveRenderer.PieceGeometry> pieces = annotations.pieceCandidates().stream().map(candidate -> {
+            var bounds = candidate.rectifiedBounds();
+            return new SolveRenderer.PieceGeometry(candidate.id(),
+                    new SolveRenderer.Bounds(bounds.x(), bounds.y(), bounds.width(), bounds.height()),
+                    renderPoints(candidate.rectifiedPolygon()),
+                    candidate.polygon() == null ? List.of() : renderPoints(candidate.polygon()),
+                    candidate.imageFile() == null || candidate.imageFile().isBlank()
+                            ? Optional.empty()
+                            : Optional.of(inputs.artifactDirectory().resolve(candidate.imageFile()).normalize()),
+                    candidate.canonicalRotationDegrees());
+        }).toList();
+        Optional<SolveRenderer.BoardGeometry> board = Optional.empty();
+        if (traces != null) {
+            var traceReport = annotations.boardTrace();
+            Optional<SolveRenderer.BoardToWorkspace> mapping = Optional.empty();
+            if (hasSuggestions) {
+                DatasetAnnotationTool.validateCorners(annotations.board(),
+                        annotations.imageWidth(), annotations.imageHeight(), "board");
+                DatasetAnnotationTool.validateCorners(annotations.loosePieceRegion(),
+                        annotations.imageWidth(), annotations.imageHeight(), "loose-piece area");
+                var value = PerspectiveCropper.boardToWorkspace(
+                        DatasetAnnotationTool.toOpenCvPoints(annotations.board()),
+                        DatasetAnnotationTool.toOpenCvPoints(annotations.loosePieceRegion()),
+                        traceReport.boardWidth(), traceReport.boardHeight(), workspace.cols(), workspace.rows());
+                mapping = Optional.of(new SolveRenderer.BoardToWorkspace(value.x(), value.y(), value.scale()));
+            }
+            List<SolveRenderer.SlotGeometry> slots = new ArrayList<>();
+            for (int index = 0; index < traces.gaps().size(); index++) {
+                var slot = traces.gaps().get(index);
+                Rect bounds = slot.bounds();
+                slots.add(new SolveRenderer.SlotGeometry(String.format("slot-%04d", index + 1),
+                        new SolveRenderer.Bounds(bounds.x, bounds.y, bounds.width, bounds.height),
+                        java.util.Arrays.stream(slot.polygon())
+                                .map(point -> new SolveRenderer.Point(point.x, point.y)).toList(),
+                        slot.confidence()));
+            }
+            board = Optional.of(new SolveRenderer.BoardGeometry(
+                    inputs.artifactDirectory().resolve("board-region.jpg"),
+                    traceReport.boardWidth(), traceReport.boardHeight(),
+                    Optional.ofNullable(traces.pieceSize()).map(size -> new PieceSize(size.width(), size.height())),
+                    mapping, slots));
+        }
+        return new SolveRenderer.Geometry(inputs.artifactDirectory(),
+                Optional.ofNullable(annotations.estimatedPieceSize())
+                        .map(size -> new PieceSize(size.width(), size.height())),
+                pieces, board);
+    }
+
+    private static List<SolveRenderer.Point> renderPoints(List<DatasetAnnotationTool.PixelPoint> points) {
+        return points.stream().map(point -> new SolveRenderer.Point(point.x(), point.y())).toList();
     }
 
     private static List<BoardSlotMatcher.BoardSlotMatch> bestBoardSlotSuggestions(
@@ -613,7 +671,9 @@ public final class JigsawImageService {
                 if (candidate == null || candidate.id() == null || candidate.rectifiedBounds() == null
                         || candidate.rectifiedPolygon() == null || candidate.rectifiedPolygon().size() < 3
                         || candidate.contourPointCount() < 3 || !candidateIds.add(candidate.id())
-                        || candidate.rectifiedPolygon().stream().anyMatch(java.util.Objects::isNull)) {
+                        || candidate.rectifiedPolygon().stream().anyMatch(java.util.Objects::isNull)
+                        || (candidate.polygon() != null
+                                && candidate.polygon().stream().anyMatch(java.util.Objects::isNull))) {
                     throw new IOException("Annotation contains an incomplete piece candidate.");
                 }
                 DatasetAnnotationTool.PixelBounds pixelBounds = candidate.rectifiedBounds();
@@ -696,6 +756,9 @@ public final class JigsawImageService {
             boolean colorAvailable,
             String note,
             List<BoardSlotMatcher.BoardSlotMatch> matches) {
+    }
+
+    private record BoardSlotComputation(BoardSlotReport report, BoardTraceData traces) {
     }
 
     record BoardTraceData(
