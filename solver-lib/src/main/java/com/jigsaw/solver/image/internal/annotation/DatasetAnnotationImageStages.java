@@ -328,11 +328,16 @@ final class DatasetAnnotationImageStages {
                         outlines.columns(), outlines.rows(), outlines.totalPieces(), outlines.placedPieces());
         progressListener.accept(puzzleProgress == null
                 ? "No piece grid was found; the piece count is unknown and only gap edges are outlined."
-                : String.format("Puzzle: about %d pieces (%d x %d). Placed: %d (%d%%), still to place: %d.",
+                : String.format("Puzzle: about %d pieces (%d x %d). Confidently placed: %d (%d%%), "
+                                + "not confidently placed: %d.",
                         puzzleProgress.totalPieces(), puzzleProgress.columns(), puzzleProgress.rows(),
                         puzzleProgress.placedPieces(),
                         Math.round(100.0 * puzzleProgress.placedPieces() / puzzleProgress.totalPieces()),
                         puzzleProgress.totalPieces() - puzzleProgress.placedPieces()));
+        if (outlines.uncertainPieces() > 0) {
+            progressListener.accept("Occupancy is uncertain for " + outlines.uncertainPieces()
+                    + " grid cells; the saved placed count includes only confidently occupied cells.");
+        }
         Mat gapOutline = BoardPieceTracer.createObservedGapOutline(
                 board, outlineForegroundMask, outlines.seams(), outlines.columns(), outlines.rows());
         List<AnnotationData.BoardPieceTraceAnnotation> traces = new ArrayList<>();
@@ -365,7 +370,9 @@ final class DatasetAnnotationImageStages {
                     board.rows(),
                     pieceSize == null ? null
                             : new AnnotationData.EstimatedPieceSize(pieceSize.width(), pieceSize.height()),
-                    result.note(),
+                    result.note() + (outlines.uncertainPieces() == 0 ? ""
+                            : " Occupancy uncertain for " + outlines.uncertainPieces()
+                                    + " grid cells; placed count includes only confidently occupied cells."),
                     puzzleProgress,
                     List.copyOf(traces),
                     List.copyOf(gaps));

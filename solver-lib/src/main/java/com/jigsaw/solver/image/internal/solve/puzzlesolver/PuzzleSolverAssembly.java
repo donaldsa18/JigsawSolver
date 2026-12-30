@@ -1,6 +1,11 @@
 package com.jigsaw.solver.image.internal.solve.puzzlesolver;
 
 import com.jigsaw.solver.core.AssemblySummary;
+import com.jigsaw.solver.image.internal.solve.contour.ContourAssembly.Anchor;
+import com.jigsaw.solver.image.internal.solve.contour.ContourAssembly.Piece;
+import com.jigsaw.solver.image.internal.solve.contour.ContourAssembly.Placement;
+import com.jigsaw.solver.image.internal.solve.contour.ContourAssembly.Result;
+import com.jigsaw.solver.image.internal.solve.contour.ContourEdge;
 
 import java.io.IOException;
 import java.util.ArrayList;
@@ -14,37 +19,9 @@ import java.util.Set;
 import java.util.function.Consumer;
 
 /** Greedy rotating disjoint-set assembly ported from puzzle.cpp and PuzzleDisjointSet.cpp. */
-final class PuzzleSolverAssembly {
+public final class PuzzleSolverAssembly {
     private static final int[] DX = {-1, 0, 1, 0};
     private static final int[] DY = {0, 1, 0, -1};
-
-    record Anchor(int row, int column) {
-    }
-
-    record Piece(String id, List<ContourEdge> edges, Anchor anchor, boolean[] knownEdges) {
-        Piece {
-            if (id == null || id.isBlank() || edges == null || edges.size() != 4
-                    || edges.stream().anyMatch(java.util.Objects::isNull)
-                    || knownEdges == null || knownEdges.length != 4) {
-                throw new IllegalArgumentException("A PuzzleSolver piece needs an id and four edges.");
-            }
-            edges = List.copyOf(edges);
-            knownEdges = knownEdges.clone();
-        }
-
-        Piece(String id, List<ContourEdge> edges) {
-            this(id, edges, null, new boolean[] {true, true, true, true});
-        }
-    }
-
-    record Placement(String pieceId, int row, int column, int rotation, double distance) {
-    }
-
-    record Result(List<Placement> placements, AssemblySummary summary) {
-        Result {
-            placements = List.copyOf(placements);
-        }
-    }
 
     private record Pose(int piece, int x, int y, int rotation) {
     }
@@ -105,7 +82,7 @@ final class PuzzleSolverAssembly {
         }
     }
 
-    static Result solve(List<Piece> pieces, int rows, int columns, Consumer<String> progress)
+    public static Result solve(List<Piece> pieces, int rows, int columns, Consumer<String> progress)
             throws IOException {
         return new PuzzleSolverAssembly(pieces, rows, columns).assemble(progress);
     }

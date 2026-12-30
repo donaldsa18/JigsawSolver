@@ -1,5 +1,8 @@
 package com.jigsaw.solver.image.internal.solve.puzzlesolver;
 
+import com.jigsaw.solver.image.internal.solve.contour.ContourExtractor;
+import com.jigsaw.solver.image.internal.solve.contour.ContourEdge;
+
 import com.fasterxml.jackson.databind.ObjectMapper;
 import com.jigsaw.solver.core.NormalizedBounds;
 import com.jigsaw.solver.core.PuzzlePiece;
@@ -162,7 +165,7 @@ class PuzzleSolverSolveStageTest {
             Mat alpha = new Mat();
             try {
                 org.opencv.core.Core.extractChannel(image, alpha, 3);
-                var extracted = PuzzleSolverExtractor.extract(piece.pieceId(), alpha, true);
+                var extracted = ContourExtractor.extract(piece.pieceId(), alpha, true);
                 double angle = piece.rotationDegrees() + extracted.alignmentDegrees();
                 assertTrue(Math.abs(Math.IEEEremainder(angle, 90)) < 5, piece.pieceId());
                 int rotation = Math.floorMod(-(int) Math.round(angle / 90), 4);
@@ -197,13 +200,26 @@ class PuzzleSolverSolveStageTest {
     }
 
     @Test
+    void reportsSnappedCornerCenterInUnpaddedMaskCoordinates() throws Exception {
+        Mat mask = Mat.zeros(100, 140, CvType.CV_8UC1);
+        try {
+            Imgproc.rectangle(mask, new Point(15, 20), new Point(85, 80), new Scalar(255), -1);
+            var extracted = ContourExtractor.extract("shifted", mask, false);
+            assertEquals(50, extracted.centerX(), 2);
+            assertEquals(50, extracted.centerY(), 2);
+        } finally {
+            mask.release();
+        }
+    }
+
+    @Test
     void rejectsEmptyAndDisconnectedPieceMasks() {
         Mat mask = Mat.zeros(100, 100, CvType.CV_8UC1);
         try {
-            assertThrows(IOException.class, () -> PuzzleSolverExtractor.extract("empty", mask, true));
+            assertThrows(IOException.class, () -> ContourExtractor.extract("empty", mask, true));
             Imgproc.rectangle(mask, new Point(5, 5), new Point(35, 35), new Scalar(255), -1);
             Imgproc.rectangle(mask, new Point(65, 65), new Point(95, 95), new Scalar(255), -1);
-            assertThrows(IOException.class, () -> PuzzleSolverExtractor.extract("disconnected", mask, true));
+            assertThrows(IOException.class, () -> ContourExtractor.extract("disconnected", mask, true));
         } finally {
             mask.release();
         }

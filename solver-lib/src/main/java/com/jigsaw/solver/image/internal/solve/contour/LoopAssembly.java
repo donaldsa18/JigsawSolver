@@ -1,4 +1,4 @@
-package com.jigsaw.solver.image.internal.solve.puzzlesolver;
+package com.jigsaw.solver.image.internal.solve.contour;
 
 import java.io.IOException;
 import java.util.ArrayList;
@@ -10,7 +10,7 @@ import java.util.function.Consumer;
  * A bounded, loop-consistency-guided contour assembler. This is an original
  * heuristic inspired by loop constraints, not a reproduction of Son et al.
  */
-final class LoopAssembly {
+public final class LoopAssembly {
     private static final int LOOKAHEAD = 4;
     private static final int BEAM_WIDTH = 12;
     private static final int BRANCH_LIMIT = 16;
@@ -32,7 +32,7 @@ final class LoopAssembly {
     private LoopAssembly() {
     }
 
-    static PuzzleSolverAssembly.Result solve(List<PuzzleSolverAssembly.Piece> pieces, int rows, int columns,
+    public static ContourAssembly.Result solve(List<ContourAssembly.Piece> pieces, int rows, int columns,
                                              Consumer<String> progress) throws IOException {
         AssemblySearch search = new AssemblySearch(pieces, rows, columns);
         progress.accept("Loop-consistency assembly: evaluating candidate cycles.");

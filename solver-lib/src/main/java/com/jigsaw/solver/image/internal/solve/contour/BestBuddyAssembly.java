@@ -1,4 +1,4 @@
-package com.jigsaw.solver.image.internal.solve.puzzlesolver;
+package com.jigsaw.solver.image.internal.solve.contour;
 
 import java.io.IOException;
 import java.util.ArrayList;
@@ -12,7 +12,7 @@ import java.util.function.Consumer;
  * A grid-constrained greedy heuristic inspired by best-buddy assembly, not an
  * implementation of the original paper's square-piece algorithm.
  */
-final class BestBuddyAssembly {
+public final class BestBuddyAssembly {
     private static final int[] DR = {0, 1, 0, -1};
     private static final int[] DC = {-1, 0, 1, 0};
     private static final Comparator<AssemblySearch.Move> MOVE_ORDER =
@@ -24,7 +24,7 @@ final class BestBuddyAssembly {
     private BestBuddyAssembly() {
     }
 
-    static PuzzleSolverAssembly.Result solve(List<PuzzleSolverAssembly.Piece> pieces, int rows, int columns,
+    public static ContourAssembly.Result solve(List<ContourAssembly.Piece> pieces, int rows, int columns,
                                              Consumer<String> progress) throws IOException {
         AssemblySearch search = new AssemblySearch(pieces, rows, columns);
         progress.accept("Best-buddy assembly: comparing contour edges.");

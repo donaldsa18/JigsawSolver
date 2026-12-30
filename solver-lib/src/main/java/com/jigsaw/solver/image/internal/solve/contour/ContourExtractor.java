@@ -1,4 +1,4 @@
-package com.jigsaw.solver.image.internal.solve.puzzlesolver;
+package com.jigsaw.solver.image.internal.solve.contour;
 
 import org.opencv.core.Core;
 import org.opencv.core.CvType;
@@ -19,14 +19,18 @@ import java.util.List;
 import java.util.Set;
 
 /** Scale-aware Harris corners, contour snapping and edge splitting adapted from piece.cpp. */
-final class PuzzleSolverExtractor {
-    record Extracted(List<ContourEdge> edges, double alignmentDegrees) {
+public final class ContourExtractor {
+    /** Center is the mean of the four snapped corners in the input mask's pixels. */
+    public record Extracted(List<ContourEdge> edges, double alignmentDegrees, double centerX, double centerY) {
+        public Extracted(List<ContourEdge> edges, double alignmentDegrees) {
+            this(edges, alignmentDegrees, Double.NaN, Double.NaN);
+        }
     }
 
-    private PuzzleSolverExtractor() {
+    private ContourExtractor() {
     }
 
-    static Extracted extract(String id, Mat alpha, boolean validatePiece) throws IOException {
+    public static Extracted extract(String id, Mat alpha, boolean validatePiece) throws IOException {
         if (alpha == null || alpha.empty() || alpha.type() != CvType.CV_8UC1) {
             throw new IOException("PuzzleSolver requires a single-channel piece mask: " + id);
         }
@@ -117,7 +121,13 @@ final class PuzzleSolverExtractor {
             Point topLeft = contour.get(indices.get(0));
             Point bottomLeft = contour.get(indices.get(1));
             double alignment = Math.toDegrees(Math.atan2(bottomLeft.y - topLeft.y, bottomLeft.x - topLeft.x)) - 90;
-            return new Extracted(List.copyOf(edges), alignment);
+            double centerX = 0;
+            double centerY = 0;
+            for (int index : indices) {
+                centerX += contour.get(index).x - padding;
+                centerY += contour.get(index).y - padding;
+            }
+            return new Extracted(List.copyOf(edges), alignment, centerX / 4, centerY / 4);
         } finally {
             binary.release();
             padded.release();
