@@ -8,8 +8,8 @@ This specification is the version-controlled source of truth for product behavio
 
 ### 0.1 Project constitution
 
-- **Stack:** Java 17 or newer, Maven, and OpenCV for image processing. Keep the shared domain and ranking code Java-only; platform-specific image capture, UI, and OpenCV runtime details belong behind adapters.
-- **Current layout:** `solver-cli` is the only Maven module. Its `com.jigsaw.solver.core` package holds Java-only domain/ranking types; `com.jigsaw.solver.cli` contains the current OpenCV-backed CLI implementation. Do not recreate a separate solver-core project unless a reviewed platform/dependency need justifies it.
+- **Stack:** Java 17 or newer, Maven, and OpenCV for image processing. Keep Java-only domain value types free of image dependencies; image processing and matching live in `solver-image` behind its public service API. Platform-specific runtime and UI concerns require adapters.
+- **Current layout:** the Maven reactor contains `solver-image` and `solver-cli`. `solver-image` owns OpenCV-backed processing, persistence, and the public path-based `JigsawImageService` API; `solver-cli` owns argument parsing, console output, reference-file selection, and the executable adapter, and depends on the library. Keep Java-only domain types free of OpenCV imports. Do not create a third solver-core module unless a reviewed platform/dependency need justifies it.
 - **Coding style:** use explicit imports, standard Java naming, four-space indentation, and braces on the same line. Keep methods focused, prefer immutable value types (including records where appropriate), and keep implementation types no more visible than required. Preserve the existing package and test layout. Linting tools MUST enforce these conventions as described in §0.3.
 - **Types and boundaries:** represent domain concepts with meaningful types rather than loosely structured strings or positional values. Keep image coordinates and transforms explicit; do not mix source-photo, rectified-board, and reference-image coordinate spaces.
 - **Errors:** reject invalid inputs with actionable errors. Do not swallow exceptions, silently substitute invalid data, or report success after an incomplete operation. CLI failures must retain a nonzero exit status and useful stderr output.
@@ -180,6 +180,7 @@ Face-down matching MUST be enabled by default and MUST be disableable when the u
 - Treat confirmed placements as constraints and reject assignments that collide with the board or contradict confirmed neighbors.
 - When choosing a set of suggestions, use a global one-piece-per-slot assignment so a locally lower-ranked candidate may be selected when it improves the complete assignment.
 - Refine a proposed placement against the target region and occupied-board mask; for the current CLI, require at most 1% silhouette overlap with occupied pixels at the analysis resolution, and omit a suggestion when no candidate fits.
+- Abstain from assigning candidates below a minimum score or when a slot's best and second-best scores are too close. The current CLI uses provisional, uncalibrated defaults of 0.55 minimum score and 0.05 minimum score margin; users can override them with `-min-score` and `-min-margin`. If a slot has only one candidate, apply the score cutoff without a margin test. Preserve rejected candidates in the ranking report with `eligible: false`, but never use them as global assignments or placement-fit fallbacks.
 - Rank hypotheses using score and ambiguity margin, not score alone.
 - Show alternatives when the best candidate is not clearly better than the runner-up.
 - Permit partial solutions: unresolved pieces/slots remain unresolved rather than receiving forced assignments.
@@ -228,7 +229,9 @@ Each stage must be callable independently for tests and diagnostics.
 
 ## 6. Shared architecture and platforms
 
-- Keep OpenCV image operations behind a boundary that can be used by the Windows CLI/desktop application and an Android adapter.
+- `solver-image` MUST expose processing through a stable library API rather than requiring callers to invoke CLI commands. Keep image paths, options, results, and progress reporting at this public boundary; keep OpenCV `Mat` values and implementation classes internal.
+- `solver-cli` MUST remain an adapter: parse arguments, collect CLI-side file selections, call the image library, and render results/errors to the console. It MUST NOT depend on OpenCV or image-implementation APIs directly.
+- The current `solver-image` implementation is desktop-oriented (OpenCV and Swing). Its public path-based service API is the integration boundary; Android support still requires adapting platform-specific runtime and UI pieces.
 - Make the CLI suitable for batch processing and repeatable experiments.
 - Build the Windows desktop UI and Android UI as clients of the same session and matching concepts; do not duplicate solver rules in the UI.
 - Treat live camera capture/tracking as a separate adapter around the same board registration and placement engine.
@@ -285,7 +288,7 @@ Performance benchmarks SHOULD isolate expensive stages, use repeatable inputs, a
 
 ## 10. Current prototype status
 
-The current Java/OpenCV prototype is a CLI with `annotate`, `solve`, and `help` commands. Annotation uses saved or user-selected image regions, perspective correction, piece candidates and cutouts, and experimental board traces. Piece slicing selects a warm-table-specific approach when the background and estimated piece scale are suitable; otherwise, it uses the threshold detector. Board refinement uses detected piece scale when available. These are heuristics and require review.
+The current Java/OpenCV prototype is split into the `solver-image` library and a `solver-cli` client with `annotate`, `solve`, and `help` commands. The library exposes path-based annotation and solve operations while keeping native image types internal; the CLI translates command-line inputs and progress/results to console output. Annotation uses saved or user-selected image regions, perspective correction, piece candidates and cutouts, and experimental board traces. Piece slicing selects a warm-table-specific approach when the background and estimated piece scale are suitable; otherwise, it uses the threshold detector. Board refinement uses detected piece scale when available. These are heuristics and require review.
 
 Board outputs include approximate grid guides, foreground/gap outlines, and experimental traces. Grid guides indicate estimated cells only; they are not confirmed piece boundaries. Reference-based cleanup and seam tracing can be inaccurate, particularly with poor alignment, shadows, glare, or textured artwork.
 
@@ -293,7 +296,7 @@ Board outputs include approximate grid guides, foreground/gap outlines, and expe
 
 The solver produces an MP4 suggestion animation by default, or a GIF with `-gif`; the animation displays match scores. Suggestions are unconfirmed and may be wrong.
 
-Performance work includes benchmarks for piece detection, loose-piece detection, board refinement, board-slot matching, hole filling, and nearest-component lookup. Some optimized operations have equivalence tests; end-to-end benchmarks can compare output hashes against a prior run. Performance results depend on the machine and dataset and do not establish placement accuracy.
+Performance work includes benchmarks for piece detection, loose-piece detection, board refinement, board-slot matching, and hole filling. Some optimized operations have equivalence tests; end-to-end benchmarks can compare output hashes against a prior run. Performance results depend on the machine and dataset and do not establish placement accuracy.
 
 Automatic scene detection, calibrated confidence, reliable separation of seams from artwork, robust individual-slot inference for connected openings, interactive correction of all detections, progress tracking across new photos, and live AR remain incomplete.
 
