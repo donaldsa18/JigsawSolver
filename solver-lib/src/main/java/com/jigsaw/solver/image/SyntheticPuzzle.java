@@ -1,11 +1,15 @@
 package com.jigsaw.solver.image;
 
+import com.fasterxml.jackson.annotation.JsonCreator;
+import com.fasterxml.jackson.annotation.JsonValue;
 import com.jigsaw.solver.image.internal.synthetic.SyntheticPuzzleGenerator;
 import com.jigsaw.solver.image.internal.synthetic.SceneAnnotationEvaluation;
 
 import java.io.IOException;
 import java.nio.file.Path;
 import java.util.List;
+import java.util.Objects;
+import java.util.Random;
 
 /** Reproducible synthetic puzzle generation and oracle-contour matching benchmarks. */
 public final class SyntheticPuzzle {
@@ -14,9 +18,49 @@ public final class SyntheticPuzzle {
     private SyntheticPuzzle() {
     }
 
+    public enum CutStyle {
+        RANDOM("random"), CLASSIC("classic"), JITTERED_GRID("jittered-grid"),
+        ROUNDED("rounded");
+
+        private final String cliName;
+
+        CutStyle(String cliName) {
+            this.cliName = cliName;
+        }
+
+        @JsonValue
+        public String cliName() {
+            return cliName;
+        }
+
+        @JsonCreator
+        public static CutStyle fromCliName(String name) {
+            for (CutStyle style : values()) {
+                if (style.cliName.equals(name)) {
+                    return style;
+                }
+            }
+            throw new IllegalArgumentException("Unknown cut style: " + name
+                    + " (choose random, classic, jittered-grid, or rounded)");
+        }
+
+        public CutStyle resolve(long seed) {
+            if (this != RANDOM) {
+                return this;
+            }
+            return switch (new Random(seed).nextInt(3)) {
+                case 0 -> CLASSIC;
+                case 1 -> JITTERED_GRID;
+                default -> ROUNDED;
+            };
+        }
+
+    }
+
     public record Options(int rows, int columns, long seed, Path image, Integer completionPercentage,
-            boolean scene) {
+            boolean scene, CutStyle cutStyle) {
         public Options {
+            Objects.requireNonNull(cutStyle, "cutStyle");
             if (rows < 2 || columns < 2
                     || (long) rows * columns > Integer.MAX_VALUE
                     || (long) rows * TILE > Integer.MAX_VALUE
@@ -26,6 +70,10 @@ public final class SyntheticPuzzle {
             if (completionPercentage != null && (completionPercentage < 0 || completionPercentage > 100)) {
                 throw new IllegalArgumentException("Synthetic puzzle completion must be between 0 and 100 percent.");
             }
+        }
+
+        public Options(int rows, int columns, long seed, Path image, Integer completionPercentage, boolean scene) {
+            this(rows, columns, seed, image, completionPercentage, scene, CutStyle.RANDOM);
         }
 
         public Options(int rows, int columns, long seed, Path image) {
@@ -57,15 +105,29 @@ public final class SyntheticPuzzle {
     }
 
     public record Dataset(int formatVersion, long seed, int rows, int columns,
-            String mode, List<Placement> placements, Integer completionPercentage) {
+            String mode, List<Placement> placements, Integer completionPercentage, CutStyle cutStyle) {
         public Dataset {
             placements = List.copyOf(placements);
+            // Saved datasets predating cut selection used circular tabs.
+            cutStyle = cutStyle == null ? CutStyle.ROUNDED : cutStyle;
+            if (cutStyle == CutStyle.RANDOM) {
+                throw new IllegalArgumentException("Ground truth must record the resolved cut style.");
+            }
+        }
+
+        public Dataset(int formatVersion, long seed, int rows, int columns,
+                String mode, List<Placement> placements, Integer completionPercentage) {
+            this(formatVersion, seed, rows, columns, mode, placements, completionPercentage, CutStyle.ROUNDED);
         }
 
         public Dataset(int formatVersion, long seed, int rows, int columns,
                 String mode, List<Placement> placements) {
             this(formatVersion, seed, rows, columns, mode, placements, null);
         }
+    }
+
+    /** Ground truth and dimensions for the current generated annotation run. */
+    public record Generated(Dataset dataset, String annotationArtifacts, int boardWidth, int boardHeight) {
     }
 
     /** Rotation error is measured only for correctly top-ranked pieces, before placement refinement. */
@@ -92,6 +154,11 @@ public final class SyntheticPuzzle {
     /** Copies the supplied source image and its provenance into the published run. */
     public static Dataset generate(Path output, Options options, ArtworkSource source) throws IOException {
         return SyntheticPuzzleGenerator.generate(output, options, source);
+    }
+
+    /** Reads and validates the ground truth belonging to the current generated annotation run. */
+    public static Generated readGenerated(Path directory) throws IOException {
+        return SyntheticPuzzleGenerator.readGenerated(directory);
     }
 
     public static Result evaluate(Path directory, JigsawImageService.SolveAlgorithm algorithm) throws IOException {

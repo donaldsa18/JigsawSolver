@@ -87,6 +87,25 @@ class PuzzleSolverSolveStageTest {
         }
     }
 
+    @ParameterizedTest
+    @CsvSource({"classic", "jittered-grid"})
+    void curvedCutsCanUseContourAssemblyWithoutMovingFixedPieces(String cut, @TempDir Path directory) throws Exception {
+        Path root = directory.resolve("puzzle");
+        SyntheticPuzzle.generate(root, new SyntheticPuzzle.Options(2, 2, 42, null, 50, false,
+                SyntheticPuzzle.CutStyle.fromCliName(cut)));
+        for (var algorithm : List.of(JigsawImageService.SolveAlgorithm.PUZZLESOLVER,
+                JigsawImageService.SolveAlgorithm.BEST_BUDDY, JigsawImageService.SolveAlgorithm.LOOP_CONSTRAINTS,
+                JigsawImageService.SolveAlgorithm.GENETIC)) {
+            var options = new JigsawImageService.SolveOptions(null, false, false, 0.55, 0.01, algorithm);
+            var result = new JigsawImageService(message -> {}).solveWithoutPublishing(root, options);
+            assertEquals(4, result.assembly().totalPieces());
+            assertEquals(4, result.assembly().assembledPieces() + result.assembly().unresolvedPieceIds().size());
+            assertEquals(2, result.suggestions().size() + result.assembly().unresolvedPieceIds().size());
+            assertEquals(result.suggestions().size(), result.suggestions().stream().map(
+                    JigsawImageService.SlotMatch::slotId).distinct().count());
+        }
+    }
+
     @Test
     void scalesPhotoCutoutsToFixedBoardEdgesAndRequiresSizeEstimates(@TempDir Path directory) throws Exception {
         Path root = directory.resolve("puzzle");

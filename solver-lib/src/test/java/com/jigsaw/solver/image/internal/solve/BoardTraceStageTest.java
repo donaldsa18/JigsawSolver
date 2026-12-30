@@ -1,6 +1,7 @@
 package com.jigsaw.solver.image.internal.solve;
 
 import com.jigsaw.solver.image.internal.model.AnnotationData;
+import com.jigsaw.solver.image.SyntheticPuzzle;
 import nu.pattern.OpenCV;
 import org.junit.jupiter.api.BeforeAll;
 import org.junit.jupiter.api.Test;
@@ -45,6 +46,31 @@ class BoardTraceStageTest {
                     report(new AnnotationData.PixelBounds(110, 10, 20, 20), 0.8), artifacts, board));
             assertThrows(IOException.class, () -> BoardTraceStage.process(
                     report(new AnnotationData.PixelBounds(10, 10, 20, 20), 1.1), artifacts, board));
+        } finally {
+            board.release();
+        }
+    }
+
+    @Test
+    void retainsIndividualCurvedOutlinesOnlyAtTheBoardFrontier(@TempDir Path directory) throws Exception {
+        Path puzzle = directory.resolve("puzzle");
+        SyntheticPuzzle.generate(puzzle, new SyntheticPuzzle.Options(4, 4, 8, null, 25, false,
+                SyntheticPuzzle.CutStyle.JITTERED_GRID));
+        var json = new com.fasterxml.jackson.databind.ObjectMapper().configure(
+                com.fasterxml.jackson.databind.DeserializationFeature.FAIL_ON_UNKNOWN_PROPERTIES, false);
+        var annotations = json.readValue(puzzle.resolve("annotations.json").toFile(), AnnotationData.Annotations.class);
+        Path artifacts = puzzle.resolve(annotations.artifactDirectory());
+        Mat board = org.opencv.imgcodecs.Imgcodecs.imread(artifacts.resolve("board-region.jpg").toString());
+        try {
+            var result = BoardTraceStage.process(annotations.boardTrace(), artifacts, board, true);
+            assertTrue(result.gaps().size() > 0 && result.gaps().size() < result.originalGaps().size());
+            for (var gap : result.gaps()) {
+                assertTrue(result.originalGaps().stream().anyMatch(original ->
+                        java.util.Arrays.equals(original.polygon(), gap.polygon())));
+            }
+            var clipped = BoardTraceStage.process(annotations.boardTrace(), artifacts, board);
+            assertTrue(result.gaps().stream().anyMatch(gap -> clipped.gaps().stream().noneMatch(
+                    cell -> java.util.Arrays.equals(cell.polygon(), gap.polygon()))));
         } finally {
             board.release();
         }

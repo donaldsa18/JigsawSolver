@@ -7,7 +7,9 @@ import com.jigsaw.solver.core.NormalizedBounds;
 import com.jigsaw.solver.core.PuzzlePiece;
 import com.jigsaw.solver.image.JigsawImageService;
 import com.jigsaw.solver.image.OpenCvRuntime;
+import com.jigsaw.solver.image.SyntheticPuzzle;
 import com.jigsaw.solver.image.SyntheticPuzzle.ArtworkSource;
+import com.jigsaw.solver.image.SyntheticPuzzle.CutStyle;
 import com.jigsaw.solver.image.SyntheticPuzzle.Dataset;
 import com.jigsaw.solver.image.SyntheticPuzzle.Options;
 import com.jigsaw.solver.image.SyntheticPuzzle.Pixel;
@@ -126,33 +128,13 @@ public final class SyntheticPuzzleGenerator {
         int width = options.columns() * TILE;
         int height = options.rows() * TILE;
         Mat reference = createReference(options.image(), width, height);
-        Mat labels = Mat.zeros(height, width, CvType.CV_32SC1);
-        Mat board = reference.clone();
         Random random = new Random(options.seed());
+        CutStyle cutStyle = options.cutStyle().resolve(options.seed());
+        Mat labels = null;
+        Mat board = null;
         try {
-            for (int row = 0; row < options.rows(); row++) {
-                for (int column = 0; column < options.columns(); column++) {
-                    Imgproc.rectangle(labels, new Rect(column * TILE, row * TILE, TILE, TILE),
-                            new Scalar(row * options.columns() + column + 1), Imgproc.FILLED);
-                }
-            }
-            for (int row = 0; row < options.rows(); row++) {
-                for (int column = 0; column < options.columns() - 1; column++) {
-                    int owner = row * options.columns() + column + 1 + (random.nextBoolean() ? 0 : 1);
-                    int center = row * TILE + TILE / 2 + random.nextInt(13) - 6;
-                    Imgproc.circle(labels, new Point((column + 1) * TILE, center),
-                            8 + random.nextInt(4), new Scalar(owner), Imgproc.FILLED);
-                }
-            }
-            for (int row = 0; row < options.rows() - 1; row++) {
-                for (int column = 0; column < options.columns(); column++) {
-                    int owner = row * options.columns() + column + 1
-                            + (random.nextBoolean() ? 0 : options.columns());
-                    int center = column * TILE + TILE / 2 + random.nextInt(13) - 6;
-                    Imgproc.circle(labels, new Point(center, (row + 1) * TILE),
-                            8 + random.nextInt(4), new Scalar(owner), Imgproc.FILLED);
-                }
-            }
+            labels = SyntheticPieceCuts.labels(options.rows(), options.columns(), cutStyle, random);
+            board = reference.clone();
             int total = options.rows() * options.columns();
             int placedCount;
             if (options.completionPercentage() == null) {
@@ -245,7 +227,8 @@ public final class SyntheticPuzzleGenerator {
                     boardRegion.release();
                 }
                 Dataset dataset = new Dataset(1, options.seed(), options.rows(), options.columns(),
-                        options.image() == null ? "white" : "image", placements, options.completionPercentage());
+                        options.image() == null ? "white" : "image", placements, options.completionPercentage(),
+                        cutStyle);
                 OpenCvImages.writeImage(output.resolve("reference.png"), reference);
                 OpenCvImages.writeImage(output.resolve("board.png"), board);
                 OpenCvImages.writeImage(output.resolve("workspace.png"), workspace);
@@ -260,7 +243,7 @@ public final class SyntheticPuzzleGenerator {
                 }
                 SolveAnnotations annotations = writeSolveInputs(output, run.relativeDirectory(), board, reference,
                         workspace, labels, missingIds, placements, options.rows(), options.columns(),
-                        options.image() != null);
+                        options.image() != null, cutStyle);
                 var report = run.withHistory("annotations.json", annotations, JSON);
                 run.publish("annotations.json", report, JSON);
                 return dataset;
@@ -269,8 +252,12 @@ public final class SyntheticPuzzleGenerator {
             }
         } finally {
             reference.release();
-            labels.release();
-            board.release();
+            if (labels != null) {
+                labels.release();
+            }
+            if (board != null) {
+                board.release();
+            }
         }
     }
 
@@ -347,7 +334,7 @@ public final class SyntheticPuzzleGenerator {
 
     private static SolveAnnotations writeSolveInputs(
             Path artifacts, String artifactDirectory, Mat board, Mat reference, Mat workspace, Mat labels, Set<Integer> missing,
-            List<Placement> placements, int rows, int columns, boolean artworkAvailable) throws IOException {
+            List<Placement> placements, int rows, int columns, boolean artworkAvailable, CutStyle cutStyle) throws IOException {
         Path artifactPieces = artifacts.resolve("pieces");
         Files.createDirectories(artifactPieces);
 
@@ -442,7 +429,7 @@ public final class SyntheticPuzzleGenerator {
                         List.of(), gaps),
                 new SolveAlignment(RunCache.fileFingerprint(boardPath),
                         RunCache.fileFingerprint(alignedReferencePath)),
-                artworkAvailable, true);
+                artworkAvailable, true, cutStyle);
     }
 
     private static int solveRegionMaxCoordinate(int workspaceExtent, int boardExtent) {
@@ -738,6 +725,70 @@ public final class SyntheticPuzzleGenerator {
         return artifacts;
     }
 
+    public static SyntheticPuzzle.Generated readGenerated(Path directory) throws IOException {
+        Objects.requireNonNull(directory, "directory");
+        Path annotationsPath = directory.resolve("annotations.json");
+        String fingerprint = RunCache.fileFingerprint(annotationsPath);
+        var annotations = JSON.readTree(annotationsPath.toFile());
+        if (annotations == null || annotations.path("formatVersion").asInt() != 1
+                || !"synthetic".equals(annotations.path("photo").asText())
+                || !annotations.path("artifactDirectory").isTextual()) {
+            throw new IOException("Expected generated puzzle annotations: " + annotationsPath);
+        }
+        String artifacts = annotations.path("artifactDirectory").asText();
+        Path datasetPath = resolveDatasetDirectory(directory, artifacts).resolve("ground-truth.json");
+        String datasetFingerprint = RunCache.fileFingerprint(datasetPath);
+        Dataset dataset = JSON.readValue(datasetPath.toFile(), Dataset.class);
+        validateDataset(dataset);
+        var trace = annotations.path("boardTrace");
+        var progress = trace.path("progress");
+        int width = trace.path("boardWidth").asInt();
+        int height = trace.path("boardHeight").asInt();
+        String cutStyle = annotations.path("cutStyle").asText("rounded");
+        if (!cutStyle.equals(dataset.cutStyle().cliName())
+                || width != dataset.columns() * TILE || height != dataset.rows() * TILE
+                || progress.path("rows").asInt() != dataset.rows()
+                || progress.path("columns").asInt() != dataset.columns()
+                || progress.path("totalPieces").asInt() != dataset.rows() * dataset.columns()
+                || progress.path("placedPieces").asInt(-1)
+                        != dataset.rows() * dataset.columns() - dataset.placements().size()
+                || annotations.path("artworkAvailable").isBoolean()
+                        && annotations.path("artworkAvailable").asBoolean() != "image".equals(dataset.mode())
+                || !trace.path("gaps").isArray() || trace.path("gaps").size() != dataset.placements().size()
+                || !annotations.path("pieceCandidates").isArray()) {
+            throw new IOException("Generated annotations and ground truth disagree: " + annotationsPath);
+        }
+        for (int index = 0; index < dataset.placements().size(); index++) {
+            var polygon = trace.path("gaps").get(index).path("polygon");
+            var contour = dataset.placements().get(index).slotContour();
+            if (!polygon.isArray() || polygon.size() != contour.size()) {
+                throw new IOException("Generated gap contours disagree with ground truth: " + annotationsPath);
+            }
+            for (int point = 0; point < contour.size(); point++) {
+                var saved = polygon.get(point);
+                var truth = contour.get(point);
+                if (!saved.path("x").isIntegralNumber() || !saved.path("y").isIntegralNumber()
+                        || saved.path("x").asLong() != truth.x() || saved.path("y").asLong() != truth.y()) {
+                    throw new IOException("Generated gap contours disagree with ground truth: " + annotationsPath);
+                }
+            }
+        }
+        Set<String> candidateIds = new HashSet<>();
+        for (var candidate : annotations.path("pieceCandidates")) {
+            if (!candidate.path("id").isTextual() || !candidateIds.add(candidate.path("id").asText())) {
+                throw new IOException("Generated annotations contain invalid or duplicate piece IDs.");
+            }
+        }
+        Set<String> truthIds = new HashSet<>();
+        dataset.placements().forEach(placement -> truthIds.add(placement.pieceId()));
+        if (!candidateIds.equals(truthIds)) {
+            throw new IOException("Generated annotations and ground truth have different loose pieces.");
+        }
+        RunCache.verifyFileUnchanged(annotationsPath, fingerprint);
+        RunCache.verifyFileUnchanged(datasetPath, datasetFingerprint);
+        return new SyntheticPuzzle.Generated(dataset, artifacts, width, height);
+    }
+
     private static void validateDataset(Dataset dataset) throws IOException {
         if (dataset == null || dataset.formatVersion() != 1
                 || dataset.rows() < 2 || dataset.columns() < 2
@@ -783,7 +834,8 @@ public final class SyntheticPuzzleGenerator {
             SolveBoardTrace boardTrace,
             SolveAlignment referenceAlignment,
             boolean artworkAvailable,
-            boolean referenceAvailable) {
+            boolean referenceAvailable,
+            CutStyle cutStyle) {
     }
 
     private record SolveCandidate(

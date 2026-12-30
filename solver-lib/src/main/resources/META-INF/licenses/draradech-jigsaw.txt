@@ -1,0 +1,11 @@
+Bezier cut geometry reference: Draradech/jigsaw
+https://github.com/Draradech/jigsaw
+https://github.com/Draradech/jigsaw/blob/8238b07fd61d27016560b9cb4e0ad6d7a78fee56/jigsaw.html
+
+The repository README dedicates everything except its browser save function
+to CC0:
+https://github.com/Draradech/jigsaw/blob/8238b07fd61d27016560b9cb4e0ad6d7a78fee56/README.md
+https://creativecommons.org/publicdomain/zero/1.0/
+
+This Java implementation adapts only the cut geometry. It does not use the
+browser save function, HTML, or browser UI.

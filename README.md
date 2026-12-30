@@ -184,7 +184,28 @@ Run `generate` again on the same generated-puzzle directory to create a new run 
 
 For an older generated puzzle, rerun `solve` with `-force` to regenerate its animation with corrected piece orientations; the saved annotations and ground truth are preserved.
 
-The same seed, dimensions, and completion setting produce identical geometry, loose-piece selection, IDs, workspace arrangement, and orientations regardless of artwork. Shapes use simple rounded protrusions and recesses, not a physical cutting or photo simulation.
+The same seed, dimensions, completion setting, and cut style produce identical geometry, loose-piece selection,
+IDs, workspace arrangement, and orientations regardless of artwork. Use `-cut` to select the cut algorithm:
+
+- `random` (default): seeded selection among the three solver-compatible styles below.
+- `classic`: varied cubic-Bezier tabs with narrow necks, rounded heads, and curved shoulders.
+- `jittered-grid`: Bezier tabs on a perturbed grid, varying piece bodies and corner positions as well as tabs.
+- `rounded`: the original square grid with simple circular protrusions and recesses, for legacy fixtures.
+
+For example:
+
+```powershell
+java -jar solver-cli\target\solver-cli-0.1.0-SNAPSHOT.jar generate scene classic-puzzle -white -pieces 36 -seed 42 -cut classic
+java -jar solver-cli\target\solver-cli-0.1.0-SNAPSHOT.jar generate puzzle varied-puzzle -white -pieces 36 -seed 42 -cut jittered-grid
+```
+
+Generation prints and saves the resolved `cutStyle` in annotations and ground truth.
+Older saved puzzles without cut metadata are treated as `rounded`; their geometry is not
+modified. Regenerate to obtain new shapes. These are conventional-jigsaw-inspired cuts, not replicas of a
+manufacturer's cutting dies or a physical cutting simulation.
+
+The Bezier control-point geometry adapts the CC0 cutting portion of
+[Draradech/jigsaw](https://github.com/Draradech/jigsaw); its browser save function is not used.
 
 Library clients can use `SyntheticPuzzle.evaluate` with either algorithm when there is at least one loose piece. White mode explicitly disables artwork scoring; image mode uses the known aligned reference. It reports top-1/top-3 ranking accuracy, correct global assignments, assignment coverage, mean rotation error for correctly top-ranked pieces, and matcher time. Rankings include ineligible candidates; assignment uses the default provisional thresholds, without flips or placement refinement. Symmetric shapes can make rotation labels ambiguous.
 

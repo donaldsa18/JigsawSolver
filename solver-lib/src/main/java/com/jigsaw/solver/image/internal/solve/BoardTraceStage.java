@@ -22,6 +22,11 @@ public final class BoardTraceStage {
 
     static Result process(AnnotationData.BoardPieceTraceReport report, Path artifacts, Mat board)
             throws IOException {
+        return process(report, artifacts, board, false);
+    }
+
+    static Result process(AnnotationData.BoardPieceTraceReport report, Path artifacts, Mat board,
+            boolean individualGaps) throws IOException {
         if (report == null || report.boardWidth() != board.cols() || report.boardHeight() != board.rows()) {
             throw new IOException("Board-piece trace dimensions do not match board-region.jpg.");
         }
@@ -86,12 +91,32 @@ public final class BoardTraceStage {
         try {
             List<BoardPieceTracer.BoundaryTrace> slots = foreground == null ? List.of()
                     : BoardGridSlots.split(board.cols(), board.rows(), columns, rows, originalGaps, foreground);
+            if (individualGaps) {
+                // Individual generated gaps already describe pieces; grid clipping would remove their tabs.
+                var frontier = new java.util.HashSet<Long>();
+                for (var slot : slots) {
+                    frontier.add(cellIndex(slot.bounds(), board.cols(), board.rows(), columns, rows));
+                }
+                List<BoardPieceTracer.BoundaryTrace> individualSlots = new ArrayList<>();
+                for (var gap : originalGaps) {
+                    if (frontier.contains(cellIndex(gap.bounds(), board.cols(), board.rows(), columns, rows))) {
+                        individualSlots.add(gap);
+                    }
+                }
+                slots = individualSlots;
+            }
             return new Result(slots, originalGaps, pieceSize, columns, rows);
         } finally {
             if (foreground != null) {
                 foreground.release();
             }
         }
+    }
+
+    private static long cellIndex(Rect bounds, int width, int height, int columns, int rows) {
+        int column = Math.min(columns - 1, (int) ((bounds.x + bounds.width / 2.0) * columns / width));
+        int row = Math.min(rows - 1, (int) ((bounds.y + bounds.height / 2.0) * rows / height));
+        return (long) row * columns + column;
     }
 
     /** Returns an owned foreground mask, or null when the outline is absent. */

@@ -2,6 +2,7 @@ package com.jigsaw.solver.image.internal.model;
 
 import com.fasterxml.jackson.annotation.JsonIgnoreProperties;
 import com.fasterxml.jackson.annotation.JsonInclude;
+import com.jigsaw.solver.image.SyntheticPuzzle.CutStyle;
 
 import java.util.List;
 
@@ -26,7 +27,18 @@ public final class AnnotationData {
             BoardPieceTraceReport boardTrace,
             ReferenceAlignment referenceAlignment,
             @JsonInclude(JsonInclude.Include.NON_NULL) Boolean artworkAvailable,
-            @JsonInclude(JsonInclude.Include.NON_NULL) Boolean referenceAvailable) {
+            @JsonInclude(JsonInclude.Include.NON_NULL) Boolean referenceAvailable,
+            @JsonInclude(JsonInclude.Include.NON_NULL) CutStyle cutStyle) {
+        public Annotations(String photo, int imageWidth, int imageHeight, List<PixelPoint> board,
+                List<PixelPoint> loosePieceRegion, PixelBounds referenceImage, List<PixelPoint> referenceCorners,
+                EstimatedPieceSize estimatedPieceSize, List<PieceCandidateAnnotation> pieceCandidates,
+                int formatVersion, String artifactDirectory, BoardPieceTraceReport boardTrace,
+                ReferenceAlignment referenceAlignment, Boolean artworkAvailable, Boolean referenceAvailable) {
+            this(photo, imageWidth, imageHeight, board, loosePieceRegion, referenceImage, referenceCorners,
+                    estimatedPieceSize, pieceCandidates, formatVersion, artifactDirectory, boardTrace,
+                    referenceAlignment, artworkAvailable, referenceAvailable, null);
+        }
+
         public Annotations(String photo, int imageWidth, int imageHeight, List<PixelPoint> board,
                 List<PixelPoint> loosePieceRegion, PixelBounds referenceImage, List<PixelPoint> referenceCorners,
                 EstimatedPieceSize estimatedPieceSize, List<PieceCandidateAnnotation> pieceCandidates,

@@ -24,6 +24,10 @@ public final class BoardMatchingStage {
     }
 
     public static Result process(Input input, Consumer<String> progress) throws IOException {
+        return process(input, progress, false);
+    }
+
+    public static Result process(Input input, Consumer<String> progress, boolean individualGaps) throws IOException {
         Path boardPath = input.artifacts().resolve("board-region.jpg");
         String referencePath = input.referencePath() == null ? null : input.referencePath().toAbsolutePath().toString();
         if (!Files.isRegularFile(boardPath)) {
@@ -68,7 +72,8 @@ public final class BoardMatchingStage {
                 throw new IOException("The board-aligned reference dimensions do not match board-region.jpg: "
                         + input.referencePath());
             }
-            BoardTraceStage.Result traces = BoardTraceStage.process(input.boardTrace(), input.artifacts(), board);
+            BoardTraceStage.Result traces = BoardTraceStage.process(
+                    input.boardTrace(), input.artifacts(), board, individualGaps);
             BoardSlotMatcher.Result result = new BoardSlotMatcher(input.algorithm()).match(
                     board, input.workspace(), input.reference(), traces.gaps(), input.pieces(),
                     input.canonicalPieces(), input.allowFlipped(), input.acceptanceThresholds(),

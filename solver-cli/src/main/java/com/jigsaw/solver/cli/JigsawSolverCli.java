@@ -139,11 +139,12 @@ public final class JigsawSolverCli {
         Integer completion = null;
         boolean white = false;
         boolean scene = mode == GenerateMode.SCENE;
+        SyntheticPuzzle.CutStyle cutStyle = SyntheticPuzzle.CutStyle.RANDOM;
         Path image = null;
         Set<String> seen = new HashSet<>();
         for (int index = 2; index < args.length; index++) {
             String option = args[index];
-            if (!Set.of("-white", "-image", "-pieces", "-seed", "-completion", "-scene").contains(option)) {
+            if (!Set.of("-white", "-image", "-pieces", "-seed", "-completion", "-scene", "-cut").contains(option)) {
                 throw new IllegalArgumentException("Unknown generate option: " + option);
             }
             if (!seen.add(option)) {
@@ -170,6 +171,7 @@ public final class JigsawSolverCli {
                     case "-pieces" -> pieces = Integer.parseInt(value);
                     case "-seed" -> seed = Long.parseLong(value);
                     case "-completion" -> completion = Integer.parseInt(value);
+                    case "-cut" -> cutStyle = SyntheticPuzzle.CutStyle.fromCliName(value);
                     default -> throw new IllegalArgumentException("Unknown generate option: " + option);
                 }
             } catch (NumberFormatException exception) {
@@ -181,7 +183,7 @@ public final class JigsawSolverCli {
         }
         var options = SyntheticPuzzle.Options.forPieceCount(pieces, seed, image, completion);
         options = new SyntheticPuzzle.Options(
-                options.rows(), options.columns(), seed, image, completion, scene);
+                options.rows(), options.columns(), seed, image, completion, scene, cutStyle);
         SyntheticPuzzle.Dataset dataset;
         if (!white && image == null) {
             System.out.println("Downloading a public-domain painting from The Metropolitan Museum of Art...");
@@ -189,7 +191,7 @@ public final class JigsawSolverCli {
                 var source = artwork.source();
                 System.out.printf("Artwork: %s - %s. %s%n", source.artist(), source.title(), source.objectUrl());
                 options = new SyntheticPuzzle.Options(
-                        options.rows(), options.columns(), seed, artwork.image(), completion, scene);
+                        options.rows(), options.columns(), seed, artwork.image(), completion, scene, cutStyle);
                 dataset = SyntheticPuzzle.generate(Path.of(args[1]), options, source);
             }
         } else {
@@ -199,6 +201,7 @@ public final class JigsawSolverCli {
         System.out.printf("Generated %s %dx%d puzzle with seed %d: %s (%d/%d placed, %d loose pieces)%n",
                 dataset.mode(), dataset.rows(), dataset.columns(), dataset.seed(), args[1],
                 total - dataset.placements().size(), total, dataset.placements().size());
+        System.out.println("Cut style: " + dataset.cutStyle().cliName());
         return 0;
     }
 
@@ -389,12 +392,14 @@ public final class JigsawSolverCli {
                   java -jar jigsaw-solver.jar annotate-scene <scene-ground-truth.json> <annotation-folder>
                     Annotate a generated scene using its known board, workspace, and reference regions.
                   java -jar jigsaw-solver.jar generate puzzle|scene <output-directory> [-white | -image <path>]
-                    [-pieces <count>] [-seed <integer>] [-completion 0..100]
+                    [-pieces <count>] [-seed <integer>] [-completion 0..100] [-cut <style>]
                     Generate a seeded, solve-ready partial puzzle with transparent pieces and ground truth.
                     The scene form also writes an angled scene and photo-space ground truth.
                     Without -white or -image, download a public-domain painting from The Met.
                     -pieces requests an approximate piece count (default: 1000); the near-square grid rounds up.
                     -completion sets the percent of placed pieces; 0 starts with an empty board.
+                    -cut selects random (default), classic, jittered-grid, or rounded.
+                    Random selection is seeded.
                   Legacy generate <output-directory> [-scene], evaluate <annotation-folder> ..., and
                   evaluate-scene ... remain available. Use generate -- <output-directory> or
                   evaluate -- <annotation-folder> ... to disambiguate legacy paths from subcommands.

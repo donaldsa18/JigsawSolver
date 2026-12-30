@@ -251,6 +251,9 @@ public final class JigsawImageService {
             throw new IOException("Unsupported or incomplete annotation format: " + annotationsPath
                     + ". Create a new annotation run.");
         }
+        if ("synthetic".equals(annotations.photo()) && annotations.cutStyle() == SyntheticPuzzle.CutStyle.RANDOM) {
+            throw new IOException("Generated annotations must record the resolved cut style: " + annotationsPath);
+        }
         annotations = normalizeSyntheticPieceRotations(annotations);
         Path artifactDirectory = RunPublication.resolveArtifactDirectory(annotationDirectory, annotations.artifactDirectory());
         PuzzleArtwork.Availability artwork = PuzzleArtwork.resolve(
@@ -300,7 +303,7 @@ public final class JigsawImageService {
                 annotations.loosePieceRegion(), annotations.referenceImage(), annotations.referenceCorners(),
                 annotations.estimatedPieceSize(), candidates, annotations.formatVersion(),
                 annotations.artifactDirectory(), annotations.boardTrace(), annotations.referenceAlignment(),
-                annotations.artworkAvailable(), annotations.referenceAvailable());
+                annotations.artworkAvailable(), annotations.referenceAvailable(), annotations.cutStyle());
     }
 
     private ComputedSolve computeSolve(
@@ -328,7 +331,10 @@ public final class JigsawImageService {
                             inputs.annotations().estimatedPieceSize(), options.allowFlipped(),
                             new AcceptanceThresholds(options.minimumScore(), options.minimumMargin()),
                             options.algorithm(), "synthetic".equals(inputs.annotations().photo()),
-                            inputs.artwork().available()), progress);
+                            inputs.artwork().available()), progress,
+                            "synthetic".equals(inputs.annotations().photo())
+                                    && (inputs.annotations().cutStyle() == SyntheticPuzzle.CutStyle.CLASSIC
+                                            || inputs.annotations().cutStyle() == SyntheticPuzzle.CutStyle.JITTERED_GRID));
             BoardSlotReport boardSlotReport = boardSlots.report();
             List<BoardSlotMatch> boardSlotSuggestions =
                     boardSlots.suggestions();

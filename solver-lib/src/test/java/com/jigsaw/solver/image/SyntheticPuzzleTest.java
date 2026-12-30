@@ -34,6 +34,36 @@ class SyntheticPuzzleTest {
     }
 
     @Test
+    void randomCutsAreSeededAndSelectAllConcreteStyles() {
+        var selected = java.util.EnumSet.noneOf(SyntheticPuzzle.CutStyle.class);
+        for (long seed = 0; seed < 128; seed++) {
+            var style = SyntheticPuzzle.CutStyle.RANDOM.resolve(seed);
+            assertFalse(style == SyntheticPuzzle.CutStyle.RANDOM);
+            assertEquals(style, SyntheticPuzzle.CutStyle.RANDOM.resolve(seed));
+            selected.add(style);
+        }
+        assertEquals(java.util.EnumSet.of(SyntheticPuzzle.CutStyle.CLASSIC,
+                SyntheticPuzzle.CutStyle.JITTERED_GRID, SyntheticPuzzle.CutStyle.ROUNDED), selected);
+    }
+
+    @Test
+    void retainsLegacyCutMetadata(@TempDir Path directory) throws Exception {
+        Path legacy = directory.resolve("legacy");
+        SyntheticPuzzle.generate(legacy, new SyntheticPuzzle.Options(2, 2, 42, null, 50, false,
+                SyntheticPuzzle.CutStyle.ROUNDED));
+        var json = new ObjectMapper();
+        Path truth = artifactDirectory(legacy).resolve("ground-truth.json");
+        var dataset = (com.fasterxml.jackson.databind.node.ObjectNode) json.readTree(truth.toFile());
+        dataset.remove("cutStyle");
+        json.writeValue(truth.toFile(), dataset);
+        var annotations = (com.fasterxml.jackson.databind.node.ObjectNode)
+                json.readTree(legacy.resolve("annotations.json").toFile());
+        annotations.remove("cutStyle");
+        json.writeValue(legacy.resolve("annotations.json").toFile(), annotations);
+        assertEquals(SyntheticPuzzle.CutStyle.ROUNDED, SyntheticPuzzle.readGenerated(legacy).dataset().cutStyle());
+    }
+
+    @Test
     void sceneProvidesRepeatablePhotoSpaceGroundTruth(@TempDir Path directory) throws Exception {
         Path first = directory.resolve("first");
         Path second = directory.resolve("second");

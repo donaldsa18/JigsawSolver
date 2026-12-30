@@ -133,6 +133,36 @@ class JigsawSolverCliTest {
         assertEquals(6, truth.path("placements").size());
     }
 
+    @ParameterizedTest
+    @ValueSource(strings = {"random", "classic", "jittered-grid", "rounded"})
+    void selectsAndRecordsRepeatableCutStyles(String style, @TempDir Path directory) throws IOException {
+        var json = new com.fasterxml.jackson.databind.ObjectMapper();
+        Path first = directory.resolve("first");
+        Path repeat = directory.resolve("repeat");
+        for (Path puzzle : List.of(first, repeat)) {
+            assertEquals(0, JigsawSolverCli.run(new String[] {"generate", "puzzle", puzzle.toString(),
+                    "-white", "-pieces", "16", "-completion", "100", "-seed", "42", "-cut", style}));
+            String selected = com.jigsaw.solver.image.SyntheticPuzzle.CutStyle.fromCliName(style)
+                    .resolve(42).cliName();
+            assertEquals(selected, json.readTree(puzzle.resolve("annotations.json").toFile()).path("cutStyle").asText());
+            assertEquals(selected, json.readTree(artifactDirectory(puzzle).resolve("ground-truth.json").toFile())
+                    .path("cutStyle").asText());
+        }
+        assertTrue(java.util.Arrays.equals(Files.readAllBytes(artifactDirectory(first).resolve("board.png")),
+                Files.readAllBytes(artifactDirectory(repeat).resolve("board.png"))));
+    }
+
+    @Test
+    void rejectsInvalidCutOptions(@TempDir Path directory) {
+        for (String[] options : new String[][] {{"-cut"}, {"-cut", "unknown"}, {"-cut", "voronoi"},
+                {"-cut", "classic", "-cut", "rounded"}}) {
+            var args = new java.util.ArrayList<>(List.of("generate", directory.resolve("invalid").toString(), "-white"));
+            args.addAll(List.of(options));
+            assertThrows(IllegalArgumentException.class, () -> JigsawSolverCli.run(args.toArray(String[]::new)));
+        }
+        assertFalse(Files.exists(directory.resolve("invalid")));
+    }
+
     @Test
     void defaultsToApproximatelyOneThousandPieces(@TempDir Path directory) throws IOException {
         Path puzzle = directory.resolve("default-size");
