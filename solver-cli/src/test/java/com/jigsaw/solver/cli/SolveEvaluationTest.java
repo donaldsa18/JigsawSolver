@@ -56,6 +56,14 @@ class SolveEvaluationTest {
         assertThrows(IOException.class, () -> SolveEvaluation.readExpected(labels));
         Files.writeString(labels, "{\"placements\":[]}");
         assertThrows(IOException.class, () -> SolveEvaluation.readExpected(labels));
+        IOException error = assertThrows(IOException.class, () -> JigsawSolverCli.run(new String[] {
+                "evaluate", "--", "scene", labels.toString(), "reference.png"
+        }));
+        assertTrue(error.getMessage().contains("Reviewed placements must"));
+        IOException legacy = assertThrows(IOException.class, () -> JigsawSolverCli.run(new String[] {
+                "evaluate", "solve", labels.toString()
+        }));
+        assertTrue(legacy.getMessage().contains("Reviewed placements must"));
     }
 
     @Test
@@ -106,6 +114,14 @@ class SolveEvaluationTest {
             System.setOut(new PrintStream(output, true));
             assertEquals(0, JigsawSolverCli.run(new String[] {
                     "evaluate", directory.toString(), labels.toString(), "-no-flip",
+                    "-min-score", "0", "-min-margin", "0"
+            }));
+            assertEquals(0, JigsawSolverCli.run(new String[] {
+                    "evaluate", "solve", directory.toString(), labels.toString(), "-no-flip",
+                    "-min-score", "0", "-min-margin", "0"
+            }));
+            assertEquals(0, JigsawSolverCli.run(new String[] {
+                    "evaluate", "--", directory.toString(), labels.toString(), "-no-flip",
                     "-min-score", "0", "-min-margin", "0"
             }));
         } finally {

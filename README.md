@@ -124,7 +124,7 @@ To compare the two slot matchers against independently reviewed placements witho
 {"annotationArtifacts":"runs/annotation-example","placements":[{"slotId":"slot-0001","pieceId":"piece-0001"}]}
 ```
 
-Copy `artifactDirectory` from `annotations.json` into `annotationArtifacts`. Run `java -jar solver-cli\target\solver-cli-0.1.0-SNAPSHOT.jar evaluate jigsaw-annotations reviewed-placements.json` (optionally append a reference image path, `-no-flip`, `-min-score`, or `-min-margin` as in `solve`). Each slot and piece may occur only once; labels must refer to the current run's slot and piece IDs. A reviewed subset is allowed. The command reports top-1/top-3 candidate accuracy, correct final assignments, assignment coverage, and elapsed time for each algorithm. Rankings include ineligible candidates; assignment metrics use the refined suggestions. Unlabeled slots are excluded. Both runs use the same verified saved inputs, but timings include startup and are not a controlled benchmark.
+Copy `artifactDirectory` from `annotations.json` into `annotationArtifacts`. Run `java -jar solver-cli\target\solver-cli-0.1.0-SNAPSHOT.jar evaluate solve jigsaw-annotations reviewed-placements.json` (optionally append a reference image path, `-no-flip`, `-min-score`, or `-min-margin` as in `solve`). Each slot and piece may occur only once; labels must refer to the current run's slot and piece IDs. A reviewed subset is allowed. The command reports top-1/top-3 candidate accuracy, correct final assignments, assignment coverage, and elapsed time for each algorithm. Rankings include ineligible candidates; assignment metrics use the refined suggestions. Unlabeled slots are excluded. Both runs use the same verified saved inputs, but timings include startup and are not a controlled benchmark.
 
 Library clients can also compare algorithms on the same saved annotation inputs without publishing a solve using `JigsawImageService.compareAlgorithms`.
 
@@ -133,11 +133,11 @@ Library clients can also compare algorithms on the same saved annotation inputs 
 Generate paired shape-only and artwork puzzles using the same piece count and seed:
 
 ```powershell
-java -jar solver-cli\target\solver-cli-0.1.0-SNAPSHOT.jar generate white-puzzle -white -pieces 9 -seed 42
-java -jar solver-cli\target\solver-cli-0.1.0-SNAPSHOT.jar generate art-puzzle -image path\to\high-res.png -pieces 9 -seed 42
-java -jar solver-cli\target\solver-cli-0.1.0-SNAPSHOT.jar generate met-puzzle -pieces 9 -seed 42
-java -jar solver-cli\target\solver-cli-0.1.0-SNAPSHOT.jar generate unstarted -white -pieces 9 -completion 0 -seed 42
-java -jar solver-cli\target\solver-cli-0.1.0-SNAPSHOT.jar generate quarter-done -white -pieces 9 -completion 25 -seed 42
+java -jar solver-cli\target\solver-cli-0.1.0-SNAPSHOT.jar generate puzzle white-puzzle -white -pieces 9 -seed 42
+java -jar solver-cli\target\solver-cli-0.1.0-SNAPSHOT.jar generate puzzle art-puzzle -image path\to\high-res.png -pieces 9 -seed 42
+java -jar solver-cli\target\solver-cli-0.1.0-SNAPSHOT.jar generate puzzle met-puzzle -pieces 9 -seed 42
+java -jar solver-cli\target\solver-cli-0.1.0-SNAPSHOT.jar generate puzzle unstarted -white -pieces 9 -completion 0 -seed 42
+java -jar solver-cli\target\solver-cli-0.1.0-SNAPSHOT.jar generate puzzle quarter-done -white -pieces 9 -completion 25 -seed 42
 ```
 
 Without `-white` or `-image`, the CLI contacts [The Metropolitan Museum of Art Collection API](https://metmuseum.github.io/) and downloads a public-domain highlighted painting. No puzzle photo or other local image is uploaded. The selected artwork and its source are printed; the original JPEG and its title, artist, credit, object ID, and URLs are saved in the annotation run as `source-artwork.jpg` and `artwork-source.json`. Supply the saved JPEG with `-image` to reproduce the artwork without network access. The seed determines selection from the current search results, but the museum's collection and ordering can change. If the service is unavailable or no suitable image is found, generation fails; use `-image` or `-white` for offline generation. Only HTTPS Met image hosts are accepted, and downloads and image dimensions are bounded.
@@ -163,6 +163,26 @@ Library clients can use `SyntheticPuzzle.evaluate` with either algorithm when th
 The baseline and histogram solvers only suggest placements adjacent to an already-assembled boundary. For a generated unstarted puzzle, try `solve unstarted -algorithm zolver` or `solve unstarted -algorithm puzzlesolver`; PuzzleSolver also supports partial boards. A fully completed generated puzzle has no loose pieces to solve.
 
 **This is an oracle piece-to-known-slot matcher benchmark**, not a full puzzle assembler or an end-to-end photo test: it bypasses detection, segmentation, alignment, and placement refinement. The clean reference, exact outlines, limited simple shapes, and rotated cutouts make it optimistic. Use held-out seeds and independently reviewed real puzzles before concluding an algorithm is better; timing is not a controlled performance measurement.
+
+### Generated scenes for annotation
+
+Use `generate scene` to additionally create `scene.png` and `scene-ground-truth.json` in the generated run. The scene uses a bundled CC0 wood photograph, a printed reference, partially assembled pieces, rotated loose pieces, simulated cardboard edges, soft shadows and one shared perspective transform for the whole table plane. Ground truth contains photo-space board, reference and workspace corners and placed and loose-piece top-face polygons, plus their unwarped plane coordinates and the 3-by-3 `planeToPhoto` homography. Pixel points are rounded after projection; shadows and simulated thickness are not part of the ground-truth polygons. This is separate from the existing solve-ready artifacts.
+
+For a repeatable, noninteractive annotation benchmark:
+
+```powershell
+java -jar solver-cli\target\solver-cli-0.1.0-SNAPSHOT.jar generate scene scene-puzzle -image path\to\art.png -pieces 16 -completion 50 -seed 42
+$run = (Get-Content scene-puzzle\annotations.json -Raw | ConvertFrom-Json).artifactDirectory
+$truth = Join-Path scene-puzzle "$run\scene-ground-truth.json"
+java -jar solver-cli\target\solver-cli-0.1.0-SNAPSHOT.jar annotate-scene $truth scene-annotation
+java -jar solver-cli\target\solver-cli-0.1.0-SNAPSHOT.jar evaluate scene $truth scene-annotation\annotations.json
+```
+
+`annotate-scene` supplies the exact generated regions to the normal annotation pipeline; it does **not** evaluate automatic region selection. Alternatively, annotate `scene.png` normally into a separate directory and evaluate its `annotations.json` against the ground truth. Evaluation checks the photo fingerprint, greedily pairs source-photo loose-piece polygons at intersection-over-union (IoU) >= 0.5, and reports matched counts, precision, recall, mean matched IoU and mean board-corner error in pixels. Undefined ratios are reported as `n/a`. The matching is greedy, not an optimal assignment; board-corner error is necessarily zero when using `annotate-scene`.
+
+The previous forms `generate <output> [-scene]`, `evaluate <annotation-folder> ...`, and `evaluate-scene ...` remain supported. To use a legacy output or annotation folder literally named `scene`, `puzzle`, or `solve`, use a path such as `.\scene`, or put `--` before the path (for example, `evaluate -- scene labels.json reference.png`). Without an explicit output after `generate scene` or `generate puzzle`, the name is treated as the legacy output directory for compatibility. `generate puzzle` rejects `-scene`; use `generate scene` instead.
+
+These are stylized scenes, not photorealistic or validated substitutes for real photos: they use one table texture and camera transform, simple piece shapes and lighting, and no glare or occlusions. Results measure this fixture only. Table texture: [Wood Table by Dimitrios Savva, Poly Haven](https://polyhaven.com/a/wood_table), [CC0](https://polyhaven.com/license).
 
 By default, `solve` uses `reference-image-board-corrected.jpg` when `annotate` produced it, otherwise it uses `reference-image.jpg`; pass a different reference-image path or `choose` to select another. It loads `annotations.json`, the rectified workspace, and the canonical piece cutouts, then writes `matches.json` back into the annotation folder. `matches.json` includes the selected candidates in `boardSlotSuggestions`; the former artwork-feature `suggestions` and `piecesWithoutVisualMatch` fields are no longer produced. The `boardSlotReport` object contains the piece/gap rankings when board traces are present. Rankings use silhouette overlap, spill outside the gap, free-angle rotation, and available aligned reference-artwork color. Ranked alternatives may reuse the same piece; selected suggestions do not. Connected gaps are split into saved grid cells, and only cells adjacent to the detected completed-puzzle boundary are ranked. Each selected piece is fitted near its cell and must touch that original boundary while allowing at most 1% silhouette overlap with occupied pixels at the analysis resolution. Earlier suggestions do not count as completed edges. When a fit fails, remaining eligible shortlisted pairs are reassigned, including pieces released by another failed slot. Successful placements remain fixed, so the resulting set is not necessarily the global optimum under all geometric conflicts. Large grids use a coarse rotation search to shortlist candidates before the full search. The saved grid and `board-gap-outline.png` are required; if either is missing, matching is skipped and the report explains why. The outline is an approximate foreground mask and may include stray pieces, especially without reliable reference alignment. These are experimental, unconfirmed placements based on approximate segmentation and grid positions, not a guarantee of zero overlap or correct matches; score margins are not calibrated probabilities. If the images cannot be aligned, color is marked unavailable and the report says so. This is not yet a complete global solver. Annotations in the previous format are not supported.
 
