@@ -38,7 +38,7 @@ public final class DesktopSolveRenderer implements SolveRenderer {
             SolveAnimation.write(request.output(), request.workspace, board, traces.gaps(), mapping,
                     traces.pieceSize(), request.annotations.estimatedPieceSize(), request.pieces,
                     request.annotations.pieceCandidates(), request.canonicalPieces, request.matches,
-                    request.gif() ? SolveAnimation.Format.GIF : SolveAnimation.Format.MP4);
+                    request.gif() ? SolveAnimation.Format.GIF : SolveAnimation.Format.MP4, request.algorithm());
         } finally {
             if (board != null) {
                 board.release();

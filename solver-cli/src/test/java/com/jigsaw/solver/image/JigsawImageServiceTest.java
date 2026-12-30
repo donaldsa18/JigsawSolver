@@ -316,7 +316,7 @@ class JigsawImageServiceTest {
         Mat decoded = new Mat();
         try {
             assertTrue(capture.isOpened());
-            assertEquals(148, (int) capture.get(Videoio.CAP_PROP_FRAME_WIDTH));
+            assertEquals(280, (int) capture.get(Videoio.CAP_PROP_FRAME_WIDTH));
             assertEquals(30, capture.get(Videoio.CAP_PROP_FPS), 0.01);
             assertTrue(capture.read(decoded));
         } finally {
@@ -344,11 +344,21 @@ class JigsawImageServiceTest {
         assertTrue(Files.isRegularFile(firstSolve.animation()));
         var failingRenderer = new JigsawImageService(message -> { }, stage -> { }, request -> {
             assertEquals(1, request.result().detectedPieces().size());
+            assertEquals(JigsawImageService.SolveAlgorithm.BASELINE, request.algorithm());
             throw new IOException("Simulated renderer failure");
         });
         IOException renderError = assertThrows(IOException.class,
                 () -> failingRenderer.solve(annotationDirectory, JigsawImageService.SolveOptions.defaults(), true));
         assertEquals("Simulated renderer failure", renderError.getMessage());
+        var histogramRenderer = new JigsawImageService(message -> { }, stage -> { }, request -> {
+            assertEquals(JigsawImageService.SolveAlgorithm.LAB_HISTOGRAM, request.algorithm());
+            throw new IOException("Histogram renderer inspected");
+        });
+        var histogramOptions = new JigsawImageService.SolveOptions(
+                null, false, true, 0.55, 0.01, JigsawImageService.SolveAlgorithm.LAB_HISTOGRAM);
+        IOException histogramError = assertThrows(IOException.class,
+                () -> histogramRenderer.solve(annotationDirectory, histogramOptions, true));
+        assertEquals("Histogram renderer inspected", histogramError.getMessage());
         assertTrue(java.util.Arrays.equals(previousMatches, Files.readAllBytes(annotationDirectory.resolve("matches.json"))));
 
         Path correctedReferencePath = artifacts.resolve("reference-image-board-corrected.jpg");
@@ -402,6 +412,12 @@ class JigsawImageServiceTest {
         assertEquals(suggested.get("score").asDouble(), typed.suggestions().get(0).score());
         assertEquals(correctedReport.get("boardSlotReport").get("matches").size(), typed.candidates().size());
         assertThrows(UnsupportedOperationException.class, () -> typed.suggestions().clear());
+        var comparison = independent.compareAlgorithms(annotationDirectory, JigsawImageService.SolveOptions.defaults());
+        assertEquals(2, comparison.size());
+        assertEquals(JigsawImageService.SolveAlgorithm.BASELINE, comparison.get(0).algorithm());
+        assertEquals(typed.candidates(), comparison.get(0).data().candidates());
+        assertEquals(JigsawImageService.SolveAlgorithm.LAB_HISTOGRAM, comparison.get(1).algorithm());
+        assertEquals(typed.candidates().size(), comparison.get(1).data().candidates().size());
         assertTrue(java.util.Arrays.equals(reportBeforeUnpublishedSolve,
                 Files.readAllBytes(annotationDirectory.resolve("matches.json"))));
         ObjectNode alignment = (ObjectNode) annotationDocument.get("referenceAlignment");

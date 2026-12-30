@@ -42,6 +42,15 @@ final class BoardSlotMatcher {
     private static final double FEATURE_RATIO_TEST = 0.75;
     private static final int MINIMUM_REGISTRATION_INLIERS = 8;
     private static final double MINIMUM_REGISTRATION_INLIER_RATIO = 0.35;
+    private final ArtworkSimilarity artworkSimilarity;
+
+    BoardSlotMatcher() {
+        this(JigsawImageService.SolveAlgorithm.BASELINE);
+    }
+
+    BoardSlotMatcher(JigsawImageService.SolveAlgorithm algorithm) {
+        artworkSimilarity = ArtworkSimilarity.forAlgorithm(java.util.Objects.requireNonNull(algorithm));
+    }
 
     Result match(
             Mat board,
@@ -390,7 +399,7 @@ final class BoardSlotMatcher {
         });
     }
 
-    private static BoardSlotMatch bestRotation(
+    private BoardSlotMatch bestRotation(
             Slot slot, RotationCache rotations, boolean colorAvailable, boolean allowFlipped) {
         BoardSlotMatch normal = bestRotationForOrientation(slot, rotations, colorAvailable, false);
         if (!allowFlipped) {
@@ -400,7 +409,7 @@ final class BoardSlotMatcher {
         return flipped.score() > normal.score() ? flipped : normal;
     }
 
-    private static BoardSlotMatch bestRotationForOrientation(
+    private BoardSlotMatch bestRotationForOrientation(
             Slot slot, RotationCache rotations, boolean colorAvailable, boolean flipped) {
         BoardSlotMatch best = null;
         for (int angle = 0; angle < 360; angle += ROTATION_STEP_DEGREES) {
@@ -420,7 +429,7 @@ final class BoardSlotMatcher {
         return best;
     }
 
-    private static BoardSlotMatch bestCoarseRotation(
+    private BoardSlotMatch bestCoarseRotation(
             Slot slot, RotationCache rotations, boolean colorAvailable, boolean allowFlipped) {
         BoardSlotMatch best = null;
         for (int angle = 0; angle < 360; angle += 30) {
@@ -434,12 +443,11 @@ final class BoardSlotMatcher {
         return best;
     }
 
-    private static BoardSlotMatch score(
+    private BoardSlotMatch score(
             Slot slot, RotationCache rotations, int angle, boolean colorAvailable, boolean flipped) {
         RotatedPiece rotated = rotations.get(angle, flipped);
         Mat intersection = new Mat();
         Mat union = new Mat();
-        Mat difference = new Mat();
         try {
             Core.bitwise_and(rotated.mask, slot.mask(), intersection);
             Core.bitwise_or(rotated.mask, slot.mask(), union);
@@ -450,9 +458,7 @@ final class BoardSlotMatcher {
             double insideSlot = pieceArea == 0 ? 0 : (double) intersectionArea / pieceArea;
             Double colorSimilarity = null;
             if (!flipped && colorAvailable && intersectionArea > 0) {
-                Core.absdiff(rotations.lab(angle), slot.lab(), difference);
-                Scalar meanDifference = Core.mean(difference, intersection);
-                colorSimilarity = clamp01(1 - (meanDifference.val[1] + meanDifference.val[2]) / 256);
+                colorSimilarity = artworkSimilarity.compare(rotations.lab(angle), slot.lab(), intersection);
             }
             double score;
             if (flipped && colorAvailable && intersectionArea > 0) {
@@ -469,7 +475,6 @@ final class BoardSlotMatcher {
         } finally {
             intersection.release();
             union.release();
-            difference.release();
         }
     }
 

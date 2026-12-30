@@ -123,7 +123,20 @@ class JigsawSolverCliTest {
             String changedReference = json.readTree(report.toFile()).path("animation").asText();
             assertNotEquals(regenerated, changedReference);
             assertEquals(0, JigsawSolverCli.run(new String[] {"solve", directory.toString(), "-gif", "-no-flip"}));
-            assertNotEquals(changedReference, json.readTree(report.toFile()).path("animation").asText());
+            String baseline = json.readTree(report.toFile()).path("animation").asText();
+            assertNotEquals(changedReference, baseline);
+            assertEquals("baseline", json.readTree(report.toFile()).path("algorithm").asText());
+            assertEquals(0, JigsawSolverCli.run(new String[] {
+                    "solve", directory.toString(), "-gif", "-no-flip", "-algorithm", "lab-histogram"
+            }));
+            var histogram = json.readTree(report.toFile());
+            assertNotEquals(baseline, histogram.path("animation").asText());
+            assertEquals("lab-histogram", histogram.path("algorithm").asText());
+            console.reset();
+            assertEquals(0, JigsawSolverCli.run(new String[] {
+                    "solve", directory.toString(), "-gif", "-no-flip", "-algorithm", "lab-histogram"
+            }));
+            assertTrue(console.toString().contains("Reusing cached solve results"));
         } finally {
             System.setOut(original);
         }
@@ -219,6 +232,14 @@ class JigsawSolverCliTest {
                 () -> JigsawSolverCli.run(new String[] {"solve", "annotations", "-force", "-force"}));
         assertThrows(IllegalArgumentException.class,
                 () -> JigsawSolverCli.run(new String[] {"solve", "annotations", "-min-score"}));
+        assertThrows(IllegalArgumentException.class,
+                () -> JigsawSolverCli.run(new String[] {"solve", "annotations", "-algorithm"}));
+        assertThrows(IllegalArgumentException.class,
+                () -> JigsawSolverCli.run(new String[] {"solve", "annotations", "-algorithm", "unknown"}));
+        assertThrows(IllegalArgumentException.class,
+                () -> JigsawSolverCli.run(new String[] {
+                        "solve", "annotations", "-algorithm", "baseline", "-algorithm", "lab-histogram"
+                }));
         assertThrows(IllegalArgumentException.class,
                 () -> JigsawSolverCli.run(new String[] {"solve", "annotations", "-min-score", "1.1"}));
         assertThrows(IllegalArgumentException.class,

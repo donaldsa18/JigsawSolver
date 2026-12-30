@@ -64,6 +64,7 @@ public interface SolveRenderer {
     final class Request {
         private final Path output;
         private final JigsawImageService.SolveData result;
+        private final JigsawImageService.SolveAlgorithm algorithm;
         private final boolean gif;
         private final Geometry geometry;
         final Mat workspace;
@@ -74,12 +75,14 @@ public interface SolveRenderer {
         final Path artifactDirectory;
         final Consumer<String> progress;
 
-        Request(Path output, JigsawImageService.SolveData result, boolean gif, Geometry geometry, Mat workspace,
+        Request(Path output, JigsawImageService.SolveData result, JigsawImageService.SolveAlgorithm algorithm,
+                boolean gif, Geometry geometry, Mat workspace,
                 DatasetAnnotationTool.Annotations annotations, List<PieceCandidate> pieces,
                 Map<String, Mat> canonicalPieces, List<BoardSlotMatcher.BoardSlotMatch> matches,
                 Path artifactDirectory, Consumer<String> progress) {
             this.output = output;
             this.result = result;
+            this.algorithm = Objects.requireNonNull(algorithm, "algorithm");
             this.gif = gif;
             this.geometry = geometry;
             this.workspace = workspace;
@@ -97,6 +100,10 @@ public interface SolveRenderer {
 
         public JigsawImageService.SolveData result() {
             return result;
+        }
+
+        public JigsawImageService.SolveAlgorithm algorithm() {
+            return algorithm;
         }
 
         public boolean gif() {

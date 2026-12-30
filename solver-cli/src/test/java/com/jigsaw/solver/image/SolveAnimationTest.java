@@ -20,6 +20,7 @@ import javax.imageio.ImageIO;
 import java.awt.Color;
 import java.awt.Font;
 import java.awt.image.BufferedImage;
+import java.awt.image.DataBufferByte;
 import java.nio.file.Path;
 import java.util.List;
 import java.util.Map;
@@ -87,7 +88,7 @@ class SolveAnimationTest {
             Path video = directory.resolve("scores.mp4");
             SolveAnimation.write(video, workspace, board, gaps, mapping, size, size,
                     List.of(first, second), annotations, Map.of("first", canonical, "second", canonical),
-                    matches, SolveAnimation.Format.MP4);
+                    matches, SolveAnimation.Format.MP4, JigsawImageService.SolveAlgorithm.LAB_HISTOGRAM);
             VideoCapture capture = new VideoCapture(video.toString());
             Mat frame = new Mat();
             Mat firstLabel = null;
@@ -96,11 +97,22 @@ class SolveAnimationTest {
                 for (int index = 0; index <= 155; index++) {
                     assertTrue(capture.read(frame), "Missing video frame " + index);
                     if (index == 0) {
-                        Mat region = frame.submat(new Rect(24, 46, 250, 32));
+                        Mat region = frame.submat(new Rect(0, 46, 448, 32));
                         firstLabel = region.clone();
                         region.release();
+                        assertVideoLabel(frame, 448, "Algorithm: lab-histogram  |  Match score: 0.27",
+                                "Algorithm: baseline  |  Match score: 0.27");
+                        Mat closeup = frame.colRange(448, 896);
+                        try {
+                            assertVideoLabel(closeup, 448, "Algorithm: lab-histogram  |  Match score: 0.27",
+                                    "Algorithm: baseline  |  Match score: 0.27");
+                        } finally {
+                            closeup.release();
+                        }
                     }
                     if (index == 114) {
+                        assertVideoLabel(frame, 448, "Algorithm: lab-histogram  |  Match score: 0.83",
+                                "Algorithm: baseline  |  Match score: 0.83");
                         double[] previousSlot = frame.get(134, 448 + 182);
                         assertTrue(previousSlot[1] > 160 && previousSlot[2] < 100,
                                 "The next close-up must show the original slot, not the previous suggestion");
@@ -114,7 +126,7 @@ class SolveAnimationTest {
                                 "The source should be cleared as the piece moves");
                     }
                 }
-                Mat secondLabel = frame.submat(new Rect(24, 46, 250, 32));
+                Mat secondLabel = frame.submat(new Rect(0, 46, 448, 32));
                 try {
                     assertTrue(Core.norm(firstLabel, secondLabel, Core.NORM_L1) > 1000,
                             "The video score should change for the second piece");
@@ -135,6 +147,42 @@ class SolveAnimationTest {
             board.release();
             workspace.release();
         }
+    }
+
+    private static void assertVideoLabel(Mat frame, int panelWidth, String expectedText, String otherText) {
+        Mat actual = frame.submat(new Rect(0, 46, panelWidth, 32));
+        Mat expected = videoLabel(panelWidth, expectedText);
+        Mat other = videoLabel(panelWidth, otherText);
+        try {
+            double expectedError = Core.norm(actual, expected, Core.NORM_L1);
+            assertTrue(expectedError < Core.norm(actual, other, Core.NORM_L1),
+                    "The encoded frame should show " + expectedText);
+        } finally {
+            actual.release();
+            expected.release();
+            other.release();
+        }
+    }
+
+    private static Mat videoLabel(int width, String text) {
+        BufferedImage image = new BufferedImage(width, 32, BufferedImage.TYPE_3BYTE_BGR);
+        var graphics = image.createGraphics();
+        try {
+            graphics.setColor(new Color(32, 32, 32));
+            graphics.fillRect(0, 0, width, 32);
+            graphics.setColor(Color.WHITE);
+            graphics.setFont(new Font(Font.SANS_SERIF, Font.PLAIN, 22));
+            int textWidth = graphics.getFontMetrics().stringWidth(text);
+            if (textWidth > width - 48) {
+                graphics.setFont(graphics.getFont().deriveFont(22f * (width - 48) / textWidth));
+            }
+            graphics.drawString(text, 24, 24);
+        } finally {
+            graphics.dispose();
+        }
+        Mat result = new Mat(32, width, CvType.CV_8UC3);
+        result.put(0, 0, ((DataBufferByte) image.getRaster().getDataBuffer()).getData());
+        return result;
     }
 
     private static void assertScoreLabel(BufferedImage actual, String label) {
@@ -207,7 +255,7 @@ class SolveAnimationTest {
             Mat decoded = new Mat();
             try {
                 assertTrue(capture.isOpened());
-                assertEquals(556, (int) capture.get(Videoio.CAP_PROP_FRAME_WIDTH));
+                assertEquals(560, (int) capture.get(Videoio.CAP_PROP_FRAME_WIDTH));
                 assertEquals(188, (int) capture.get(Videoio.CAP_PROP_FRAME_HEIGHT));
                 assertEquals(30, capture.get(Videoio.CAP_PROP_FPS), 0.01);
                 assertEquals(174, (int) capture.get(Videoio.CAP_PROP_FRAME_COUNT));
@@ -227,17 +275,17 @@ class SolveAnimationTest {
                     if (index == 71) {
                         double[] ahead = decoded.get(104, 130);
                         assertTrue(Math.abs(ahead[2] - ahead[1]) < 40, "Trail extends beyond the moving piece");
-                        double[] closeupMovingPiece = decoded.get(124, 278 + 76);
+                        double[] closeupMovingPiece = decoded.get(124, 280 + 76);
                         assertTrue(closeupMovingPiece[2] > 170 && closeupMovingPiece[1] < 100,
                                 "The close-up should show the piece moving toward the slot");
                     }
                     if (index == 83) {
-                        double[] closeupBackground = decoded.get(124, 278 + 98);
+                        double[] closeupBackground = decoded.get(124, 280 + 98);
                         assertTrue(Math.abs(closeupBackground[2] - closeupBackground[1]) < 30,
                                 "The placement close-up must not show the overview's connecting line");
                     }
                     if (index == 0 || index == 30 || index == 71 || index == 84 || index == 173) {
-                        double[] center = decoded.get(124, 278 + 139);
+                        double[] center = decoded.get(124, 280 + 139);
                         assertTrue(index <= 71 ? center[1] > 160 && center[2] < 100
                                         : center[2] > 170 && center[1] < 100,
                                 "Close-up should stay beside the overview at frame " + index);
@@ -245,7 +293,7 @@ class SolveAnimationTest {
                     if (index == 84) {
                         boolean lightOutline = false;
                         for (int y = 110; y <= 138; y++) {
-                            for (int x = 278 + 125; x <= 278 + 153; x++) {
+                            for (int x = 280 + 125; x <= 280 + 153; x++) {
                                 double[] color = decoded.get(y, x);
                                 lightOutline |= color[0] > 130 && color[1] > 130 && color[2] > 130;
                             }
@@ -344,6 +392,7 @@ class SolveAnimationTest {
             try {
                 assertTrue(capture.isOpened());
                 assertTrue(capture.read(decoded));
+                assertVideoLabel(decoded, 1668, "Algorithm: baseline", "Algorithm: lab-histogram");
                 assertEquals(1668, decoded.cols());
                 assertEquals(1080, decoded.rows());
                 assertEquals(30, capture.get(Videoio.CAP_PROP_FPS), 0.01);

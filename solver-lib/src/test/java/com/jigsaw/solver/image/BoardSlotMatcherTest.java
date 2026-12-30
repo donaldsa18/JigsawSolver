@@ -63,6 +63,61 @@ class BoardSlotMatcherTest {
     }
 
     @Test
+    void histogramComparesMaskedLabDistributionsIndependentlyOfPixelOrder() {
+        Mat reference = new Mat(10, 20, CvType.CV_8UC3, new Scalar(80, 40, 200));
+        Mat piece = new Mat(10, 20, CvType.CV_8UC3, new Scalar(160, 200, 40));
+        Mat mask = new Mat(10, 20, CvType.CV_8UC1, new Scalar(255));
+        Mat referenceHalf = reference.submat(new Rect(10, 0, 10, 10));
+        Mat pieceHalf = piece.submat(new Rect(10, 0, 10, 10));
+        try {
+            referenceHalf.setTo(new Scalar(160, 200, 40));
+            pieceHalf.setTo(new Scalar(80, 40, 200));
+            var baseline = ArtworkSimilarity.forAlgorithm(JigsawImageService.SolveAlgorithm.BASELINE);
+            var histogram = ArtworkSimilarity.forAlgorithm(JigsawImageService.SolveAlgorithm.LAB_HISTOGRAM);
+            assertTrue(baseline.compare(piece, reference, mask) < 0.1);
+            assertEquals(1, histogram.compare(piece, reference, mask), 0.0001);
+            pieceHalf.setTo(new Scalar(160, 200, 40));
+            assertTrue(histogram.compare(piece, reference, mask) < 0.8);
+            Mat leftOnly = mask.submat(new Rect(0, 0, 10, 10));
+            try {
+                leftOnly.setTo(new Scalar(0));
+                assertEquals(1, histogram.compare(piece, reference, mask), 0.0001);
+            } finally {
+                leftOnly.release();
+            }
+        } finally {
+            referenceHalf.release();
+            pieceHalf.release();
+            reference.release();
+            piece.release();
+            mask.release();
+        }
+    }
+
+    @Test
+    void histogramAlgorithmRanksReferenceColoredPieceFirst() {
+        Mat board = new Mat(180, 180, CvType.CV_8UC3, new Scalar(30, 170, 220));
+        Mat correct = coloredPiece(new Scalar(30, 170, 220));
+        Mat wrong = coloredPiece(new Scalar(220, 30, 30));
+        PieceCandidate correctCandidate = candidate("correct");
+        PieceCandidate wrongCandidate = candidate("wrong");
+        try {
+            var result = new BoardSlotMatcher(JigsawImageService.SolveAlgorithm.LAB_HISTOGRAM).match(
+                    board, board, board, List.of(rectangleGap(40, 40, 50, 50)),
+                    List.of(correctCandidate, wrongCandidate), Map.of("correct", correct, "wrong", wrong),
+                    false, new BoardSlotMatcher.AcceptanceThresholds(0, 0), true);
+            assertEquals("correct", result.matches().get(0).pieceId());
+            assertTrue(result.matches().get(0).colorSimilarity() > result.matches().get(1).colorSimilarity());
+        } finally {
+            board.release();
+            correct.release();
+            wrong.release();
+            correctCandidate.close();
+            wrongCandidate.close();
+        }
+    }
+
+    @Test
     void ranksTheCorrectlyRotatedAndColoredPieceFirst() {
         Mat board = Mat.zeros(180, 180, CvType.CV_8UC3);
         Mat reference = new Mat();
@@ -148,6 +203,10 @@ class BoardSlotMatcherTest {
             assertTrue(Math.abs(match.rotationDegrees() - 330) <= 5);
             assertTrue(match.globallyAssigned());
             assertTrue(result.note().contains("hidden artwork is unknown"));
+            var histogram = new BoardSlotMatcher(JigsawImageService.SolveAlgorithm.LAB_HISTOGRAM).match(
+                    board, board, board, List.of(gap), List.of(candidate), Map.of("face-down", piece));
+            assertTrue(histogram.matches().get(0).flipped());
+            assertNull(histogram.matches().get(0).colorSimilarity());
             var disabled = new BoardSlotMatcher().match(
                     board, board, board, List.of(gap), List.of(candidate), Map.of("face-down", piece), false);
             assertFalse(disabled.matches().get(0).flipped());

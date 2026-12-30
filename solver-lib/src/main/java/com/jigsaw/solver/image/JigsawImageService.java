@@ -182,6 +182,43 @@ public final class JigsawImageService {
         return result;
     }
 
+    /** Runs each algorithm against the same saved artifacts without publishing reports or animations. */
+    public List<AlgorithmRun> compareAlgorithms(Path annotationDirectory, SolveOptions options) throws IOException {
+        return compareAlgorithmsInternal(annotationDirectory, options, null);
+    }
+
+    /** Compares algorithms only when the reviewed labels refer to the current annotation run. */
+    public List<AlgorithmRun> compareAlgorithms(
+            Path annotationDirectory, SolveOptions options, String expectedAnnotationArtifacts) throws IOException {
+        return compareAlgorithmsInternal(annotationDirectory, options,
+                Objects.requireNonNull(expectedAnnotationArtifacts, "expectedAnnotationArtifacts"));
+    }
+
+    private List<AlgorithmRun> compareAlgorithmsInternal(
+            Path annotationDirectory, SolveOptions options, String expectedAnnotationArtifacts) throws IOException {
+        SolveInputs inputs = loadSolveInputs(annotationDirectory, options);
+        if (expectedAnnotationArtifacts != null
+                && !expectedAnnotationArtifacts.equals(inputs.annotations().artifactDirectory())) {
+            throw new IOException("Reviewed placements refer to a different annotation run: "
+                    + expectedAnnotationArtifacts + " (current: " + inputs.annotations().artifactDirectory() + ")");
+        }
+        String fingerprint = solveArtifactsFingerprint(inputs);
+        verifyFileUnchanged(inputs.annotationsPath(), inputs.annotationFingerprint());
+        List<AlgorithmRun> results = new ArrayList<>();
+        for (SolveAlgorithm algorithm : SolveAlgorithm.values()) {
+            SolveOptions selected = new SolveOptions(options.referenceImage(), options.gif(), options.allowFlipped(),
+                    options.minimumScore(), options.minimumMargin(), algorithm);
+            long start = System.nanoTime();
+            SolveData data = computeSolve(inputs, selected, null, null).data();
+            long elapsed = System.nanoTime() - start;
+            if (!fingerprint.equals(solveArtifactsFingerprint(inputs))) {
+                throw new IOException("Solve inputs changed while comparing algorithms.");
+            }
+            results.add(new AlgorithmRun(algorithm, data, elapsed));
+        }
+        return List.copyOf(results);
+    }
+
     SolveInputs loadSolveInputs(Path annotationDirectory, SolveOptions options) throws IOException {
         Objects.requireNonNull(annotationDirectory, "annotationDirectory");
         Objects.requireNonNull(options, "options");
@@ -235,7 +272,8 @@ public final class JigsawImageService {
                             inputs.referencePath(), reference, inputs.referenceAlreadyAligned(),
                             inputs.annotations().referenceAlignment(), workspace, pieces, canonicalPieces,
                             inputs.annotations().estimatedPieceSize(), options.allowFlipped(),
-                            new BoardSlotMatcher.AcceptanceThresholds(options.minimumScore(), options.minimumMargin()));
+                            new BoardSlotMatcher.AcceptanceThresholds(options.minimumScore(), options.minimumMargin()),
+                            options.algorithm());
             BoardSlotReport boardSlotReport = boardSlots.report();
             List<BoardSlotMatcher.BoardSlotMatch> boardSlotSuggestions =
                     bestBoardSlotSuggestions(boardSlotReport.matches());
@@ -249,7 +287,8 @@ public final class JigsawImageService {
                 stages.accept(ProcessingStage.WRITE_ANIMATION);
                 SolveRenderer.Geometry geometry = rendererGeometry(
                         inputs, workspace, boardSlots.traces(), !boardSlotSuggestions.isEmpty());
-                activeRenderer.render(new SolveRenderer.Request(animationPath, data, options.gif(), geometry, workspace,
+                activeRenderer.render(new SolveRenderer.Request(animationPath, data, options.algorithm(),
+                        options.gif(), geometry, workspace,
                         inputs.annotations(), pieces, canonicalPieces, boardSlotSuggestions,
                         inputs.artifactDirectory(), progress));
                 if (!Files.isRegularFile(animationPath)) {
@@ -302,6 +341,7 @@ public final class JigsawImageService {
         input.add(Boolean.toString(options.allowFlipped()));
         input.add(Double.toString(options.minimumScore()));
         input.add(Double.toString(options.minimumMargin()));
+        input.add(options.algorithm().name());
         return input.finish();
     }
 
@@ -341,6 +381,9 @@ public final class JigsawImageService {
     public record SolveResult(int suggestionCount, Path matchReport, Path animation) {
     }
 
+    public record AlgorithmRun(SolveAlgorithm algorithm, SolveData data, long elapsedNanos) {
+    }
+
     /** A solve result independent of report publication and rendering. */
     public record SolveData(
             Path annotationDirectory, Path workspaceImage, Path referenceImage,
@@ -366,22 +409,53 @@ public final class JigsawImageService {
         }
     }
 
+    public enum SolveAlgorithm {
+        BASELINE("baseline"), LAB_HISTOGRAM("lab-histogram");
+
+        private final String cliName;
+
+        SolveAlgorithm(String cliName) {
+            this.cliName = cliName;
+        }
+
+        public String cliName() {
+            return cliName;
+        }
+
+        public static SolveAlgorithm fromCliName(String name) {
+            for (SolveAlgorithm algorithm : values()) {
+                if (algorithm.cliName.equals(name)) {
+                    return algorithm;
+                }
+            }
+            throw new IllegalArgumentException("Unknown solve algorithm: " + name
+                    + " (choose baseline or lab-histogram)");
+        }
+    }
+
     public record SolveOptions(
             Path referenceImage,
             boolean gif,
             boolean allowFlipped,
             double minimumScore,
-            double minimumMargin) {
+            double minimumMargin,
+            SolveAlgorithm algorithm) {
         public static final double DEFAULT_MINIMUM_SCORE =
                 BoardSlotMatcher.PROVISIONAL_ACCEPTANCE_THRESHOLDS.minimumScore();
         public static final double DEFAULT_MINIMUM_MARGIN =
                 BoardSlotMatcher.PROVISIONAL_ACCEPTANCE_THRESHOLDS.minimumMargin();
 
         public SolveOptions {
+            Objects.requireNonNull(algorithm, "algorithm");
             if (!Double.isFinite(minimumScore) || minimumScore < 0 || minimumScore > 1
                     || !Double.isFinite(minimumMargin) || minimumMargin < 0 || minimumMargin > 1) {
                 throw new IllegalArgumentException("Minimum score and margin must be numbers between 0 and 1.");
             }
+        }
+
+        public SolveOptions(Path referenceImage, boolean gif, boolean allowFlipped,
+                double minimumScore, double minimumMargin) {
+            this(referenceImage, gif, allowFlipped, minimumScore, minimumMargin, SolveAlgorithm.BASELINE);
         }
 
         public static SolveOptions defaults() {
@@ -402,14 +476,16 @@ public final class JigsawImageService {
             Map<String, Mat> canonicalPieces,
             DatasetAnnotationTool.EstimatedPieceSize workspacePieceSize,
             boolean allowFlipped,
-            BoardSlotMatcher.AcceptanceThresholds acceptanceThresholds) throws IOException {
+            BoardSlotMatcher.AcceptanceThresholds acceptanceThresholds,
+            SolveAlgorithm algorithm) throws IOException {
         Path boardPath = annotationDirectory.resolve("board-region.jpg");
         List<Path> missing = new ArrayList<>();
         if (!Files.isRegularFile(boardPath)) {
             missing.add(boardPath.getFileName());
         }
         if (!missing.isEmpty()) {
-            String note = "Board-slot matching was skipped because required annotation output is missing: "
+            String note = "Algorithm: " + algorithm.cliName()
+                    + ". Board-slot matching was skipped because required annotation output is missing: "
                     + String.join(", ", missing.stream().map(Path::toString).toList())
                     + " " + acceptanceThresholds.note();
             BoardSlotReport report = new BoardSlotReport(
@@ -436,11 +512,11 @@ public final class JigsawImageService {
                         + referencePath);
             }
             BoardTraceData traces = readBoardTraces(JSON.valueToTree(boardTrace), annotationDirectory, board);
-            BoardSlotMatcher.Result result = new BoardSlotMatcher().match(
+            BoardSlotMatcher.Result result = new BoardSlotMatcher(algorithm).match(
                     board, workspace, reference, traces.gaps(), pieces, canonicalPieces,
                     allowFlipped, acceptanceThresholds, verifiedAlignment);
             List<BoardSlotMatcher.BoardSlotMatch> matches = result.matches();
-            String note = result.note();
+            String note = "Algorithm: " + algorithm.cliName() + ". " + result.note();
             if (traces.columns() == 0) {
                 note += " No saved grid is available; edge-only placement matching was skipped.";
             } else if (!Files.isRegularFile(annotationDirectory.resolve("board-gap-outline.png"))) {

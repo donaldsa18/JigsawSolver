@@ -63,6 +63,7 @@ final class SolveRunStore {
                     data.workspaceWidth(), data.workspaceHeight(), data.referenceWidth(), data.referenceHeight(),
                     data.detectedPieces(), computed.suggestions(), computed.boardSlotReport(),
                     inputs.annotations().artifactDirectory(), run.relativeDirectory() + "/" + animationFile,
+                    options.algorithm().cliName(),
                     false, false, null,
                     "Board-slot suggestions use traced gap shape, available reference color, "
                             + "and a global one-piece-per-slot assignment; they are heuristic hypotheses, not "
@@ -95,6 +96,7 @@ final class SolveRunStore {
             int photoWidth, int photoHeight, int referenceWidth, int referenceHeight,
             List<PuzzlePiece> detectedPieces, List<BoardSlotMatcher.BoardSlotMatch> boardSlotSuggestions,
             JigsawImageService.BoardSlotReport boardSlotReport, String annotationArtifacts, String animation,
+            String algorithm,
             boolean automaticReference, boolean manualRegions, List<RegionPoint> excludedBoardRegion, String note) {
     }
 

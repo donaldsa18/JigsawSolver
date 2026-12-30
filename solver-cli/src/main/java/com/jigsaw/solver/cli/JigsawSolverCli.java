@@ -4,6 +4,7 @@ import com.jigsaw.solver.image.JigsawImageService;
 import com.jigsaw.solver.image.JigsawImageService.AnnotationResult;
 import com.jigsaw.solver.image.JigsawImageService.PieceSize;
 import com.jigsaw.solver.image.JigsawImageService.SolveOptions;
+import com.jigsaw.solver.image.JigsawImageService.SolveAlgorithm;
 import com.jigsaw.solver.image.JigsawImageService.SolveResult;
 
 import java.io.IOException;
@@ -46,6 +47,7 @@ public final class JigsawSolverCli {
                 yield 0;
             }
             case "solve" -> solve(args);
+            case "evaluate" -> SolveEvaluation.run(args);
             case "annotate" -> annotate(args);
             default -> throw new IllegalArgumentException("Unknown command: " + args[0]);
         };
@@ -107,10 +109,10 @@ public final class JigsawSolverCli {
     }
 
     private static int solve(String[] args) throws IOException {
-        if (args.length < 2 || args.length > 10) {
+        if (args.length < 2 || args.length > 12) {
             throw new IllegalArgumentException(
                     "solve expects an annotation folder, an optional reference-image path or 'choose', "
-                            + "and optional -gif, -no-flip, -min-score, -min-margin, and -force options");
+                            + "and optional -gif, -no-flip, -min-score, -min-margin, -algorithm, and -force options");
         }
         String referenceArgument = null;
         boolean gif = false;
@@ -120,6 +122,8 @@ public final class JigsawSolverCli {
         double minimumMargin = SolveOptions.DEFAULT_MINIMUM_MARGIN;
         boolean minimumScoreSpecified = false;
         boolean minimumMarginSpecified = false;
+        SolveAlgorithm algorithm = SolveAlgorithm.BASELINE;
+        boolean algorithmSpecified = false;
         for (int index = 2; index < args.length; index++) {
             if (args[index].equals("-gif")) {
                 if (gif) {
@@ -154,6 +158,15 @@ public final class JigsawSolverCli {
                 }
                 minimumMargin = parseThreshold(args[index], "-min-margin");
                 minimumMarginSpecified = true;
+            } else if (args[index].equals("-algorithm")) {
+                if (algorithmSpecified) {
+                    throw new IllegalArgumentException("solve accepts -algorithm only once");
+                }
+                if (++index >= args.length) {
+                    throw new IllegalArgumentException("-algorithm requires baseline or lab-histogram");
+                }
+                algorithm = SolveAlgorithm.fromCliName(args[index]);
+                algorithmSpecified = true;
             } else if (args[index].startsWith("-")) {
                 throw new IllegalArgumentException("Unknown solve option: " + args[index]);
             } else if (referenceArgument != null) {
@@ -169,7 +182,7 @@ public final class JigsawSolverCli {
                         ? ReferenceImageChooser.choose()
                         : Path.of(referenceArgument);
         SolveOptions options = new SolveOptions(
-                referencePath, gif, allowFlipped, minimumScore, minimumMargin);
+                referencePath, gif, allowFlipped, minimumScore, minimumMargin, algorithm);
         CliProgress progress = new CliProgress(System.out);
         SolveResult result;
         boolean success = false;
@@ -185,7 +198,7 @@ public final class JigsawSolverCli {
         return 0;
     }
 
-    private static double parseThreshold(String value, String optionName) {
+    static double parseThreshold(String value, String optionName) {
         try {
             double threshold = Double.parseDouble(value);
             if (Double.isFinite(threshold) && threshold >= 0 && threshold <= 1) {
@@ -205,12 +218,16 @@ public final class JigsawSolverCli {
                     Select image regions, detect pieces, and save polygons, cutouts, and rectified images.
                     -silent reuses saved regions from annotations.json without opening selection windows.
                   java -jar jigsaw-solver.jar solve <annotation-folder> [reference-image|choose] [-gif] [-no-flip]
-                    [-min-score 0..1] [-min-margin 0..1] [-force]
+                    [-min-score 0..1] [-min-margin 0..1] [-algorithm baseline|lab-histogram] [-force]
                     Rank board-slot candidates and create an MP4 of unconfirmed suggestions.
                     -gif creates a GIF instead of an MP4.
                     -no-flip disables face-down piece matching.
                     -min-score and -min-margin set provisional abstention thresholds (defaults: 0.55 and 0.01).
-                  Both commands reuse unchanged results unless -force is specified.
+                    -algorithm selects the artwork matcher (default: baseline).
+                  java -jar jigsaw-solver.jar evaluate <annotation-folder> <reviewed-placements.json> [reference-image]
+                    [-no-flip] [-min-score 0..1] [-min-margin 0..1]
+                    Compare both algorithms against reviewed piece/slot placements without publishing a solve.
+                  Annotate and solve reuse unchanged results unless -force is specified.
 
                 Workflow:
                   annotate photo.jpg puzzle-data
