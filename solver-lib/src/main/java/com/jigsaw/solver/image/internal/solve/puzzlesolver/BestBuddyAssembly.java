@@ -84,6 +84,8 @@ final class BestBuddyAssembly {
     private record Seed(AssemblySearch.Move move, boolean buddy, double confidence, double cost) {
     }
 
+    // The first feasible move is intentional; later moves must not change tie-breaking.
+    @SuppressWarnings("PMD.AvoidBranchingStatementAsLastInLoop")
     private static AssemblySearch.Move seed(AssemblySearch search, List<AssemblySearch.Move> moves) {
         int n = search.pieces().size();
         double[] first = new double[n * 4];
@@ -92,7 +94,9 @@ final class BestBuddyAssembly {
         java.util.Arrays.fill(second, Double.POSITIVE_INFINITY);
         for (int a = 0; a < n * 4; a++) {
             for (int b = 0; b < n * 4; b++) {
-                if (a / 4 == b / 4) continue;
+                if (a / 4 == b / 4) {
+                    continue;
+                }
                 double cost = search.edgeCost(a / 4, a % 4, b / 4, b % 4);
                 if (cost < first[a]) {
                     second[a] = first[a];
@@ -105,7 +109,9 @@ final class BestBuddyAssembly {
 
         Map<Pose, AssemblySearch.Move> poses = new HashMap<>();
         List<List<AssemblySearch.Move>> byPiece = new ArrayList<>();
-        for (int piece = 0; piece < n; piece++) byPiece.add(new ArrayList<>());
+        for (int piece = 0; piece < n; piece++) {
+            byPiece.add(new ArrayList<>());
+        }
         for (AssemblySearch.Move move : moves) {
             poses.put(new Pose(move.piece(), move.row(), move.column(), move.rotation()), move);
             byPiece.get(move.piece()).add(move);
@@ -115,9 +121,13 @@ final class BestBuddyAssembly {
         Seed best = null;
         for (int a = 0; a < n * 4; a++) {
             for (int b = a + 1; b < n * 4; b++) {
-                if (a / 4 == b / 4) continue;
+                if (a / 4 == b / 4) {
+                    continue;
+                }
                 double cost = search.edgeCost(a / 4, a % 4, b / 4, b % 4);
-                if (!Double.isFinite(cost)) continue;
+                if (!Double.isFinite(cost)) {
+                    continue;
+                }
                 boolean buddy = cost <= first[a] + 1e-12 && cost <= first[b] + 1e-12
                         && search.bestBuddies(a / 4, a % 4, b / 4, b % 4);
                 double confidence = buddy ? Math.min(margin(first[a], second[a]),
@@ -127,9 +137,13 @@ final class BestBuddyAssembly {
                     int row = move.row() + DR[direction];
                     int column = move.column() + DC[direction];
                     int rotation = Math.floorMod(direction + 2 - b % 4, 4);
-                    if (!poses.containsKey(new Pose(b / 4, row, column, rotation))) continue;
+                    if (!poses.containsKey(new Pose(b / 4, row, column, rotation))) {
+                        continue;
+                    }
                     Seed candidate = new Seed(move, buddy, confidence, cost);
-                    if (betterSeed(candidate, best)) best = candidate;
+                    if (betterSeed(candidate, best)) {
+                        best = candidate;
+                    }
                     break;
                 }
             }
@@ -138,15 +152,23 @@ final class BestBuddyAssembly {
     }
 
     private static double margin(double best, double next) {
-        if (!Double.isFinite(best) || !Double.isFinite(next) || next <= 0) return 0;
+        if (!Double.isFinite(best) || !Double.isFinite(next) || next <= 0) {
+            return 0;
+        }
         return Math.max(0, (next - best) / next);
     }
 
     private static boolean betterSeed(Seed candidate, Seed best) {
-        if (best == null) return true;
-        if (candidate.buddy() != best.buddy()) return candidate.buddy();
+        if (best == null) {
+            return true;
+        }
+        if (candidate.buddy() != best.buddy()) {
+            return candidate.buddy();
+        }
         int confidence = Double.compare(candidate.confidence(), best.confidence());
-        if (confidence != 0) return confidence > 0;
+        if (confidence != 0) {
+            return confidence > 0;
+        }
         int cost = Double.compare(candidate.cost(), best.cost());
         return cost < 0 || cost == 0 && MOVE_ORDER.compare(candidate.move(), best.move()) < 0;
     }
