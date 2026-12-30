@@ -2,14 +2,22 @@ package com.jigsaw.solver.cli;
 
 import com.fasterxml.jackson.databind.JsonNode;
 import com.fasterxml.jackson.databind.ObjectMapper;
+import com.jigsaw.solver.core.AssemblyValidation;
+import com.jigsaw.solver.image.CoordinateTransform;
 import com.jigsaw.solver.image.JigsawImageService;
 import com.jigsaw.solver.image.JigsawImageService.AlgorithmMeasurement;
 import com.jigsaw.solver.image.JigsawImageService.SlotMatch;
 import com.jigsaw.solver.image.JigsawImageService.SolveAlgorithm;
 import com.jigsaw.solver.image.JigsawImageService.SolveData;
 import com.jigsaw.solver.image.JigsawImageService.SolveOptions;
+import com.jigsaw.solver.image.PuzzleReadiness;
 import com.jigsaw.solver.image.SyntheticPuzzle;
 import com.jigsaw.solver.image.internal.synthetic.SceneAnnotationEvaluation;
+import org.opencv.core.Core;
+import org.opencv.core.Mat;
+import org.opencv.core.MatOfPoint2f;
+import org.opencv.core.Point;
+import org.opencv.imgproc.Imgproc;
 
 import java.io.IOException;
 import java.nio.file.Files;
@@ -38,7 +46,7 @@ final class SceneSolveEvaluation {
             List<String> missedPieceIds, List<String> extraDetectionIds) {
     }
 
-    record Readiness(boolean inventoryReady, boolean gridReady, Boolean referenceArtworkAvailable,
+    record GroundTruthAgreement(boolean inventoryReady, boolean gridReady, Boolean referenceArtworkAvailable,
             List<String> failures) {
     }
 
@@ -54,7 +62,7 @@ final class SceneSolveEvaluation {
     record SolverResult(String algorithm, String status, AssemblyMetrics metrics,
             int solverSuggestions, int mappedSuggestions, int unmappedSuggestions,
             boolean assemblyComplete, Boolean poseAccuracyAvailable, String poseUnavailableReason,
-            Boolean assemblyCorrect, Boolean postAssemblyValidated, List<Double> seconds,
+            Boolean assemblyCorrect, PuzzleReadiness readiness, AssemblyValidation validation, List<Double> seconds,
             Double medianSeconds, Boolean stable, String error) {
     }
 
@@ -62,7 +70,7 @@ final class SceneSolveEvaluation {
             int expectedLoosePieces, String sceneImage, String annotationDirectory,
             String regionSelection, boolean groundTruthUsedForSolving,
             Integer detectedPieceCount, GridInference gridInference, Segmentation segmentation,
-            Readiness readiness, double annotationSeconds, List<SolverResult> solvers,
+            GroundTruthAgreement groundTruthAgreement, double annotationSeconds, List<SolverResult> solvers,
             List<StageError> errors, List<String> generatorCoverageLimitations, double totalSeconds) {
     }
 
@@ -154,7 +162,7 @@ final class SceneSolveEvaluation {
         Integer detectedPieceCount = null;
         GridInference grid = null;
         Segmentation segmentation = null;
-        Readiness readiness = null;
+        GroundTruthAgreement groundTruthAgreement = null;
         if (Files.isRegularFile(annotationsPath)) {
             try {
                 JsonNode annotations = JSON.readTree(annotationsPath.toFile());
@@ -187,12 +195,13 @@ final class SceneSolveEvaluation {
                 }
                 Boolean referenceAvailable = annotations.path("referenceAvailable").isBoolean()
                         ? annotations.path("referenceAvailable").asBoolean() : null;
-                readiness = new Readiness(inventoryReady, gridReady, referenceAvailable, List.copyOf(failures));
+                groundTruthAgreement = new GroundTruthAgreement(
+                        inventoryReady, gridReady, referenceAvailable, List.copyOf(failures));
             } catch (IOException | RuntimeException exception) {
                 errors.add(new StageError("scene-evaluation", exception.toString()));
             }
         }
-        if (segmentation != null && readiness != null) {
+        if (segmentation != null && groundTruthAgreement != null) {
             Path solveDirectory = annotationDirectory;
             try {
                 JsonNode annotations = JSON.readTree(annotationsPath.toFile());
@@ -212,8 +221,14 @@ final class SceneSolveEvaluation {
                 var options = new SolveOptions(null, false, false, defaults.minimumScore(),
                         defaults.minimumMargin(), SolveAlgorithm.GENETIC);
                 Map<SolveAlgorithm, AlgorithmMeasurement> measurements = new HashMap<>();
+                Map<SolveAlgorithm, PuzzleReadiness> readinessByAlgorithm = new HashMap<>();
                 if (!supported.isEmpty()) {
                     JigsawImageService service = new JigsawImageService(message -> { });
+                    for (SolveAlgorithm algorithm : supported) {
+                        var selectedOptions = new SolveOptions(null, false, false, defaults.minimumScore(),
+                                defaults.minimumMargin(), algorithm);
+                        readinessByAlgorithm.put(algorithm, service.inspectReadiness(solveDirectory, selectedOptions));
+                    }
                     service.measureAlgorithms(solveDirectory, options, annotationArtifacts, supported, repetitions)
                             .forEach(item -> measurements.put(item.algorithm(), item));
                 }
@@ -224,7 +239,7 @@ final class SceneSolveEvaluation {
                     String unsupported = unsupportedReason(algorithm, placedPieces);
                     if (unsupported != null) {
                         solverResults.add(new SolverResult(algorithm.cliName(), "unsupported", null,
-                                0, 0, 0, false, false, unsupported, null, null,
+                                0, 0, 0, false, false, unsupported, null, null, null,
                                 List.of(), null, null, unsupported));
                         continue;
                     }
@@ -235,7 +250,8 @@ final class SceneSolveEvaluation {
                         errors.add(new StageError("solve-" + algorithm.cliName(), error));
                         solverResults.add(new SolverResult(algorithm.cliName(), "failed", null,
                                 measurement.data() == null ? 0 : measurement.data().suggestions().size(),
-                                0, 0, false, false, error, null, null, samples, null,
+                                0, 0, false, false, error, null, readinessByAlgorithm.get(algorithm),
+                                measurement.data() == null ? null : measurement.data().validation(), samples, null,
                                 measurement.stable(), error));
                         continue;
                     }
@@ -247,13 +263,15 @@ final class SceneSolveEvaluation {
                                 measurement.data().suggestions().size(), score.mappedSuggestions(),
                                 score.unmappedSuggestions(), score.assemblyComplete(),
                                 score.poseAccuracyAvailable(), score.poseUnavailableReason(),
-                                score.assemblyCorrect(), null, samples, median(samples), measurement.stable(), null));
+                                score.assemblyCorrect(), readinessByAlgorithm.get(algorithm),
+                                measurement.data().validation(), samples, median(samples), measurement.stable(), null));
                     } catch (IOException | RuntimeException exception) {
                         errors.add(new StageError("score-" + algorithm.cliName(), exception.toString()));
                         solverResults.add(new SolverResult(algorithm.cliName(), "failed", null,
                                 measurement.data().suggestions().size(), 0,
                                 measurement.data().suggestions().size(), false, false, exception.toString(),
-                                null, null, samples, null, measurement.stable(), exception.toString()));
+                                null, readinessByAlgorithm.get(algorithm), measurement.data().validation(),
+                                samples, null, measurement.stable(), exception.toString()));
                     }
                 }
             } catch (IOException | RuntimeException exception) {
@@ -267,7 +285,7 @@ final class SceneSolveEvaluation {
                 context.sceneImage().toString(), annotationDirectory.toString(),
                 generatedKnownRegionAnnotations ? "known-scene-regions"
                         : "provided-annotations; selection provenance unknown",
-                false, detectedPieceCount, grid, segmentation, readiness, annotationSeconds,
+                false, detectedPieceCount, grid, segmentation, groundTruthAgreement, annotationSeconds,
                 List.copyOf(solverResults), List.copyOf(errors), List.of(
                         "The generator uses one bundled table texture and fixed shadow/lighting; scene-suite adds only a global brightness proxy, not localized lighting or table variation.",
                         "Perspective creates a fixed depth-dependent scale gradient; scene-suite adds uniform photo resizing, not controlled camera distance or perspective.",
@@ -373,7 +391,7 @@ final class SceneSolveEvaluation {
                     "Scene plane-to-photo or saved board transform is unavailable; pose scoring is omitted.");
         }
         double[][] planeToPhoto = matrix(planeMatrix);
-        Transform savedPhotoToBoard = transform(
+        CoordinateTransform savedPhotoToBoard = transform(
                 annotations.path("coordinateMetadata").path("photoToBoard"));
         double[][] photoToBoard;
         if (savedPhotoToBoard != null
@@ -381,7 +399,7 @@ final class SceneSolveEvaluation {
                 && savedPhotoToBoard.targetHeight() == boardHeight
                 && savedPhotoToBoard.sourceWidth() == truth.path("width").asInt()
                 && savedPhotoToBoard.sourceHeight() == truth.path("height").asInt()) {
-            photoToBoard = savedPhotoToBoard.matrix();
+            photoToBoard = matrix(savedPhotoToBoard);
         } else {
             photoToBoard = homography(actualBoard, List.of(
                     new Point2(0, 0), new Point2(boardWidth - 1, 0),
@@ -425,9 +443,8 @@ final class SceneSolveEvaluation {
             double visualDegrees = Math.toDegrees(Math.atan2(
                     mappedEnd.y() - mappedCenter.y(), mappedEnd.x() - mappedCenter.x()));
             if (transformedCanonicalAngle != null) {
-                double canonicalizationDelta = signedAngle(transformedCanonicalAngle - visualDegrees);
                 rotations.put(placement.pieceId(),
-                        normalize(-(visualDegrees + canonicalizationDelta)));
+                        normalize(-visualDegrees + transformedCanonicalAngle));
             } else {
                 rotations.put(placement.pieceId(), normalize(-visualDegrees + canonical));
             }
@@ -444,18 +461,17 @@ final class SceneSolveEvaluation {
     private static Map<String, Double> metadataCanonicalVisualAngles(
             JsonNode annotations, Map<String, String> detectedToExpected) throws IOException {
         JsonNode boardTransform = annotations.path("coordinateMetadata").path("boardToWorkspace");
-        Transform board = transform(boardTransform);
+        CoordinateTransform board = transform(boardTransform);
         if (board == null) {
             return Map.of();
         }
-        double boardAngle = transformedXAxisAngle(board, board.sourceWidth() / 2.0, board.sourceHeight() / 2.0);
         Map<String, Double> rotations = new HashMap<>();
         for (JsonNode candidate : annotations.path("pieceCandidates")) {
             if (!candidate.path("id").isTextual()) {
                 continue;
             }
             String expectedId = detectedToExpected.get(candidate.path("id").asText());
-            Transform canonical = transform(candidate.path("canonicalToWorkspace"));
+            CoordinateTransform canonical = transform(candidate.path("canonicalToWorkspace"));
             if (expectedId == null || canonical == null
                     || !board.targetSpace().equals(canonical.targetSpace())
                     || board.targetWidth() != canonical.targetWidth()
@@ -463,55 +479,22 @@ final class SceneSolveEvaluation {
                 continue;
             }
             double canonicalAngle = transformedXAxisAngle(
-                    canonical, canonical.sourceWidth() / 2.0, canonical.sourceHeight() / 2.0);
-            rotations.put(expectedId, normalize(canonicalAngle - boardAngle));
+                    canonical.then(board.inverse()), canonical.sourceWidth() / 2.0, canonical.sourceHeight() / 2.0);
+            rotations.put(expectedId, normalize(canonicalAngle));
         }
         return Map.copyOf(rotations);
     }
 
-    private static Transform transform(JsonNode value) {
-        if (!value.path("sourceSpace").isTextual() || !value.path("targetSpace").isTextual()
-                || value.path("sourceSpace").asText().isBlank() || value.path("targetSpace").asText().isBlank()
-                || !"pixel".equals(value.path("units").asText())
-                || !value.path("sourceWidth").canConvertToInt() || value.path("sourceWidth").asInt() <= 0
-                || !value.path("sourceHeight").canConvertToInt() || value.path("sourceHeight").asInt() <= 0
-                || !value.path("targetWidth").canConvertToInt() || value.path("targetWidth").asInt() <= 0
-                || !value.path("targetHeight").canConvertToInt() || value.path("targetHeight").asInt() <= 0) {
+    private static CoordinateTransform transform(JsonNode value) throws IOException {
+        if (value.isMissingNode() || value.isNull()) {
             return null;
         }
-        JsonNode matrix = value.path("matrix");
-        double[][] values = new double[3][3];
-        if (matrix.isArray() && matrix.size() == 9) {
-            for (int index = 0; index < 9; index++) {
-                if (!matrix.get(index).isNumber() || !Double.isFinite(matrix.get(index).asDouble())) {
-                    return null;
-                }
-                values[index / 3][index % 3] = matrix.get(index).asDouble();
-            }
-        } else if (matrix.isArray() && matrix.size() == 3) {
-            for (int row = 0; row < 3; row++) {
-                if (!matrix.get(row).isArray() || matrix.get(row).size() != 3) {
-                    return null;
-                }
-                for (int column = 0; column < 3; column++) {
-                    JsonNode entry = matrix.get(row).get(column);
-                    if (!entry.isNumber() || !Double.isFinite(entry.asDouble())) {
-                        return null;
-                    }
-                    values[row][column] = entry.asDouble();
-                }
-            }
-        } else {
-            return null;
-        }
-        return new Transform(value.path("sourceSpace").asText(), value.path("targetSpace").asText(),
-                value.path("sourceWidth").asInt(), value.path("sourceHeight").asInt(),
-                value.path("targetWidth").asInt(), value.path("targetHeight").asInt(), values);
+        return JSON.treeToValue(value, CoordinateTransform.class);
     }
 
-    private static double transformedXAxisAngle(Transform transform, double x, double y) throws IOException {
-        Point2 origin = project(transform.matrix(), new Point2(x, y));
-        Point2 next = project(transform.matrix(), new Point2(x + 1, y));
+    private static double transformedXAxisAngle(CoordinateTransform transform, double x, double y) {
+        var origin = transform.map(x, y);
+        var next = transform.map(x + 1, y);
         return Math.toDegrees(Math.atan2(next.y() - origin.y(), next.x() - origin.x()));
     }
 
@@ -548,51 +531,38 @@ final class SceneSolveEvaluation {
         return result;
     }
 
-    private static double[][] homography(List<Point2> source, List<Point2> destination) throws IOException {
-        double[][] system = new double[8][9];
-        for (int index = 0; index < 4; index++) {
-            Point2 from = source.get(index);
-            Point2 to = destination.get(index);
-            int row = 2 * index;
-            system[row] = new double[] {
-                    from.x(), from.y(), 1, 0, 0, 0, -to.x() * from.x(), -to.x() * from.y(), to.x()
-            };
-            system[row + 1] = new double[] {
-                    0, 0, 0, from.x(), from.y(), 1, -to.y() * from.x(), -to.y() * from.y(), to.y()
-            };
+    private static double[][] matrix(CoordinateTransform transform) {
+        double[][] result = new double[3][3];
+        for (int index = 0; index < 9; index++) {
+            result[index / 3][index % 3] = transform.matrix().get(index);
         }
-        for (int column = 0; column < 8; column++) {
-            int pivot = column;
-            for (int row = column + 1; row < 8; row++) {
-                if (Math.abs(system[row][column]) > Math.abs(system[pivot][column])) {
-                    pivot = row;
-                }
-            }
-            if (Math.abs(system[pivot][column]) < 1e-12) {
+        return result;
+    }
+
+    private static double[][] homography(List<Point2> source, List<Point2> destination) throws IOException {
+        MatOfPoint2f from = new MatOfPoint2f();
+        MatOfPoint2f to = new MatOfPoint2f();
+        Mat transform = null;
+        try {
+            from.fromArray(source.stream().map(point -> new Point(point.x(), point.y())).toArray(Point[]::new));
+            to.fromArray(destination.stream().map(point -> new Point(point.x(), point.y())).toArray(Point[]::new));
+            transform = Imgproc.getPerspectiveTransform(from, to);
+            double determinant = Core.determinant(transform);
+            if (!Double.isFinite(determinant) || Math.abs(determinant) < 1e-12) {
                 throw new IOException("Saved board corners do not define a usable homography.");
             }
-            double[] swap = system[column];
-            system[column] = system[pivot];
-            system[pivot] = swap;
-            double divisor = system[column][column];
-            for (int entry = column; entry < 9; entry++) {
-                system[column][entry] /= divisor;
+            double[][] result = new double[3][3];
+            for (int row = 0; row < 3; row++) {
+                transform.get(row, 0, result[row]);
             }
-            for (int row = 0; row < 8; row++) {
-                if (row == column) {
-                    continue;
-                }
-                double factor = system[row][column];
-                for (int entry = column; entry < 9; entry++) {
-                    system[row][entry] -= factor * system[column][entry];
-                }
+            return result;
+        } finally {
+            from.release();
+            to.release();
+            if (transform != null) {
+                transform.release();
             }
         }
-        return new double[][] {
-                {system[0][8], system[1][8], system[2][8]},
-                {system[3][8], system[4][8], system[5][8]},
-                {system[6][8], system[7][8], 1}
-        };
     }
 
     private static double[][] multiply(double[][] left, double[][] right) {
@@ -646,15 +616,7 @@ final class SceneSolveEvaluation {
         return (degrees % 360 + 360) % 360;
     }
 
-    private static double signedAngle(double degrees) {
-        return Math.IEEEremainder(degrees, 360);
-    }
-
     private record Point2(double x, double y) {
-    }
-
-    private record Transform(String sourceSpace, String targetSpace,
-            int sourceWidth, int sourceHeight, int targetWidth, int targetHeight, double[][] matrix) {
     }
 
     private record PoseContext(Map<String, Double> expectedRotations, String unavailableReason) {
@@ -728,9 +690,10 @@ final class SceneSolveEvaluation {
                     report.gridInference().correct());
         }
         for (SolverResult result : report.solvers()) {
-            System.out.printf(Locale.ROOT, "%s: %s, suggestions %d/%d, complete=%s, correct=%s%s%n",
+            System.out.printf(Locale.ROOT, "%s: %s, suggestions %d/%d, complete=%s, correct=%s, geometry=%s%s%n",
                     result.algorithm(), result.status(), result.mappedSuggestions(),
                     report.expectedLoosePieces(), result.assemblyComplete(), result.assemblyCorrect(),
+                    result.validation() == null ? "n/a" : result.validation().status(),
                     result.error() == null ? "" : " (" + result.error() + ")");
         }
         for (StageError error : report.errors()) {

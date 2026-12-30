@@ -165,8 +165,9 @@ class SceneSolveEvaluationTest {
             ObjectNode candidate = transformCandidates.addObject();
             candidate.put("id", detectedId);
             candidate.set("polygon", outlines.get(placement.pieceId()).path("polygon").deepCopy());
+            // The export's inverse canonicalization does not include the generated piece pose.
             candidate.set("canonicalToWorkspace", transformMetadata(mapper, "canonical-cutout",
-                    160, 160, 512, 512, expectedRotation));
+                    160, 160, 512, 512, -27));
             detectedToExpected.put(detectedId, placement.pieceId());
             var cell = expected.get(placement.pieceId()).cell();
             double x = (cell.column() + 0.5) * actualBoardWidth / generated.dataset().columns();
@@ -181,6 +182,35 @@ class SceneSolveEvaluationTest {
         assertEquals(generated.dataset().placements().size(), metadataScore.metrics().correctPositions());
         assertEquals(generated.dataset().placements().size(), metadataScore.metrics().correctPoses());
         assertTrue(Boolean.TRUE.equals(metadataScore.assemblyCorrect()));
+    }
+
+    @Test
+    void reportsReadinessAndIndependentGeometryForAnOrdinaryFourByFourScene(@TempDir Path directory)
+            throws Exception {
+        Path puzzle = directory.resolve("scene");
+        SyntheticPuzzle.generate(puzzle, new SyntheticPuzzle.Options(4, 4, 42, null, 50, true));
+        Path truth = puzzle.resolve(SyntheticPuzzle.readGenerated(puzzle).annotationArtifacts())
+                .resolve("scene-ground-truth.json");
+        var output = new ByteArrayOutputStream();
+        PrintStream original = System.out;
+        try {
+            System.setOut(new PrintStream(output, true));
+            JigsawSolverCli.run(new String[] {
+                    "evaluate", "scene-solve", truth.toString(), directory.resolve("annotations").toString(),
+                    "-algorithm", "genetic", "-json"
+            });
+        } finally {
+            System.setOut(original);
+        }
+        JsonNode report = new ObjectMapper().readTree(output.toByteArray());
+        JsonNode solver = report.path("solvers").get(0);
+        assertEquals("ok", solver.path("status").asText(), solver.path("error").asText());
+        assertTrue(report.path("groundTruthAgreement").path("inventoryReady").asBoolean());
+        assertTrue(solver.path("readiness").isObject());
+        assertTrue(solver.path("readiness").path("issues").isEmpty());
+        assertTrue(List.of("CONSISTENT", "INCONSISTENT", "UNVERIFIED")
+                .contains(solver.path("validation").path("status").asText()));
+        assertEquals(solver.path("solverSuggestions").asInt(), solver.path("validation").path("placements").size());
     }
 
     @Test
@@ -237,6 +267,7 @@ class SceneSolveEvaluationTest {
                 .allMatch(item -> item.path("exitCode").asInt() == 0));
         for (JsonNode scenario : scenarios) {
             assertEquals(2, scenario.path("evaluation").path("expectedRows").asInt());
+            assertTrue(scenario.path("evaluation").path("segmentation").isObject(), scenario.toPrettyString());
             assertEquals(2, scenario.path("evaluation").path("segmentation").path("expectedPieces").asInt());
             assertEquals("unsupported",
                     scenario.path("evaluation").path("solvers").get(0).path("status").asText());
