@@ -160,6 +160,55 @@ class GrabCutPieceSlicerTest {
     }
 
     @Test
+    void cutsOffShadowedTableThatLooksTooGreyToBeWood() {
+        Mat photo = table(WOOD);
+        try {
+            drawPiece(photo, 80, 100);
+            // the shadow of a socket running into a neighbour's closes off a patch of lit table below the piece
+            Imgproc.rectangle(photo, new Point(100, 190), new Point(160, 222), new Scalar(105, 117, 157),
+                    Imgproc.FILLED);
+            Imgproc.rectangle(photo, new Point(113, 190), new Point(147, 209), WOOD, Imgproc.FILLED);
+
+            List<MatOfPoint> pieces = GrabCutPieceSlicer.slice(
+                    photo, REGION, BOARD, new LoosePieceDetectionPipeline.PieceSizeEstimate(130, 130)).orElseThrow();
+
+            assertEquals(1, pieces.size());
+            Rect bounds = Imgproc.boundingRect(pieces.get(0));
+            assertTrue(bounds.y + bounds.height <= 194, "the shadow should not be part of the piece: " + bounds);
+            assertTrue(bounds.y + bounds.height >= 186, "the bottom edge should be kept: " + bounds);
+        } finally {
+            photo.release();
+        }
+    }
+
+    @Test
+    void cutsOnlyPatchesThatDifferInColourFromThePieceAlongAVisibleEdge() {
+        Mat photo = new Mat(200, 300, CvType.CV_8UC3, WOOD);
+        Mat kept = Mat.zeros(photo.size(), CvType.CV_8UC1);
+        Mat removed = Mat.zeros(photo.size(), CvType.CV_8UC1);
+        try {
+            Rect body = new Rect(50, 50, 100, 90);
+            Rect dimPart = new Rect(50, 140, 100, 20);
+            Rect table = new Rect(150, 50, 20, 80);
+            Imgproc.rectangle(photo, body, new Scalar(173, 182, 215), Imgproc.FILLED);
+            Imgproc.rectangle(photo, dimPart, new Scalar(112, 122, 155), Imgproc.FILLED);
+            Imgproc.rectangle(kept, body, new Scalar(255), Imgproc.FILLED);
+            Imgproc.rectangle(removed, dimPart, new Scalar(255), Imgproc.FILLED);
+            Imgproc.rectangle(removed, table, new Scalar(255), Imgproc.FILLED);
+
+            new GrabCutPieceSlicer(photo, new LoosePieceDetectionPipeline.PieceSizeEstimate(100, 90))
+                    .keepUnconvincing(photo, kept, removed);
+
+            assertEquals(0, removed.get(150, 100)[0], "a dim part of the piece's own colour should be kept");
+            assertEquals(255, removed.get(90, 160)[0], "table should still be cut off");
+        } finally {
+            photo.release();
+            kept.release();
+            removed.release();
+        }
+    }
+
+    @Test
     void splitsTouchingPiecesThatPerspectiveMakesSmall() {
         Mat photo = table(WOOD);
         try {

@@ -30,6 +30,9 @@ final class GrabCutPieceSlicer {
     // yellowness (Lab b over lightness) below which a table is not wood-like enough to be told from pieces
     private static final double MINIMUM_TABLE_WARMTH = 0.2;
     private static final int MINIMUM_PIECE_SIZE = 40;
+    // how clearly a patch must differ from the piece, and how strong the new edge be, before it is cut off as shade
+    private static final double MINIMUM_CHROMA_STEP = 6;
+    private static final double MINIMUM_CUT_EDGE = 45;
     private static final int HISTOGRAM_BINS = 100;
     private static final double HISTOGRAM_START = 0.15;
     private static final double HISTOGRAM_END = 0.65;
@@ -44,7 +47,7 @@ final class GrabCutPieceSlicer {
     private final double unit;
     private double table;
 
-    private GrabCutPieceSlicer(Mat photo, LoosePieceDetectionPipeline.PieceSizeEstimate size) {
+    GrabCutPieceSlicer(Mat photo, LoosePieceDetectionPipeline.PieceSizeEstimate size) {
         this.photo = photo;
         pieceWidth = size.width();
         pieceHeight = size.height();
@@ -414,7 +417,7 @@ final class GrabCutPieceSlicer {
             }
             track(mats, largest);
 
-            Mat snapped = track(mats, snap(colors, largest, others));
+            Mat snapped = track(mats, snap(colors, roiWarmth, largest, others));
             // edge snapping can take back shaded wood in the sockets
             Mat wood = track(mats, new Mat());
             Core.compare(roiWarmth, new Scalar(0.6 * table), wood, Core.CMP_GT);
@@ -540,10 +543,104 @@ final class GrabCutPieceSlicer {
         }
     }
 
-    /** Marker watershed in a narrow band moves the outline onto the strongest image edge. */
-    private Mat snap(Mat image, Mat piece, Mat others) {
-        Mat outer = dilate(piece, 6);
+    /**
+     * Marker watershed in a narrow band moves the outline onto the strongest image edge. Shadowed table can reach
+     * further into the outline than that, so next to lit table inside the outline it may also retreat through
+     * table-coloured shade until it meets the piece's rim.
+     */
+    private Mat snap(Mat image, Mat warmth, Mat piece, Mat others) {
         Mat inner = erode(piece, 6);
+        Mat snapped = watershed(image, piece, inner, others);
+        Mat shade = shadedTable(image, warmth, piece, others);
+        // a mask this large holds several pieces, and splitting them relies on the gaps staying as they are
+        if (Core.countNonZero(shade) > 0 && Core.countNonZero(piece) < 1.4 * pieceArea) {
+            inner.setTo(OFF, shade);
+            Mat retreated = watershed(image, piece, inner, others);
+            // only ever take away: a smaller core must not let the outline grow elsewhere
+            Mat removed = new Mat();
+            Core.subtract(snapped, retreated, removed);
+            Core.bitwise_and(snapped, retreated, retreated);
+            keepUnconvincing(image, retreated, removed);
+            snapped.setTo(OFF, removed);
+            removed.release();
+            retreated.release();
+        }
+        inner.release();
+        shade.release();
+        return snapped;
+    }
+
+    /**
+     * Drops from {@code removed} each patch that may well be part of the piece. A patch is only cut off when its
+     * colour differs from the piece beside it and the cut would follow a visible edge.
+     */
+    void keepUnconvincing(Mat image, Mat kept, Mat removed) {
+        Mat lab = new Mat();
+        Mat gradient = null;
+        Mat interior = erode(kept, 2);
+        try {
+            Imgproc.cvtColor(image, lab, Imgproc.COLOR_BGR2Lab);
+            gradient = gradient(lab);
+            for (Blob patch : components(removed, new Point(), 1, 8)) {
+                Mat canvas = place(patch, new Rect(0, 0, removed.cols(), removed.rows()));
+                if (patch.area() < 0.01 * pieceArea || !looksLikeTable(lab, gradient, canvas, kept, interior)) {
+                    removed.setTo(OFF, canvas);
+                }
+                canvas.release();
+                patch.mask().release();
+            }
+        } finally {
+            lab.release();
+            interior.release();
+            if (gradient != null) {
+                gradient.release();
+            }
+        }
+    }
+
+    private boolean looksLikeTable(Mat lab, Mat gradient, Mat patch, Mat kept, Mat interior) {
+        Mat beside = dilate(patch, 12);
+        Mat cut = dilate(patch, 1);
+        try {
+            Core.bitwise_and(beside, interior, beside);
+            Core.bitwise_and(cut, kept, cut);
+            if (Core.countNonZero(beside) == 0 || Core.countNonZero(cut) == 0) {
+                return false;
+            }
+            Scalar inPatch = Core.mean(lab, patch);
+            Scalar inPiece = Core.mean(lab, beside);
+            return Math.hypot(inPatch.val[1] - inPiece.val[1], inPatch.val[2] - inPiece.val[2]) > MINIMUM_CHROMA_STEP
+                    && Core.mean(gradient, cut).val[0] > MINIMUM_CUT_EDGE;
+        } finally {
+            beside.release();
+            cut.release();
+        }
+    }
+
+    /** Edge strength summed over the Lab channels. */
+    private static Mat gradient(Mat lab) {
+        Mat sum = Mat.zeros(lab.size(), CvType.CV_32F);
+        Mat channel = new Mat();
+        Mat x = new Mat();
+        Mat y = new Mat();
+        Mat magnitude = new Mat();
+        for (int index = 0; index < 3; index++) {
+            Core.extractChannel(lab, channel, index);
+            Imgproc.GaussianBlur(channel, channel, new Size(3, 3), 0);
+            Imgproc.Sobel(channel, x, CvType.CV_32F, 1, 0);
+            Imgproc.Sobel(channel, y, CvType.CV_32F, 0, 1);
+            Core.magnitude(x, y, magnitude);
+            Core.add(sum, magnitude, sum);
+        }
+        channel.release();
+        x.release();
+        y.release();
+        magnitude.release();
+        return sum;
+    }
+
+    private Mat watershed(Mat image, Mat piece, Mat inner, Mat others) {
+        Mat outer = dilate(piece, 6);
         Mat markers = new Mat(piece.size(), CvType.CV_32SC1, new Scalar(0));
         Mat outside = new Mat();
         Mat blurred = new Mat();
@@ -554,15 +651,54 @@ final class GrabCutPieceSlicer {
             markers.setTo(new Scalar(2), inner);
             Imgproc.GaussianBlur(image, blurred, new Size(3, 3), 0);
             Imgproc.watershed(blurred, markers);
-            Mat snapped = new Mat();
-            Core.compare(markers, new Scalar(2), snapped, Core.CMP_EQ);
-            return snapped;
+            Mat result = new Mat();
+            Core.compare(markers, new Scalar(2), result, Core.CMP_EQ);
+            return result;
         } finally {
             outer.release();
-            inner.release();
             markers.release();
             outside.release();
             blurred.release();
+        }
+    }
+
+    /**
+     * Pixels near lit table inside the piece mask that have the table's orange hue and much of its saturation,
+     * as shadowed wood does and pale or purple cardboard does not.
+     */
+    private Mat shadedTable(Mat image, Mat warmth, Mat piece, Mat others) {
+        Mat hsv = new Mat();
+        Mat saturation = new Mat();
+        Mat lit = new Mat();
+        Mat covered = dilate(piece, 6);
+        Mat litOutside = new Mat();
+        Mat shade = new Mat();
+        try {
+            Imgproc.cvtColor(image, hsv, Imgproc.COLOR_BGR2HSV);
+            Core.extractChannel(hsv, saturation, 1);
+            Core.compare(warmth, new Scalar(0.6 * table), lit, Core.CMP_GT);
+            lit.copyTo(litOutside);
+            litOutside.setTo(OFF, covered);
+            litOutside.setTo(OFF, others);
+            if (Core.countNonZero(litOutside) == 0) {
+                return Mat.zeros(piece.size(), CvType.CV_8UC1);
+            }
+            double tableSaturation = Core.mean(saturation, litOutside).val[0];
+            Core.inRange(hsv, new Scalar(5, 0.35 * tableSaturation, 0), new Scalar(35, 255, 255), shade);
+            Core.bitwise_and(lit, piece, lit);
+            // ignore specks of warm artwork
+            morphology(lit, Imgproc.MORPH_OPEN, 3);
+            Mat near = dilate(lit, 24);
+            Core.bitwise_and(shade, near, shade);
+            near.release();
+            return shade.clone();
+        } finally {
+            hsv.release();
+            saturation.release();
+            lit.release();
+            covered.release();
+            litOutside.release();
+            shade.release();
         }
     }
 
