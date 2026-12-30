@@ -52,7 +52,8 @@ final class SolveRunStore {
             }
         }
 
-        try (RunPublication run = new RunPublication(inputs.annotationDirectory(), "solve")) {
+        try (RunPublication run = RunPublication.forSolve(
+                inputs.annotationDirectory(), inputs.artifactDirectory(), progress)) {
             String animationFile = options.gif() ? "solve-suggestions.gif" : "solve-suggestions.mp4";
             ComputedSolve computed = service.computeSolve(inputs, options, activeRenderer,
                     run.temporaryDirectory().resolve(animationFile));

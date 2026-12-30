@@ -7,6 +7,8 @@ import org.junit.jupiter.api.io.TempDir;
 import java.io.IOException;
 import java.nio.file.Files;
 import java.nio.file.Path;
+import java.time.Instant;
+import java.util.ArrayList;
 import java.util.Map;
 import java.util.Properties;
 
@@ -30,12 +32,80 @@ class RunPublicationTest {
                 RunPublication another = new RunPublication(root, "solve")) {
             String annotationName = annotation.completedDirectory().getFileName().toString();
             String solveName = solve.completedDirectory().getFileName().toString();
-            assertTrue(annotationName.startsWith("annotation" + identity));
+            assertTrue(annotationName.matches("annotation-\\d{8}T\\d{6}\\.\\d{9}Z"
+                    + java.util.regex.Pattern.quote(identity)));
             assertTrue(solveName.startsWith("solve" + identity));
-            assertTrue(annotationName.substring(("annotation" + identity).length())
-                    .matches("-\\d{8}T\\d{6}Z-[A-Za-z0-9_-]+"));
             assertEquals(root.resolve("runs").resolve(annotationName), annotation.completedDirectory());
             assertNotEquals(solve.completedDirectory(), another.completedDirectory());
+        }
+    }
+
+    @Test
+    void preservesAnnotationRunsWithTheSameTimestamp(@TempDir Path root) throws Exception {
+        Instant timestamp = Instant.parse("2026-12-30T02:29:38Z");
+        ObjectMapper json = new ObjectMapper();
+        try (RunPublication first = new RunPublication(root, "annotation", timestamp);
+                RunPublication second = new RunPublication(root, "annotation", timestamp)) {
+            assertNotEquals(first.completedDirectory(), second.completedDirectory());
+            Files.writeString(first.temporaryDirectory().resolve("image.png"), "first");
+            first.publish("annotations.json", Map.of("run", "first"), json);
+            try (RunPublication third = new RunPublication(root, "annotation", timestamp)) {
+                assertNotEquals(first.completedDirectory(), third.completedDirectory());
+                assertNotEquals(second.completedDirectory(), third.completedDirectory());
+                Files.writeString(third.temporaryDirectory().resolve("image.png"), "third");
+                third.publish("annotations.json", Map.of("run", "third"), json);
+                assertEquals("first", Files.readString(first.completedDirectory().resolve("image.png")));
+                assertEquals("third", Files.readString(third.completedDirectory().resolve("image.png")));
+            }
+        }
+    }
+
+    @Test
+    void solveNamesUseTheAnnotationTimestampAndRemainUnique(@TempDir Path root) throws Exception {
+        Instant timestamp = Instant.parse("2026-12-30T03:20:11.792012300Z");
+        var messages = new ArrayList<String>();
+        ObjectMapper json = new ObjectMapper();
+        try (RunPublication annotation = new RunPublication(root, "annotation", timestamp);
+                RunPublication first = RunPublication.forSolve(root, annotation.completedDirectory(), messages::add);
+                RunPublication second = RunPublication.forSolve(root, annotation.completedDirectory(), messages::add)) {
+            String annotationName = annotation.completedDirectory().getFileName().toString();
+            String solvePrefix = annotationName.replaceFirst("^annotation-", "solve-") + "-";
+            assertTrue(first.completedDirectory().getFileName().toString().startsWith(solvePrefix));
+            assertTrue(second.completedDirectory().getFileName().toString().startsWith(solvePrefix));
+            assertNotEquals(first.completedDirectory(), second.completedDirectory());
+            assertTrue(messages.isEmpty());
+            Files.writeString(first.temporaryDirectory().resolve("image.png"), "first");
+            Files.writeString(second.temporaryDirectory().resolve("image.png"), "second");
+            first.publish("matches.json", Map.of("run", "first"), json);
+            second.publish("matches.json", Map.of("run", "second"), json);
+            assertEquals("first", Files.readString(first.completedDirectory().resolve("image.png")));
+            assertEquals("second", Files.readString(second.completedDirectory().resolve("image.png")));
+        }
+    }
+
+    @Test
+    void olderTimestampedAnnotationsKeepTheirTimestamp(@TempDir Path root) throws Exception {
+        Path annotation = root.resolve("runs").resolve(
+                "annotation-v0.1.0-SNAPSHOT-gdde02290-bc92670337ed0-20261230T024902Z-16414243391560620943");
+        var messages = new ArrayList<String>();
+        try (RunPublication solve = RunPublication.forSolve(root, annotation, messages::add)) {
+            assertTrue(solve.completedDirectory().getFileName().toString().startsWith("solve-20261230T024902Z-v"));
+            assertTrue(messages.isEmpty());
+        }
+    }
+
+    @Test
+    void untimestampedOrInvalidAnnotationsUseSolveTimeWithNotice(@TempDir Path root) throws Exception {
+        for (String name : new String[] {
+                "annotation-10405293662964838502",
+                "annotation-20260230T032011.792012300Z-v0.1.0-gdde02290-bc92670337ed0"}) {
+            var messages = new ArrayList<String>();
+            try (RunPublication solve = RunPublication.forSolve(root, root.resolve("runs").resolve(name),
+                    messages::add)) {
+                assertTrue(solve.completedDirectory().getFileName().toString().startsWith("solve-v"));
+                assertEquals(1, messages.size());
+                assertTrue(messages.get(0).contains("no recognizable timestamp"));
+            }
         }
     }
 

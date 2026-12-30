@@ -76,21 +76,22 @@ class JigsawSolverCliTest {
 
     @Test
     void solvePublishesOneReportAndPrintsItsAnimationPath(@TempDir Path directory) throws Exception {
-        Path artifacts = Files.createDirectories(directory.resolve("runs").resolve("annotation-test"));
+        String annotationRun = "annotation-20261230T032011.792012300Z-v0.1.0-SNAPSHOT-ge4d3b9f1-bbad2af34c5cd";
+        Path artifacts = Files.createDirectories(directory.resolve("runs").resolve(annotationRun));
         BufferedImage image = new BufferedImage(40, 40, BufferedImage.TYPE_3BYTE_BGR);
         ImageIO.write(image, "jpg", artifacts.resolve("loose-pieces-rectified.jpg").toFile());
         ImageIO.write(image, "jpg", artifacts.resolve("reference-image.jpg").toFile());
         Files.writeString(directory.resolve("annotations.json"), """
                 {
                   "formatVersion": 1,
-                  "artifactDirectory": "runs/annotation-test",
+                  "artifactDirectory": "runs/%s",
                   "photo": "photo.jpg",
                   "imageWidth": 40,
                   "imageHeight": 40,
                   "pieceCandidates": [],
                   "boardTrace": {"boardWidth": 40, "boardHeight": 40, "gaps": []}
                 }
-                """);
+                """.formatted(annotationRun));
         var console = new java.io.ByteArrayOutputStream();
         var original = System.out;
         try {
@@ -99,6 +100,7 @@ class JigsawSolverCliTest {
             var json = new com.fasterxml.jackson.databind.ObjectMapper();
             Path report = directory.resolve("matches.json");
             String firstAnimation = json.readTree(report.toFile()).path("animation").asText();
+            assertTrue(firstAnimation.startsWith("runs/solve-20261230T032011.792012300Z-v"));
             assertTrue(console.toString().contains("[stage] Match pieces to board slots"));
             assertTrue(console.toString().contains("[done] Create suggestion animation"));
             console.reset();
@@ -109,6 +111,8 @@ class JigsawSolverCliTest {
             assertEquals(0, JigsawSolverCli.run(new String[] {"solve", directory.toString(), "-gif", "-force"}));
             String forcedAnimation = json.readTree(report.toFile()).path("animation").asText();
             assertNotEquals(firstAnimation, forcedAnimation);
+            assertTrue(forcedAnimation.startsWith("runs/solve-20261230T032011.792012300Z-v"));
+            assertTrue(Files.isRegularFile(directory.resolve(firstAnimation)));
             Files.delete(directory.resolve(forcedAnimation));
             assertEquals(0, JigsawSolverCli.run(new String[] {"solve", directory.toString(), "-gif"}));
             String regenerated = json.readTree(report.toFile()).path("animation").asText();
