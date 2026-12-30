@@ -30,8 +30,8 @@ public final class BoardMatchingStage {
             if (input.algorithm() == JigsawImageService.SolveAlgorithm.ZOLVER) {
                 throw new IOException("Zolver requires the saved board image: " + boardPath);
             }
-            if (input.algorithm() == JigsawImageService.SolveAlgorithm.PUZZLESOLVER) {
-                throw new IOException("PuzzleSolver requires the saved board image: " + boardPath);
+            if (input.algorithm().isContourAssembly()) {
+                throw new IOException(input.algorithm().cliName() + " requires the saved board image: " + boardPath);
             }
             String note = "Algorithm: " + input.algorithm().cliName()
                     + ". Board-slot matching was skipped because required annotation output is missing: "
@@ -49,7 +49,7 @@ public final class BoardMatchingStage {
             if (input.algorithm() == JigsawImageService.SolveAlgorithm.ZOLVER) {
                 return ZolverSolveStage.process(input, board, progress);
             }
-            if (input.algorithm() == JigsawImageService.SolveAlgorithm.PUZZLESOLVER) {
+            if (input.algorithm().isContourAssembly()) {
                 return PuzzleSolverSolveStage.process(input, board, progress);
             }
             var alignment = input.alignment();

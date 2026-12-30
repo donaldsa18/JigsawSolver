@@ -118,6 +118,32 @@ The port adapts upstream corner extraction to scale-aware Harris features and a 
 
 When greedy merging exhausts the candidate pairs with multiple clusters remaining, PuzzleSolver publishes a **PARTIAL** report and animation instead of discarding all progress. It selects the cluster containing the fixed board pieces for a started puzzle, or the largest grid-fitting cluster for an unstarted puzzle. Only that cluster's loose pieces become suggestions, retaining their accepted-merge order; the other pieces stay unresolved. An unstarted partial cluster's board pose is provisional, and disconnected clusters are not assigned invented relative positions. `boardSlotReport.assembly` contains `complete`, `clustersRemaining`, `assembledPieces` (including existing fixed pieces), `totalPieces`, and `unresolvedPieceIds`. Console output, cached-result warnings, and GIF/MP4 headers identify partial results. Library callers can inspect `SolveData.assembly()`; it is null for algorithms that do not publish assembly metadata. A valid partial result exits normally; invalid inputs still fail.
 
+Three additional experimental contour assemblers can be selected with `-algorithm best-buddy`,
+`-algorithm loop-constraints`, or `-algorithm genetic`. They are original adaptations of ideas from
+[Paikin and Tal](https://www.cv-foundation.org/openaccess/content_cvpr_2015/papers/Paikin_Solving_Multiple_Square_2015_CVPR_paper.pdf),
+[Son et al.](https://faculty.cc.gatech.edu/~hays/papers/puzzle_eccv14.pdf), and
+[Sholomon et al.](https://arxiv.org/abs/1711.06769), respectively, not reproductions of the published
+square-piece solvers:
+
+- `best-buddy` prioritizes mutually closest contour edges when growing an assembly.
+- `loop-constraints` uses bounded lookahead and scores closed 2-by-2 cycles of observed edges.
+- `genetic` evolves a deterministic, bounded population, favoring adjacencies shared by parent assemblies.
+
+For example:
+
+```bat
+java -jar solver-cli\target\solver-cli-0.1.0-SNAPSHOT.jar solve jigsaw-generated -algorithm best-buddy -gif
+```
+
+These approaches share PuzzleSolver's extracted contours and fixed board anchors, use shape rather than
+artwork, and require every remaining piece and a saved rectangular grid. They support unstarted and
+partially assembled boards; fixed pieces never move. An unstarted assembly's global orientation is
+arbitrary. If no further legal placement is found, the result and animation are marked **PARTIAL** and
+list unresolved pieces; the cluster count treats each unplaced piece as a separate singleton. If no
+piece can be fitted, the solver reports an error. These are heuristics, not accuracy guarantees;
+lookahead and population searches can be expensive on large puzzles. The `evaluate solve` command and
+oracle slot benchmark still compare only the baseline and Lab-histogram slot matchers, not assemblers.
+
 PuzzleSolver ignores reference artwork, face-down matching, and slot score/margin options. Scores are uncalibrated relative edge similarities; overlap, outside-slot, and margin measurements remain `null`. Suggestions and animation follow each loose piece's first participation in an accepted cluster merge, at its final coordinates and orientation. An unstarted puzzle's global orientation is arbitrary. Edge-pair computation reports counts and percentage, and assembly reports remaining clusters; pair count and memory grow quadratically with piece count. This remains an experimental greedy heuristic: even small puzzles can fail, and large puzzles or similar edges can produce incorrect placements. The oracle `evaluate` workflow remains limited to baseline and Lab histogram.
 
 To compare the two slot matchers against independently reviewed placements without publishing a solve, create a JSON file for the current annotation run:

@@ -13,6 +13,8 @@ import nu.pattern.OpenCV;
 import org.junit.jupiter.api.BeforeAll;
 import org.junit.jupiter.api.Test;
 import org.junit.jupiter.api.io.TempDir;
+import org.junit.jupiter.params.ParameterizedTest;
+import org.junit.jupiter.params.provider.CsvSource;
 import org.opencv.core.CvType;
 import org.opencv.core.Mat;
 import org.opencv.core.MatOfPoint;
@@ -38,6 +40,51 @@ class PuzzleSolverSolveStageTest {
     @BeforeAll
     static void loadOpenCv() {
         OpenCV.loadLocally();
+    }
+
+    @ParameterizedTest
+    @CsvSource({"BEST_BUDDY,0", "BEST_BUDDY,50", "LOOP_CONSTRAINTS,0", "LOOP_CONSTRAINTS,50",
+            "GENETIC,0", "GENETIC,50"})
+    void experimentalAssemblersUseSavedInputsAndKeepFixedCells(
+            JigsawImageService.SolveAlgorithm algorithm, int completion, @TempDir Path directory) throws Exception {
+        Path root = directory.resolve("puzzle");
+        var truth = SyntheticPuzzle.generate(root, new SyntheticPuzzle.Options(2, 2, 42, null, completion));
+        var options = new JigsawImageService.SolveOptions(null, false, false, 0.55, 0.01, algorithm);
+        var result = new JigsawImageService(message -> {}).solveWithoutPublishing(root, options);
+        assertTrue(result.note().contains("Algorithm: " + algorithm.cliName()));
+        assertEquals(4, result.assembly().totalPieces());
+        assertEquals(truth.placements().size(),
+                result.suggestions().size() + result.assembly().unresolvedPieceIds().size());
+        var looseSlots = new java.util.HashSet<String>();
+        for (var placement : truth.placements()) {
+            int minX = placement.slotContour().stream().mapToInt(SyntheticPuzzle.Pixel::x).min().orElseThrow();
+            int maxX = placement.slotContour().stream().mapToInt(SyntheticPuzzle.Pixel::x).max().orElseThrow();
+            int minY = placement.slotContour().stream().mapToInt(SyntheticPuzzle.Pixel::y).min().orElseThrow();
+            int maxY = placement.slotContour().stream().mapToInt(SyntheticPuzzle.Pixel::y).max().orElseThrow();
+            int cell = (minY + maxY) / 128 * truth.columns() + (minX + maxX) / 128;
+            looseSlots.add(String.format("slot-%04d", cell + 1));
+        }
+        var loosePieces = truth.placements().stream().map(SyntheticPuzzle.Placement::pieceId).collect(
+                java.util.stream.Collectors.toSet());
+        var suggestedSlots = new java.util.HashSet<String>();
+        var suggestedPieces = new java.util.HashSet<String>();
+        for (var suggestion : result.suggestions()) {
+            assertTrue(loosePieces.contains(suggestion.pieceId()));
+            assertTrue(suggestedPieces.add(suggestion.pieceId()));
+            assertTrue(suggestedSlots.add(suggestion.slotId()));
+            if (completion > 0) {
+                assertTrue(looseSlots.contains(suggestion.slotId()), "A fixed board cell must not be overwritten.");
+            }
+        }
+    }
+
+    @Test
+    void assemblersDoNotUseTheOracleSlotMatcherBenchmark(@TempDir Path directory) {
+        for (var algorithm : List.of(JigsawImageService.SolveAlgorithm.BEST_BUDDY,
+                JigsawImageService.SolveAlgorithm.LOOP_CONSTRAINTS, JigsawImageService.SolveAlgorithm.GENETIC)) {
+            var error = assertThrows(IOException.class, () -> SyntheticPuzzle.evaluate(directory, algorithm));
+            assertTrue(error.getMessage().contains("cannot use the oracle slot benchmark"));
+        }
     }
 
     @Test

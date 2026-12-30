@@ -2,6 +2,7 @@ package com.jigsaw.solver.image.internal.solve.puzzlesolver;
 
 import com.jigsaw.solver.core.AssemblySummary;
 
+import com.jigsaw.solver.image.JigsawImageService.SolveAlgorithm;
 import com.jigsaw.solver.image.internal.board.BoardPieceTracer;
 import com.jigsaw.solver.image.internal.board.BoardGridSlots;
 import com.jigsaw.solver.image.internal.detection.PieceCandidate;
@@ -35,10 +36,12 @@ public final class PuzzleSolverSolveStage {
 
     public static BoardMatchingStage.Result process(BoardMatchingStage.Input input, Mat board,
             Consumer<String> progress) throws IOException {
+        SolveAlgorithm algorithm = input.algorithm();
+        String label = algorithm == SolveAlgorithm.PUZZLESOLVER ? "PuzzleSolver" : algorithm.cliName();
         var trace = input.boardTrace();
         if (trace == null || trace.boardWidth() != board.cols() || trace.boardHeight() != board.rows()
                 || trace.progress() == null) {
-            throw new IOException("PuzzleSolver requires a saved board grid and piece count.");
+            throw new IOException(label + " requires a saved board grid and piece count.");
         }
         var grid = trace.progress();
         int rows = grid.rows();
@@ -47,7 +50,7 @@ public final class PuzzleSolverSolveStage {
                 || (long) rows * columns != grid.totalPieces() || grid.placedPieces() < 0
                 || grid.placedPieces() > grid.totalPieces()
                 || input.pieces().size() != grid.totalPieces() - grid.placedPieces()) {
-            throw new IOException("PuzzleSolver requires a rectangular board with every remaining piece available.");
+            throw new IOException(label + " requires a rectangular board with every remaining piece available.");
         }
         var slots = BoardGridSlots.fullGrid(board.cols(), board.rows(), columns, rows);
         var pieceSize = trace.estimatedPieceSize() != null ? trace.estimatedPieceSize()
@@ -55,18 +58,18 @@ public final class PuzzleSolverSolveStage {
         if (!input.synthetic() && !input.pieces().isEmpty()
                 && (pieceSize.width() <= 0 || pieceSize.height() <= 0 || input.workspacePieceSize() == null
                 || input.workspacePieceSize().width() <= 0 || input.workspacePieceSize().height() <= 0)) {
-            throw new IOException("PuzzleSolver requires valid board and workspace piece sizes to scale photo cutouts.");
+            throw new IOException(label + " requires valid board and workspace piece sizes to scale photo cutouts.");
         }
         Mat foreground = BoardTraceStage.readForeground(input.artifacts(), board);
         if (foreground == null) {
-            throw new IOException("PuzzleSolver requires the saved board foreground mask.");
+            throw new IOException(label + " requires the saved board foreground mask.");
         }
         List<PuzzleSolverAssembly.Piece> pieces = new ArrayList<>();
         Map<String, Double> alignment = new HashMap<>();
         try {
-            boolean[] occupied = occupied(foreground, slots, grid.placedPieces());
+            boolean[] occupied = occupied(foreground, slots, grid.placedPieces(), label);
             if (!input.pieces().isEmpty() && grid.placedPieces() > 0) {
-                addAnchors(foreground, occupied, slots, columns, rows, pieces, input.canonicalPieces().keySet());
+                addAnchors(foreground, occupied, slots, columns, rows, pieces, input.canonicalPieces().keySet(), label);
             }
         } finally {
             foreground.release();
@@ -75,7 +78,7 @@ public final class PuzzleSolverSolveStage {
             String id = candidate.piece().id();
             Mat image = input.canonicalPieces().get(id);
             if (image == null || image.empty() || image.channels() != 4) {
-                throw new IOException("PuzzleSolver requires a transparent piece image: " + id);
+                throw new IOException(label + " requires a transparent piece image: " + id);
             }
             Mat alpha = new Mat();
             Mat scaled = new Mat();
@@ -86,7 +89,7 @@ public final class PuzzleSolverSolveStage {
                     Imgproc.threshold(alpha, alpha, 127, 255, Imgproc.THRESH_BINARY);
                     int area = Core.countNonZero(alpha);
                     if (area == 0) {
-                        throw new IOException("PuzzleSolver piece has an empty transparent mask: " + id);
+                        throw new IOException(label + " piece has an empty transparent mask: " + id);
                     }
                     double scale = PieceGeometrySupport.sourceScale(candidate, area)
                             * Math.max(pieceSize.width(), pieceSize.height())
@@ -105,7 +108,13 @@ public final class PuzzleSolverSolveStage {
         List<BoardSlotMatch> matches = new ArrayList<>();
         AssemblySummary assembly = new AssemblySummary(true, 1, grid.totalPieces(), grid.totalPieces(), List.of());
         if (!input.pieces().isEmpty()) {
-            var result = PuzzleSolverAssembly.solve(pieces, rows, columns, progress);
+            var result = switch (algorithm) {
+                case PUZZLESOLVER -> PuzzleSolverAssembly.solve(pieces, rows, columns, progress);
+                case BEST_BUDDY -> BestBuddyAssembly.solve(pieces, rows, columns, progress);
+                case LOOP_CONSTRAINTS -> LoopAssembly.solve(pieces, rows, columns, progress);
+                case GENETIC -> GeneticAssembly.solve(pieces, rows, columns, progress);
+                default -> throw new IllegalArgumentException("Not a contour assembler: " + algorithm);
+            };
             assembly = result.summary();
             for (var placement : result.placements()) {
                 int index = placement.row() * columns + placement.column();
@@ -124,8 +133,22 @@ public final class PuzzleSolverSolveStage {
                 + "Scores are relative edge similarities, not probabilities. Only selected candidates are reported; "
                 + "shape overlap and outside-slot fraction were not measured. Reference artwork, flip, slot score "
                 + "and margin options do not apply. Greedy assembly can fail or produce incorrect placements.";
+        if (algorithm != SolveAlgorithm.PUZZLESOLVER) {
+            note = "Algorithm: " + algorithm.cliName() + ". Experimental contour-based "
+                    + switch (algorithm) {
+                        case BEST_BUDDY -> "best-buddy";
+                        case LOOP_CONSTRAINTS -> "loop-consistency";
+                        case GENETIC -> "genetic";
+                        default -> throw new IllegalArgumentException("Not a contour assembler: " + algorithm);
+                    }
+                    + " assembly; " + grid.placedPieces() + " existing placements remain fixed. "
+                    + "This is an adaptation for irregular pieces, not a reproduction of the published solver. "
+                    + "Scores are relative edge similarities, not probabilities. Only selected candidates are "
+                    + "reported; shape overlap and outside-slot fraction were not measured. Reference artwork, "
+                    + "flip, slot score and margin options do not apply. Placements can be incorrect.";
+        }
         if (!assembly.complete()) {
-            note = "PARTIAL PuzzleSolver assembly: " + assembly.assembledPieces() + "/" + assembly.totalPieces()
+            note = "PARTIAL " + label + " assembly: " + assembly.assembledPieces() + "/" + assembly.totalPieces()
                     + " pieces in the selected cluster; " + assembly.unresolvedPieceIds().size() + " unresolved pieces; "
                     + assembly.clustersRemaining() + " clusters remain. "
                     + (grid.placedPieces() == 0 ? "The selected unstarted cluster's board pose is provisional. " : "")
@@ -140,7 +163,7 @@ public final class PuzzleSolverSolveStage {
     }
 
     private static boolean[] occupied(Mat foreground, List<BoardPieceTracer.BoundaryTrace> slots,
-            int expected) throws IOException {
+            int expected, String label) throws IOException {
         boolean[] result = new boolean[slots.size()];
         int count = 0;
         for (int index = 0; index < slots.size(); index++) {
@@ -152,7 +175,7 @@ public final class PuzzleSolverSolveStage {
             try {
                 double coverage = Core.countNonZero(center) / (double) center.total();
                 if (coverage > 0.25 && coverage < 0.75) {
-                    throw new IOException("PuzzleSolver cannot determine whether grid cell "
+                    throw new IOException(label + " cannot determine whether grid cell "
                             + (index + 1) + " is occupied from the board foreground.");
                 }
                 result[index] = coverage >= 0.75;
@@ -164,7 +187,7 @@ public final class PuzzleSolverSolveStage {
             }
         }
         if (count != expected || expected == 0 && Core.countNonZero(foreground) != 0) {
-            throw new IOException("PuzzleSolver board foreground disagrees with the saved placed-piece count: "
+            throw new IOException(label + " board foreground disagrees with the saved placed-piece count: "
                     + count + " occupied grid cells, " + expected + " expected.");
         }
         return result;
@@ -172,10 +195,10 @@ public final class PuzzleSolverSolveStage {
 
     private static void addAnchors(Mat foreground, boolean[] occupied,
             List<BoardPieceTracer.BoundaryTrace> slots, int columns, int rows,
-            List<PuzzleSolverAssembly.Piece> pieces, Set<String> looseIds) throws IOException {
+            List<PuzzleSolverAssembly.Piece> pieces, Set<String> looseIds, String label) throws IOException {
         long pixelCount = foreground.total();
         if (pixelCount > Integer.MAX_VALUE) {
-            throw new IOException("PuzzleSolver board foreground exceeds the supported array size.");
+            throw new IOException(label + " board foreground exceeds the supported array size.");
         }
         int width = foreground.cols();
         int height = foreground.rows();
@@ -210,7 +233,7 @@ public final class PuzzleSolverSolveStage {
                     }
                 }
                 if (owners[pixel] < 0) {
-                    throw new IOException("PuzzleSolver board foreground contains pixels outside placed-piece cells.");
+                    throw new IOException(label + " board foreground contains pixels outside placed-piece cells.");
                 }
             }
         }
@@ -240,7 +263,7 @@ public final class PuzzleSolverSolveStage {
                 }
                 var extracted = PuzzleSolverExtractor.extract(id, mask, false);
                 if (Math.abs(Math.IEEEremainder(extracted.alignmentDegrees(), 360)) > 20) {
-                    throw new IOException("PuzzleSolver placed-piece contour is not aligned with the saved grid: " + id);
+                    throw new IOException(label + " placed-piece contour is not aligned with the saved grid: " + id);
                 }
                 int row = cell / columns;
                 int column = cell % columns;

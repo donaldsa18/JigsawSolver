@@ -1,0 +1,297 @@
+package com.jigsaw.solver.image.internal.solve.puzzlesolver;
+
+import com.jigsaw.solver.core.AssemblySummary;
+
+import java.io.IOException;
+import java.util.ArrayList;
+import java.util.Arrays;
+import java.util.LinkedHashMap;
+import java.util.List;
+import java.util.Map;
+import java.util.function.Consumer;
+
+/** Shared grid constraints and contour comparisons for experimental assemblers. */
+final class AssemblySearch {
+    private static final int[] DR = {0, 1, 0, -1};
+    private static final int[] DC = {-1, 0, 1, 0};
+
+    record Move(int piece, int row, int column, int rotation, double cost, int neighbors) {
+    }
+
+    private final List<PuzzleSolverAssembly.Piece> pieces;
+    private final int rows;
+    private final int columns;
+    private final int[][] board;
+    private final int[] rotations;
+    private final boolean[] used;
+    private final List<Move> placements;
+    private final Map<Long, Double> distances;
+    private final double[] nearestCosts;
+    private int occupied;
+
+    AssemblySearch(List<PuzzleSolverAssembly.Piece> pieces, int rows, int columns) throws IOException {
+        if (pieces == null || rows < 2 || columns < 2 || (long) rows * columns != pieces.size()
+                || pieces.stream().anyMatch(java.util.Objects::isNull)
+                || pieces.stream().map(PuzzleSolverAssembly.Piece::id).distinct().count() != pieces.size()
+                || pieces.size() > Integer.MAX_VALUE / 4) {
+            throw new IOException("Assembly requires one uniquely identified piece per rectangular grid cell.");
+        }
+        this.pieces = List.copyOf(pieces);
+        this.rows = rows;
+        this.columns = columns;
+        board = new int[rows][columns];
+        for (int[] row : board) {
+            Arrays.fill(row, -1);
+        }
+        rotations = new int[pieces.size()];
+        used = new boolean[pieces.size()];
+        placements = new ArrayList<>();
+        distances = new LinkedHashMap<>(1024, 0.75f, true) {
+            @Override
+            protected boolean removeEldestEntry(Map.Entry<Long, Double> eldest) {
+                return size() > 200_000;
+            }
+        };
+        nearestCosts = new double[pieces.size() * 4];
+        Arrays.fill(nearestCosts, Double.NaN);
+        for (int index = 0; index < pieces.size(); index++) {
+            var anchor = pieces.get(index).anchor();
+            if (anchor == null) {
+                continue;
+            }
+            if (anchor.row() < 0 || anchor.row() >= rows || anchor.column() < 0 || anchor.column() >= columns
+                    || board[anchor.row()][anchor.column()] != -1) {
+                throw new IOException("Fixed pieces have invalid or duplicate board cells.");
+            }
+            board[anchor.row()][anchor.column()] = index;
+            used[index] = true;
+            occupied++;
+        }
+        for (int row = 0; row < rows; row++) {
+            for (int column = 0; column < columns; column++) {
+                int piece = board[row][column];
+                if (piece >= 0 && !validFixedPiece(piece, row, column)) {
+                    throw new IOException("Fixed pieces have inconsistent board geometry.");
+                }
+            }
+        }
+    }
+
+    private AssemblySearch(AssemblySearch source) {
+        pieces = source.pieces;
+        rows = source.rows;
+        columns = source.columns;
+        board = new int[rows][];
+        for (int row = 0; row < rows; row++) {
+            board[row] = source.board[row].clone();
+        }
+        rotations = source.rotations.clone();
+        used = source.used.clone();
+        placements = new ArrayList<>(source.placements);
+        distances = source.distances;
+        nearestCosts = source.nearestCosts;
+        occupied = source.occupied;
+    }
+
+    AssemblySearch copy() {
+        return new AssemblySearch(this);
+    }
+
+    int rows() {
+        return rows;
+    }
+
+    int columns() {
+        return columns;
+    }
+
+    List<PuzzleSolverAssembly.Piece> pieces() {
+        return pieces;
+    }
+
+    int pieceAt(int row, int column) {
+        return board[row][column];
+    }
+
+    int rotationAt(int row, int column) {
+        int piece = board[row][column];
+        if (piece < 0) {
+            throw new IllegalArgumentException("The board cell is empty.");
+        }
+        return rotations[piece];
+    }
+
+    int remaining() {
+        return pieces.size() - occupied;
+    }
+
+    List<Move> moves() {
+        List<Move> result = new ArrayList<>();
+        for (int row = 0; row < rows; row++) {
+            for (int column = 0; column < columns; column++) {
+                if (board[row][column] >= 0 || occupied > 0 && !hasNeighbor(row, column)) {
+                    continue;
+                }
+                for (int piece = 0; piece < pieces.size(); piece++) {
+                    if (!used[piece]) {
+                        for (int rotation = 0; rotation < 4; rotation++) {
+                            Move move = candidate(piece, row, column, rotation);
+                            if (move != null && (occupied == 0 || move.neighbors() > 0)) {
+                                result.add(move);
+                            }
+                        }
+                    }
+                }
+            }
+        }
+        return result;
+    }
+
+    void place(Move move) {
+        if (move.piece() < 0 || move.piece() >= pieces.size() || used[move.piece()]
+                || move.row() < 0 || move.row() >= rows || move.column() < 0 || move.column() >= columns
+                || move.rotation() < 0 || move.rotation() >= 4
+                || board[move.row()][move.column()] >= 0) {
+            throw new IllegalArgumentException("Invalid assembly placement.");
+        }
+        Move checked = candidate(move.piece(), move.row(), move.column(), move.rotation());
+        if (checked == null || occupied > 0 && checked.neighbors() == 0) {
+            throw new IllegalArgumentException("Placement does not fit the assembly.");
+        }
+        board[move.row()][move.column()] = move.piece();
+        rotations[move.piece()] = move.rotation();
+        used[move.piece()] = true;
+        occupied++;
+        placements.add(checked);
+    }
+
+    private boolean hasNeighbor(int row, int column) {
+        for (int direction = 0; direction < 4; direction++) {
+            int r = row + DR[direction];
+            int c = column + DC[direction];
+            if (r >= 0 && r < rows && c >= 0 && c < columns && board[r][c] >= 0) {
+                return true;
+            }
+        }
+        return false;
+    }
+
+    private boolean validFixedPiece(int piece, int row, int column) {
+        var current = pieces.get(piece);
+        for (int direction = 0; direction < 4; direction++) {
+            if (!current.knownEdges()[direction]) {
+                continue;
+            }
+            int r = row + DR[direction];
+            int c = column + DC[direction];
+            boolean outside = r < 0 || r >= rows || c < 0 || c >= columns;
+            if (outside != (current.edges().get(direction).type() == ContourEdge.Type.FLAT)) {
+                return false;
+            }
+            if (!outside && board[r][c] >= 0) {
+                int other = board[r][c];
+                int otherSide = (direction + 2) % 4;
+                if (pieces.get(other).knownEdges()[otherSide]
+                        && !Double.isFinite(edgeCost(piece, direction, other, otherSide))) {
+                    return false;
+                }
+            }
+        }
+        return true;
+    }
+
+    private Move candidate(int piece, int row, int column, int rotation) {
+        var current = pieces.get(piece);
+        double cost = 0;
+        int neighbors = 0;
+        for (int direction = 0; direction < 4; direction++) {
+            int side = Math.floorMod(direction - rotation, 4);
+            int r = row + DR[direction];
+            int c = column + DC[direction];
+            boolean outside = r < 0 || r >= rows || c < 0 || c >= columns;
+            if (current.knownEdges()[side]
+                    && outside != (current.edges().get(side).type() == ContourEdge.Type.FLAT)) {
+                return null;
+            }
+            if (!outside && board[r][c] >= 0) {
+                int other = board[r][c];
+                int otherSide = Math.floorMod(direction + 2 - rotations[other], 4);
+                if (current.knownEdges()[side] && pieces.get(other).knownEdges()[otherSide]) {
+                    double distance = edgeCost(piece, side, other, otherSide);
+                    if (!Double.isFinite(distance)) {
+                        return null;
+                    }
+                    cost += distance;
+                    neighbors++;
+                }
+            }
+        }
+        return new Move(piece, row, column, rotation, neighbors == 0 ? Double.NaN : cost / neighbors, neighbors);
+    }
+
+    double edgeCost(int firstPiece, int firstSide, int secondPiece, int secondSide) {
+        if (firstPiece == secondPiece || !pieces.get(firstPiece).knownEdges()[firstSide]
+                || !pieces.get(secondPiece).knownEdges()[secondSide]) {
+            return Double.POSITIVE_INFINITY;
+        }
+        int first = firstPiece * 4 + firstSide;
+        int second = secondPiece * 4 + secondSide;
+        long key = ((long) Math.min(first, second) << 32) | (Math.max(first, second) & 0xffffffffL);
+        return distances.computeIfAbsent(key, ignored -> {
+            var a = pieces.get(firstPiece).edges().get(firstSide);
+            var b = pieces.get(secondPiece).edges().get(secondSide);
+            if (!a.compatible(b)) {
+                return Double.POSITIVE_INFINITY;
+            }
+            return (a.distance(b) + b.distance(a)) / 2;
+        });
+    }
+
+    boolean bestBuddies(int firstPiece, int firstSide, int secondPiece, int secondSide) {
+        double cost = edgeCost(firstPiece, firstSide, secondPiece, secondSide);
+        if (!Double.isFinite(cost)) {
+            return false;
+        }
+        return cost <= nearestCost(firstPiece, firstSide) + 1e-12
+                && cost <= nearestCost(secondPiece, secondSide) + 1e-12;
+    }
+
+    private double nearestCost(int firstPiece, int firstSide) {
+        int edge = firstPiece * 4 + firstSide;
+        if (!Double.isNaN(nearestCosts[edge])) {
+            return nearestCosts[edge];
+        }
+        double best = Double.POSITIVE_INFINITY;
+        for (int piece = 0; piece < pieces.size(); piece++) {
+            for (int side = 0; side < 4; side++) {
+                best = Math.min(best, edgeCost(firstPiece, firstSide, piece, side));
+            }
+        }
+        nearestCosts[edge] = best;
+        return best;
+    }
+
+    PuzzleSolverAssembly.Result result(String label, Consumer<String> progress) throws IOException {
+        if (occupied == 0) {
+            throw new IOException(label + " could not place any piece on the board.");
+        }
+        List<PuzzleSolverAssembly.Placement> result = new ArrayList<>();
+        for (Move move : placements) {
+            result.add(new PuzzleSolverAssembly.Placement(pieces.get(move.piece()).id(),
+                    move.row(), move.column(), move.rotation(), move.cost()));
+        }
+        List<String> unresolved = new ArrayList<>();
+        for (int piece = 0; piece < pieces.size(); piece++) {
+            if (!used[piece]) {
+                unresolved.add(pieces.get(piece).id());
+            }
+        }
+        var summary = new AssemblySummary(unresolved.isEmpty(), unresolved.size() + 1,
+                occupied, pieces.size(), unresolved);
+        if (!summary.complete()) {
+            progress.accept("PARTIAL " + label + " assembly: " + occupied + "/" + pieces.size()
+                    + " pieces placed; " + unresolved.size() + " unresolved pieces.");
+        }
+        return new PuzzleSolverAssembly.Result(result, summary);
+    }
+}

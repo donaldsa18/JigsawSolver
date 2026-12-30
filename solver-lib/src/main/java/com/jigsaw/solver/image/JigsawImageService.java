@@ -464,7 +464,8 @@ public final class JigsawImageService {
     }
 
     public enum SolveAlgorithm {
-        BASELINE("baseline"), LAB_HISTOGRAM("lab-histogram"), ZOLVER("zolver"), PUZZLESOLVER("puzzlesolver");
+        BASELINE("baseline"), LAB_HISTOGRAM("lab-histogram"), ZOLVER("zolver"), PUZZLESOLVER("puzzlesolver"),
+        BEST_BUDDY("best-buddy"), LOOP_CONSTRAINTS("loop-constraints"), GENETIC("genetic");
 
         private final String cliName;
 
@@ -476,6 +477,14 @@ public final class JigsawImageService {
             return cliName;
         }
 
+        public boolean isContourAssembly() {
+            return this == PUZZLESOLVER || this == BEST_BUDDY || this == LOOP_CONSTRAINTS || this == GENETIC;
+        }
+
+        public boolean isAssembly() {
+            return this == ZOLVER || isContourAssembly();
+        }
+
         public static SolveAlgorithm fromCliName(String name) {
             for (SolveAlgorithm algorithm : values()) {
                 if (algorithm.cliName.equals(name)) {
@@ -483,7 +492,7 @@ public final class JigsawImageService {
                 }
             }
             throw new IllegalArgumentException("Unknown solve algorithm: " + name
-                    + " (choose baseline, lab-histogram, zolver, or puzzlesolver)");
+                    + " (choose baseline, lab-histogram, zolver, puzzlesolver, best-buddy, loop-constraints, or genetic)");
         }
     }
 

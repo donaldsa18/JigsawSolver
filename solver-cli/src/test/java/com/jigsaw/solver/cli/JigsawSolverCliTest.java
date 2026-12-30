@@ -279,6 +279,51 @@ class JigsawSolverCliTest {
     }
 
     @ParameterizedTest
+    @ValueSource(strings = {"best-buddy", "loop-constraints", "genetic"})
+    void publishesExperimentalAssemblyFromCli(String algorithm, @TempDir Path directory) throws Exception {
+        Path puzzle = directory.resolve("assembly");
+        assertEquals(0, JigsawSolverCli.run(new String[] {
+                "generate", "puzzle", puzzle.toString(), "-white", "-pieces", "4", "-seed", "42",
+                "-completion", "50"
+        }));
+        assertEquals(0, JigsawSolverCli.run(new String[] {
+                "solve", puzzle.toString(), "-algorithm", algorithm, "-gif"
+        }));
+        var report = new com.fasterxml.jackson.databind.ObjectMapper()
+                .readTree(puzzle.resolve("matches.json").toFile());
+        assertEquals(algorithm, report.path("algorithm").asText());
+        assertTrue(report.path("note").asText().contains("Algorithm: " + algorithm));
+        assertEquals(4, report.path("boardSlotReport").path("assembly").path("totalPieces").asInt());
+        assertTrue(Files.isRegularFile(puzzle.resolve(report.path("animation").asText())));
+    }
+
+    @Test
+    void warnsWhenAnExperimentalPartialResultIsCached(@TempDir Path directory) throws Exception {
+        Path puzzle = directory.resolve("partial");
+        assertEquals(0, JigsawSolverCli.run(new String[] {
+                "generate", "puzzle", puzzle.toString(), "-white", "-pieces", "9", "-seed", "42",
+                "-completion", "0"
+        }));
+        var console = new ByteArrayOutputStream();
+        var original = System.out;
+        try {
+            System.setOut(new PrintStream(console, true));
+            String[] solve = {"solve", puzzle.toString(), "-algorithm", "best-buddy", "-gif"};
+            assertEquals(0, JigsawSolverCli.run(solve));
+            var report = new com.fasterxml.jackson.databind.ObjectMapper()
+                    .readTree(puzzle.resolve("matches.json").toFile());
+            assertFalse(report.path("boardSlotReport").path("assembly").path("complete").asBoolean(true));
+            assertTrue(report.path("note").asText().startsWith("PARTIAL best-buddy assembly:"));
+            console.reset();
+            assertEquals(0, JigsawSolverCli.run(solve));
+            assertTrue(console.toString().contains("Reusing cached solve results"));
+            assertTrue(console.toString().contains("PARTIAL best-buddy assembly:"));
+        } finally {
+            System.setOut(original);
+        }
+    }
+
+    @ParameterizedTest
     @ValueSource(strings = {"board-region.jpg", "board-gap-outline.png"})
     void puzzleSolverRejectsMissingBoardInputs(String missing, @TempDir Path directory) throws Exception {
         Path puzzle = directory.resolve("missing");
