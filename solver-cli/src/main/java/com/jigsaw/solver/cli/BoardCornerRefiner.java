@@ -1,4 +1,4 @@
-package com.jigsaw.solver.image;
+package com.jigsaw.solver.cli;
 
 import java.awt.Point;
 import java.awt.image.BufferedImage;

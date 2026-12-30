@@ -1,4 +1,4 @@
-package com.jigsaw.solver.image;
+package com.jigsaw.solver.cli;
 
 import org.junit.jupiter.api.Test;
 

@@ -2,6 +2,7 @@ package com.jigsaw.solver.cli;
 
 import org.junit.jupiter.api.Test;
 import org.junit.jupiter.api.io.TempDir;
+import com.jigsaw.solver.image.JigsawImageService;
 
 import javax.imageio.ImageIO;
 import java.awt.image.BufferedImage;
@@ -10,6 +11,7 @@ import java.nio.file.Path;
 import java.util.List;
 
 import static org.junit.jupiter.api.Assertions.assertEquals;
+import static org.junit.jupiter.api.Assertions.assertNotEquals;
 import static org.junit.jupiter.api.Assertions.assertThrows;
 import static org.junit.jupiter.api.Assertions.assertTrue;
 
@@ -36,6 +38,26 @@ class JigsawSolverCliTest {
         try {
             System.setOut(new java.io.PrintStream(console, true));
             assertEquals(0, JigsawSolverCli.run(new String[] {"solve", directory.toString(), "-gif"}));
+            var json = new com.fasterxml.jackson.databind.ObjectMapper();
+            Path report = directory.resolve("matches.json");
+            String firstAnimation = json.readTree(report.toFile()).path("animation").asText();
+            assertEquals(0, JigsawSolverCli.run(new String[] {"solve", directory.toString(), "-gif"}));
+            assertEquals(firstAnimation, json.readTree(report.toFile()).path("animation").asText());
+            assertTrue(console.toString().contains("Reusing cached solve results"));
+            assertEquals(0, JigsawSolverCli.run(new String[] {"solve", directory.toString(), "-gif", "-force"}));
+            String forcedAnimation = json.readTree(report.toFile()).path("animation").asText();
+            assertNotEquals(firstAnimation, forcedAnimation);
+            Files.delete(directory.resolve(forcedAnimation));
+            assertEquals(0, JigsawSolverCli.run(new String[] {"solve", directory.toString(), "-gif"}));
+            String regenerated = json.readTree(report.toFile()).path("animation").asText();
+            assertNotEquals(forcedAnimation, regenerated);
+            image.setRGB(0, 0, 0xffffff);
+            ImageIO.write(image, "jpg", artifacts.resolve("reference-image.jpg").toFile());
+            assertEquals(0, JigsawSolverCli.run(new String[] {"solve", directory.toString(), "-gif"}));
+            String changedReference = json.readTree(report.toFile()).path("animation").asText();
+            assertNotEquals(regenerated, changedReference);
+            assertEquals(0, JigsawSolverCli.run(new String[] {"solve", directory.toString(), "-gif", "-no-flip"}));
+            assertNotEquals(changedReference, json.readTree(report.toFile()).path("animation").asText());
         } finally {
             System.setOut(original);
         }
@@ -44,6 +66,55 @@ class JigsawSolverCliTest {
         try (var files = Files.walk(directory)) {
             assertEquals(2, files.filter(path -> path.toString().endsWith(".json")).count());
         }
+    }
+
+    @Test
+    void annotateForceRerunsSavedRegions(@TempDir Path directory) throws Exception {
+        Path photo = directory.resolve("photo.png");
+        Path output = directory.resolve("annotations");
+        BufferedImage image = new BufferedImage(200, 160, BufferedImage.TYPE_3BYTE_BGR);
+        var graphics = image.createGraphics();
+        try {
+            graphics.setColor(new java.awt.Color(150, 70, 20));
+            graphics.fillRect(0, 0, 200, 160);
+            graphics.setColor(new java.awt.Color(30, 80, 220));
+            graphics.fillRect(40, 30, 121, 101);
+        } finally {
+            graphics.dispose();
+        }
+        ImageIO.write(image, "png", photo.toFile());
+        var regions = new JigsawImageService.AnnotationRegions(
+                List.of(new JigsawImageService.AnnotationPoint(40, 30),
+                        new JigsawImageService.AnnotationPoint(160, 30),
+                        new JigsawImageService.AnnotationPoint(160, 130),
+                        new JigsawImageService.AnnotationPoint(40, 130)),
+                List.of(new JigsawImageService.AnnotationPoint(10, 10),
+                        new JigsawImageService.AnnotationPoint(190, 10),
+                        new JigsawImageService.AnnotationPoint(190, 150),
+                        new JigsawImageService.AnnotationPoint(10, 150)),
+                List.of(new JigsawImageService.AnnotationPoint(60, 50),
+                        new JigsawImageService.AnnotationPoint(120, 50),
+                        new JigsawImageService.AnnotationPoint(120, 90),
+                        new JigsawImageService.AnnotationPoint(60, 90)));
+        var result = new JigsawImageService().annotate(photo, output, (preview, previous) -> regions);
+        var console = new java.io.ByteArrayOutputStream();
+        var original = System.out;
+        try {
+            System.setOut(new java.io.PrintStream(console, true));
+            assertEquals(0, JigsawSolverCli.run(new String[] {
+                    "annotate", photo.toString(), output.toString(), "-silent"
+            }));
+            assertTrue(console.toString().contains("Reusing cached annotation results"));
+            assertEquals(0, JigsawSolverCli.run(new String[] {
+                    "annotate", photo.toString(), output.toString(), "-silent", "-force"
+            }));
+        } finally {
+            System.setOut(original);
+        }
+        var json = new com.fasterxml.jackson.databind.ObjectMapper();
+        String current = json.readTree(output.resolve("annotations.json").toFile())
+                .path("artifactDirectory").asText();
+        assertNotEquals(result.previewPath().getParent(), output.resolve(current));
     }
 
     @Test
@@ -66,6 +137,10 @@ class JigsawSolverCliTest {
                 () -> JigsawSolverCli.run(new String[] {"solve", "annotations", "-gif", "-gif"}));
         assertThrows(IllegalArgumentException.class,
                 () -> JigsawSolverCli.run(new String[] {"solve", "annotations", "-no-flip", "-no-flip"}));
+        assertThrows(IllegalArgumentException.class,
+                () -> JigsawSolverCli.run(new String[] {"annotate", "photo.png", "-force", "-force"}));
+        assertThrows(IllegalArgumentException.class,
+                () -> JigsawSolverCli.run(new String[] {"solve", "annotations", "-force", "-force"}));
         assertThrows(IllegalArgumentException.class,
                 () -> JigsawSolverCli.run(new String[] {"solve", "annotations", "-min-score"}));
         assertThrows(IllegalArgumentException.class,

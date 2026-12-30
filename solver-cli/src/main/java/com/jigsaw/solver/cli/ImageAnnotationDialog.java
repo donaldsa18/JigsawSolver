@@ -1,4 +1,4 @@
-package com.jigsaw.solver.image;
+package com.jigsaw.solver.cli;
 
 import javax.swing.JButton;
 import javax.swing.JFrame;

@@ -34,6 +34,73 @@ class JigsawImageServiceTest {
     }
 
     @Test
+    void callerSuppliesRegionsWithoutDesktopUi(@TempDir Path directory) throws Exception {
+        Path photoPath = directory.resolve("photo.png");
+        Path outputDirectory = directory.resolve("annotations");
+        Mat photo = new Mat(160, 200, CvType.CV_8UC3, new Scalar(20, 70, 150));
+        try {
+            Imgproc.rectangle(photo, new org.opencv.core.Rect(40, 30, 121, 101),
+                    new Scalar(220, 80, 30), Imgproc.FILLED);
+            OpenCvImages.writeImage(photoPath, photo);
+        } finally {
+            photo.release();
+        }
+        var board = List.of(
+                new JigsawImageService.AnnotationPoint(40, 30),
+                new JigsawImageService.AnnotationPoint(160, 30),
+                new JigsawImageService.AnnotationPoint(160, 130),
+                new JigsawImageService.AnnotationPoint(40, 130));
+        var loose = List.of(
+                new JigsawImageService.AnnotationPoint(10, 10),
+                new JigsawImageService.AnnotationPoint(190, 10),
+                new JigsawImageService.AnnotationPoint(190, 150),
+                new JigsawImageService.AnnotationPoint(10, 150));
+        var reference = List.of(
+                new JigsawImageService.AnnotationPoint(60, 50),
+                new JigsawImageService.AnnotationPoint(120, 50),
+                new JigsawImageService.AnnotationPoint(120, 90),
+                new JigsawImageService.AnnotationPoint(60, 90));
+        var selection = new JigsawImageService.AnnotationRegions(board, loose, reference);
+        var service = new JigsawImageService();
+        var result = service.annotate(photoPath, outputDirectory, (image, previous) -> {
+            assertTrue(previous.isEmpty());
+            assertEquals(200, image.sourceWidth());
+            assertEquals(160, image.sourceHeight());
+            assertTrue(image.png().length > 0);
+            return selection;
+        });
+        assertTrue(Files.isRegularFile(result.previewPath()));
+        Path annotationPath = outputDirectory.resolve("annotations.json");
+        JsonNode annotations = JSON.readTree(annotationPath.toFile());
+        assertEquals(JSON.valueToTree(board), annotations.get("board"));
+        assertEquals(JSON.valueToTree(loose), annotations.get("loosePieceRegion"));
+        assertEquals(JSON.valueToTree(reference), annotations.get("referenceCorners"));
+
+        byte[] before = Files.readAllBytes(annotationPath);
+        var cached = service.annotate(photoPath, outputDirectory, (image, previous) -> {
+            assertEquals(selection, previous.orElseThrow());
+            return selection;
+        });
+        assertEquals(result.previewPath(), cached.previewPath());
+        assertTrue(java.util.Arrays.equals(before, Files.readAllBytes(annotationPath)));
+        IOException error = assertThrows(IOException.class, () -> service.annotate(
+                photoPath, outputDirectory, (image, previous) -> {
+                    assertEquals(selection, previous.orElseThrow());
+                    return new JigsawImageService.AnnotationRegions(List.of(), loose, reference);
+                }));
+        assertTrue(error.getMessage().contains("board corners"));
+        assertTrue(java.util.Arrays.equals(before, Files.readAllBytes(annotationPath)));
+        var changedBoard = List.of(
+                new JigsawImageService.AnnotationPoint(41, 30),
+                new JigsawImageService.AnnotationPoint(160, 30),
+                new JigsawImageService.AnnotationPoint(160, 130),
+                new JigsawImageService.AnnotationPoint(41, 130));
+        var changed = new JigsawImageService.AnnotationRegions(changedBoard, loose, reference);
+        var rerun = service.annotate(photoPath, outputDirectory, (image, previous) -> changed);
+        assertFalse(result.previewPath().equals(rerun.previewPath()));
+    }
+
+    @Test
     void annotateSilentReusesSavedCoordinatesWithoutShowingSelectionWindows(@TempDir Path directory)
             throws Exception {
         Path photoPath = directory.resolve("photo.png");
@@ -74,7 +141,7 @@ class JigsawImageServiceTest {
                         null,
                         List.of(), 1, "runs/annotation-seed", null));
 
-        var result = new JigsawImageService().annotate(photoPath, outputDirectory, true);
+        var result = new JigsawImageService().annotateSaved(photoPath, outputDirectory);
         JsonNode annotations = JSON.readTree(outputDirectory.resolve("annotations.json").toFile());
         assertEquals(JSON.valueToTree(board), annotations.get("board"));
         assertEquals(JSON.valueToTree(referenceCorners), annotations.get("referenceCorners"));
@@ -83,15 +150,35 @@ class JigsawImageServiceTest {
         assertFalse(Files.exists(result.previewPath().getParent().resolve("board-piece-traces.json")));
 
         byte[] previous = Files.readAllBytes(outputDirectory.resolve("annotations.json"));
+        var messages = new java.util.ArrayList<String>();
+        var cached = new JigsawImageService(messages::add).annotateSaved(photoPath, outputDirectory);
+        assertEquals(result.previewPath(), cached.previewPath());
+        assertTrue(messages.stream().anyMatch(message -> message.startsWith("Reusing cached annotation results")));
+        assertTrue(java.util.Arrays.equals(previous, Files.readAllBytes(outputDirectory.resolve("annotations.json"))));
+        byte[] originalPhoto = Files.readAllBytes(photoPath);
+        var changingInput = new JigsawImageService(message -> {
+            if (message.startsWith("Saving board crop")) {
+                try {
+                    Files.write(photoPath, new byte[] {1}, java.nio.file.StandardOpenOption.APPEND);
+                } catch (IOException exception) {
+                    throw new java.io.UncheckedIOException(exception);
+                }
+            }
+        });
+        IOException changed = assertThrows(IOException.class,
+                () -> changingInput.annotateSaved(photoPath, outputDirectory, true));
+        assertTrue(changed.getMessage().contains("changed during processing"));
+        assertTrue(java.util.Arrays.equals(previous, Files.readAllBytes(outputDirectory.resolve("annotations.json"))));
+        Files.write(photoPath, originalPhoto);
         var failing = new JigsawImageService(message -> {
             if (message.startsWith("Saving board crop")) {
                 throw new IllegalStateException("Simulated processing failure");
             }
         });
-        assertThrows(IllegalStateException.class, () -> failing.annotate(photoPath, outputDirectory, true));
+        assertThrows(IllegalStateException.class, () -> failing.annotateSaved(photoPath, outputDirectory, true));
         assertTrue(java.util.Arrays.equals(previous, Files.readAllBytes(outputDirectory.resolve("annotations.json"))));
         assertTrue(Files.isRegularFile(result.previewPath()));
-        var next = new JigsawImageService().annotate(photoPath, outputDirectory, true);
+        var next = new JigsawImageService().annotateSaved(photoPath, outputDirectory, true);
         assertTrue(Files.isRegularFile(next.previewPath()));
         assertTrue(Files.isRegularFile(result.previewPath()));
         assertFalse(result.previewPath().equals(next.previewPath()));
@@ -99,6 +186,12 @@ class JigsawImageServiceTest {
         JsonNode previousRun = updated.path("previousRuns").get(1);
         assertEquals(result.previewPath().getParent(),
                 outputDirectory.resolve(previousRun.path("artifactDirectory").asText()));
+        Files.writeString(next.previewPath(), "modified");
+        var regenerated = new JigsawImageService().annotateSaved(photoPath, outputDirectory);
+        assertFalse(next.previewPath().equals(regenerated.previewPath()));
+        writeSolidImage(photoPath, 200, 160, new Scalar(25, 75, 155));
+        var changedPhoto = new JigsawImageService().annotateSaved(photoPath, outputDirectory);
+        assertFalse(regenerated.previewPath().equals(changedPhoto.previewPath()));
     }
 
     @Test
@@ -108,7 +201,7 @@ class JigsawImageServiceTest {
         writeSolidImage(photoPath, 100, 80, new Scalar(100, 100, 100));
 
         IOException exception = assertThrows(
-                IOException.class, () -> new JigsawImageService().annotate(photoPath, outputDirectory, true));
+                IOException.class, () -> new JigsawImageService().annotateSaved(photoPath, outputDirectory));
         assertTrue(exception.getMessage().contains("Silent annotation requires existing regions"));
     }
 
@@ -217,13 +310,16 @@ class JigsawImageServiceTest {
         assertTrue(slotReport.get("note").asText().contains("No saved grid"));
         assertFalse(java.nio.file.Files.exists(annotationDirectory.resolve("board-slot-matches.jpg")));
         byte[] previousMatches = Files.readAllBytes(annotationDirectory.resolve("matches.json"));
+        var cachedSolve = service.solve(annotationDirectory, JigsawImageService.SolveOptions.defaults());
+        assertEquals(firstSolve.animation(), cachedSolve.animation());
+        assertTrue(java.util.Arrays.equals(previousMatches, Files.readAllBytes(annotationDirectory.resolve("matches.json"))));
         var failingSolve = new JigsawImageService(message -> {
             if (message.startsWith("Board-slot matches:")) {
                 throw new IllegalStateException("Simulated solve failure");
             }
         });
         assertThrows(IllegalStateException.class,
-                () -> failingSolve.solve(annotationDirectory, JigsawImageService.SolveOptions.defaults()));
+                () -> failingSolve.solve(annotationDirectory, JigsawImageService.SolveOptions.defaults(), true));
         assertTrue(java.util.Arrays.equals(previousMatches, Files.readAllBytes(annotationDirectory.resolve("matches.json"))));
         assertTrue(Files.isRegularFile(firstSolve.animation()));
 

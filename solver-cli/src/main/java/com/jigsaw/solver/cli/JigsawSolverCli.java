@@ -53,20 +53,26 @@ public final class JigsawSolverCli {
     }
 
     private static int annotate(String[] args) throws IOException {
-        if (args.length < 2 || args.length > 4) {
+        if (args.length < 2 || args.length > 5) {
             throw new IllegalArgumentException(
-                    "annotate expects a puzzle photo, an optional output folder, and optional -silent");
+                    "annotate expects a puzzle photo, an optional output folder, and optional -silent and -force");
         }
         Path photoPath = Path.of(args[1]);
         Path outputDirectory = Path.of("jigsaw-output");
         boolean outputDirectorySpecified = false;
         boolean silent = false;
+        boolean force = false;
         for (int index = 2; index < args.length; index++) {
             if (args[index].equals("-silent")) {
                 if (silent) {
                     throw new IllegalArgumentException("annotate accepts -silent only once");
                 }
                 silent = true;
+            } else if (args[index].equals("-force")) {
+                if (force) {
+                    throw new IllegalArgumentException("annotate accepts -force only once");
+                }
+                force = true;
             } else if (args[index].startsWith("-")) {
                 throw new IllegalArgumentException("Unknown annotate option: " + args[index]);
             } else if (outputDirectorySpecified) {
@@ -86,7 +92,9 @@ public final class JigsawSolverCli {
             System.out.println(message);
             System.out.flush();
         });
-        AnnotationResult result = service.annotate(photoPath, outputDirectory, silent);
+        AnnotationResult result = silent
+                ? service.annotateSaved(photoPath, outputDirectory, force)
+                : service.annotate(photoPath, outputDirectory, new DesktopRegionSelector(), force);
         String estimate = result.estimatedPieceSize()
                 .map(JigsawSolverCli::formatPieceSize)
                 .orElse("unknown");
@@ -101,14 +109,15 @@ public final class JigsawSolverCli {
     }
 
     private static int solve(String[] args) throws IOException {
-        if (args.length < 2 || args.length > 9) {
+        if (args.length < 2 || args.length > 10) {
             throw new IllegalArgumentException(
                     "solve expects an annotation folder, an optional reference-image path or 'choose', "
-                            + "and optional -gif, -no-flip, -min-score, and -min-margin options");
+                            + "and optional -gif, -no-flip, -min-score, -min-margin, and -force options");
         }
         String referenceArgument = null;
         boolean gif = false;
         boolean allowFlipped = true;
+        boolean force = false;
         double minimumScore = SolveOptions.DEFAULT_MINIMUM_SCORE;
         double minimumMargin = SolveOptions.DEFAULT_MINIMUM_MARGIN;
         boolean minimumScoreSpecified = false;
@@ -124,6 +133,11 @@ public final class JigsawSolverCli {
                     throw new IllegalArgumentException("solve accepts -no-flip only once");
                 }
                 allowFlipped = false;
+            } else if (args[index].equals("-force")) {
+                if (force) {
+                    throw new IllegalArgumentException("solve accepts -force only once");
+                }
+                force = true;
             } else if (args[index].equals("-min-score")) {
                 if (minimumScoreSpecified) {
                     throw new IllegalArgumentException("solve accepts -min-score only once");
@@ -160,7 +174,7 @@ public final class JigsawSolverCli {
                 referencePath, gif, allowFlipped, minimumScore, minimumMargin);
         long started = System.nanoTime();
         SolveResult result = new JigsawImageService(System.out::println)
-                .solve(Path.of(args[1]), options);
+                .solve(Path.of(args[1]), options, force);
         System.out.printf("Board-slot suggestions: %d. Report: %s%nSuggestion animation: %s%n",
                 result.suggestionCount(), result.matchReport(), result.animation());
         printElapsed(started);
@@ -190,15 +204,16 @@ public final class JigsawSolverCli {
         System.err.println("""
                 Usage:
                   java -jar jigsaw-solver.jar help
-                  java -jar jigsaw-solver.jar annotate <photo> [output-folder] [-silent]
+                  java -jar jigsaw-solver.jar annotate <photo> [output-folder] [-silent] [-force]
                     Select image regions, detect pieces, and save polygons, cutouts, and rectified images.
                     -silent reuses saved regions from annotations.json without opening selection windows.
                   java -jar jigsaw-solver.jar solve <annotation-folder> [reference-image|choose] [-gif] [-no-flip]
-                    [-min-score 0..1] [-min-margin 0..1]
+                    [-min-score 0..1] [-min-margin 0..1] [-force]
                     Rank board-slot candidates and create an MP4 of unconfirmed suggestions.
                     -gif creates a GIF instead of an MP4.
                     -no-flip disables face-down piece matching.
                     -min-score and -min-margin set provisional abstention thresholds (defaults: 0.55 and 0.05).
+                  Both commands reuse unchanged results unless -force is specified.
 
                 Workflow:
                   annotate photo.jpg puzzle-data

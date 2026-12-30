@@ -15,7 +15,6 @@ import org.opencv.core.Rect;
 import org.opencv.core.Scalar;
 import org.opencv.imgproc.Imgproc;
 
-import java.awt.image.BufferedImage;
 import java.io.IOException;
 import java.nio.file.DirectoryStream;
 import java.nio.file.Files;
@@ -41,57 +40,31 @@ final class DatasetAnnotationTool {
         this.progressListener = Objects.requireNonNull(progressListener, "progressListener");
     }
 
-    Annotations annotate(Mat photo, Path photoPath, Path outputDirectory) throws IOException {
-        BufferedImage preview = ManualRegionAnnotator.createPreview(photo);
+    Annotations annotate(
+            Mat photo, Path photoPath, Path outputDirectory, JigsawImageService.RegionSelector selector)
+            throws IOException {
         InitialRegions initial = loadExistingRegions(
                 outputDirectory.resolve("annotations.json"), photoPath, photo.cols(), photo.rows());
-        List<java.awt.Point> initialBoard = initial == null ? null
-                : toPreviewPoints(initial.board(), preview, photo.cols(), photo.rows());
-        List<java.awt.Point> initialLooseRegion = initial == null ? null
-                : toPreviewPoints(initial.loosePieceRegion(), preview, photo.cols(), photo.rows());
         List<PixelPoint> savedReferenceCorners = initial == null ? null : initial.referenceCorners();
         if (savedReferenceCorners == null && initial != null && initial.referenceImage() != null) {
             savedReferenceCorners = cornersOf(initial.referenceImage());
         }
-        List<java.awt.Point> initialReference = savedReferenceCorners == null
-                ? null
-                : toPreviewPoints(savedReferenceCorners, preview, photo.cols(), photo.rows());
-        List<java.awt.Point> previewReference = ImageAnnotationDialog.selectQuadrilateral(
-                preview,
-                "Select reference artwork",
-                initialReference == null
-                        ? "Drag a rough box around the puzzle reference artwork, then drag the four numbered "
-                                + "corners to its edges. Click Submit when the outline fits the artwork."
-                        : "Adjust the saved reference-artwork corners if needed, then click Submit.",
-                null,
-                initialReference);
-        List<PixelPoint> referenceCorners = previewReference.stream()
-                .map(point -> toSourcePoint(point, photo.cols(), photo.rows(), preview))
-                .toList();
+        JigsawImageService.AnnotationRegions previous = initial == null ? null
+                : new JigsawImageService.AnnotationRegions(
+                        toPublicPoints(initial.board()), toPublicPoints(initial.loosePieceRegion()),
+                        toPublicPoints(savedReferenceCorners));
+        JigsawImageService.AnnotationRegions selection =
+                selector.select(OpenCvImages.selectionPreview(photo), Optional.ofNullable(previous));
+        if (selection == null) {
+            throw new IOException("Region selector returned no selection.");
+        }
+        List<PixelPoint> board = toPixelPoints(selection.board());
+        List<PixelPoint> looseRegion = toPixelPoints(selection.loosePieceRegion());
+        List<PixelPoint> referenceCorners = toPixelPoints(selection.referenceCorners());
+        validateCorners(board, photo.cols(), photo.rows(), "board");
+        validateCorners(looseRegion, photo.cols(), photo.rows(), "loose-piece area");
+        validateCorners(referenceCorners, photo.cols(), photo.rows(), "reference-artwork");
         PixelBounds referenceImage = boundsOf(referenceCorners, photo.cols(), photo.rows());
-        List<java.awt.Point> previewBoard = ImageAnnotationDialog.selectQuadrilateral(
-                preview, "Select puzzle board",
-                initialBoard == null
-                        ? "Drag a rough box around the board, then drag the four numbered corners onto its corners. "
-                                + "Click Auto-fix corners to snap toward nearby edges, review or adjust the result, "
-                                + "then click Submit."
-                        : "Adjust the saved board corners if needed, then click Submit.",
-                corners -> new BoardCornerRefiner().refine(preview, corners),
-                initialBoard);
-        List<PixelPoint> board = previewBoard.stream()
-                .map(point -> toSourcePoint(point, photo.cols(), photo.rows(), preview))
-                .toList();
-        List<java.awt.Point> previewLooseRegion = ImageAnnotationDialog.selectQuadrilateral(
-                preview, "Select loose-piece area",
-                initialLooseRegion == null
-                        ? "Drag a rough box around all loose pieces, including pieces lying on the board, then "
-                                + "adjust its four corners. Include a margin around the pieces. Click Submit."
-                        : "Adjust the saved loose-piece area if needed, then click Submit.",
-                null,
-                initialLooseRegion);
-        List<PixelPoint> looseRegion = previewLooseRegion.stream()
-                .map(point -> toSourcePoint(point, photo.cols(), photo.rows(), preview))
-                .toList();
         return new Annotations(
                 photoPath.toAbsolutePath().toString(),
                 photo.cols(),
@@ -448,7 +421,7 @@ final class DatasetAnnotationTool {
             backgroundRemoved.release();
         }
 
-        Mat preview = ManualRegionAnnotator.createPreviewMat(photo);
+        Mat preview = OpenCvImages.createPreview(photo);
         double scaleX = (double) preview.cols() / photo.cols();
         double scaleY = (double) preview.rows() / photo.rows();
         MatOfPoint boardContour = scaledContour(annotations.board(), scaleX, scaleY);
@@ -827,22 +800,14 @@ final class DatasetAnnotationTool {
         return new Rect(left, top, Math.max(1, right - left), Math.max(1, bottom - top));
     }
 
-    private static PixelPoint toSourcePoint(
-            java.awt.Point point, int sourceWidth, int sourceHeight, BufferedImage preview) {
-        return new PixelPoint(
-                Math.min(sourceWidth - 1,
-                        (int) Math.round((double) point.x * sourceWidth / preview.getWidth())),
-                Math.min(sourceHeight - 1,
-                        (int) Math.round((double) point.y * sourceHeight / preview.getHeight())));
+    private static List<JigsawImageService.AnnotationPoint> toPublicPoints(List<PixelPoint> points) {
+        return points == null ? null : points.stream()
+                .map(point -> new JigsawImageService.AnnotationPoint(point.x(), point.y())).toList();
     }
 
-    private static List<java.awt.Point> toPreviewPoints(
-            List<PixelPoint> sourcePoints, BufferedImage preview, int sourceWidth, int sourceHeight) {
-        return sourcePoints.stream()
-                .map(point -> new java.awt.Point(
-                        (int) Math.round((double) point.x() * preview.getWidth() / sourceWidth),
-                        (int) Math.round((double) point.y() * preview.getHeight() / sourceHeight)))
-                .toList();
+    private static List<PixelPoint> toPixelPoints(List<JigsawImageService.AnnotationPoint> points) {
+        return points == null ? null : points.stream()
+                .map(point -> point == null ? null : new PixelPoint(point.x(), point.y())).toList();
     }
 
     static void validateCorners(
@@ -850,7 +815,7 @@ final class DatasetAnnotationTool {
         if (points == null || points.size() != 4
                 || points.stream().anyMatch(point -> point == null || point.x() < 0 || point.x() >= imageWidth
                         || point.y() < 0 || point.y() >= imageHeight)) {
-            throw new IOException("Existing " + regionName + " corners are invalid.");
+            throw new IOException("Invalid " + regionName + " corners.");
         }
     }
 
@@ -887,7 +852,7 @@ final class DatasetAnnotationTool {
             List<PixelPoint> referenceCorners) {
     }
 
-    @JsonIgnoreProperties("previousRuns")
+    @JsonIgnoreProperties({"previousRuns", "cache"})
     record Annotations(
             String photo,
             int imageWidth,

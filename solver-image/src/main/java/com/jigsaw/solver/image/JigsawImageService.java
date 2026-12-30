@@ -39,17 +39,62 @@ public final class JigsawImageService {
         this.progress = Objects.requireNonNull(progress, "progress");
     }
 
-    public AnnotationResult annotate(Path photoPath, Path outputDirectory, boolean reuseSavedRegions)
+    public AnnotationResult annotate(Path photoPath, Path outputDirectory, RegionSelector selector)
             throws IOException {
+        return annotate(photoPath, outputDirectory, selector, false);
+    }
+
+    public AnnotationResult annotate(Path photoPath, Path outputDirectory, RegionSelector selector, boolean force)
+            throws IOException {
+        Objects.requireNonNull(selector, "selector");
+        return annotate(photoPath, outputDirectory, selector, false, force);
+    }
+
+    public AnnotationResult annotateSaved(Path photoPath, Path outputDirectory) throws IOException {
+        return annotateSaved(photoPath, outputDirectory, false);
+    }
+
+    public AnnotationResult annotateSaved(Path photoPath, Path outputDirectory, boolean force) throws IOException {
+        return annotate(photoPath, outputDirectory, null, true, force);
+    }
+
+    private AnnotationResult annotate(
+            Path photoPath, Path outputDirectory, RegionSelector selector, boolean reuseSavedRegions, boolean force)
+            throws IOException {
+        Objects.requireNonNull(photoPath, "photoPath");
+        Objects.requireNonNull(outputDirectory, "outputDirectory");
+        outputDirectory = outputDirectory.toAbsolutePath().normalize();
+        String photoFingerprint = RunCache.fileFingerprint(photoPath);
         Mat photo = OpenCvImages.readColor(photoPath);
         try {
             DatasetAnnotationTool tool = new DatasetAnnotationTool(progress);
             DatasetAnnotationTool.Annotations selection = reuseSavedRegions
                     ? tool.annotateSavedRegions(photo, photoPath, outputDirectory)
-                    : tool.annotate(photo, photoPath, outputDirectory);
+                    : tool.annotate(photo, photoPath, outputDirectory, selector);
             progress.accept(reuseSavedRegions
-                    ? "Using saved selections; detecting pieces and preparing annotation images..."
-                    : "Selections submitted; detecting pieces and preparing annotation images...");
+                    ? "Using saved selections; checking for reusable results..."
+                    : "Selections submitted; checking for reusable results...");
+            verifyFileUnchanged(photoPath, photoFingerprint);
+            String input = annotationInput(photoPath, outputDirectory, photoFingerprint, selection);
+            if (!force) {
+                var cached = RunCache.find(outputDirectory, "annotations.json", input, true);
+                if (cached.isPresent()) {
+                    DatasetAnnotationTool.Annotations existing =
+                            JSON.treeToValue(cached.get(), DatasetAnnotationTool.Annotations.class);
+                    Path preview = outputDirectory.resolve(existing.artifactDirectory()).resolve("annotations-preview.jpg");
+                    if (existing.pieceCandidates() != null && Files.isRegularFile(preview)) {
+                        verifyFileUnchanged(photoPath, photoFingerprint);
+                        if (!input.equals(annotationInput(photoPath, outputDirectory, photoFingerprint, selection))) {
+                            throw new IOException("Annotation inputs changed while checking cached results.");
+                        }
+                        progress.accept("Reusing cached annotation results; inputs and outputs are unchanged.");
+                        return new AnnotationResult(existing.pieceCandidates().size(),
+                                Optional.ofNullable(existing.estimatedPieceSize())
+                                        .map(size -> new PieceSize(size.width(), size.height())), preview);
+                    }
+                }
+            }
+            progress.accept("Detecting pieces and preparing annotation images...");
             try (RunPublication run = new RunPublication(outputDirectory, "annotation")) {
                 DatasetAnnotationTool.Annotations processed = tool.process(photo, selection, run.temporaryDirectory());
                 DatasetAnnotationTool.Annotations annotations = new DatasetAnnotationTool.Annotations(
@@ -57,8 +102,13 @@ public final class JigsawImageService {
                         processed.board(), processed.loosePieceRegion(), processed.referenceImage(),
                         processed.referenceCorners(), processed.estimatedPieceSize(), processed.pieceCandidates(),
                         1, run.relativeDirectory(), processed.boardTrace());
-                run.publish("annotations.json", withHistory(outputDirectory.resolve("annotations.json"), annotations),
-                        JSON);
+                verifyFileUnchanged(photoPath, photoFingerprint);
+                if (!input.equals(annotationInput(photoPath, outputDirectory, photoFingerprint, selection))) {
+                    throw new IOException("Annotation inputs changed during processing.");
+                }
+                ObjectNode report = withHistory(outputDirectory.resolve("annotations.json"), annotations);
+                RunCache.attach(report, input, run.temporaryDirectory());
+                run.publish("annotations.json", report, JSON);
                 Optional<PieceSize> pieceSize = Optional.ofNullable(annotations.estimatedPieceSize())
                         .map(size -> new PieceSize(size.width(), size.height()));
                 return new AnnotationResult(
@@ -71,12 +121,18 @@ public final class JigsawImageService {
     }
 
     public SolveResult solve(Path annotationDirectory, SolveOptions options) throws IOException {
+        return solve(annotationDirectory, options, false);
+    }
+
+    public SolveResult solve(Path annotationDirectory, SolveOptions options, boolean force) throws IOException {
         Objects.requireNonNull(annotationDirectory, "annotationDirectory");
         Objects.requireNonNull(options, "options");
         annotationDirectory = annotationDirectory.toAbsolutePath().normalize();
         Path annotationsPath = annotationDirectory.resolve("annotations.json");
+        String annotationFingerprint = RunCache.fileFingerprint(annotationsPath);
         DatasetAnnotationTool.Annotations annotations = JSON.readValue(
                 annotationsPath.toFile(), DatasetAnnotationTool.Annotations.class);
+        verifyFileUnchanged(annotationsPath, annotationFingerprint);
         if (annotations == null || annotations.formatVersion() != 1
                 || annotations.artifactDirectory() == null || annotations.boardTrace() == null
                 || annotations.pieceCandidates() == null) {
@@ -96,6 +152,21 @@ public final class JigsawImageService {
             referencePath = Files.isRegularFile(correctedReferencePath)
                     ? correctedReferencePath
                     : artifactDirectory.resolve("reference-image.jpg");
+        }
+        String input = solveInput(annotationDirectory, annotationsPath, artifactDirectory, referencePath, options);
+        verifyFileUnchanged(annotationsPath, annotationFingerprint);
+        if (!force) {
+            var cached = RunCache.find(annotationDirectory, "matches.json", input, false);
+            if (cached.isPresent() && cached.get().path("boardSlotSuggestions").isArray()) {
+                if (!input.equals(solveInput(annotationDirectory, annotationsPath, artifactDirectory,
+                        referencePath, options))) {
+                    throw new IOException("Solve inputs changed while checking cached results.");
+                }
+                progress.accept("Reusing cached solve results; inputs and outputs are unchanged.");
+                return new SolveResult(cached.get().path("boardSlotSuggestions").size(),
+                        annotationDirectory.resolve("matches.json"),
+                        annotationDirectory.resolve(cached.get().path("animation").asText()).normalize());
+            }
         }
 
         Mat workspace = OpenCvImages.readColor(workspacePath);
@@ -170,7 +241,13 @@ public final class JigsawImageService {
                     animationBoard.release();
                 }
             }
-            run.publish("matches.json", withHistory(annotationDirectory.resolve("matches.json"), report), JSON);
+            if (!input.equals(solveInput(annotationDirectory, annotationsPath, artifactDirectory, referencePath,
+                    options))) {
+                throw new IOException("Solve inputs changed during processing.");
+            }
+            ObjectNode document = withHistory(annotationDirectory.resolve("matches.json"), report);
+            RunCache.attach(document, input, run.temporaryDirectory());
+            run.publish("matches.json", document, JSON);
             return new SolveResult(
                     boardSlotSuggestions.size(),
                     annotationDirectory.resolve("matches.json").toAbsolutePath(),
@@ -180,12 +257,67 @@ public final class JigsawImageService {
             if (reference != null) {
                 reference.release();
             }
+
             pieces.forEach(PieceCandidate::close);
             canonicalPieces.values().forEach(Mat::release);
         }
     }
 
+    private static String annotationInput(
+            Path photoPath, Path outputDirectory, String photoFingerprint,
+            DatasetAnnotationTool.Annotations selection) throws IOException {
+        RunCache.Fingerprint input = RunCache.inputs("annotation");
+        input.add(photoPath.toAbsolutePath().normalize().toString());
+        input.add(outputDirectory.toAbsolutePath().normalize().toString());
+        input.add(photoFingerprint);
+        input.addJson(selection);
+        return input.finish();
+    }
+
+    private static String solveInput(
+            Path annotationDirectory, Path annotationsPath, Path artifactDirectory, Path referencePath,
+            SolveOptions options) throws IOException {
+        RunCache.Fingerprint input = RunCache.inputs("solve");
+        input.add(annotationDirectory.toAbsolutePath().normalize().toString());
+        input.addFile(annotationsPath);
+        input.addDirectory(artifactDirectory);
+        input.add(referencePath.toAbsolutePath().normalize().toString());
+        input.addFile(referencePath);
+        input.add(Boolean.toString(options.gif()));
+        input.add(Boolean.toString(options.allowFlipped()));
+        input.add(Double.toString(options.minimumScore()));
+        input.add(Double.toString(options.minimumMargin()));
+        return input.finish();
+    }
+
+    private static void verifyFileUnchanged(Path path, String expected) throws IOException {
+        if (!expected.equals(RunCache.fileFingerprint(path))) {
+            throw new IOException("Input file changed during processing: " + path);
+        }
+    }
+
     public record PieceSize(int width, int height) {
+    }
+
+    /** A point in the original photo's pixel coordinates. */
+    public record AnnotationPoint(int x, int y) {
+    }
+
+    /** Corners are top-left, top-right, bottom-right, bottom-left in original-photo coordinates. */
+    public record AnnotationRegions(
+            List<AnnotationPoint> board,
+            List<AnnotationPoint> loosePieceRegion,
+            List<AnnotationPoint> referenceCorners) {
+    }
+
+    /** A scaled PNG preview and the dimensions of the original photo. */
+    public record AnnotationPreview(byte[] png, int sourceWidth, int sourceHeight) {
+    }
+
+    @FunctionalInterface
+    public interface RegionSelector {
+        /** Select regions synchronously; the saved reference corners may be absent. */
+        AnnotationRegions select(AnnotationPreview preview, Optional<AnnotationRegions> previous) throws IOException;
     }
 
     public record AnnotationResult(int pieceCandidateCount, Optional<PieceSize> estimatedPieceSize, Path previewPath) {

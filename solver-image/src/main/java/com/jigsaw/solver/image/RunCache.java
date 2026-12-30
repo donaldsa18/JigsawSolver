@@ -1,0 +1,210 @@
+package com.jigsaw.solver.image;
+
+import com.fasterxml.jackson.annotation.JsonIgnoreProperties;
+import com.fasterxml.jackson.core.JsonFactory;
+import com.fasterxml.jackson.databind.JsonNode;
+import com.fasterxml.jackson.databind.ObjectMapper;
+import com.fasterxml.jackson.databind.node.ObjectNode;
+import nu.pattern.OpenCV;
+import org.opencv.core.Core;
+
+import java.io.IOException;
+import java.io.OutputStream;
+import java.net.URISyntaxException;
+import java.nio.ByteBuffer;
+import java.nio.charset.StandardCharsets;
+import java.nio.file.FileVisitOption;
+import java.nio.file.Files;
+import java.nio.file.Path;
+import java.security.DigestOutputStream;
+import java.security.MessageDigest;
+import java.security.NoSuchAlgorithmException;
+import java.util.HexFormat;
+import java.util.LinkedHashSet;
+import java.util.List;
+import java.util.Optional;
+import java.util.Set;
+import java.util.stream.Stream;
+
+final class RunCache {
+    private static final ObjectMapper JSON = new ObjectMapper();
+    private static final int VERSION = 1;
+
+    private RunCache() {
+    }
+
+    static Fingerprint inputs(String kind) throws IOException {
+        Fingerprint fingerprint = new Fingerprint();
+        fingerprint.add("jigsaw-cache-" + VERSION);
+        fingerprint.add(kind);
+        for (String property : List.of("java.runtime.version", "java.vm.name", "os.name", "os.arch")) {
+            fingerprint.add(property);
+            fingerprint.add(System.getProperty(property, ""));
+        }
+        Set<Path> locations = new LinkedHashSet<>();
+        for (Class<?> type : List.of(JigsawImageService.class, Core.class, OpenCV.class,
+                ObjectMapper.class, JsonFactory.class, JsonIgnoreProperties.class)) {
+            var source = type.getProtectionDomain().getCodeSource();
+            if (source == null || source.getLocation() == null) {
+                throw new IOException("Cannot identify the compiled code for " + type.getName());
+            }
+            try {
+                locations.add(Path.of(source.getLocation().toURI()).toAbsolutePath().normalize());
+            } catch (URISyntaxException | IllegalArgumentException exception) {
+                throw new IOException("Cannot identify the compiled code for " + type.getName(), exception);
+            }
+        }
+        for (Path location : locations) {
+            addCodeLocation(fingerprint, location);
+        }
+        return fingerprint;
+    }
+
+    static void addCodeLocation(Fingerprint fingerprint, Path location) throws IOException {
+        fingerprint.add(location.toString());
+        if (Files.isDirectory(location)) {
+            fingerprint.addDirectory(location);
+        } else {
+            fingerprint.addFile(location);
+        }
+    }
+
+    static String fileFingerprint(Path path) throws IOException {
+        Fingerprint fingerprint = new Fingerprint();
+        fingerprint.addFile(path);
+        return fingerprint.finish();
+    }
+
+    static void attach(ObjectNode report, String input, Path outputDirectory) throws IOException {
+        String reportFingerprint = reportFingerprint(report);
+        Fingerprint output = new Fingerprint();
+        output.addDirectory(outputDirectory);
+        ObjectNode cache = report.putObject("cache");
+        cache.put("version", VERSION);
+        cache.put("input", input);
+        cache.put("report", reportFingerprint);
+        cache.put("artifacts", output.finish());
+    }
+
+    static Optional<ObjectNode> find(Path root, String reportName, String input, boolean annotation)
+            throws IOException {
+        Path reportPath = root.resolve(reportName);
+        if (!Files.isRegularFile(reportPath)) {
+            return Optional.empty();
+        }
+        JsonNode node = JSON.readTree(reportPath.toFile());
+        if (!(node instanceof ObjectNode report)) {
+            throw new IOException("Invalid result document: " + reportPath);
+        }
+        JsonNode cache = report.path("cache");
+        if (cache.path("version").asInt() != VERSION || !input.equals(cache.path("input").asText())
+                || !reportFingerprint(report).equals(cache.path("report").asText())) {
+            return Optional.empty();
+        }
+        String relative = annotation
+                ? report.path("artifactDirectory").asText()
+                : report.path("animation").asText();
+        if (relative.isEmpty()) {
+            return Optional.empty();
+        }
+        Path base = root.toAbsolutePath().normalize();
+        Path artifact = base.resolve(relative).normalize();
+        if (!annotation) {
+            if (!Files.isRegularFile(artifact)) {
+                return Optional.empty();
+            }
+            artifact = artifact.getParent();
+        }
+        Path runs = base.resolve("runs");
+        if (artifact == null || !artifact.startsWith(runs) || artifact.equals(runs)
+                || !Files.isDirectory(artifact) || !Files.isDirectory(runs)
+                || !artifact.toRealPath().startsWith(runs.toRealPath())) {
+            return Optional.empty();
+        }
+        Fingerprint output = new Fingerprint();
+        output.addDirectory(artifact);
+        return output.finish().equals(cache.path("artifacts").asText())
+                ? Optional.of(report) : Optional.empty();
+    }
+
+    private static String reportFingerprint(ObjectNode report) throws IOException {
+        ObjectNode current = JSON.createObjectNode();
+        report.fields().forEachRemaining(entry -> {
+            if (!entry.getKey().equals("previousRuns") && !entry.getKey().equals("cache")) {
+                current.set(entry.getKey(), entry.getValue());
+            }
+        });
+        MessageDigest digest = digest();
+        try (OutputStream output = new DigestOutputStream(OutputStream.nullOutputStream(), digest)) {
+            JSON.writeValue(output, current);
+        }
+        return HexFormat.of().formatHex(digest.digest());
+    }
+
+    private static MessageDigest digest() {
+        try {
+            return MessageDigest.getInstance("SHA-256");
+        } catch (NoSuchAlgorithmException exception) {
+            throw new IllegalStateException("SHA-256 is unavailable.", exception);
+        }
+    }
+
+    static final class Fingerprint {
+        private final MessageDigest digest = digest();
+
+        void add(String value) {
+            byte[] bytes = value.getBytes(StandardCharsets.UTF_8);
+            digest.update(ByteBuffer.allocate(Integer.BYTES).putInt(bytes.length).array());
+            digest.update(bytes);
+        }
+
+        void addJson(Object value) throws IOException {
+            byte[] bytes = JSON.writeValueAsBytes(value);
+            digest.update(ByteBuffer.allocate(Integer.BYTES).putInt(bytes.length).array());
+            digest.update(bytes);
+        }
+
+        void addFile(Path file) throws IOException {
+            if (!Files.isRegularFile(file)) {
+                throw new IOException("Cache input file does not exist: " + file);
+            }
+            long expectedSize = Files.size(file);
+            digest.update(ByteBuffer.allocate(Long.BYTES).putLong(expectedSize).array());
+            try (var stream = Files.newInputStream(file)) {
+                byte[] buffer = new byte[64 * 1024];
+                int count;
+                long total = 0;
+                while ((count = stream.read(buffer)) != -1) {
+                    digest.update(buffer, 0, count);
+                    total += count;
+                }
+                if (total != expectedSize || Files.size(file) != expectedSize) {
+                    throw new IOException("File changed while fingerprinting: " + file);
+                }
+            }
+        }
+
+        void addDirectory(Path root) throws IOException {
+            if (!Files.isDirectory(root)) {
+                throw new IOException("Cache input directory does not exist: " + root);
+            }
+            try (Stream<Path> paths = Files.walk(root, FileVisitOption.FOLLOW_LINKS)) {
+                for (Path path : paths.filter(path -> !path.equals(root)).sorted().toList()) {
+                    add(root.relativize(path).toString().replace('\\', '/'));
+                    if (Files.isDirectory(path)) {
+                        add("directory");
+                    } else if (Files.isRegularFile(path)) {
+                        add("file");
+                        addFile(path);
+                    } else {
+                        throw new IOException("Cannot fingerprint non-file artifact: " + path);
+                    }
+                }
+            }
+        }
+
+        String finish() {
+            return HexFormat.of().formatHex(digest.digest());
+        }
+    }
+}
