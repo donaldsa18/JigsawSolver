@@ -31,7 +31,9 @@ public final class BoardMatchingStage {
                 throw new IOException("Zolver requires the saved board image: " + boardPath);
             }
             if (input.algorithm().isContourAssembly()) {
-                throw new IOException(input.algorithm().cliName() + " requires the saved board image: " + boardPath);
+                String label = input.algorithm() == JigsawImageService.SolveAlgorithm.PUZZLESOLVER
+                        ? "PuzzleSolver" : input.algorithm().cliName();
+                throw new IOException(label + " requires the saved board image: " + boardPath);
             }
             String note = "Algorithm: " + input.algorithm().cliName()
                     + ". Board-slot matching was skipped because required annotation output is missing: "
