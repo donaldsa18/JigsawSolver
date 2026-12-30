@@ -22,6 +22,8 @@ import org.opencv.imgproc.Imgproc;
 import java.io.IOException;
 import java.nio.file.Path;
 import java.util.ArrayList;
+import java.util.Collections;
+import java.util.Comparator;
 import java.util.List;
 import java.util.Random;
 import java.util.Set;
@@ -39,12 +41,15 @@ final class SyntheticScene {
 
     static void write(Path output, Mat reference, Mat labels, Set<Integer> missing,
             List<Placement> placements, long seed) throws IOException {
-        int columns = placements.isEmpty() ? 0 : (int) Math.ceil(Math.sqrt(placements.size()) * 1.15);
-        long rows = columns == 0 ? 0 : ((long) placements.size() + columns - 1) / columns;
-        long workspaceWidthLong = (long) reference.cols() + 2L * BOARD_GAP
-                + (columns == 0 ? 0 : (long) columns * SLOT_STEP - BOARD_GAP);
-        long workspaceHeightLong = Math.max((long) reference.rows() + 2L * BOARD_GAP,
-                2L * BOARD_GAP + rows * SLOT_STEP);
+        int boardColumns = (int) (((long) reference.cols() + SLOT_STEP - 1) / SLOT_STEP);
+        int boardRows = (int) (((long) reference.rows() + SLOT_STEP - 1) / SLOT_STEP);
+        int rings = 0;
+        while (((long) boardColumns + 2L * rings) * ((long) boardRows + 2L * rings)
+                - (long) boardColumns * boardRows < placements.size()) {
+            rings++;
+        }
+        long workspaceWidthLong = ((long) boardColumns + 2L * rings) * SLOT_STEP + 3L * BOARD_GAP;
+        long workspaceHeightLong = ((long) boardRows + 2L * rings) * SLOT_STEP + 3L * BOARD_GAP;
         if (workspaceWidthLong > Integer.MAX_VALUE || workspaceHeightLong > Integer.MAX_VALUE) {
             throw new IOException("Synthetic scene workspace dimensions exceed the supported integer range.");
         }
@@ -61,14 +66,16 @@ final class SyntheticScene {
         int height = (int) heightLong;
         int workspaceX = margin;
         int workspaceY = reference.rows() + 2 * margin;
-        Rect board = new Rect(workspaceX + BOARD_GAP, workspaceY + BOARD_GAP,
+        Rect board = new Rect(workspaceX + BOARD_GAP + rings * SLOT_STEP,
+                workspaceY + BOARD_GAP + rings * SLOT_STEP,
                 reference.cols(), reference.rows());
         int border = Math.max(2, (int) Math.round(Math.min(reference.cols(), reference.rows()) * 0.03));
-        Rect image = new Rect(margin, margin, reference.cols(), reference.rows());
+        Rect image = new Rect(board.x, margin, reference.cols(), reference.rows());
         Rect paper = new Rect(image.x - border, image.y - border,
                 image.width + 2 * border, image.height + 2 * border);
         Rect workspace = new Rect(workspaceX, workspaceY, workspaceWidth, workspaceHeight);
-        List<ScenePlacement> scenePlacements = layoutPieces(output, placements, workspace, board, columns, seed);
+        List<ScenePlacement> scenePlacements = layoutPieces(output, placements, workspace, board,
+                boardColumns, boardRows, rings, seed);
         Mat scene = new Mat(height, width, CvType.CV_8UC3, new Scalar(80, 120, 155));
         Mat silhouettes = Mat.zeros(height, width, CvType.CV_8UC1);
         Mat transform = null;
@@ -335,8 +342,31 @@ final class SyntheticScene {
     }
 
     private static List<ScenePlacement> layoutPieces(Path output, List<Placement> placements,
-            Rect workspace, Rect board, int columns, long seed) throws IOException {
+            Rect workspace, Rect board, int boardColumns, int boardRows, int rings, long seed) throws IOException {
         List<ScenePlacement> result = new ArrayList<>();
+        if (placements.isEmpty()) {
+            return result;
+        }
+        List<Point> slots = new ArrayList<>();
+        for (int row = 0; row < boardRows + 2 * rings; row++) {
+            for (int column = 0; column < boardColumns + 2 * rings; column++) {
+                if (column >= rings && column < rings + boardColumns
+                        && row >= rings && row < rings + boardRows) {
+                    continue;
+                }
+                slots.add(new Point(workspace.x + BOARD_GAP + column * SLOT_STEP
+                                + (column >= rings + boardColumns ? BOARD_GAP : 0),
+                        workspace.y + BOARD_GAP + row * SLOT_STEP
+                                + (row >= rings + boardRows ? BOARD_GAP : 0)));
+            }
+        }
+        Random random = new Random(seed ^ 0x7343656e654c6179L);
+        Collections.shuffle(slots, random);
+        slots.sort(Comparator.comparingDouble(slot -> {
+            double dx = slot.x + PIECE_CANVAS / 2.0 - (board.x + board.width / 2.0);
+            double dy = slot.y + PIECE_CANVAS / 2.0 - (board.y + board.height / 2.0);
+            return dx * dx + dy * dy;
+        }));
         for (int i = 0; i < placements.size(); i++) {
             Placement placement = placements.get(i);
             Mat piece = readPiece(output, placement);
@@ -352,8 +382,8 @@ final class SyntheticScene {
                     throw new IOException("Generated scene piece has unexpected dimensions: " + placement.pieceId());
                 }
                 Rect bounds = Imgproc.boundingRect(nonzero);
-                result.add(new ScenePlacement(placement, workspace.x + board.width + 2 * BOARD_GAP
-                        + (i % columns) * SLOT_STEP, workspace.y + BOARD_GAP + (i / columns) * SLOT_STEP,
+                Point slot = slots.get(i);
+                result.add(new ScenePlacement(placement, (int) slot.x, (int) slot.y,
                         piece.cols(), piece.rows(), bounds));
             } finally {
                 piece.release();
@@ -363,15 +393,18 @@ final class SyntheticScene {
         }
 
         // Keep every unprocessed fallback slot occupied so a failed search can never drop a piece.
-        Random random = new Random(seed ^ 0x7343656e654c6179L);
         for (int i = 0; i < result.size(); i++) {
             ScenePlacement original = result.get(i);
             for (int attempt = 0; attempt < 96; attempt++) {
                 double anchorX;
                 double anchorY;
                 if (i == 0 || random.nextInt(5) == 0) {
-                    anchorX = board.x + board.width;
-                    anchorY = board.y + random.nextDouble() * board.height;
+                    switch (random.nextInt(4)) {
+                        case 0 -> { anchorX = board.x; anchorY = board.y + random.nextDouble() * board.height; }
+                        case 1 -> { anchorX = board.x + board.width; anchorY = board.y + random.nextDouble() * board.height; }
+                        case 2 -> { anchorX = board.x + random.nextDouble() * board.width; anchorY = board.y; }
+                        default -> { anchorX = board.x + random.nextDouble() * board.width; anchorY = board.y + board.height; }
+                    }
                 } else {
                     Rect anchor = result.get(random.nextInt(i)).face();
                     anchorX = anchor.x + anchor.width / 2.0;

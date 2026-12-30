@@ -315,12 +315,13 @@ class SyntheticPuzzleTest {
 
     @Test
     void sceneLayoutKeepsEveryFaceSeparateAndTruthAligned(@TempDir Path directory) throws Exception {
-        int[][] cases = {{2, 0}, {2, 100}, {8, 60}, {12, 0}};
+        int[][] cases = {{2, 0, 42}, {2, 100, 42}, {8, 60, 42}, {12, 0, 42}, {5, 0, 1}, {5, 0, 123}};
         for (int[] test : cases) {
             int size = test[0];
             int completion = test[1];
-            Path puzzle = directory.resolve(size + "-" + completion);
-            SyntheticPuzzle.generate(puzzle, new SyntheticPuzzle.Options(size, size, 42, null, completion, true,
+            int seed = test[2];
+            Path puzzle = directory.resolve(size + "-" + completion + "-" + seed);
+            SyntheticPuzzle.generate(puzzle, new SyntheticPuzzle.Options(size, size, seed, null, completion, true,
                     SyntheticPuzzle.CutStyle.CLASSIC));
             Path run = artifactDirectory(puzzle);
             var truth = new ObjectMapper().readTree(run.resolve("scene-ground-truth.json").toFile());
@@ -378,6 +379,10 @@ class SyntheticPuzzleTest {
             if (size == 8) {
                 assertTrue(xs.size() > 6 && ys.size() > 6);
                 assertTrue(truth.path("height").asInt() < truth.path("width").asInt() * 1.5);
+                assertTrue(faces.stream().anyMatch(face -> face.x + face.width <= board.x), "left");
+                assertTrue(faces.stream().anyMatch(face -> face.x >= board.x + board.width), "right");
+                assertTrue(faces.stream().anyMatch(face -> face.y + face.height <= board.y), "above");
+                assertTrue(faces.stream().anyMatch(face -> face.y >= board.y + board.height), "below");
             }
         }
     }
