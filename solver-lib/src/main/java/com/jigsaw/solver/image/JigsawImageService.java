@@ -20,6 +20,8 @@ import com.jigsaw.solver.image.internal.solve.BoardSlotMatch;
 import com.jigsaw.solver.image.internal.solve.BoardSlotReport;
 import com.jigsaw.solver.image.internal.solve.BoardTraceStage;
 import com.jigsaw.solver.image.internal.solve.ComputedSolve;
+import com.jigsaw.solver.image.internal.solve.PreparedPuzzle;
+import com.jigsaw.solver.image.internal.solve.ReadinessView;
 import com.jigsaw.solver.image.internal.solve.SolveInputs;
 import org.opencv.core.Mat;
 import org.opencv.core.MatOfPoint;
@@ -32,12 +34,10 @@ import java.nio.file.Files;
 import java.nio.file.Path;
 import java.util.ArrayList;
 import java.util.HashMap;
-import java.util.HashSet;
 import java.util.List;
 import java.util.Map;
 import java.util.Objects;
 import java.util.Optional;
-import java.util.Set;
 import java.util.function.Consumer;
 
 public final class JigsawImageService {
@@ -183,7 +183,26 @@ public final class JigsawImageService {
     }
 
     public SolveResult solve(Path annotationDirectory, SolveOptions options, boolean force) throws IOException {
+        if (renderer == null && java.util.ServiceLoader.load(SolveRenderer.class).findFirst().isEmpty()) {
+            PuzzleReadiness readiness = inspectReadiness(annotationDirectory, options);
+            if (!readiness.ready()) {
+                throw new PuzzleNotReadyException(readiness);
+            }
+        }
         return new SolveRunStore(this::loadSolveInputs, this::computeSolve, progress, stages, renderer).solve(annotationDirectory, options, force);
+    }
+
+    /** Inspects saved inputs without assembly, rendering or publication. */
+    public PuzzleReadiness inspectReadiness(Path annotationDirectory, SolveOptions options) throws IOException {
+        SolveInputs inputs = loadSolveInputs(annotationDirectory, options);
+        String fingerprint = solveArtifactsFingerprint(inputs);
+        try (PreparedAssets assets = prepareAssets(inputs, options)) {
+            RunCache.verifyFileUnchanged(inputs.annotationsPath(), inputs.annotationFingerprint());
+            if (!fingerprint.equals(solveArtifactsFingerprint(inputs))) {
+                throw new IOException("Solve inputs changed during readiness inspection.");
+            }
+            return assets.readiness;
+        }
     }
 
     /** Computes matches from saved annotation artifacts without creating reports or animations. */
@@ -259,7 +278,7 @@ public final class JigsawImageService {
         AnnotationData.Annotations annotations = DatasetAnnotationTool.readAnnotations(annotationsPath);
         RunCache.verifyFileUnchanged(annotationsPath, annotationFingerprint);
         if (annotations == null || annotations.formatVersion() != 1
-                || annotations.artifactDirectory() == null || annotations.boardTrace() == null
+                || annotations.artifactDirectory() == null
                 || annotations.pieceCandidates() == null) {
             throw new IOException("Unsupported or incomplete annotation format: " + annotationsPath
                     + ". Create a new annotation run.");
@@ -322,25 +341,20 @@ public final class JigsawImageService {
             throws IOException {
         stages.accept(ProcessingStage.LOAD_SOLVE_DATA);
         Path workspacePath = inputs.artifactDirectory().resolve("loose-pieces-rectified.jpg");
-        Mat workspace = OpenCvImages.readColor(workspacePath);
         Mat reference = null;
-        List<PieceCandidate> pieces = new ArrayList<>();
-        Map<String, Mat> canonicalPieces = new HashMap<>();
-        try {
+        try (PreparedAssets assets = prepareAssets(inputs, options)) {
+            if (!assets.readiness.ready()) {
+                throw new PuzzleNotReadyException(assets.readiness);
+            }
+            Mat workspace = assets.workspace;
+            List<PieceCandidate> pieces = assets.pieces;
             if (inputs.referencePath() != null) {
                 reference = OpenCvImages.readColor(inputs.referencePath());
             }
-            pieces.addAll(createCandidates(inputs.annotations(), workspace));
-            loadCanonicalPieceImages(inputs.annotations(), inputs.artifactDirectory(), canonicalPieces);
 
             stages.accept(ProcessingStage.MATCH_SLOTS);
             BoardMatchingStage.Result boardSlots =
-                    BoardMatchingStage.process(new BoardMatchingStage.Input(
-                            inputs.artifactDirectory(), inputs.annotations().boardTrace(),
-                            inputs.referencePath(), pieces, canonicalPieces,
-                            inputs.annotations().estimatedPieceSize(),
-                            options.algorithm(), "synthetic".equals(inputs.annotations().photo()),
-                            inputs.artwork().available()), progress);
+                    BoardMatchingStage.process(assets.input, assets.prepared, progress);
             BoardSlotReport boardSlotReport = boardSlots.report();
             List<BoardSlotMatch> boardSlotSuggestions =
                     boardSlots.suggestions();
@@ -364,13 +378,69 @@ public final class JigsawImageService {
             }
             return new ComputedSolve(data, boardSlotReport, boardSlotSuggestions);
         } finally {
-            workspace.release();
             if (reference != null) {
                 reference.release();
             }
+        }
+    }
 
-            pieces.forEach(PieceCandidate::close);
-            canonicalPieces.values().forEach(Mat::release);
+    private PreparedAssets prepareAssets(SolveInputs inputs, SolveOptions options) throws IOException {
+        PreparedAssets assets = new PreparedAssets();
+        try {
+            try {
+                assets.workspace = OpenCvImages.readColor(inputs.artifactDirectory().resolve("loose-pieces-rectified.jpg"));
+            } catch (IOException exception) {
+                assets.workspace = new Mat();
+                assets.annotationIssues.add(new PuzzleReadiness.Issue(PuzzleReadiness.IssueCode.MISSING_WORKSPACE,
+                        exception.getMessage(), "Restore the rectified workspace or reannotate the puzzle."));
+            }
+            assets.pieces.addAll(createCandidates(inputs.annotations(), assets.workspace, assets.annotationIssues));
+            loadCanonicalPieceImages(inputs.annotations(), inputs.artifactDirectory(), assets.cutouts, assets.images);
+            Path boardPath = inputs.artifactDirectory().resolve("board-region.jpg");
+            assets.board = Files.isRegularFile(boardPath)
+                    ? Imgcodecs.imread(boardPath.toAbsolutePath().toString(), Imgcodecs.IMREAD_COLOR) : new Mat();
+            String foregroundProblem = null;
+            if (!assets.board.empty()) {
+                try {
+                    assets.foreground = BoardTraceStage.readForeground(inputs.artifactDirectory(), assets.board);
+                } catch (IOException exception) {
+                    foregroundProblem = exception.getMessage();
+                }
+            }
+            assets.input = new BoardMatchingStage.Input(inputs.artifactDirectory(), inputs.annotations().boardTrace(),
+                    inputs.referencePath(), assets.pieces, assets.images, inputs.annotations().estimatedPieceSize(),
+                    options.algorithm(), "synthetic".equals(inputs.annotations().photo()), inputs.artwork().available());
+            var ids = inputs.annotations().pieceCandidates().stream()
+                    .map(candidate -> candidate == null ? null : candidate.id()).toList();
+            assets.prepared = BoardMatchingStage.prepare(assets.input, assets.board, assets.foreground, assets.cutouts, ids);
+            assets.readiness = ReadinessView.from(assets.prepared.readiness(), inputs.annotations(),
+                    assets.board.empty(), foregroundProblem, assets.annotationIssues);
+            return assets;
+        } catch (IOException | RuntimeException | Error exception) {
+            assets.close();
+            throw exception;
+        }
+    }
+
+    private static final class PreparedAssets implements AutoCloseable {
+        Mat workspace;
+        Mat board;
+        Mat foreground;
+        final List<PieceCandidate> pieces = new ArrayList<>();
+        final List<PuzzleReadiness.Issue> annotationIssues = new ArrayList<>();
+        final List<Mat> cutouts = new ArrayList<>();
+        final Map<String, Mat> images = new HashMap<>();
+        BoardMatchingStage.Input input;
+        PreparedPuzzle prepared;
+        PuzzleReadiness readiness;
+
+        @Override
+        public void close() {
+            if (workspace != null) workspace.release();
+            if (board != null) board.release();
+            if (foreground != null) foreground.release();
+            pieces.forEach(piece -> { if (piece != null) piece.close(); });
+            cutouts.forEach(image -> { if (image != null) image.release(); });
         }
     }
 
@@ -611,34 +681,42 @@ public final class JigsawImageService {
     }
 
     private static List<PieceCandidate> createCandidates(
-            AnnotationData.Annotations annotations, Mat workspace) throws IOException {
+            AnnotationData.Annotations annotations, Mat workspace, List<PuzzleReadiness.Issue> issues) {
         List<PieceCandidate> result = new ArrayList<>();
-        Set<String> candidateIds = new HashSet<>();
         try {
-            for (AnnotationData.PieceCandidateAnnotation candidate : annotations.pieceCandidates()) {
-                if (candidate == null || candidate.id() == null || candidate.rectifiedBounds() == null
+            for (int index = 0; index < annotations.pieceCandidates().size(); index++) {
+                var candidate = annotations.pieceCandidates().get(index);
+                if (candidate == null || candidate.rectifiedBounds() == null
                         || candidate.rectifiedPolygon() == null || candidate.rectifiedPolygon().size() < 3
-                        || candidate.contourPointCount() < 3 || !candidateIds.add(candidate.id())
+                        || candidate.contourPointCount() < 3
                         || candidate.rectifiedPolygon().stream().anyMatch(java.util.Objects::isNull)
                         || (candidate.polygon() != null
                                 && candidate.polygon().stream().anyMatch(java.util.Objects::isNull))) {
-                    throw new IOException("Annotation contains an incomplete piece candidate.");
+                    invalidCandidate(issues, index, "Incomplete candidate geometry");
+                    result.add(null);
+                    continue;
+                }
+                if (candidate.id() == null || candidate.id().isBlank()) {
+                    result.add(null);
+                    continue;
                 }
                 AnnotationData.PixelBounds pixelBounds = candidate.rectifiedBounds();
                 if (pixelBounds.x() < 0 || pixelBounds.y() < 0
                         || pixelBounds.width() <= 0 || pixelBounds.height() <= 0
                         || (long) pixelBounds.x() + pixelBounds.width() > workspace.cols()
                         || (long) pixelBounds.y() + pixelBounds.height() > workspace.rows()) {
-                    throw new IOException("Annotated piece bounds are outside the rectified workspace: "
-                            + candidate.id());
+                    invalidCandidate(issues, index, "Bounds outside the rectified workspace: " + candidate.id());
+                    result.add(null);
+                    continue;
                 }
                 Point[] points = candidate.rectifiedPolygon().stream()
                         .map(point -> new Point(point.x(), point.y()))
                         .toArray(Point[]::new);
                 if (java.util.Arrays.stream(points).anyMatch(point -> point.x < 0 || point.x >= workspace.cols()
                         || point.y < 0 || point.y >= workspace.rows())) {
-                    throw new IOException("Annotated piece polygon is outside the rectified workspace: "
-                            + candidate.id());
+                    invalidCandidate(issues, index, "Polygon outside the rectified workspace: " + candidate.id());
+                    result.add(null);
+                    continue;
                 }
                 MatOfPoint contour = new MatOfPoint(points);
                 try {
@@ -656,34 +734,46 @@ public final class JigsawImageService {
                     result.add(new PieceCandidate(piece, contour, bounds));
                 } catch (IllegalArgumentException exception) {
                     contour.release();
-                    throw new IOException("Invalid annotated piece candidate: " + candidate.id(), exception);
+                    invalidCandidate(issues, index, "Invalid piece candidate: " + candidate.id());
+                    result.add(null);
+                } catch (RuntimeException | Error exception) {
+                    contour.release();
+                    throw exception;
                 }
             }
             return result;
-        } catch (IOException | RuntimeException | Error exception) {
-            result.forEach(PieceCandidate::close);
+        } catch (RuntimeException | Error exception) {
+            result.forEach(piece -> { if (piece != null) piece.close(); });
             throw exception;
         }
+    }
+
+    private static void invalidCandidate(List<PuzzleReadiness.Issue> issues, int index, String message) {
+        issues.add(new PuzzleReadiness.Issue(PuzzleReadiness.IssueCode.INVALID_CANDIDATE,
+                "Candidate " + (index + 1) + ": " + message,
+                "Review the candidate geometry and reannotate or recut the piece."));
     }
 
     private static void loadCanonicalPieceImages(
             AnnotationData.Annotations annotations,
             Path annotationDirectory,
-            Map<String, Mat> result) throws IOException {
+            List<Mat> cutouts, Map<String, Mat> result) throws IOException {
         for (AnnotationData.PieceCandidateAnnotation candidate : annotations.pieceCandidates()) {
-            if (candidate.imageFile() == null || candidate.imageFile().isBlank()) {
+            if (candidate == null || candidate.imageFile() == null || candidate.imageFile().isBlank()) {
+                cutouts.add(null);
                 continue;
             }
             Path imagePath = annotationDirectory.resolve(candidate.imageFile()).normalize();
             if (!imagePath.startsWith(annotationDirectory)) {
                 throw new IOException("Piece image path escapes the annotation folder: " + candidate.imageFile());
             }
-            Mat image = Imgcodecs.imread(imagePath.toString(), Imgcodecs.IMREAD_UNCHANGED);
-            if (image.empty() || image.channels() != 4) {
-                image.release();
-                throw new IOException("Could not read canonical four-channel piece image: " + imagePath);
+            if (!Files.isRegularFile(imagePath)) {
+                cutouts.add(null);
+                continue;
             }
-            result.put(candidate.id(), image);
+            Mat image = Imgcodecs.imread(imagePath.toString(), Imgcodecs.IMREAD_UNCHANGED);
+            cutouts.add(image);
+            result.putIfAbsent(candidate.id(), image);
         }
     }
 

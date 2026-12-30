@@ -42,11 +42,7 @@ public final class BoardMatchingStage {
             Mat foreground = BoardTraceStage.readForeground(input.artifacts(), board);
             try {
                 PreparedPuzzle prepared = prepare(input, board, foreground);
-                prepared.readiness().requireReady();
-                if (input.algorithm() == JigsawImageService.SolveAlgorithm.ZOLVER) {
-                    return ZolverSolveStage.process(input, prepared, progress);
-                }
-                return PuzzleSolverSolveStage.process(input, prepared, progress);
+                return process(input, prepared, progress);
             } finally {
                 if (foreground != null) {
                     foreground.release();
@@ -57,8 +53,33 @@ public final class BoardMatchingStage {
         }
     }
 
+    /** Assembles a prepared puzzle while its borrowed images remain alive. */
+    public static Result process(Input input, PreparedPuzzle prepared, Consumer<String> progress) throws IOException {
+        prepared.readiness().requireReady();
+        if (input.algorithm() == JigsawImageService.SolveAlgorithm.ZOLVER) {
+            return ZolverSolveStage.process(input, prepared, progress);
+        }
+        return PuzzleSolverSolveStage.process(input, prepared, progress);
+    }
+
     /** Borrows both images and the cutouts in input; their owner releases them after the result is consumed. */
     public static PreparedPuzzle prepare(Input input, Mat board, Mat foreground) throws IOException {
+        return prepare(input, board, foreground, null);
+    }
+
+    /** Optional cutouts are indexed by candidate, allowing duplicate IDs to be diagnosed independently. */
+    public static PreparedPuzzle prepare(Input input, Mat board, Mat foreground, List<Mat> cutouts) throws IOException {
+        return prepare(input, board, foreground, cutouts, null);
+    }
+
+    public static PreparedPuzzle prepare(Input input, Mat board, Mat foreground, List<Mat> cutouts,
+            List<String> candidateIds) throws IOException {
+        if (cutouts != null && cutouts.size() != input.pieces().size()) {
+            throw new IllegalArgumentException("Cutout inventory must match the candidate list.");
+        }
+        if (candidateIds != null && candidateIds.size() != input.pieces().size()) {
+            throw new IllegalArgumentException("ID inventory must match the candidate list.");
+        }
         var trace = input.boardTrace();
         var progress = trace == null ? null : trace.progress();
         PreparedPuzzle.Grid grid = progress == null || trace.boardWidth() != board.cols()
@@ -71,9 +92,14 @@ public final class BoardMatchingStage {
         }
         var workspace = input.workspacePieceSize();
         List<PreparedPuzzle.Piece> pieces = new ArrayList<>();
-        for (PieceCandidate candidate : input.pieces()) {
-            String id = candidate.piece().id();
-            Mat cutout = input.canonicalPieces().get(id);
+        for (int index = 0; index < input.pieces().size(); index++) {
+            PieceCandidate candidate = input.pieces().get(index);
+            String id = candidateIds == null ? candidate.piece().id() : candidateIds.get(index);
+            Mat cutout = cutouts == null ? input.canonicalPieces().get(id) : cutouts.get(index);
+            if (candidate == null) {
+                pieces.add(new PreparedPuzzle.Piece(id, cutout, Double.NaN, "Invalid candidate geometry"));
+                continue;
+            }
             double scale = input.synthetic() ? 1 : Double.NaN;
             String scaleProblem = null;
             if (!input.synthetic() && size != null && size.width() > 0 && size.height() > 0

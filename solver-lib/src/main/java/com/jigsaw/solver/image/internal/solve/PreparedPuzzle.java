@@ -168,12 +168,15 @@ public final class PreparedPuzzle {
         }
         Set<String> ids = new HashSet<>();
         for (Piece piece : pieces) {
-            if (piece == null || piece.id() == null || piece.id().isBlank()) {
+            if (piece == null) {
                 issues.add(new Issue(IssueCode.INVALID_ID, "A loose piece has no ID"));
                 continue;
             }
             String id = piece.id();
-            if (!ids.add(id)) {
+            if (id == null || id.isBlank()) {
+                issues.add(new Issue(IssueCode.INVALID_ID, "A loose piece has no ID"));
+                id = "(unnamed)";
+            } else if (!ids.add(id)) {
                 issues.add(new Issue(IssueCode.DUPLICATE_ID, "Duplicate piece ID: " + id));
             }
             Mat cutout = piece.cutout();

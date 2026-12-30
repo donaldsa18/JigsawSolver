@@ -450,7 +450,9 @@ final class DatasetAnnotationImageStages {
                     board.rows(),
                     pieceSize == null ? null
                             : new AnnotationData.EstimatedPieceSize(pieceSize.width(), pieceSize.height()),
-                    result.note() + (outlines.uncertainPieces() == 0 ? ""
+                    (result.note() == null ? "" : result.note())
+                            + (puzzleProgress == null ? "" : " Grid inferred from board image seams.")
+                            + (outlines.uncertainPieces() == 0 ? ""
                             : " Occupancy uncertain for " + outlines.uncertainPieces()
                                     + " grid cells; placed count includes only confidently occupied cells."),
                     puzzleProgress,
