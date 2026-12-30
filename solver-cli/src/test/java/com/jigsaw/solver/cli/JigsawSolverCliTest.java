@@ -40,7 +40,7 @@ class JigsawSolverCliTest {
                 IllegalArgumentException.class, () -> JigsawSolverCli.run(new String[] {"unknown"}));
         assertTrue(exception.getMessage().contains("Unknown command"));
         for (String removedCommand : List.of(
-                "extract-reference", "analyze", "experiment-slots", "label-pieces", "evaluate-labels")) {
+                "extract-reference", "analyze", "experiment-slots")) {
             IllegalArgumentException removed = assertThrows(
                     IllegalArgumentException.class, () -> JigsawSolverCli.run(new String[] {removedCommand}));
             assertTrue(removed.getMessage().contains("Unknown command"));
@@ -53,6 +53,16 @@ class JigsawSolverCliTest {
                 () -> JigsawSolverCli.run(new String[] {"solve", "annotations", "-gif", "-gif"}));
         assertThrows(IllegalArgumentException.class,
                 () -> JigsawSolverCli.run(new String[] {"solve", "annotations", "-no-flip", "-no-flip"}));
+        assertThrows(IllegalArgumentException.class,
+                () -> JigsawSolverCli.run(new String[] {"solve", "annotations", "-min-score"}));
+        assertThrows(IllegalArgumentException.class,
+                () -> JigsawSolverCli.run(new String[] {"solve", "annotations", "-min-score", "1.1"}));
+        assertThrows(IllegalArgumentException.class,
+                () -> JigsawSolverCli.run(new String[] {"solve", "annotations", "-min-margin", "NaN"}));
+        assertThrows(IllegalArgumentException.class,
+                () -> JigsawSolverCli.run(new String[] {
+                        "solve", "annotations", "-min-score", "0.5", "-min-score", "0.6"
+                }));
         assertThrows(IllegalArgumentException.class,
                 () -> JigsawSolverCli.run(new String[] {"solve", "annotations", "one.png", "two.png"}));
     }
@@ -268,13 +278,16 @@ class JigsawSolverCliTest {
         int frameX = (int) Math.round(12 + mapping.x() + targetX * mapping.scale());
         int frameY = (int) Math.round(42 + mapping.y() + targetY * mapping.scale());
         assertEquals(0, JigsawSolverCli.run(new String[] {
-                "solve", annotationDirectory.toString(), "-gif", correctedReferencePath.toString(), "-no-flip"
+                "solve", annotationDirectory.toString(), "-gif", correctedReferencePath.toString(), "-no-flip",
+                "-min-score", "0", "-min-margin", "0"
         }));
         JsonNode noFlipReport = JSON.readTree(annotationDirectory.resolve("board-slot-matches.json").toFile());
         assertTrue(noFlipReport.get("note").asText().contains("Flipped-piece matching is disabled"));
+        assertTrue(noFlipReport.get("note").asText().contains("minimum score 0.0, minimum slot margin 0.0"));
         assertTrue(noFlipReport.get("matches").size() > 0);
         for (JsonNode candidateMatch : noFlipReport.get("matches")) {
             assertFalse(candidateMatch.get("flipped").asBoolean());
+            assertTrue(candidateMatch.has("eligible"));
         }
         JsonNode noFlipSolve = JSON.readTree(annotationDirectory.resolve("matches.json").toFile());
         assertTrue(noFlipSolve.get("note").asText().contains("Flipped-piece matching is disabled"));

@@ -126,14 +126,18 @@ public final class JigsawSolverCli {
     }
 
     private static int solve(String[] args) throws IOException {
-        if (args.length < 2 || args.length > 5) {
+        if (args.length < 2 || args.length > 9) {
             throw new IllegalArgumentException(
                     "solve expects an annotation folder, an optional reference-image path or 'choose', "
-                            + "and optional -gif and -no-flip");
+                            + "and optional -gif, -no-flip, -min-score, and -min-margin options");
         }
         String referenceArgument = null;
         boolean gif = false;
         boolean allowFlipped = true;
+        double minimumScore = BoardSlotMatcher.PROVISIONAL_ACCEPTANCE_THRESHOLDS.minimumScore();
+        double minimumMargin = BoardSlotMatcher.PROVISIONAL_ACCEPTANCE_THRESHOLDS.minimumMargin();
+        boolean minimumScoreSpecified = false;
+        boolean minimumMarginSpecified = false;
         for (int index = 2; index < args.length; index++) {
             if (args[index].equals("-gif")) {
                 if (gif) {
@@ -145,6 +149,24 @@ public final class JigsawSolverCli {
                     throw new IllegalArgumentException("solve accepts -no-flip only once");
                 }
                 allowFlipped = false;
+            } else if (args[index].equals("-min-score")) {
+                if (minimumScoreSpecified) {
+                    throw new IllegalArgumentException("solve accepts -min-score only once");
+                }
+                if (++index >= args.length) {
+                    throw new IllegalArgumentException("-min-score requires a value between 0 and 1");
+                }
+                minimumScore = parseThreshold(args[index], "-min-score");
+                minimumScoreSpecified = true;
+            } else if (args[index].equals("-min-margin")) {
+                if (minimumMarginSpecified) {
+                    throw new IllegalArgumentException("solve accepts -min-margin only once");
+                }
+                if (++index >= args.length) {
+                    throw new IllegalArgumentException("-min-margin requires a value between 0 and 1");
+                }
+                minimumMargin = parseThreshold(args[index], "-min-margin");
+                minimumMarginSpecified = true;
             } else if (args[index].startsWith("-")) {
                 throw new IllegalArgumentException("Unknown solve option: " + args[index]);
             } else if (referenceArgument != null) {
@@ -153,6 +175,8 @@ public final class JigsawSolverCli {
                 referenceArgument = args[index];
             }
         }
+        BoardSlotMatcher.AcceptanceThresholds acceptanceThresholds =
+                new BoardSlotMatcher.AcceptanceThresholds(minimumScore, minimumMargin);
 
         Path annotationDirectory = Path.of(args[1]).toAbsolutePath().normalize();
         Path annotationsPath = annotationDirectory.resolve("annotations.json");
@@ -186,7 +210,7 @@ public final class JigsawSolverCli {
 
             BoardSlotReport boardSlotReport =
                     writeBoardSlotMatches(annotationDirectory, referencePath, reference, workspace, pieces, canonicalPieces,
-                            annotations.estimatedPieceSize(), allowFlipped);
+                            annotations.estimatedPieceSize(), allowFlipped, acceptanceThresholds);
             List<BoardSlotMatcher.BoardSlotMatch> boardSlotSuggestions =
                     bestBoardSlotSuggestions(boardSlotReport.matches());
 
@@ -206,7 +230,8 @@ public final class JigsawSolverCli {
                             + "and a global one-piece-per-slot assignment; they are heuristic hypotheses, not "
                             + "confirmed placements or neighbor-edge-validated placements."
                             + (allowFlipped ? " Flipped candidates use shape only; their hidden artwork is unknown."
-                                    : " Flipped-piece matching is disabled."));
+                                    : " Flipped-piece matching is disabled.")
+                            + " " + acceptanceThresholds.note());
             writeJson(annotationDirectory.resolve("matches.json"), report);
             Path animationPath = annotationDirectory.resolve(gif ? "solve-suggestions.gif" : "solve-suggestions.mp4");
             Path boardPath = annotationDirectory.resolve("board-region.jpg");
@@ -259,6 +284,18 @@ public final class JigsawSolverCli {
         }
     }
 
+    private static double parseThreshold(String value, String optionName) {
+        try {
+            double threshold = Double.parseDouble(value);
+            if (Double.isFinite(threshold) && threshold >= 0 && threshold <= 1) {
+                return threshold;
+            }
+        } catch (NumberFormatException exception) {
+            throw new IllegalArgumentException(optionName + " must be a number between 0 and 1", exception);
+        }
+        throw new IllegalArgumentException(optionName + " must be a number between 0 and 1");
+    }
+
     private static BoardSlotReport writeBoardSlotMatches(
             Path annotationDirectory,
             Path referencePath,
@@ -267,7 +304,8 @@ public final class JigsawSolverCli {
             List<PieceCandidate> pieces,
             Map<String, Mat> canonicalPieces,
             DatasetAnnotationTool.EstimatedPieceSize workspacePieceSize,
-            boolean allowFlipped) throws IOException {
+            boolean allowFlipped,
+            BoardSlotMatcher.AcceptanceThresholds acceptanceThresholds) throws IOException {
         Path boardPath = annotationDirectory.resolve("board-region.jpg");
         Path tracePath = annotationDirectory.resolve("board-piece-traces.json");
         List<Path> missing = new ArrayList<>();
@@ -279,7 +317,8 @@ public final class JigsawSolverCli {
         }
         if (!missing.isEmpty()) {
             String note = "Board-slot matching was skipped because required annotation output is missing: "
-                    + String.join(", ", missing.stream().map(Path::toString).toList());
+                    + String.join(", ", missing.stream().map(Path::toString).toList())
+                    + " " + acceptanceThresholds.note();
             BoardSlotReport report = new BoardSlotReport(
                     null, referencePath.toAbsolutePath().toString(), 0, false, note, List.of());
             writeJson(annotationDirectory.resolve("board-slot-matches.json"), report);
@@ -291,7 +330,8 @@ public final class JigsawSolverCli {
         try {
             BoardTraceData traces = readBoardTraces(tracePath, board);
             BoardSlotMatcher.Result result = new BoardSlotMatcher().match(
-                    board, workspace, reference, traces.gaps(), pieces, canonicalPieces, allowFlipped);
+                    board, workspace, reference, traces.gaps(), pieces, canonicalPieces,
+                    allowFlipped, acceptanceThresholds);
             List<BoardSlotMatcher.BoardSlotMatch> matches = result.matches();
             String note = result.note();
             if (traces.columns() == 0) {
@@ -549,9 +589,11 @@ public final class JigsawSolverCli {
                     Select image regions, detect pieces, and save polygons, cutouts, and rectified images.
                     -silent reuses saved regions from annotations.json without opening selection windows.
                   java -jar jigsaw-solver.jar solve <annotation-folder> [reference-image|choose] [-gif] [-no-flip]
+                    [-min-score 0..1] [-min-margin 0..1]
                     Rank board-slot candidates and create an MP4 of unconfirmed suggestions.
                     -gif creates a GIF instead of an MP4.
                     -no-flip disables face-down piece matching.
+                    -min-score and -min-margin set provisional abstention thresholds (defaults: 0.55 and 0.05).
 
                 Workflow:
                   annotate photo.jpg puzzle-data

@@ -262,12 +262,14 @@ class BoardSlotMatcherTest {
                             polygon.toArray(), Imgproc.boundingRect(polygon), 0.9))
                     .toList();
             BoardSlotMatcher matcher = new BoardSlotMatcher();
+            BoardSlotMatcher.AcceptanceThresholds permissive = new BoardSlotMatcher.AcceptanceThresholds(0, 0);
             for (Mat reference : List.of(board, unalignedReference)) {
                 List<BoardSlotMatcher.BoardSlotMatch> sequential = new ArrayList<>();
                 for (int slot = 0; slot < gaps.size(); slot++) {
                     for (PieceCandidate candidate : candidates) {
                         BoardSlotMatcher.BoardSlotMatch pair = matcher.match(
-                                board, board, reference, List.of(gaps.get(slot)), List.of(candidate), canonical)
+                                board, board, reference, List.of(gaps.get(slot)), List.of(candidate), canonical,
+                                true, permissive)
                                 .matches().get(0);
                         sequential.add(new BoardSlotMatcher.BoardSlotMatch(
                                 String.format("slot-%04d", slot + 1), pair.pieceId(), pair.rotationDegrees(),
@@ -278,7 +280,8 @@ class BoardSlotMatcherTest {
                 assertEquals(sequential.get(0).score(), sequential.get(1).score());
                 List<BoardSlotMatcher.BoardSlotMatch> expected = BoardSlotMatcher.rankBySlotConfidence(sequential);
                 for (int repetition = 0; repetition < 2; repetition++) {
-                    assertEquals(expected, matcher.match(board, board, reference, gaps, candidates, canonical).matches());
+                    assertEquals(expected, matcher.match(
+                            board, board, reference, gaps, candidates, canonical, true, permissive).matches());
                 }
             }
         } finally {
@@ -303,6 +306,38 @@ class BoardSlotMatcherTest {
                 "The second-best local candidate should be selected when it improves the global assignment");
         assertTrue(isAssigned(ranked, "slot-0002", "piece-a"));
         assertEquals(2, ranked.stream().filter(BoardSlotMatcher.BoardSlotMatch::globallyAssigned).count());
+    }
+
+    @Test
+    void abstainsWhenTheBestScoreIsBelowTheMinimum() {
+        List<BoardSlotMatcher.BoardSlotMatch> ranked = BoardSlotMatcher.rankBySlotConfidence(
+                List.of(match("slot-0001", "piece-a", 0.54)),
+                new BoardSlotMatcher.AcceptanceThresholds(0.55, 0.05));
+
+        assertFalse(ranked.get(0).eligible());
+        assertFalse(ranked.get(0).globallyAssigned());
+    }
+
+    @Test
+    void abstainsWhenTopCandidatesAreTooClose() {
+        List<BoardSlotMatcher.BoardSlotMatch> ranked = BoardSlotMatcher.rankBySlotConfidence(List.of(
+                match("slot-0001", "piece-a", 0.80),
+                match("slot-0001", "piece-b", 0.78)),
+                new BoardSlotMatcher.AcceptanceThresholds(0.55, 0.05));
+
+        assertEquals(0.02, ranked.get(0).slotMargin(), 0.000001);
+        assertTrue(ranked.stream().noneMatch(BoardSlotMatcher.BoardSlotMatch::eligible));
+        assertTrue(ranked.stream().noneMatch(BoardSlotMatcher.BoardSlotMatch::globallyAssigned));
+    }
+
+    @Test
+    void acceptsAUniqueCandidateUsingItsScoreThreshold() {
+        List<BoardSlotMatcher.BoardSlotMatch> ranked = BoardSlotMatcher.rankBySlotConfidence(
+                List.of(match("slot-0001", "piece-a", 0.70)),
+                new BoardSlotMatcher.AcceptanceThresholds(0.55, 0.05));
+
+        assertTrue(ranked.get(0).eligible());
+        assertTrue(ranked.get(0).globallyAssigned());
     }
 
     @Test

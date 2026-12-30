@@ -61,7 +61,8 @@ final class BoardPlacementRefiner {
             Set<String> reserved = new HashSet<>();
             assigned.forEach(match -> reserved.add(match.pieceId()));
             Map<String, List<BoardSlotMatcher.BoardSlotMatch>> bySlot = new HashMap<>();
-            matches.forEach(match -> bySlot.computeIfAbsent(match.slotId(), ignored -> new ArrayList<>()).add(match));
+            matches.stream().filter(BoardSlotMatcher.BoardSlotMatch::eligible)
+                    .forEach(match -> bySlot.computeIfAbsent(match.slotId(), ignored -> new ArrayList<>()).add(match));
             bySlot.values().forEach(options -> options.sort(Comparator.comparingInt(
                     BoardSlotMatcher.BoardSlotMatch::rank)));
             for (BoardSlotMatcher.BoardSlotMatch match : assigned) {
@@ -144,7 +145,7 @@ final class BoardPlacementRefiner {
         return new BoardSlotMatcher.BoardSlotMatch(
                 match.slotId(), match.pieceId(), rotation, match.shapeOverlap(), match.outsideSlotFraction(),
                 match.colorSimilarity(), match.score(), match.rank(), match.slotMargin(), assigned, x, y,
-                match.flipped());
+                match.flipped(), match.eligible());
     }
 
     private static PieceMask pieceMask(PieceCandidate candidate, Mat canonical) throws IOException {

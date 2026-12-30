@@ -38,6 +38,8 @@ final class BoardSlotMatcher {
     private static final int LARGE_GRID_THRESHOLD = 32;
     private static final int FULL_ROTATION_CANDIDATES = 12;
     private static final double UNKNOWN_ARTWORK_SCORE = 0.5;
+    static final AcceptanceThresholds PROVISIONAL_ACCEPTANCE_THRESHOLDS =
+            new AcceptanceThresholds(0.55, 0.05);
     private static final double FEATURE_RATIO_TEST = 0.75;
     private static final int MINIMUM_REGISTRATION_INLIERS = 8;
     private static final double MINIMUM_REGISTRATION_INLIER_RATIO = 0.35;
@@ -60,7 +62,21 @@ final class BoardSlotMatcher {
             List<PieceCandidate> candidates,
             Map<String, Mat> canonicalPieces,
             boolean allowFlipped) {
+        return match(board, workspace, reference, gaps, candidates, canonicalPieces,
+                allowFlipped, PROVISIONAL_ACCEPTANCE_THRESHOLDS);
+    }
+
+    Result match(
+            Mat board,
+            Mat workspace,
+            Mat reference,
+            List<BoardPieceTracer.BoundaryTrace> gaps,
+            List<PieceCandidate> candidates,
+            Map<String, Mat> canonicalPieces,
+            boolean allowFlipped,
+            AcceptanceThresholds acceptanceThresholds) {
         validateInputs(board, workspace, reference, gaps, candidates, canonicalPieces);
+        java.util.Objects.requireNonNull(acceptanceThresholds, "acceptanceThresholds");
         String flipNote = allowFlipped
                 ? " Flipped candidates are shape-only hypotheses; their hidden artwork is unknown."
                 : " Flipped-piece matching is disabled.";
@@ -70,7 +86,8 @@ final class BoardSlotMatcher {
                     gaps.size(),
                     false,
                     (gaps.isEmpty() ? "No internal piece-sized candidate slots were detected."
-                            : "No loose-piece candidates were available for slot matching.") + flipNote);
+                            : "No loose-piece candidates were available for slot matching.")
+                            + flipNote + " " + acceptanceThresholds.note());
         }
         Registration registration = registerReference(board, reference);
         List<Slot> slots = new ArrayList<>();
@@ -122,10 +139,11 @@ final class BoardSlotMatcher {
                     matches.addAll(List.of(slotMatches));
                 }
             }
-            List<BoardSlotMatch> rankedMatches = rankBySlotConfidence(matches);
+            List<BoardSlotMatch> rankedMatches = rankBySlotConfidence(matches, acceptanceThresholds);
             String note = registration.note() + flipNote + (shortlist
                     ? " Large grid: the 12 best coarse candidates per slot receive a full rotation search."
                     : "");
+            note += " " + acceptanceThresholds.note();
             return new Result(rankedMatches, slots.size(), registration.colorAvailable(), note);
         } finally {
             slots.forEach(Slot::release);
@@ -675,6 +693,11 @@ final class BoardSlotMatcher {
     }
 
     static List<BoardSlotMatch> rankBySlotConfidence(List<BoardSlotMatch> matches) {
+        return rankBySlotConfidence(matches, new AcceptanceThresholds(0, 0));
+    }
+
+    static List<BoardSlotMatch> rankBySlotConfidence(
+            List<BoardSlotMatch> matches, AcceptanceThresholds acceptanceThresholds) {
         Map<String, List<BoardSlotMatch>> bySlot = new HashMap<>();
         for (BoardSlotMatch match : matches) {
             bySlot.computeIfAbsent(match.slotId(), ignored -> new ArrayList<>()).add(match);
@@ -689,6 +712,8 @@ final class BoardSlotMatcher {
                     : Math.max(0, slotMatches.get(0).score() - slotMatches.get(1).score());
             for (int index = 0; index < slotMatches.size(); index++) {
                 BoardSlotMatch match = slotMatches.get(index);
+                boolean eligible = match.score() >= acceptanceThresholds.minimumScore()
+                        && (slotMatches.size() < 2 || margin >= acceptanceThresholds.minimumMargin());
                 ranked.add(new BoardSlotMatch(
                         match.slotId(),
                         match.pieceId(),
@@ -700,7 +725,10 @@ final class BoardSlotMatcher {
                         index + 1,
                         margin,
                         false,
-                        match.flipped()));
+                        null,
+                        null,
+                        match.flipped(),
+                        eligible));
             }
         }
         ranked.sort(Comparator.comparingDouble(BoardSlotMatch::slotMargin).reversed()
@@ -721,7 +749,10 @@ final class BoardSlotMatcher {
                         match.rank(),
                         match.slotMargin(),
                         assigned.contains(new MatchKey(match.slotId(), match.pieceId())),
-                        match.flipped()))
+                        match.targetX(),
+                        match.targetY(),
+                        match.flipped(),
+                        match.eligible()))
                 .toList();
     }
 
@@ -753,7 +784,7 @@ final class BoardSlotMatcher {
             String slotId = slotIds.get(row);
             for (int column = 0; column < pieceColumnCount; column++) {
                 BoardSlotMatch match = byPair.get(new MatchKey(slotId, pieceIds.get(column)));
-                costs[row][column] = match == null ? 2 : 1 - match.score();
+                costs[row][column] = match == null || !match.eligible() ? 2 : 1 - match.score();
             }
             for (int column = pieceColumnCount; column < columnCount; column++) {
                 costs[row][column] = 1;
@@ -767,7 +798,7 @@ final class BoardSlotMatcher {
             if (column < pieceColumnCount) {
                 MatchKey key = new MatchKey(slotIds.get(row), pieceIds.get(column));
                 BoardSlotMatch match = byPair.get(key);
-                if (match != null && match.score() > 0) {
+                if (match != null && match.eligible() && match.score() > 0) {
                     assigned.add(key);
                 }
             }
@@ -850,7 +881,17 @@ final class BoardSlotMatcher {
             boolean globallyAssigned,
             Double targetX,
             Double targetY,
-            boolean flipped) {
+            boolean flipped,
+            boolean eligible) {
+        BoardSlotMatch(
+                String slotId, String pieceId, double rotationDegrees, double shapeOverlap,
+                double outsideSlotFraction, Double colorSimilarity, double score, int rank,
+                double slotMargin, boolean globallyAssigned, Double targetX, Double targetY,
+                boolean flipped) {
+            this(slotId, pieceId, rotationDegrees, shapeOverlap, outsideSlotFraction, colorSimilarity,
+                    score, rank, slotMargin, globallyAssigned, targetX, targetY, flipped, true);
+        }
+
         BoardSlotMatch(
                 String slotId, String pieceId, double rotationDegrees, double shapeOverlap,
                 double outsideSlotFraction, Double colorSimilarity, double score, int rank,
@@ -865,6 +906,21 @@ final class BoardSlotMatcher {
                 double slotMargin, boolean globallyAssigned, boolean flipped) {
             this(slotId, pieceId, rotationDegrees, shapeOverlap, outsideSlotFraction, colorSimilarity,
                     score, rank, slotMargin, globallyAssigned, null, null, flipped);
+        }
+    }
+
+    record AcceptanceThresholds(double minimumScore, double minimumMargin) {
+        AcceptanceThresholds {
+            if (!Double.isFinite(minimumScore) || minimumScore < 0 || minimumScore > 1
+                    || !Double.isFinite(minimumMargin) || minimumMargin < 0 || minimumMargin > 1) {
+                throw new IllegalArgumentException("Minimum score and margin must be between 0 and 1.");
+            }
+        }
+
+        String note() {
+            return "Provisional, uncalibrated abstention thresholds: minimum score "
+                    + minimumScore + ", minimum slot margin " + minimumMargin
+                    + ". A slot with only one candidate is checked against the score threshold only.";
         }
     }
 
