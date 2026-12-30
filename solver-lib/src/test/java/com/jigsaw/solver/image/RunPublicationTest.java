@@ -33,7 +33,7 @@ class RunPublicationTest {
                 RunPublication another = new RunPublication(root, "solve")) {
             String annotationName = annotation.completedDirectory().getFileName().toString();
             String solveName = solve.completedDirectory().getFileName().toString();
-            assertTrue(annotationName.matches("annotation-\\d{8}T\\d{6}\\.\\d{9}Z"
+            assertTrue(annotationName.matches("annotation-\\d{8}T\\d{6}Z"
                     + java.util.regex.Pattern.quote(identity)));
             assertTrue(solveName.startsWith("solve" + identity));
             assertEquals(root.resolve("runs").resolve(annotationName), annotation.completedDirectory());
@@ -46,8 +46,16 @@ class RunPublicationTest {
         Instant timestamp = Instant.parse("2026-12-30T02:29:38Z");
         ObjectMapper json = new ObjectMapper();
         try (RunPublication first = new RunPublication(root, "annotation", timestamp);
-                RunPublication second = new RunPublication(root, "annotation", timestamp)) {
+                RunPublication second = new RunPublication(root, "annotation", timestamp.plusMillis(500))) {
             assertNotEquals(first.completedDirectory(), second.completedDirectory());
+            assertTrue(first.completedDirectory().getFileName().toString().startsWith("annotation-20261230T022938Z-"));
+            assertEquals(first.completedDirectory().getFileName() + "-1",
+                    second.completedDirectory().getFileName().toString());
+            var messages = new ArrayList<String>();
+            try (RunPublication solve = RunPublication.forSolve(root, second.completedDirectory(), messages::add)) {
+                assertTrue(solve.completedDirectory().getFileName().toString().startsWith("solve-20261230T022938Z-v"));
+                assertTrue(messages.isEmpty());
+            }
             Files.writeString(first.temporaryDirectory().resolve("image.png"), "first");
             first.publish("annotations.json", Map.of("run", "first"), json);
             try (RunPublication third = new RunPublication(root, "annotation", timestamp)) {
@@ -86,12 +94,15 @@ class RunPublicationTest {
 
     @Test
     void olderTimestampedAnnotationsKeepTheirTimestamp(@TempDir Path root) throws Exception {
-        Path annotation = root.resolve("runs").resolve(
-                "annotation-v0.1.0-SNAPSHOT-gdde02290-bc92670337ed0-20261230T024902Z-16414243391560620943");
-        var messages = new ArrayList<String>();
-        try (RunPublication solve = RunPublication.forSolve(root, annotation, messages::add)) {
-            assertTrue(solve.completedDirectory().getFileName().toString().startsWith("solve-20261230T024902Z-v"));
-            assertTrue(messages.isEmpty());
+        for (String name : new String[] {
+                "annotation-v0.1.0-SNAPSHOT-gdde02290-bc92670337ed0-20261230T024902Z-16414243391560620943",
+                "annotation-20261230T024902.792012300Z-v0.1.0-SNAPSHOT-gdde02290-bc92670337ed0"}) {
+            var messages = new ArrayList<String>();
+            try (RunPublication solve = RunPublication.forSolve(root, root.resolve("runs").resolve(name),
+                    messages::add)) {
+                assertTrue(solve.completedDirectory().getFileName().toString().startsWith("solve-20261230T024902Z-v"));
+                assertTrue(messages.isEmpty());
+            }
         }
     }
 

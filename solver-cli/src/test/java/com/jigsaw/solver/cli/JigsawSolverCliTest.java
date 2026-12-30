@@ -100,7 +100,7 @@ class JigsawSolverCliTest {
             var json = new com.fasterxml.jackson.databind.ObjectMapper();
             Path report = directory.resolve("matches.json");
             String firstAnimation = json.readTree(report.toFile()).path("animation").asText();
-            assertTrue(firstAnimation.startsWith("runs/solve-20261230T032011.792012300Z-v"));
+            assertTrue(firstAnimation.startsWith("runs/solve-20261230T032011Z-v"));
             assertTrue(console.toString().contains("[stage] Match pieces to board slots"));
             assertTrue(console.toString().contains("[done] Create suggestion animation"));
             console.reset();
@@ -111,7 +111,7 @@ class JigsawSolverCliTest {
             assertEquals(0, JigsawSolverCli.run(new String[] {"solve", directory.toString(), "-gif", "-force"}));
             String forcedAnimation = json.readTree(report.toFile()).path("animation").asText();
             assertNotEquals(firstAnimation, forcedAnimation);
-            assertTrue(forcedAnimation.startsWith("runs/solve-20261230T032011.792012300Z-v"));
+            assertTrue(forcedAnimation.startsWith("runs/solve-20261230T032011Z-v"));
             assertTrue(Files.isRegularFile(directory.resolve(firstAnimation)));
             Files.delete(directory.resolve(forcedAnimation));
             assertEquals(0, JigsawSolverCli.run(new String[] {"solve", directory.toString(), "-gif"}));

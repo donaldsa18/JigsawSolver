@@ -26,14 +26,12 @@ import java.util.stream.Stream;
 final class RunPublication implements AutoCloseable {
     private static final DateTimeFormatter TIMESTAMP =
             DateTimeFormatter.ofPattern("yyyyMMdd'T'HHmmss'Z'").withZone(ZoneOffset.UTC);
-    private static final DateTimeFormatter ANNOTATION_TIMESTAMP =
-            DateTimeFormatter.ofPattern("yyyyMMdd'T'HHmmss.SSSSSSSSS'Z'").withZone(ZoneOffset.UTC);
     private static final DateTimeFormatter PARSE_TIMESTAMP = new DateTimeFormatterBuilder()
             .appendPattern("uuuuMMdd'T'HHmmss")
             .optionalStart().appendPattern(".SSSSSSSSS").optionalEnd()
             .appendLiteral('Z').toFormatter(Locale.ROOT).withResolverStyle(ResolverStyle.STRICT);
     private static final Pattern CURRENT_ANNOTATION_NAME = Pattern.compile(
-            "^annotation-(\\d{8}T\\d{6}\\.\\d{9}Z)-v.+-g[0-9a-fA-F]{7,40}-b[0-9a-fA-F]{12}$");
+            "^annotation-(\\d{8}T\\d{6}(?:\\.\\d{9})?Z)-v.+-g[0-9a-fA-F]{7,40}-b[0-9a-fA-F]{12}(?:-[0-9]+)?$");
     private static final Pattern PREVIOUS_ANNOTATION_NAME = Pattern.compile(
             "^annotation-v.+-g[0-9a-fA-F]{7,40}-b[0-9a-fA-F]{12}-(\\d{8}T\\d{6}Z)-[A-Za-z0-9_-]+$");
     private final Path root;
@@ -71,21 +69,23 @@ final class RunPublication implements AutoCloseable {
         if ("annotation".equals(kind)) {
             Path temporary;
             Path completed;
+            String base = kind + "-" + TIMESTAMP.format(timestamp) + identity;
+            long sequence = 0;
             while (true) {
-                String name = kind + "-" + ANNOTATION_TIMESTAMP.format(timestamp) + identity;
+                String name = base + (sequence == 0 ? "" : "-" + sequence);
                 temporary = runs.resolve("." + name);
                 completed = runs.resolve(name);
                 try {
                     Files.createDirectory(temporary);
                 } catch (FileAlreadyExistsException exception) {
-                    timestamp = timestamp.plusNanos(1);
+                    sequence++;
                     continue;
                 }
                 if (!Files.exists(completed)) {
                     break;
                 }
                 Files.delete(temporary);
-                timestamp = timestamp.plusNanos(1);
+                sequence++;
             }
             temporaryDirectory = temporary;
             completedDirectory = completed;
@@ -119,8 +119,8 @@ final class RunPublication implements AutoCloseable {
         }
         String timestamp = matcher.group(1);
         try {
-            LocalDateTime.parse(timestamp, PARSE_TIMESTAMP);
-            return Optional.of(timestamp);
+            LocalDateTime parsed = LocalDateTime.parse(timestamp, PARSE_TIMESTAMP);
+            return Optional.of(TIMESTAMP.format(parsed.toInstant(ZoneOffset.UTC)));
         } catch (DateTimeParseException exception) {
             return Optional.empty();
         }
