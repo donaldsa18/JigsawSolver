@@ -33,7 +33,8 @@ public final class SceneVariantGenerator {
             throw new IOException("Scene variant output must be separate from the source scene.");
         }
         JsonNode document = JSON.readTree(sourceTruth.toFile());
-        if (!(document instanceof ObjectNode truth) || truth.path("formatVersion").asInt() != 1
+        if (!(document instanceof ObjectNode truth)
+                || (truth.path("formatVersion").asInt() != 1 && truth.path("formatVersion").asInt() != 2)
                 || !truth.path("photoFingerprint").isTextual()
                 || truth.path("width").asInt() <= 0 || truth.path("height").asInt() <= 0) {
             throw new IOException("Invalid scene ground truth.");
@@ -99,10 +100,21 @@ public final class SceneVariantGenerator {
                 scalePoints(outline.path("polygon"), scaleX, scaleY, width, height);
             }
         }
-        JsonNode planeToPhoto = truth.path("planeToPhoto");
-        if (!planeToPhoto.isArray() || planeToPhoto.size() != 3
-                || !(planeToPhoto.get(0) instanceof ArrayNode rowX) || rowX.size() != 3
-                || !(planeToPhoto.get(1) instanceof ArrayNode rowY) || rowY.size() != 3) {
+        scaleTransform(truth.path("planeToPhoto"), scaleX, scaleY);
+        if (truth.path("formatVersion").asInt() == 2) {
+            for (String name : List.of("paper", "boxBase", "table")) {
+                scalePoints(truth.path(name), scaleX, scaleY, width, height);
+            }
+            scaleTransform(truth.path("boxTopToPhoto"), scaleX, scaleY);
+        }
+        truth.put("width", width);
+        truth.put("height", height);
+    }
+
+    private static void scaleTransform(JsonNode transform, double scaleX, double scaleY) throws IOException {
+        if (!transform.isArray() || transform.size() != 3
+                || !(transform.get(0) instanceof ArrayNode rowX) || rowX.size() != 3
+                || !(transform.get(1) instanceof ArrayNode rowY) || rowY.size() != 3) {
             throw new IOException("Invalid scene perspective transform.");
         }
         for (int column = 0; column < 3; column++) {
@@ -114,8 +126,6 @@ public final class SceneVariantGenerator {
             rowX.set(column, JSON.getNodeFactory().numberNode(rowX.get(column).asDouble() * scaleX));
             rowY.set(column, JSON.getNodeFactory().numberNode(rowY.get(column).asDouble() * scaleY));
         }
-        truth.put("width", width);
-        truth.put("height", height);
     }
 
     private static void scalePoints(JsonNode points, double scaleX, double scaleY, int width, int height)
