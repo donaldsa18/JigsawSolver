@@ -19,14 +19,27 @@ import java.io.IOException;
 import java.nio.file.Path;
 import java.util.ArrayList;
 import java.util.Comparator;
+import java.util.HashMap;
 import java.util.List;
+import java.util.Map;
 
 /** Evaluates source-photo polygons without treating selected regions as automatic detections. */
 public final class SceneAnnotationEvaluation {
     private static final ObjectMapper JSON = new ObjectMapper();
     private static final double MATCH_IOU = 0.5;
+    private static final int BOUNDARY_TOLERANCE_PIXELS = 2;
 
     private SceneAnnotationEvaluation() {
+    }
+
+    public record DetectionEvaluation(SceneEvaluation metrics, Map<String, String> detectedToExpected,
+            List<String> missedPieceIds, List<String> extraDetectionIds,
+            int boundaryTolerancePixels, Double boundaryPrecision, Double boundaryRecall, Double boundaryF1) {
+        public DetectionEvaluation {
+            detectedToExpected = Map.copyOf(detectedToExpected);
+            missedPieceIds = List.copyOf(missedPieceIds);
+            extraDetectionIds = List.copyOf(extraDetectionIds);
+        }
     }
 
     public static JigsawImageService.AnnotationResult annotate(Path groundTruth, Path output) throws IOException {
@@ -54,6 +67,11 @@ public final class SceneAnnotationEvaluation {
     }
 
     public static SceneEvaluation evaluate(Path groundTruth, Path annotations) throws IOException {
+        return detailedEvaluate(groundTruth, annotations).metrics();
+    }
+
+    /** Scores ordinary annotation polygons and maps detected candidate IDs to truth IDs for evaluation only. */
+    public static DetectionEvaluation detailedEvaluate(Path groundTruth, Path annotations) throws IOException {
         JsonNode truth = JSON.readTree(groundTruth.toFile());
         JsonNode actual = JSON.readTree(annotations.toFile());
         if (truth == null || actual == null || truth.path("formatVersion").asInt() != 1
@@ -106,18 +124,54 @@ public final class SceneAnnotationEvaluation {
         boolean[] usedDetected = new boolean[detected.size()];
         int count = 0;
         double totalIou = 0;
+        Map<String, String> detectedToExpected = new HashMap<>();
+        List<String> missedPieceIds = new ArrayList<>();
+        List<String> extraDetectionIds = new ArrayList<>();
+        long expectedBoundaryPixels = 0;
+        long detectedBoundaryPixels = 0;
+        long expectedBoundaryMatched = 0;
+        long detectedBoundaryMatched = 0;
         for (Match match : matches) {
             if (!usedExpected[match.expected()] && !usedDetected[match.detected()]) {
                 usedExpected[match.expected()] = true;
                 usedDetected[match.detected()] = true;
                 count++;
                 totalIou += match.iou();
+                Shape expectedShape = expected.get(match.expected());
+                Shape detectedShape = detected.get(match.detected());
+                if (expectedShape.id() != null && detectedShape.id() != null) {
+                    detectedToExpected.put(detectedShape.id(), expectedShape.id());
+                }
+                BoundaryCounts boundaries = boundaryCounts(expectedShape, detectedShape);
+                expectedBoundaryPixels += boundaries.expectedPixels();
+                detectedBoundaryPixels += boundaries.detectedPixels();
+                expectedBoundaryMatched += boundaries.expectedMatched();
+                detectedBoundaryMatched += boundaries.detectedMatched();
             }
         }
-        return new SceneEvaluation(expected.size(), detected.size(), count,
+        for (int index = 0; index < expected.size(); index++) {
+            if (!usedExpected[index] && expected.get(index).id() != null) {
+                missedPieceIds.add(expected.get(index).id());
+            }
+        }
+        for (int index = 0; index < detected.size(); index++) {
+            if (!usedDetected[index] && detected.get(index).id() != null) {
+                extraDetectionIds.add(detected.get(index).id());
+            }
+        }
+        SceneEvaluation metrics = new SceneEvaluation(expected.size(), detected.size(), count,
                 detected.isEmpty() ? null : (double) count / detected.size(),
                 expected.isEmpty() ? null : (double) count / expected.size(),
                 count == 0 ? null : totalIou / count, boardError / 4);
+        Double boundaryPrecision = detectedBoundaryPixels == 0 ? null
+                : (double) detectedBoundaryMatched / detectedBoundaryPixels;
+        Double boundaryRecall = expectedBoundaryPixels == 0 ? null
+                : (double) expectedBoundaryMatched / expectedBoundaryPixels;
+        Double boundaryF1 = boundaryPrecision == null || boundaryRecall == null
+                || boundaryPrecision + boundaryRecall == 0 ? null
+                : 2 * boundaryPrecision * boundaryRecall / (boundaryPrecision + boundaryRecall);
+        return new DetectionEvaluation(metrics, detectedToExpected, missedPieceIds, extraDetectionIds,
+                BOUNDARY_TOLERANCE_PIXELS, boundaryPrecision, boundaryRecall, boundaryF1);
     }
 
     private static List<Shape> shapes(JsonNode array, int width, int height) throws IOException {
@@ -129,7 +183,8 @@ public final class SceneAnnotationEvaluation {
             List<Point> points = polygon(item.path("polygon"), width, height);
             MatOfPoint contour = new MatOfPoint(points.toArray(Point[]::new));
             try {
-                shapes.add(new Shape(points, Imgproc.boundingRect(contour)));
+                shapes.add(new Shape(item.path("id").isTextual() ? item.path("id").asText() : null,
+                        points, Imgproc.boundingRect(contour)));
             } finally {
                 contour.release();
             }
@@ -195,9 +250,56 @@ public final class SceneAnnotationEvaluation {
                 .toArray(Point[]::new));
     }
 
-    private record Shape(List<Point> points, Rect bounds) {
+    private static BoundaryCounts boundaryCounts(Shape expected, Shape detected) {
+        int padding = BOUNDARY_TOLERANCE_PIXELS;
+        Rect a = expected.bounds();
+        Rect b = detected.bounds();
+        int x = Math.max(0, Math.min(a.x, b.x) - padding);
+        int y = Math.max(0, Math.min(a.y, b.y) - padding);
+        int right = Math.max(a.x + a.width, b.x + b.width) + padding;
+        int bottom = Math.max(a.y + a.height, b.y + b.height) + padding;
+        int width = right - x;
+        int height = bottom - y;
+        Mat expectedBoundary = Mat.zeros(height, width, CvType.CV_8UC1);
+        Mat detectedBoundary = Mat.zeros(height, width, CvType.CV_8UC1);
+        Mat expectedNear = new Mat();
+        Mat detectedNear = new Mat();
+        Mat overlap = new Mat();
+        MatOfPoint expectedContour = shifted(expected.points(), x, y);
+        MatOfPoint detectedContour = shifted(detected.points(), x, y);
+        int kernelDiameter = 2 * BOUNDARY_TOLERANCE_PIXELS + 1;
+        Mat kernel = Imgproc.getStructuringElement(Imgproc.MORPH_ELLIPSE,
+                new org.opencv.core.Size(kernelDiameter, kernelDiameter));
+        try {
+            Imgproc.drawContours(expectedBoundary, List.of(expectedContour), -1, new Scalar(255), 1);
+            Imgproc.drawContours(detectedBoundary, List.of(detectedContour), -1, new Scalar(255), 1);
+            Imgproc.dilate(expectedBoundary, expectedNear, kernel);
+            Imgproc.dilate(detectedBoundary, detectedNear, kernel);
+            Core.bitwise_and(detectedBoundary, expectedNear, overlap);
+            long detectedMatched = Core.countNonZero(overlap);
+            Core.bitwise_and(expectedBoundary, detectedNear, overlap);
+            long expectedMatched = Core.countNonZero(overlap);
+            return new BoundaryCounts(Core.countNonZero(expectedBoundary),
+                    Core.countNonZero(detectedBoundary), expectedMatched, detectedMatched);
+        } finally {
+            expectedBoundary.release();
+            detectedBoundary.release();
+            expectedNear.release();
+            detectedNear.release();
+            overlap.release();
+            expectedContour.release();
+            detectedContour.release();
+            kernel.release();
+        }
+    }
+
+    private record Shape(String id, List<Point> points, Rect bounds) {
     }
 
     private record Match(int expected, int detected, double iou) {
+    }
+
+    private record BoundaryCounts(long expectedPixels, long detectedPixels,
+            long expectedMatched, long detectedMatched) {
     }
 }

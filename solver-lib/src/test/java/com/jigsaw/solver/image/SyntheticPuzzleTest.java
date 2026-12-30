@@ -2,6 +2,7 @@ package com.jigsaw.solver.image;
 
 import com.fasterxml.jackson.databind.ObjectMapper;
 import com.jigsaw.solver.image.internal.geometry.PerspectiveCropper;
+import com.jigsaw.solver.image.internal.synthetic.SceneAnnotationEvaluation;
 import nu.pattern.OpenCV;
 import org.junit.jupiter.api.BeforeAll;
 import org.junit.jupiter.api.Test;
@@ -19,6 +20,7 @@ import org.opencv.imgproc.Imgproc;
 import java.io.IOException;
 import java.nio.file.Files;
 import java.nio.file.Path;
+import java.util.List;
 
 import static org.junit.jupiter.api.Assertions.assertEquals;
 import static org.junit.jupiter.api.Assertions.assertFalse;
@@ -162,9 +164,11 @@ class SyntheticPuzzleTest {
         annotation.set("board", truth.path("board"));
         var pieces = annotation.putArray("pieceCandidates");
         for (int i = 0; i < 3; i++) {
-            pieces.addObject().set("polygon", truth.path("loosePieces").get(i).path("polygon"));
+            pieces.addObject().put("id", "detected-" + i)
+                    .set("polygon", truth.path("loosePieces").get(i).path("polygon"));
         }
-        pieces.addObject().set("polygon", truth.path("placedPieces").get(0).path("polygon"));
+        pieces.addObject().put("id", "false-positive")
+                .set("polygon", truth.path("placedPieces").get(0).path("polygon"));
         Path annotationFile = directory.resolve("annotations.json");
         json.writeValue(annotationFile.toFile(), annotation);
         var result = SyntheticPuzzle.evaluateScene(truthFile, annotationFile);
@@ -175,6 +179,12 @@ class SyntheticPuzzleTest {
         assertEquals(0.75, result.recall());
         assertEquals(0, result.meanBoardCornerErrorPixels(), 0.0001);
         assertEquals(1, result.meanMatchedIntersectionOverUnion(), 0.0001);
+        var detailed = SceneAnnotationEvaluation.detailedEvaluate(truthFile, annotationFile);
+        assertEquals(3, detailed.detectedToExpected().size());
+        assertEquals(1, detailed.missedPieceIds().size());
+        assertEquals(List.of("false-positive"), detailed.extraDetectionIds());
+        assertEquals(2, detailed.boundaryTolerancePixels());
+        assertEquals(1, detailed.boundaryF1());
 
         annotation.put("photo", run.resolve("workspace.png").toString());
         json.writeValue(annotationFile.toFile(), annotation);
