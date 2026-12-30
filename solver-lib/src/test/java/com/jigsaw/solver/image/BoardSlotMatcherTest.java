@@ -32,6 +32,27 @@ class BoardSlotMatcherTest {
     }
 
     @Test
+    void sizesRotatedPiecesUsingTheirSilhouetteRatherThanTheirBoundingRectangle() throws IOException {
+        Mat mask = Mat.zeros(29, 29, CvType.CV_8UC1);
+        MatOfPoint diamond = new MatOfPoint(
+                new Point(14, 0), new Point(28, 14), new Point(14, 28), new Point(0, 14));
+        try {
+            Imgproc.fillPoly(mask, List.of(diamond), new Scalar(255));
+            Point[] silhouette = PieceGeometry.silhouette(mask);
+            assertEquals(1, PieceGeometry.destinationScale(silhouette, 1, 20, 20, 45, false), 0.001);
+            assertTrue(PieceGeometry.destinationScale(silhouette, 1, 10, 10, 45, false) < 0.65);
+            Point[] asymmetric = {
+                    new Point(0, 0), new Point(50, 0), new Point(50, 5),
+                    new Point(5, 5), new Point(5, 30), new Point(0, 30)};
+            assertEquals(0.481, PieceGeometry.destinationScale(asymmetric, 1, 20, 20, 30, false), 0.001);
+            assertEquals(0.422, PieceGeometry.destinationScale(asymmetric, 1, 20, 20, 30, true), 0.001);
+        } finally {
+            diamond.release();
+            mask.release();
+        }
+    }
+
+    @Test
     void reusesPreviouslyAlignedReferenceWithoutFeatureRegistration() {
         Mat board = new Mat(180, 180, CvType.CV_8UC3, new Scalar(20, 20, 20));
         Mat reference = new Mat(180, 180, CvType.CV_8UC3, new Scalar(30, 170, 220));

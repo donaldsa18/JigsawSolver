@@ -49,7 +49,7 @@ class SolveAnimationTest {
         Path image = tempDir.resolve("art.png");
         ImageIO.write(artwork, "png", image.toFile());
         Path puzzle = tempDir.resolve("puzzle");
-        var dataset = SyntheticPuzzle.generate(puzzle, new SyntheticPuzzle.Options(3, 3, 42, image, 89));
+        var dataset = SyntheticPuzzle.generate(puzzle, new SyntheticPuzzle.Options(3, 3, 8, image, 89));
         assertEquals(1, dataset.placements().size());
         var placement = dataset.placements().get(0);
         assertTrue(Math.abs(placement.rotationDegrees()) > 1, "The fixture must exercise a rotated piece.");
@@ -84,15 +84,48 @@ class SolveAnimationTest {
         var freshSolve = service.solve(puzzle, options, true);
         assertEquals(1, freshSolve.suggestionCount());
         assertWorkspaceColorsMatch(workspace, ImageIO.read(freshSolve.animation().toFile()), placement, 12, 42);
+        assertGeneratedGapFilled(artifacts, freshSolve.animation());
 
         candidate.put("canonicalRotationDegrees", placement.rotationDegrees());
         json.writeValue(annotationsFile.toFile(), annotations);
         var legacySolve = service.solve(puzzle, options, true);
         assertEquals(1, legacySolve.suggestionCount());
         assertWorkspaceColorsMatch(workspace, ImageIO.read(legacySolve.animation().toFile()), placement, 12, 42);
+        assertGeneratedGapFilled(artifacts, legacySolve.animation());
         assertEquals(placement.rotationDegrees(),
                 json.readTree(annotationsFile.toFile()).path("pieceCandidates").get(0)
                         .path("canonicalRotationDegrees").asDouble());
+    }
+
+    private static void assertGeneratedGapFilled(Path artifacts, Path animation) throws Exception {
+        BufferedImage board = ImageIO.read(artifacts.resolve("board-region-background-removed.png").toFile());
+        BufferedImage finalFrame;
+        try (var stream = ImageIO.createImageInputStream(animation.toFile())) {
+            var reader = ImageIO.getImageReaders(stream).next();
+            try {
+                reader.setInput(stream);
+                finalFrame = reader.read(reader.getNumImages(true) - 1);
+            } finally {
+                reader.dispose();
+            }
+        }
+        int gapPixels = 0;
+        int filledPixels = 0;
+        for (int y = 0; y < board.getHeight(); y++) {
+            for (int x = 0; x < board.getWidth(); x++) {
+                if ((board.getRGB(x, y) >>> 24) != 0) {
+                    continue;
+                }
+                gapPixels++;
+                Color pixel = new Color(finalFrame.getRGB(x + 24, y + 54));
+                if (Math.abs(pixel.getRed() - pixel.getBlue()) > 150) {
+                    filledPixels++;
+                }
+            }
+        }
+        assertTrue(gapPixels > 300);
+        assertTrue(filledPixels >= gapPixels * 0.9,
+                "The full-size piece should fill its generated gap: " + filledPixels + "/" + gapPixels);
     }
 
     private static void assertWorkspaceColorsMatch(BufferedImage workspace, BufferedImage rendered,

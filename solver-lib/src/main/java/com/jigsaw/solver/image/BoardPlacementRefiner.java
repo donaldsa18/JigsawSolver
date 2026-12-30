@@ -36,6 +36,19 @@ final class BoardPlacementRefiner {
             DatasetAnnotationTool.EstimatedPieceSize workspaceSize,
             List<PieceCandidate> candidates, Map<String, Mat> canonicalPieces,
             List<BoardSlotMatcher.BoardSlotMatch> matches) throws IOException {
+        return refine(width, height, columns, rows, originalGaps, foreground, slots, boardSize, workspaceSize,
+                candidates, canonicalPieces, matches, false);
+    }
+
+    static Result refine(
+            int width, int height, int columns, int rows,
+            List<BoardPieceTracer.BoundaryTrace> originalGaps,
+            Mat foreground,
+            List<BoardPieceTracer.BoundaryTrace> slots,
+            DatasetAnnotationTool.EstimatedPieceSize boardSize,
+            DatasetAnnotationTool.EstimatedPieceSize workspaceSize,
+            List<PieceCandidate> candidates, Map<String, Mat> canonicalPieces,
+            List<BoardSlotMatcher.BoardSlotMatch> matches, boolean synthetic) throws IOException {
         double typicalWorkspaceSize = workspaceSize != null
                 ? Math.max(workspaceSize.width(), workspaceSize.height())
                 : candidates.stream().mapToInt(candidate ->
@@ -96,14 +109,16 @@ final class BoardPlacementRefiner {
                     if (candidate == null) {
                         throw new IOException("Cannot locate suggested piece " + match.pieceId() + ".");
                     }
-                    try (PieceMask piece = pieceMask(candidate, canonicalPieces.get(match.pieceId()))) {
+                    Mat canonical = canonicalPieces.get(match.pieceId());
+                    try (PieceMask piece = pieceMask(candidate, canonical)) {
                         if (match.flipped()) {
                             Core.flip(piece.mask(), piece.mask(), 1);
                         }
                         Placement placement = findPlacement(gapMask.pixels(), solvedEdges, piece, match.rotationDegrees(),
                                 Math.max(boardSize.width(), boardSize.height()), typicalWorkspaceSize,
                                 (gapMask.scaleX() + gapMask.scaleY()) / 2,
-                                centerX, centerY, pitchX * gapMask.scaleX(), pitchY * gapMask.scaleY());
+                                centerX, centerY, pitchX * gapMask.scaleX(), pitchY * gapMask.scaleY(),
+                                synthetic && canonical != null);
                         if (placement == null) {
                             failed.add(match);
                             continue;
@@ -198,14 +213,16 @@ final class BoardPlacementRefiner {
 
     private static Placement findPlacement(
             Mat available, Mat contact, PieceMask piece, double initialRotation, double boardSize, double workspaceSize,
-            double analysisScale, double centerX, double centerY, double pitchX, double pitchY) {
+            double analysisScale, double centerX, double centerY, double pitchX, double pitchY,
+            boolean exactBoardScale) throws IOException {
         Placement best = null;
+        // Generated cutouts and the board share their original pixel scale.
+        Point[] silhouette = exactBoardScale ? null : PieceGeometry.silhouette(piece.mask());
         try {
-            for (int offset = -15; offset <= 15; offset += 5) {
+            for (int offset = -15; offset <= 15; offset += exactBoardScale ? 1 : 5) {
                 double rotation = Math.floorMod((int) Math.round(initialRotation) + offset, 360);
-                double scale = PieceGeometry.destinationScale(
-                        piece.mask().cols(), piece.mask().rows(), piece.sourceFactor(),
-                        boardSize, workspaceSize, rotation) * analysisScale;
+                double scale = (exactBoardScale ? 1 : PieceGeometry.destinationScale(
+                        silhouette, piece.sourceFactor(), boardSize, workspaceSize, rotation, false)) * analysisScale;
                 Mat resized = new Mat();
                 Mat rotated = new Mat();
                 Mat transform = null;

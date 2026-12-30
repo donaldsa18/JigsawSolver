@@ -98,7 +98,7 @@ final class SolveAnimation {
             DatasetAnnotationTool.EstimatedPieceSize workspacePieceSize,
             List<PieceCandidate> candidates, List<DatasetAnnotationTool.PieceCandidateAnnotation> annotations,
             Map<String, Mat> canonicalPieces, List<BoardSlotMatcher.BoardSlotMatch> matches,
-            Format format, JigsawImageService.SolveAlgorithm algorithm, boolean workspaceOrientedCutouts)
+            Format format, JigsawImageService.SolveAlgorithm algorithm, boolean synthetic)
             throws IOException {
         java.util.Objects.requireNonNull(algorithm, "algorithm");
         if ((boardPieceSize != null && (boardPieceSize.width() <= 0 || boardPieceSize.height() <= 0))
@@ -153,9 +153,9 @@ final class SolveAnimation {
                 double sourceFactor = canonical == null ? 1 : PieceGeometry.sourceScale(candidate, sprite.area());
                 // Generated cutouts are padded workspace images, not rotations of the tight source bounds.
                 double sourceX = margin + (source.x + source.width / 2.0
-                        + (workspaceOrientedCutouts ? 0 : sprite.sourceOffsetX()) * sourceFactor) * workspaceScale;
+                        + (synthetic ? 0 : sprite.sourceOffsetX()) * sourceFactor) * workspaceScale;
                 double sourceY = top + (source.y + source.height / 2.0
-                        + (workspaceOrientedCutouts ? 0 : sprite.sourceOffsetY()) * sourceFactor) * workspaceScale;
+                        + (synthetic ? 0 : sprite.sourceOffsetY()) * sourceFactor) * workspaceScale;
                 double targetBoardX = match.targetX() == null ? target.x + target.width / 2.0 : match.targetX();
                 double targetBoardY = match.targetY() == null ? target.y + target.height / 2.0 : match.targetY();
                 double targetWorkspaceX = boardMapping.x() + targetBoardX * boardMapping.scale();
@@ -169,10 +169,11 @@ final class SolveAnimation {
                 double targetY = top + targetWorkspaceY * workspaceScale;
                 double destinationScale = workspaceScale * sourceFactor;
                 if (boardPieceSize != null && typicalWorkspaceSize > 0) {
-                    destinationScale = boardScale * PieceGeometry.destinationScale(
-                            sprite.image().getWidth(), sprite.image().getHeight(), sourceFactor,
-                            Math.max(boardPieceSize.width(), boardPieceSize.height()), typicalWorkspaceSize,
-                            match.rotationDegrees());
+                    destinationScale = boardScale * (synthetic && canonical != null
+                            ? 1 : PieceGeometry.destinationScale(
+                                    sprite.silhouette(), sourceFactor,
+                                    Math.max(boardPieceSize.width(), boardPieceSize.height()), typicalWorkspaceSize,
+                                    match.rotationDegrees(), match.flipped()));
                 }
                 pieces.add(new MovingPiece(sprite.image(), sourceX, sourceY, targetX, targetY,
                         workspaceScale * sourceFactor, destinationScale, sprite.sourceAngle(),
@@ -231,7 +232,8 @@ final class SolveAnimation {
             double dy = bounds.y + bounds.height / 2.0 - canonical.rows() / 2.0;
             double angle = Math.toRadians(rotationDegrees);
             return new Sprite(cropped, Math.cos(angle) * dx - Math.sin(angle) * dy,
-                    Math.sin(angle) * dx + Math.cos(angle) * dy, angle, Core.countNonZero(binary));
+                    Math.sin(angle) * dx + Math.cos(angle) * dy, angle, Core.countNonZero(binary),
+                    PieceGeometry.silhouette(binary));
         } finally {
             alpha.release();
             binary.release();
@@ -260,7 +262,7 @@ final class SolveAnimation {
         } finally {
             graphics.dispose();
         }
-        return new Sprite(sprite, 0, 0, 0, 0);
+        return new Sprite(sprite, 0, 0, 0, 0, candidate.contour().toArray());
     }
 
     private static void writeFrames(Path output, int width, int height, BufferedImage workspace,
@@ -656,7 +658,8 @@ final class SolveAnimation {
     }
 
     private record Sprite(
-            BufferedImage image, double sourceOffsetX, double sourceOffsetY, double sourceAngle, int area) {
+            BufferedImage image, double sourceOffsetX, double sourceOffsetY, double sourceAngle, int area,
+            Point[] silhouette) {
     }
 
     private record MovingPiece(BufferedImage image, double sourceX, double sourceY, double targetX, double targetY,

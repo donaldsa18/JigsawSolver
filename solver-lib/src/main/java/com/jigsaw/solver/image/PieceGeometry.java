@@ -10,6 +10,8 @@ import org.opencv.core.Scalar;
 import org.opencv.imgproc.Imgproc;
 
 import java.io.IOException;
+import java.util.ArrayList;
+import java.util.Arrays;
 import java.util.List;
 
 final class PieceGeometry {
@@ -41,11 +43,46 @@ final class PieceGeometry {
         }
     }
 
+    static Point[] silhouette(Mat mask) throws IOException {
+        Mat copy = mask.clone();
+        Mat hierarchy = new Mat();
+        List<MatOfPoint> contours = new ArrayList<>();
+        try {
+            Imgproc.findContours(copy, contours, hierarchy, Imgproc.RETR_EXTERNAL, Imgproc.CHAIN_APPROX_SIMPLE);
+            Point[] points = contours.stream().flatMap(contour -> Arrays.stream(contour.toArray()))
+                    .toArray(Point[]::new);
+            if (points.length == 0) {
+                throw new IOException("Cannot scale a piece with an empty silhouette.");
+            }
+            return points;
+        } finally {
+            contours.forEach(Mat::release);
+            hierarchy.release();
+            copy.release();
+        }
+    }
+
     static double destinationScale(
-            int width, int height, double sourceFactor, double boardSize, double workspaceSize, double degrees) {
+            Point[] silhouette, double sourceFactor, double boardSize, double workspaceSize,
+            double degrees, boolean flipped) {
         double angle = Math.toRadians(degrees);
-        double rotatedWidth = Math.abs(width * Math.cos(angle)) + Math.abs(height * Math.sin(angle));
-        double rotatedHeight = Math.abs(width * Math.sin(angle)) + Math.abs(height * Math.cos(angle));
+        double cosine = Math.cos(angle);
+        double sine = Math.sin(angle);
+        double minX = Double.POSITIVE_INFINITY;
+        double minY = Double.POSITIVE_INFINITY;
+        double maxX = Double.NEGATIVE_INFINITY;
+        double maxY = Double.NEGATIVE_INFINITY;
+        for (Point point : silhouette) {
+            double x = flipped ? -point.x : point.x;
+            double rotatedX = x * cosine + point.y * sine;
+            double rotatedY = -x * sine + point.y * cosine;
+            minX = Math.min(minX, rotatedX);
+            maxX = Math.max(maxX, rotatedX);
+            minY = Math.min(minY, rotatedY);
+            maxY = Math.max(maxY, rotatedY);
+        }
+        double rotatedWidth = maxX - minX + 1;
+        double rotatedHeight = maxY - minY + 1;
         return Math.min(boardSize / workspaceSize * sourceFactor,
                 MAXIMUM_PIECE_SIZE_FACTOR * boardSize / Math.max(rotatedWidth, rotatedHeight));
     }

@@ -292,7 +292,7 @@ public final class JigsawImageService {
                             inputs.annotations().referenceAlignment(), workspace, pieces, canonicalPieces,
                             inputs.annotations().estimatedPieceSize(), options.allowFlipped(),
                             new BoardSlotMatcher.AcceptanceThresholds(options.minimumScore(), options.minimumMargin()),
-                            options.algorithm());
+                            options.algorithm(), "synthetic".equals(inputs.annotations().photo()));
             BoardSlotReport boardSlotReport = boardSlots.report();
             List<BoardSlotMatcher.BoardSlotMatch> boardSlotSuggestions =
                     bestBoardSlotSuggestions(boardSlotReport.matches());
@@ -496,7 +496,7 @@ public final class JigsawImageService {
             DatasetAnnotationTool.EstimatedPieceSize workspacePieceSize,
             boolean allowFlipped,
             BoardSlotMatcher.AcceptanceThresholds acceptanceThresholds,
-            SolveAlgorithm algorithm) throws IOException {
+            SolveAlgorithm algorithm, boolean synthetic) throws IOException {
         Path boardPath = annotationDirectory.resolve("board-region.jpg");
         List<Path> missing = new ArrayList<>();
         if (!Files.isRegularFile(boardPath)) {
@@ -549,7 +549,7 @@ public final class JigsawImageService {
                     BoardPlacementRefiner.Result refined = BoardPlacementRefiner.refine(
                             board.cols(), board.rows(), traces.columns(), traces.rows(),
                             traces.originalGaps(), foreground, traces.gaps(), traces.pieceSize(), workspacePieceSize,
-                            pieces, canonicalPieces, matches);
+                            pieces, canonicalPieces, matches, synthetic);
                     matches = refined.matches();
                     note += " Grid-aligned placement fitting rejected " + refined.rejected()
                             + " suggestions that could not touch a completed edge without overlap.";
