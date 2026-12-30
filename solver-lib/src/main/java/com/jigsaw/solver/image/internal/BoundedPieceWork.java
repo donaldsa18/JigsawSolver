@@ -7,9 +7,14 @@ import java.util.stream.IntStream;
 
 public final class BoundedPieceWork {
     private static final ForkJoinPool WORKERS = new ForkJoinPool(
-            Math.max(1, Math.min(4, Runtime.getRuntime().availableProcessors())));
+            workerCount(Runtime.getRuntime().availableProcessors()));
 
     private BoundedPieceWork() {
+    }
+
+    // Half the logical processors, up to 14: matching was slower with 28 workers than with 14.
+    private static int workerCount(int processors) {
+        return Math.max(Math.min(4, processors), Math.min(14, processors / 2));
     }
 
     public static void forEach(int count, IntConsumer task) {

@@ -88,7 +88,7 @@ When a reference image is available, `annotate` then cleans the board cutout aga
 
 Loose-piece slicing detects whether warm pixels dominate the selected area outside the board before using its warm-table-specific algorithm; it also requires sufficiently large estimated pieces. Otherwise it reports that it is using the threshold detector instead. Neither method handles all table and piece colors: similar colors, shadows, a crowded selection, or warm artwork can mislead detection. Include exposed table around the pieces and review `annotations-preview.jpg` and the exported cutouts; the threshold fallback is also heuristic.
 
-The threshold detector retains at most 1,500 candidates per board or outside-board pass and reports any omitted candidates. Per-piece matching and slicing use at most four workers to reduce native-memory pressure. There is no application-imposed maximum photo size; available memory and decoder limits still apply.
+The threshold detector retains at most 1,500 candidates per board or outside-board pass and reports any omitted candidates. Per-piece matching and slicing use half the logical processors (at least four where available, at most 14) to bound native-memory pressure. There is no application-imposed maximum photo size; available memory and decoder limits still apply.
 
 To solve from those saved candidates instead of detecting the photo again:
 
