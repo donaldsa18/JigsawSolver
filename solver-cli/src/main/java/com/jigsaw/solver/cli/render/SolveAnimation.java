@@ -26,25 +26,37 @@ import java.awt.geom.Line2D;
 import java.awt.geom.Path2D;
 import java.awt.image.BufferedImage;
 import java.awt.image.DataBufferByte;
+import java.io.ByteArrayInputStream;
+import java.io.ByteArrayOutputStream;
 import java.io.IOException;
 import java.nio.file.Files;
 import java.nio.file.Path;
 import java.nio.file.StandardCopyOption;
+import java.util.ArrayDeque;
 import java.util.ArrayList;
+import java.util.Deque;
 import java.util.HashMap;
 import java.util.Iterator;
 import java.util.List;
 import java.util.Locale;
 import java.util.Map;
+import java.util.concurrent.ExecutionException;
+import java.util.concurrent.ExecutorService;
+import java.util.concurrent.Executors;
+import java.util.concurrent.Future;
 import java.util.function.Consumer;
 import java.util.function.LongSupplier;
 import javax.imageio.IIOImage;
 import javax.imageio.ImageIO;
+import javax.imageio.ImageReader;
 import javax.imageio.ImageTypeSpecifier;
 import javax.imageio.ImageWriter;
 import javax.imageio.metadata.IIOMetadata;
 import javax.imageio.metadata.IIOMetadataNode;
+import javax.imageio.stream.ImageInputStream;
 import javax.imageio.stream.ImageOutputStream;
+import javax.imageio.stream.MemoryCacheImageInputStream;
+import javax.imageio.stream.MemoryCacheImageOutputStream;
 
 final class SolveAnimation {
     private static final int PANEL_WIDTH = 960;
@@ -290,23 +302,68 @@ final class SolveAnimation {
             throw new IOException("No GIF image writer is available.");
         }
         ImageWriter writer = writers.next();
+        // Palette selection dominates GIF encoding, so it runs ahead on other threads; the window bounds memory.
+        int workers = Math.min(8, Runtime.getRuntime().availableProcessors());
+        ExecutorService executor = Executors.newFixedThreadPool(workers);
         try (ImageOutputStream stream = ImageIO.createImageOutputStream(output.toFile())) {
             if (stream == null) {
                 throw new IOException("Could not open GIF output: " + output);
             }
             writer.setOutput(stream);
             writer.prepareWriteSequence(null);
-            FrameProgress frames = new FrameProgress(progress, pieces.size() + 1, System::nanoTime);
-            writeFrame(writer, frame(width, height, workspace, pieces, 0, 0, assembly), 100 / VIDEO_FPS, true);
-            frames.written();
-            for (int index = 0; index < pieces.size(); index++) {
-                writeFrame(writer, frame(width, height, workspace, pieces, index, 1, assembly),
-                        (index + 2) * 100 / VIDEO_FPS - (index + 1) * 100 / VIDEO_FPS, false);
+            int total = pieces.size() + 1;
+            FrameProgress frames = new FrameProgress(progress, total, System::nanoTime);
+            Deque<Future<BufferedImage>> pending = new ArrayDeque<>();
+            int next = 0;
+            for (int number = 0; number < total; number++) {
+                while (next < total && pending.size() < 2 * workers) {
+                    int movingIndex = Math.max(0, next - 1);
+                    double position = next == 0 ? 0 : 1;
+                    pending.add(executor.submit(() -> indexed(ImageIO.getImageWritersByFormatName("gif").next(),
+                            frame(width, height, workspace, pieces, movingIndex, position, assembly))));
+                    next++;
+                }
+                int delay = number == 0 ? 100 / VIDEO_FPS
+                        : (number + 1) * 100 / VIDEO_FPS - number * 100 / VIDEO_FPS;
+                writeFrame(writer, await(pending.remove()), delay, number == 0);
                 frames.written();
             }
             writer.endWriteSequence();
         } finally {
+            executor.shutdownNow();
             writer.dispose();
+        }
+    }
+
+    // Round-trips one frame through a single-image GIF to get the palette the JDK would choose for it.
+    private static BufferedImage indexed(ImageWriter writer, BufferedImage frame) throws IOException {
+        ByteArrayOutputStream bytes = new ByteArrayOutputStream();
+        try (ImageOutputStream stream = new MemoryCacheImageOutputStream(bytes)) {
+            writer.setOutput(stream);
+            writer.write(frame);
+        } finally {
+            writer.dispose();
+        }
+        try (ImageInputStream stream = new MemoryCacheImageInputStream(
+                new ByteArrayInputStream(bytes.toByteArray()))) {
+            ImageReader reader = ImageIO.getImageReadersByFormatName("gif").next();
+            try {
+                reader.setInput(stream);
+                return reader.read(0);
+            } finally {
+                reader.dispose();
+            }
+        }
+    }
+
+    private static BufferedImage await(Future<BufferedImage> frame) throws IOException {
+        try {
+            return frame.get();
+        } catch (InterruptedException exception) {
+            Thread.currentThread().interrupt();
+            throw new IOException("Interrupted while encoding the GIF.", exception);
+        } catch (ExecutionException exception) {
+            throw new IOException("Could not encode a GIF frame.", exception);
         }
     }
 
@@ -647,8 +704,10 @@ final class SolveAnimation {
 
     private static void writeFrame(ImageWriter writer, BufferedImage frame, int delay, boolean first)
             throws IOException {
+        // Metadata must describe the RGB frame: describing the indexed image would change the color tables.
         IIOMetadata metadata = writer.getDefaultImageMetadata(
-                ImageTypeSpecifier.createFromRenderedImage(frame), writer.getDefaultWriteParam());
+                ImageTypeSpecifier.createFromBufferedImageType(BufferedImage.TYPE_INT_RGB),
+                writer.getDefaultWriteParam());
         String format = metadata.getNativeMetadataFormatName();
         IIOMetadataNode root = (IIOMetadataNode) metadata.getAsTree(format);
         IIOMetadataNode control = child(root, "GraphicControlExtension");
