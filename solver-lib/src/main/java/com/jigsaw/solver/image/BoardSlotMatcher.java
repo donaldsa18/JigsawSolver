@@ -39,7 +39,7 @@ final class BoardSlotMatcher {
     private static final int FULL_ROTATION_CANDIDATES = 12;
     private static final double UNKNOWN_ARTWORK_SCORE = 0.5;
     static final AcceptanceThresholds PROVISIONAL_ACCEPTANCE_THRESHOLDS =
-            new AcceptanceThresholds(0.55, 0.05);
+            new AcceptanceThresholds(0.55, 0.01);
     private static final double FEATURE_RATIO_TEST = 0.75;
     private static final int MINIMUM_REGISTRATION_INLIERS = 8;
     private static final double MINIMUM_REGISTRATION_INLIER_RATIO = 0.35;

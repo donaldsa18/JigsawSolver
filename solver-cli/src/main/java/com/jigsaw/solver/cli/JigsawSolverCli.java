@@ -212,7 +212,7 @@ public final class JigsawSolverCli {
                     Rank board-slot candidates and create an MP4 of unconfirmed suggestions.
                     -gif creates a GIF instead of an MP4.
                     -no-flip disables face-down piece matching.
-                    -min-score and -min-margin set provisional abstention thresholds (defaults: 0.55 and 0.05).
+                    -min-score and -min-margin set provisional abstention thresholds (defaults: 0.55 and 0.01).
                   Both commands reuse unchanged results unless -force is specified.
 
                 Workflow:

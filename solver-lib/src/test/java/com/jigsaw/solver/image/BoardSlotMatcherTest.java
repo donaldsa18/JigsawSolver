@@ -331,6 +331,21 @@ class BoardSlotMatcherTest {
     }
 
     @Test
+    void defaultThresholdAcceptsModerateMarginsButRejectsCloserCandidates() {
+        JigsawImageService.SolveOptions options = JigsawImageService.SolveOptions.defaults();
+        List<BoardSlotMatcher.BoardSlotMatch> ranked = BoardSlotMatcher.rankBySlotConfidence(List.of(
+                match("slot-0001", "piece-a", 0.80),
+                match("slot-0001", "piece-b", 0.78),
+                match("slot-0002", "piece-c", 0.80),
+                match("slot-0002", "piece-d", 0.795)),
+                new BoardSlotMatcher.AcceptanceThresholds(options.minimumScore(), options.minimumMargin()));
+
+        assertTrue(isAssigned(ranked, "slot-0001", "piece-a"));
+        assertTrue(ranked.stream().filter(match -> match.slotId().equals("slot-0002"))
+                .noneMatch(BoardSlotMatcher.BoardSlotMatch::eligible));
+    }
+
+    @Test
     void acceptsAUniqueCandidateUsingItsScoreThreshold() {
         List<BoardSlotMatcher.BoardSlotMatch> ranked = BoardSlotMatcher.rankBySlotConfidence(
                 List.of(match("slot-0001", "piece-a", 0.70)),
