@@ -87,8 +87,20 @@ class SyntheticPuzzleTest {
         assertEquals(5, truth.path("placedPieces").size());
         assertTrue(truth.path("loosePieces").get(0).path("polygon").size() >= 4);
         assertProjected(truth.path("boardPlane"), truth.path("board"), truth.path("planeToPhoto"));
-        assertProjected(truth.path("referencePlane"), truth.path("reference"), truth.path("planeToPhoto"));
         assertProjected(truth.path("tablePlane"), truth.path("table"), truth.path("planeToPhoto"));
+        assertEquals(2, truth.path("formatVersion").asInt());
+        assertProjected(truth.path("referencePlane"), truth.path("reference"), truth.path("boxTopToPhoto"));
+        assertProjected(truth.path("paperPlane"), truth.path("paper"), truth.path("boxTopToPhoto"));
+        assertProjected(truth.path("paperPlane"), truth.path("boxBase"), truth.path("planeToPhoto"));
+        assertTrue(truth.path("boxHeight").asInt() > 0);
+        assertFalse(truth.path("planeToPhoto").equals(truth.path("boxTopToPhoto")));
+        for (int row = 0; row < 3; row++) {
+            for (int col = 0; col < 2; col++) {
+                assertEquals(truth.path("planeToPhoto").get(row).get(col).asDouble(),
+                        truth.path("boxTopToPhoto").get(row).get(col).asDouble(), 1e-12);
+            }
+        }
+        assertBoxCamera(truth);
         assertProjected(truth.path("loosePieceRegionPlane"), truth.path("loosePieceRegion"),
                 truth.path("planeToPhoto"));
         for (String group : new String[] {"loosePieces", "placedPieces"}) {
@@ -118,7 +130,7 @@ class SyntheticPuzzleTest {
         try {
             assertEquals(truth.path("width").asInt(), photo.cols());
             assertEquals(truth.path("height").asInt(), photo.rows());
-            for (String name : new String[] {"table", "board", "reference", "paper", "loosePieceRegion"}) {
+            for (String name : new String[] {"table", "board", "reference", "paper", "boxBase", "loosePieceRegion"}) {
                 assertInPhoto(truth.path(name), photo);
             }
             for (String group : new String[] {"loosePieces", "placedPieces"}) {
@@ -146,7 +158,39 @@ class SyntheticPuzzleTest {
     }
 
     @Test
-    void sceneShowsPaperAroundImageAndSeamsInsideBoard(@TempDir Path directory) throws Exception {
+    void rectangularScenesKeepBoxAndTableInOneCamera(@TempDir Path directory) throws Exception {
+        for (int[] shape : new int[][] {{2, 8}, {8, 2}}) {
+            for (int completion : new int[] {0, 100}) {
+                Path puzzle = directory.resolve(shape[0] + "-" + shape[1] + "-" + completion);
+                SyntheticPuzzle.generate(puzzle, new SyntheticPuzzle.Options(shape[0], shape[1], 42, null,
+                        completion, true, SyntheticPuzzle.CutStyle.CLASSIC));
+                Path run = artifactDirectory(puzzle);
+                var truth = new ObjectMapper().readTree(run.resolve("scene-ground-truth.json").toFile());
+                assertBoxCamera(truth);
+                Mat photo = Imgcodecs.imread(run.resolve("scene.png").toString());
+                try {
+                    for (String polygon : List.of("table", "board", "reference", "paper", "boxBase",
+                            "loosePieceRegion")) {
+                        assertInPhoto(truth.path(polygon), photo);
+                    }
+                    for (String group : List.of("loosePieces", "placedPieces")) {
+                        for (var piece : truth.path(group)) {
+                            assertInPhoto(piece.path("polygon"), photo);
+                            assertProjected(piece.path("planePolygon"), piece.path("polygon"),
+                                    truth.path("planeToPhoto"));
+                        }
+                    }
+                    assertProjected(truth.path("paperPlane"), truth.path("boxBase"), truth.path("planeToPhoto"));
+                    assertProjected(truth.path("paperPlane"), truth.path("paper"), truth.path("boxTopToPhoto"));
+                } finally {
+                    photo.release();
+                }
+            }
+        }
+    }
+
+    @Test
+    void sceneShowsBoxAroundSmallerImageAndSeamsInsideBoard(@TempDir Path directory) throws Exception {
         Path artwork = directory.resolve("art.png");
         Mat solid = new Mat(128, 128, CvType.CV_8UC3, new Scalar(80, 140, 200));
         try {
@@ -162,15 +206,19 @@ class SyntheticPuzzleTest {
         var paper = truth.path("paperPlane");
         var reference = truth.path("referencePlane");
         var board = truth.path("boardPlane");
-        assertProjected(paper, truth.path("paper"), truth.path("planeToPhoto"));
+        assertProjected(paper, truth.path("paper"), truth.path("boxTopToPhoto"));
+        assertTrue(polygonBounds(reference).width < polygonBounds(board).width * 0.7);
+        assertTrue(polygonBounds(reference).height < polygonBounds(board).height * 0.7);
         assertTrue(paper.get(0).path("x").asInt() < reference.get(0).path("x").asInt());
         assertTrue(paper.get(0).path("y").asInt() < reference.get(0).path("y").asInt());
         assertTrue(paper.get(2).path("x").asInt() > reference.get(2).path("x").asInt());
         assertTrue(paper.get(2).path("y").asInt() > reference.get(2).path("y").asInt());
         assertTrue(paper.get(2).path("y").asInt() < board.get(0).path("y").asInt());
-        for (var point : truth.path("paper")) {
-            assertTrue(point.path("x").asInt() >= 0 && point.path("x").asInt() < truth.path("width").asInt());
-            assertTrue(point.path("y").asInt() >= 0 && point.path("y").asInt() < truth.path("height").asInt());
+        for (String polygon : List.of("reference", "paper")) {
+            for (var point : truth.path(polygon)) {
+                assertTrue(point.path("x").asInt() >= 0 && point.path("x").asInt() < truth.path("width").asInt());
+                assertTrue(point.path("y").asInt() >= 0 && point.path("y").asInt() < truth.path("height").asInt());
+            }
         }
 
         Mat photo = Imgcodecs.imread(run.resolve("scene.png").toString());
@@ -179,14 +227,39 @@ class SyntheticPuzzleTest {
         try {
             for (int row = 0; row < 3; row++) {
                 for (int col = 0; col < 3; col++) {
-                    transform.put(row, col, truth.path("planeToPhoto").get(row).get(col).asDouble());
+                    transform.put(row, col, truth.path("boxTopToPhoto").get(row).get(col).asDouble());
                 }
             }
             Imgproc.warpPerspective(photo, plane, transform, photo.size(),
                     Imgproc.INTER_LINEAR | Imgproc.WARP_INVERSE_MAP);
             int px = (paper.get(0).path("x").asInt() + reference.get(0).path("x").asInt()) / 2;
             int py = (reference.get(0).path("y").asInt() + reference.get(2).path("y").asInt()) / 2;
-            assertTrue(plane.get(py, px)[0] > 220, "off-white paper border");
+            assertTrue(plane.get(py, px)[0] > 210, "off-white box border");
+            int ix = reference.get(0).path("x").asInt() + 4;
+            int iy = reference.get(0).path("y").asInt() + 4;
+            assertTrue(plane.get(iy, ix)[0] < 130, "artwork begins inside annotated image");
+            Rect imageBounds = polygonBounds(reference);
+            int midX = imageBounds.x + imageBounds.width / 2;
+            int midY = imageBounds.y + imageBounds.height / 2;
+            for (int[] sample : new int[][] {
+                    {imageBounds.x + 3, midY}, {imageBounds.x + imageBounds.width - 3, midY},
+                    {midX, imageBounds.y + 3}, {midX, imageBounds.y + imageBounds.height - 3}}) {
+                assertTrue(plane.get(sample[1], sample[0])[0] < 130, "inside printed image");
+            }
+            for (int[] sample : new int[][] {
+                    {imageBounds.x - 2, midY}, {imageBounds.x + imageBounds.width + 1, midY},
+                    {midX, imageBounds.y - 2}, {midX, imageBounds.y + imageBounds.height + 1}}) {
+                assertTrue(plane.get(sample[1], sample[0])[0] > 170,
+                        "outside printed image at " + sample[0] + "," + sample[1]
+                                + ": " + plane.get(sample[1], sample[0])[0]);
+            }
+            for (int row = 0; row < 3; row++) {
+                for (int col = 0; col < 3; col++) {
+                    transform.put(row, col, truth.path("planeToPhoto").get(row).get(col).asDouble());
+                }
+            }
+            Imgproc.warpPerspective(photo, plane, transform, photo.size(),
+                    Imgproc.INTER_LINEAR | Imgproc.WARP_INVERSE_MAP);
             int bx = board.get(0).path("x").asInt();
             int by = board.get(0).path("y").asInt();
             int darkPixels = 0;
@@ -211,6 +284,42 @@ class SyntheticPuzzleTest {
                 + matrix.get(0).get(2).asDouble())
                 / (matrix.get(2).get(0).asDouble() * x + matrix.get(2).get(1).asDouble() * y
                 + matrix.get(2).get(2).asDouble());
+    }
+
+    private static void assertBoxCamera(com.fasterxml.jackson.databind.JsonNode truth) {
+        var plane = truth.path("planeToPhoto");
+        var top = truth.path("boxTopToPhoto");
+        double cx = truth.path("width").asDouble() / 2, cy = truth.path("height").asDouble() / 2;
+        double[] x = new double[3], y = new double[3], z = new double[3];
+        for (int i = 0; i < 2; i++) {
+            z[i] = plane.get(2).get(i).asDouble();
+            x[i] = plane.get(0).get(i).asDouble() - cx * z[i];
+            y[i] = plane.get(1).get(i).asDouble() - cy * z[i];
+        }
+        double a = x[0] * x[1], b = y[0] * y[1];
+        double c = x[0] * x[0] - x[1] * x[1], d = y[0] * y[0] - y[1] * y[1];
+        double r = -z[0] * z[1], s = z[1] * z[1] - z[0] * z[0];
+        double invFx2 = (r * d - b * s) / (a * d - b * c);
+        double invFy2 = (a * s - r * c) / (a * d - b * c);
+        assertTrue(invFx2 > 0 && invFy2 > 0);
+        assertEquals(invFx2, invFy2, invFx2 * 1e-8);
+        double elevation = truth.path("boxHeight").asDouble();
+        z[2] = (top.get(2).get(2).asDouble() - plane.get(2).get(2).asDouble()) / elevation;
+        x[2] = (top.get(0).get(2).asDouble() - plane.get(0).get(2).asDouble()) / elevation - cx * z[2];
+        y[2] = (top.get(1).get(2).asDouble() - plane.get(1).get(2).asDouble()) / elevation - cy * z[2];
+        double[] norm = new double[3];
+        for (int i = 0; i < 3; i++) {
+            norm[i] = x[i] * x[i] * invFx2 + y[i] * y[i] * invFy2 + z[i] * z[i];
+            for (int j = 0; j < i; j++) {
+                double dot = x[i] * x[j] * invFx2 + y[i] * y[j] * invFy2 + z[i] * z[j];
+                assertEquals(0, dot, norm[j] * 1e-8);
+            }
+        }
+        assertEquals(norm[0], norm[2], norm[0] * 1e-8);
+        double handedness = (y[0] * z[1] - z[0] * y[1]) * x[2]
+                + (z[0] * x[1] - x[0] * z[1]) * y[2]
+                + (x[0] * y[1] - y[0] * x[1]) * z[2];
+        assertTrue(handedness < 0, "box rises toward the camera");
     }
 
     private static void assertProjected(com.fasterxml.jackson.databind.JsonNode plane,
@@ -275,6 +384,16 @@ class SyntheticPuzzleTest {
         assertEquals(4, result.expectedPieces());
         assertEquals(0, result.meanBoardCornerErrorPixels(), 0.0001);
         assertTrue(Files.isRegularFile(annotations.resolve("annotations.json")));
+        var json = new ObjectMapper();
+        var legacy = (com.fasterxml.jackson.databind.node.ObjectNode) json.readTree(truth.toFile());
+        legacy.put("formatVersion", 1);
+        legacy.remove(List.of("boxTopToPhoto", "boxHeight"));
+        Path legacyTruth = truth.resolveSibling("legacy-scene-ground-truth.json");
+        json.writeValue(legacyTruth.toFile(), legacy);
+        Path legacyAnnotations = directory.resolve("legacy-annotation");
+        SyntheticPuzzle.annotateScene(legacyTruth, legacyAnnotations);
+        assertEquals(4, SyntheticPuzzle.evaluateScene(legacyTruth,
+                legacyAnnotations.resolve("annotations.json")).expectedPieces());
     }
 
     @Test
@@ -325,6 +444,15 @@ class SyntheticPuzzleTest {
                     SyntheticPuzzle.CutStyle.CLASSIC));
             Path run = artifactDirectory(puzzle);
             var truth = new ObjectMapper().readTree(run.resolve("scene-ground-truth.json").toFile());
+            assertBoxCamera(truth);
+            assertProjected(truth.path("paperPlane"), truth.path("boxBase"), truth.path("planeToPhoto"));
+            assertProjected(truth.path("paperPlane"), truth.path("paper"), truth.path("boxTopToPhoto"));
+            for (String polygon : List.of("table", "board", "reference", "paper", "boxBase", "loosePieceRegion")) {
+                for (var point : truth.path(polygon)) {
+                    assertTrue(point.path("x").asInt() >= 0 && point.path("x").asInt() < truth.path("width").asInt());
+                    assertTrue(point.path("y").asInt() >= 0 && point.path("y").asInt() < truth.path("height").asInt());
+                }
+            }
             var pieces = truth.path("loosePieces");
             assertEquals(size * size - (int) Math.round(size * size * completion / 100.0), pieces.size());
             Rect board = polygonBounds(truth.path("boardPlane"));

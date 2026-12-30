@@ -69,8 +69,11 @@ final class SyntheticScene {
         Rect board = new Rect(workspaceX + BOARD_GAP + rings * SLOT_STEP,
                 workspaceY + BOARD_GAP + rings * SLOT_STEP,
                 reference.cols(), reference.rows());
-        int border = Math.max(2, (int) Math.round(Math.min(reference.cols(), reference.rows()) * 0.03));
-        Rect image = new Rect(board.x, margin, reference.cols(), reference.rows());
+        int imageWidth = Math.max(1, (int) Math.round(reference.cols() * 0.62));
+        int imageHeight = Math.max(1, (int) Math.round(reference.rows() * 0.62));
+        int border = Math.max(4, (int) Math.round(Math.min(imageWidth, imageHeight) * 0.06));
+        int boxHeight = Math.max(4, (int) Math.round(Math.min(imageWidth, imageHeight) * 0.10));
+        Rect image = new Rect(board.x + (board.width - imageWidth) / 2, margin, imageWidth, imageHeight);
         Rect paper = new Rect(image.x - border, image.y - border,
                 image.width + 2 * border, image.height + 2 * border);
         Rect workspace = new Rect(workspaceX, workspaceY, workspaceWidth, workspaceHeight);
@@ -79,10 +82,11 @@ final class SyntheticScene {
         Mat scene = new Mat(height, width, CvType.CV_8UC3, new Scalar(80, 120, 155));
         Mat silhouettes = Mat.zeros(height, width, CvType.CV_8UC1);
         Mat transform = null;
+        Mat topTransform = null;
         Mat photo = new Mat();
         try {
             drawTable(scene);
-            Imgproc.rectangle(silhouettes, paper, new Scalar(255), Imgproc.FILLED);
+            drawBoxShadow(scene, paper, boxHeight);
             Mat boardSilhouettes = silhouettes.submat(board);
             Mat mask = new Mat();
             try {
@@ -111,41 +115,27 @@ final class SyntheticScene {
             }
             drawShadow(scene, silhouettes);
             drawCardboardEdges(scene, silhouettes);
-            Imgproc.rectangle(scene, paper, new Scalar(238, 241, 243), Imgproc.FILLED);
-            Mat paperArea = scene.submat(image);
-            try {
-                reference.copyTo(paperArea);
-            } finally {
-                paperArea.release();
-            }
             List<PieceOutline> placed = drawBoard(scene, reference, labels, missing, board);
             List<PieceOutline> loose = drawLoosePieces(scene, output, scenePlacements);
 
             Rect table = new Rect(0, 0, width - 1, height - 1);
-            MatOfPoint2f source = corners(table);
-            MatOfPoint2f destination = new MatOfPoint2f(
-                    new Point(width * 0.20, height * 0.08),
-                    new Point(width * 0.78, height * 0.11),
-                    new Point(width * 0.94, height * 0.92),
-                    new Point(width * 0.07, height * 0.89));
-            try {
-                transform = Imgproc.getPerspectiveTransform(source, destination);
-            } finally {
-                source.release();
-                destination.release();
-            }
+            Camera camera = camera(width, height);
+            transform = camera.transform(0);
+            topTransform = camera.transform(boxHeight);
             Imgproc.warpPerspective(scene, photo, transform, new Size(width, height),
                     Imgproc.INTER_LINEAR, Core.BORDER_CONSTANT, new Scalar(48, 48, 48));
+            drawBox(photo, reference, image, paper, transform, topTransform);
             applyIllumination(photo, seed);
             Path photoPath = output.resolve("scene.png");
             OpenCvImages.writeImage(photoPath, photo);
-            SceneTruth truth = new SceneTruth(1, width, height, RunCache.fileFingerprint(photoPath),
+            SceneTruth truth = new SceneTruth(2, width, height, RunCache.fileFingerprint(photoPath),
                     project(rectangle(board), transform),
-                    project(rectangle(image), transform), project(rectangle(workspace), transform),
+                    project(rectangle(image), topTransform), project(rectangle(workspace), transform),
                     projectOutlines(loose, transform), projectOutlines(placed, transform),
                     rectangle(board), rectangle(image), rectangle(workspace), matrix(transform),
-                    project(rectangle(paper), transform), rectangle(paper),
-                    project(rectangle(table), transform), rectangle(table));
+                    project(rectangle(paper), topTransform), rectangle(paper),
+                    project(rectangle(table), transform), rectangle(table), matrix(topTransform), boxHeight,
+                    project(rectangle(paper), transform));
             JSON.writeValue(output.resolve("scene-ground-truth.json").toFile(), truth);
         } finally {
             scene.release();
@@ -154,6 +144,114 @@ final class SyntheticScene {
             if (transform != null) {
                 transform.release();
             }
+            if (topTransform != null) {
+                topTransform.release();
+            }
+        }
+    }
+
+    private static void drawBoxShadow(Mat scene, Rect box, int height) {
+        Mat mask = Mat.zeros(scene.size(), CvType.CV_8UC1);
+        Mat blurred = new Mat();
+        Mat shadow = new Mat();
+        try {
+            Rect shifted = new Rect(box.x + height / 2, box.y + 2 * height / 3, box.width, box.height);
+            Imgproc.rectangle(mask, shifted, new Scalar(255), Imgproc.FILLED);
+            double sigma = Math.max(3, height * 0.18);
+            Imgproc.GaussianBlur(mask, blurred, new Size(0, 0), sigma);
+            blurred.convertTo(blurred, CvType.CV_8U, 0.28);
+            Core.merge(List.of(blurred, blurred, blurred), shadow);
+            Core.subtract(scene, shadow, scene);
+        } finally {
+            mask.release();
+            blurred.release();
+            shadow.release();
+        }
+    }
+
+    private static Camera camera(int width, int height) {
+        double tilt = Math.toRadians(40), roll = Math.toRadians(3);
+        double sinTilt = Math.sin(tilt), cosTilt = Math.cos(tilt);
+        double sinRoll = Math.sin(roll), cosRoll = Math.cos(roll);
+        double distance = 2.0 * Math.max(width, height);
+        double maxX = 0, maxY = 0;
+        for (double x : new double[] {-width / 2.0, width / 2.0}) {
+            for (double y : new double[] {-height / 2.0, height / 2.0}) {
+                double depth = distance - sinTilt * y;
+                maxX = Math.max(maxX, Math.abs((cosRoll * x - cosTilt * sinRoll * y) / depth));
+                maxY = Math.max(maxY, Math.abs((sinRoll * x + cosTilt * cosRoll * y) / depth));
+            }
+        }
+        double focal = Math.min(width * 0.43 / maxX, height * 0.41 / maxY);
+        return new Camera(width, height, focal, distance, sinTilt, cosTilt, sinRoll, cosRoll);
+    }
+
+    private record Camera(int width, int height, double focal, double distance,
+            double sinTilt, double cosTilt, double sinRoll, double cosRoll) {
+        Mat transform(double elevation) {
+            double cx = width / 2.0, cy = height / 2.0;
+            double depth = distance + sinTilt * height / 2.0;
+            double tx = -cosRoll * width / 2.0 + cosTilt * sinRoll * height / 2.0
+                    + elevation * sinRoll * sinTilt;
+            double ty = -sinRoll * width / 2.0 - cosTilt * cosRoll * height / 2.0
+                    - elevation * cosRoll * sinTilt;
+            double tz = depth - elevation * cosTilt;
+            Mat matrix = new Mat(3, 3, CvType.CV_64F);
+            matrix.put(0, 0, focal * cosRoll / depth,
+                    (-focal * cosTilt * sinRoll - cx * sinTilt) / depth, (focal * tx + cx * tz) / depth,
+                    focal * sinRoll / depth,
+                    (focal * cosTilt * cosRoll - cy * sinTilt) / depth, (focal * ty + cy * tz) / depth,
+                    0, -sinTilt / depth, tz / depth);
+            return matrix;
+        }
+    }
+
+    private static void drawBox(Mat photo, Mat reference, Rect image, Rect box, Mat plane, Mat top) {
+        List<Pixel> bottomCorners = project(rectangle(box), plane);
+        List<Pixel> topCorners = project(rectangle(box), top);
+        for (int i = 0; i < 4; i++) {
+            int j = (i + 1) % 4;
+            Pixel a = topCorners.get(i), b = topCorners.get(j), base = bottomCorners.get(i);
+            long cross = (long) (b.x() - a.x()) * (base.y() - a.y())
+                    - (long) (b.y() - a.y()) * (base.x() - a.x());
+            if (cross < 0) {
+                fillFace(photo, List.of(a, b, bottomCorners.get(j), base),
+                        i % 2 == 0 ? new Scalar(124, 141, 154) : new Scalar(102, 119, 133));
+            }
+        }
+        Mat face = new Mat(photo.size(), CvType.CV_8UC3, Scalar.all(0));
+        Mat mask = Mat.zeros(photo.size(), CvType.CV_8UC1);
+        Mat warped = new Mat();
+        Mat warpedMask = new Mat();
+        Mat resized = new Mat();
+        try {
+            Imgproc.rectangle(face, box, new Scalar(225, 232, 236), Imgproc.FILLED);
+            Imgproc.rectangle(mask, box, new Scalar(255), Imgproc.FILLED);
+            Imgproc.resize(reference, resized, new Size(image.width, image.height), 0, 0, Imgproc.INTER_AREA);
+            Mat area = face.submat(image);
+            try {
+                resized.copyTo(area);
+            } finally {
+                area.release();
+            }
+            Imgproc.warpPerspective(face, warped, top, photo.size(), Imgproc.INTER_LINEAR);
+            Imgproc.warpPerspective(mask, warpedMask, top, photo.size(), Imgproc.INTER_NEAREST);
+            warped.copyTo(photo, warpedMask);
+        } finally {
+            face.release();
+            mask.release();
+            warped.release();
+            warpedMask.release();
+            resized.release();
+        }
+    }
+
+    private static void fillFace(Mat photo, List<Pixel> points, Scalar color) {
+        MatOfPoint polygon = new MatOfPoint(points.stream().map(p -> new Point(p.x(), p.y())).toArray(Point[]::new));
+        try {
+            Imgproc.fillConvexPoly(photo, polygon, color, Imgproc.LINE_AA, 0);
+        } finally {
+            polygon.release();
         }
     }
 
@@ -493,11 +591,6 @@ final class SyntheticScene {
         return result;
     }
 
-    private static MatOfPoint2f corners(Rect rect) {
-        return new MatOfPoint2f(new Point(rect.x, rect.y), new Point(rect.x + rect.width, rect.y),
-                new Point(rect.x + rect.width, rect.y + rect.height), new Point(rect.x, rect.y + rect.height));
-    }
-
     private static List<Pixel> rectangle(Rect rect) {
         return List.of(new Pixel(rect.x, rect.y), new Pixel(rect.x + rect.width, rect.y),
                 new Pixel(rect.x + rect.width, rect.y + rect.height), new Pixel(rect.x, rect.y + rect.height));
@@ -541,6 +634,7 @@ final class SyntheticScene {
             List<PieceOutline> loosePieces, List<PieceOutline> placedPieces,
             List<Pixel> boardPlane, List<Pixel> referencePlane, List<Pixel> loosePieceRegionPlane,
             List<List<Double>> planeToPhoto, List<Pixel> paper, List<Pixel> paperPlane,
-            List<Pixel> table, List<Pixel> tablePlane) {
+            List<Pixel> table, List<Pixel> tablePlane, List<List<Double>> boxTopToPhoto, int boxHeight,
+            List<Pixel> boxBase) {
     }
 }

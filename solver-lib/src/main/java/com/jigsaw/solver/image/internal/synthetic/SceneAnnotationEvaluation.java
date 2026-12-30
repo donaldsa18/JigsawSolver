@@ -31,7 +31,7 @@ public final class SceneAnnotationEvaluation {
 
     public static JigsawImageService.AnnotationResult annotate(Path groundTruth, Path output) throws IOException {
         JsonNode truth = JSON.readTree(groundTruth.toFile());
-        if (truth == null || truth.path("formatVersion").asInt() != 1
+        if (truth == null || !supportedVersion(truth)
                 || !truth.path("photoFingerprint").isTextual()) {
             throw new IOException("Invalid scene ground truth.");
         }
@@ -53,13 +53,19 @@ public final class SceneAnnotationEvaluation {
                 .toList();
     }
 
+    private static boolean supportedVersion(JsonNode truth) {
+        int version = truth.path("formatVersion").asInt();
+        return version == 1 || version == 2;
+    }
+
     public static SceneEvaluation evaluate(Path groundTruth, Path annotations) throws IOException {
         JsonNode truth = JSON.readTree(groundTruth.toFile());
         JsonNode actual = JSON.readTree(annotations.toFile());
-        if (truth == null || actual == null || truth.path("formatVersion").asInt() != 1
+        if (truth == null || actual == null || !supportedVersion(truth)
                 || !truth.path("photoFingerprint").isTextual() || !actual.path("photo").isTextual()) {
             throw new IOException("Invalid scene ground truth or annotations.");
         }
+
         int width = truth.path("width").asInt();
         int height = truth.path("height").asInt();
         if (width <= 0 || height <= 0 || actual.path("imageWidth").asInt() != width
