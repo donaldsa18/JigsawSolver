@@ -184,6 +184,7 @@ Face-down matching MUST be enabled by default and MUST be disableable when the u
 - Treat confirmed placements as constraints and reject assignments that collide with the board or contradict confirmed neighbors.
 - When choosing a set of suggestions, use a global one-piece-per-slot assignment so a locally lower-ranked candidate may be selected when it improves the complete assignment.
 - Refine a proposed placement against the target region and occupied-board mask; for the current CLI, require at most 1% silhouette overlap with occupied pixels at the analysis resolution, and omit a suggestion when no candidate fits.
+- Require each current CLI suggestion to touch the original completed-puzzle boundary; earlier suggestions do not count as completed edges.
 - If an assigned piece cannot be fitted, try other eligible ranked candidates before leaving the slot unresolved.
 - Abstain from assigning candidates below a minimum score or when a slot's best and second-best scores are too close. The current CLI uses provisional, uncalibrated defaults of 0.55 minimum score and 0.01 minimum score margin; users can override them with `-min-score` and `-min-margin`. If a slot has only one candidate, apply the score cutoff without a margin test. Preserve rejected candidates in the ranking report with `eligible: false`, but never use them as global assignments or placement-fit fallbacks.
 - Rank hypotheses using score and ambiguity margin, not score alone.
@@ -196,6 +197,11 @@ Face-down matching MUST be enabled by default and MUST be disableable when the u
 - Highlight the selected loose piece and predicted target.
 - Indicate target position, rotation, and a concise explanation of why the suggestion ranks well.
 - The CLI MUST write a suggestion animation as MP4 by default and support GIF when requested. If the animation displays a match score, label it as a ranking score rather than a probability.
+- The MP4 MUST show the workspace alongside an uncluttered slot close-up throughout each placement.
+- As each connecting line is drawn, reveal matching source and destination outlines; retain the outlines and line afterward.
+- Mark flipped pieces and make clear that their front artwork is unknown.
+- Show an empty-state message when there are no suggestions, and report MP4 encoder failures.
+- The displayed score is an uncalibrated ranking score, not a probability, and is not recomputed after placement refinement. The current animation labels it "Match score" rather than explicitly identifying it as a ranking score.
 - In AR, track the board plane and piece pose, draw a line/target overlay, and indicate when registration is not reliable.
 - Keep visual guidance synchronized with the current puzzle session and confirmed placements.
 
