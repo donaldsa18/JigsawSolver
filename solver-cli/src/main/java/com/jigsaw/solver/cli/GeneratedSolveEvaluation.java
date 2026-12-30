@@ -54,41 +54,10 @@ final class GeneratedSolveEvaluation {
         if (args.length < 2) {
             throw new IllegalArgumentException("evaluate solve expects a generated puzzle directory");
         }
-        int repetitions = 1;
-        boolean repeatSpecified = false;
-        boolean json = false;
-        SolveAlgorithm only = null;
-        for (int index = 2; index < args.length; index++) {
-            switch (args[index]) {
-                case "-repeat" -> {
-                    if (repeatSpecified || ++index >= args.length) {
-                        throw new IllegalArgumentException("evaluate solve accepts one -repeat value from 1 to 10");
-                    }
-                    repeatSpecified = true;
-                    try {
-                        repetitions = Integer.parseInt(args[index]);
-                    } catch (NumberFormatException exception) {
-                        throw new IllegalArgumentException("-repeat must be an integer from 1 to 10", exception);
-                    }
-                    if (repetitions < 1 || repetitions > 10) {
-                        throw new IllegalArgumentException("-repeat must be an integer from 1 to 10");
-                    }
-                }
-                case "-json" -> {
-                    if (json) {
-                        throw new IllegalArgumentException("evaluate solve accepts -json only once");
-                    }
-                    json = true;
-                }
-                case "-algorithm" -> {
-                    if (only != null || ++index >= args.length) {
-                        throw new IllegalArgumentException("evaluate solve accepts one -algorithm name");
-                    }
-                    only = SolveAlgorithm.fromCliName(args[index]);
-                }
-                default -> throw new IllegalArgumentException("Unknown generated solve evaluation option: " + args[index]);
-            }
-        }
+        EvaluationArguments parsed = parseArguments(args);
+        int repetitions = parsed.repetitions();
+        boolean json = parsed.json();
+        SolveAlgorithm only = parsed.only();
         Path directory = Path.of(args[1]);
         var generated = SyntheticPuzzle.readGenerated(directory);
         var dataset = generated.dataset();
@@ -152,6 +121,48 @@ final class GeneratedSolveEvaluation {
             print(report);
         }
         return failed ? 1 : 0;
+    }
+
+    private record EvaluationArguments(int repetitions, boolean json, SolveAlgorithm only) {
+    }
+
+    private static EvaluationArguments parseArguments(String[] args) {
+        int repetitions = 1;
+        boolean repeatSpecified = false;
+        boolean json = false;
+        SolveAlgorithm only = null;
+        for (int index = 2; index < args.length; index++) {
+            switch (args[index]) {
+                case "-repeat" -> {
+                    if (repeatSpecified || ++index >= args.length) {
+                        throw new IllegalArgumentException("evaluate solve accepts one -repeat value from 1 to 10");
+                    }
+                    repeatSpecified = true;
+                    try {
+                        repetitions = Integer.parseInt(args[index]);
+                    } catch (NumberFormatException exception) {
+                        throw new IllegalArgumentException("-repeat must be an integer from 1 to 10", exception);
+                    }
+                    if (repetitions < 1 || repetitions > 10) {
+                        throw new IllegalArgumentException("-repeat must be an integer from 1 to 10");
+                    }
+                }
+                case "-json" -> {
+                    if (json) {
+                        throw new IllegalArgumentException("evaluate solve accepts -json only once");
+                    }
+                    json = true;
+                }
+                case "-algorithm" -> {
+                    if (only != null || ++index >= args.length) {
+                        throw new IllegalArgumentException("evaluate solve accepts one -algorithm name");
+                    }
+                    only = SolveAlgorithm.fromCliName(args[index]);
+                }
+                default -> throw new IllegalArgumentException("Unknown generated solve evaluation option: " + args[index]);
+            }
+        }
+        return new EvaluationArguments(repetitions, json, only);
     }
 
     private static String unsupportedReason(SolveAlgorithm algorithm, int placed) {
@@ -260,6 +271,17 @@ final class GeneratedSolveEvaluation {
                 }
             }
         }
+        NeighborCounts neighborCounts = countNeighbors(expected, predictions);
+        return new Metrics(expected.size(), data.suggestions().size(), bestPositions, bestPoses, invalid,
+                neighborCounts.correct(), neighborCounts.suggested(), neighborCounts.expected(),
+                bestTurn, bestRowShift, bestColumnShift,
+                bestPoses == expected.size() && data.suggestions().size() == expected.size());
+    }
+
+    private record NeighborCounts(int correct, int suggested, int expected) {
+    }
+
+    private static NeighborCounts countNeighbors(Map<String, Expected> expected, List<Prediction> predictions) {
         int expectedNeighbors = 0;
         Set<Cell> targets = new HashSet<>();
         expected.values().forEach(target -> targets.add(target.cell()));
@@ -287,9 +309,7 @@ final class GeneratedSolveEvaluation {
                 }
             }
         }
-        return new Metrics(expected.size(), data.suggestions().size(), bestPositions, bestPoses, invalid,
-                correctNeighbors, suggestedNeighbors, expectedNeighbors, bestTurn, bestRowShift, bestColumnShift,
-                bestPoses == expected.size() && data.suggestions().size() == expected.size());
+        return new NeighborCounts(correctNeighbors, suggestedNeighbors, expectedNeighbors);
     }
 
     private static Cell rotate(Cell cell, int rows, int columns, int turns) {
