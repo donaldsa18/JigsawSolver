@@ -19,6 +19,7 @@ import java.util.Arrays;
 import java.util.Comparator;
 import java.util.List;
 import java.util.Optional;
+import java.util.concurrent.atomic.AtomicReferenceArray;
 import java.util.stream.IntStream;
 
 /**
@@ -78,6 +79,7 @@ final class GrabCutPieceSlicer {
         Mat foreground = new Mat();
         Mat ridges = ridges(image);
         List<Mat> passes = new ArrayList<>();
+        List<MatOfPoint> outlines = new ArrayList<>();
         try {
             Core.subtract(regionMask, boardMask, tableRegion);
             table = tableWarmth(warmth, tableRegion);
@@ -90,24 +92,35 @@ final class GrabCutPieceSlicer {
             // small only: larger holes are table enclosed by pieces
             fillHoles(foreground, 0.08 * pieceArea);
 
-            List<MatOfPoint> outlines = new ArrayList<>();
             Mat outside = new Mat();
-            Core.subtract(foreground, boardMask, outside);
             passes.add(outside);
+            Core.subtract(foreground, boardMask, outside);
             Perspective perspective = new Perspective(board, new Point(area.x, area.y));
-            outlines.addAll(outlinesOf(image, warmth, outside, ridges, perspective, Double.MAX_VALUE));
-            Mat inside = new Mat();
-            Core.bitwise_and(foreground, boardMask, inside);
-            passes.add(inside);
-            outlines.addAll(outlinesOf(image, warmth, inside, ridges, perspective, 4));
-            perspective.release();
+            try {
+                outlines.addAll(outlinesOf(image, warmth, outside, ridges, perspective, Double.MAX_VALUE));
+                Mat inside = new Mat();
+                passes.add(inside);
+                Core.bitwise_and(foreground, boardMask, inside);
+                outlines.addAll(outlinesOf(image, warmth, inside, ridges, perspective, 4));
+            } finally {
+                perspective.release();
+            }
 
             Point offset = new Point(area.x, area.y);
-            return Optional.of(outlines.stream()
-                    .filter(outline -> isWithin(outline, localRegion))
-                    .map(outline -> translate(outline, offset))
-                    .toList());
+            List<MatOfPoint> translated = new ArrayList<>();
+            try {
+                for (MatOfPoint outline : outlines) {
+                    if (isWithin(outline, localRegion)) {
+                        translated.add(translate(outline, offset));
+                    }
+                }
+                return Optional.of(translated);
+            } catch (RuntimeException | Error exception) {
+                translated.forEach(MatOfPoint::release);
+                throw exception;
+            }
         } finally {
+            outlines.forEach(MatOfPoint::release);
             image.release();
             regionMask.release();
             boardMask.release();
@@ -190,14 +203,25 @@ final class GrabCutPieceSlicer {
             }
         }
         Mat allPieces = Mat.zeros(image.size(), CvType.CV_8UC1);
+        AtomicReferenceArray<List<MatOfPoint>> results = new AtomicReferenceArray<>(pieces.size());
         try {
             pieces.forEach(piece -> paint(allPieces, piece));
-            return IntStream.range(0, pieces.size())
-                    .parallel()
-                    .mapToObj(index -> perspective.at(pieces.get(index).bounds())
-                            .refine(image, warmth, ridges, pieces.get(index), allPieces))
-                    .flatMap(List::stream)
-                    .toList();
+            BoundedPieceWork.forEach(pieces.size(), index -> results.set(index,
+                    perspective.at(pieces.get(index).bounds())
+                            .refine(image, warmth, ridges, pieces.get(index), allPieces)));
+            List<MatOfPoint> outlines = new ArrayList<>();
+            for (int index = 0; index < results.length(); index++) {
+                outlines.addAll(results.get(index));
+            }
+            return outlines;
+        } catch (RuntimeException | Error exception) {
+            for (int index = 0; index < results.length(); index++) {
+                List<MatOfPoint> result = results.get(index);
+                if (result != null) {
+                    result.forEach(MatOfPoint::release);
+                }
+            }
+            throw exception;
         } finally {
             allPieces.release();
             pieces.forEach(piece -> piece.mask().release());
@@ -368,7 +392,7 @@ final class GrabCutPieceSlicer {
             Core.compare(labels, new Scalar(Imgproc.GC_PR_BGD), probableBackground, Core.CMP_EQ);
             Core.bitwise_or(background, probableBackground, background);
             if (Core.countNonZero(seeds) == 0 || Core.countNonZero(background) == 0) {
-                return smooth(mask).flatMap(outline -> plausible(outline, roi)).stream().toList();
+                return smoothPlausible(mask, roi).stream().toList();
             }
 
             Mat features = track(mats, grabCutFeatures(colors, roiWarmth));
@@ -386,7 +410,7 @@ final class GrabCutPieceSlicer {
             morphology(result, Imgproc.MORPH_OPEN, 4);
             Mat largest = largestFilled(result);
             if (largest == null) {
-                return smooth(mask).flatMap(outline -> plausible(outline, roi)).stream().toList();
+                return smoothPlausible(mask, roi).stream().toList();
             }
             track(mats, largest);
 
@@ -405,7 +429,7 @@ final class GrabCutPieceSlicer {
             Mat finished = cleaned == null ? largest : cleaned;
             List<MatOfPoint> parts = splitRefined(finished, ridges, roi);
             return parts.isEmpty()
-                    ? smooth(finished).flatMap(outline -> plausible(outline, roi)).stream().toList()
+                    ? smoothPlausible(finished, roi).stream().toList()
                     : parts;
         } finally {
             mats.forEach(Mat::release);
@@ -419,16 +443,25 @@ final class GrabCutPieceSlicer {
                 .toList();
         List<MatOfPoint> outlines = new ArrayList<>();
         Rect whole = new Rect(0, 0, ridges.cols(), ridges.rows());
-        for (Blob part : parts) {
-            if (parts.size() > 1) {
-                Mat canvas = place(part, whole);
-                morphology(canvas, Imgproc.MORPH_OPEN, 6);
-                smooth(canvas).flatMap(outline -> plausible(outline, whole)).ifPresent(outlines::add);
-                canvas.release();
+        try {
+            for (Blob part : parts) {
+                if (parts.size() > 1) {
+                    Mat canvas = place(part, whole);
+                    try {
+                        morphology(canvas, Imgproc.MORPH_OPEN, 6);
+                        smoothPlausible(canvas, whole).ifPresent(outlines::add);
+                    } finally {
+                        canvas.release();
+                    }
+                }
             }
-            part.mask().release();
+            return outlines;
+        } catch (RuntimeException | Error exception) {
+            outlines.forEach(MatOfPoint::release);
+            throw exception;
+        } finally {
+            parts.forEach(part -> part.mask().release());
         }
-        return outlines;
     }
 
     /** The table's warmth next to a piece; it varies with the light across a large photo. */
@@ -578,6 +611,7 @@ final class GrabCutPieceSlicer {
             if (area < 0.55 * pieceArea || area > 2.4 * pieceArea) {
                 return Optional.empty();
             }
+
             RotatedRect box = Imgproc.minAreaRect(points);
             Imgproc.convexHull(outline, hullIndexes);
             Point[] all = outline.toArray();
@@ -589,6 +623,18 @@ final class GrabCutPieceSlicer {
             points.release();
             hullIndexes.release();
             hull.release();
+        }
+    }
+
+    private Optional<MatOfPoint> smoothPlausible(Mat mask, Rect roi) {
+        Optional<MatOfPoint> outline = smooth(mask);
+        if (outline.isEmpty()) {
+            return Optional.empty();
+        }
+        try {
+            return plausible(outline.get(), roi);
+        } finally {
+            outline.get().release();
         }
     }
 

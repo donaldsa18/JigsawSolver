@@ -114,7 +114,8 @@ final class LoosePieceDetectionPipeline {
                 accepted.add(new PieceCandidate(piece, candidate.contour(), bounds));
             }
 
-            DetectionResult result = new DetectionResult(accepted, finalMask, pieceSize);
+            DetectionResult result = new DetectionResult(
+                    accepted, finalMask, pieceSize, Math.max(0, candidates.size() - MAXIMUM_PIECES));
             finalMask = null;
             return result;
         } catch (RuntimeException | Error exception) {
@@ -312,12 +313,15 @@ final class LoosePieceDetectionPipeline {
         private final List<PieceCandidate> candidates;
         private final Mat foregroundMask;
         private final PieceSizeEstimate pieceSize;
+        private final int discardedCandidates;
 
         private DetectionResult(
-                List<PieceCandidate> candidates, Mat foregroundMask, PieceSizeEstimate pieceSize) {
+                List<PieceCandidate> candidates, Mat foregroundMask, PieceSizeEstimate pieceSize,
+                int discardedCandidates) {
             this.candidates = List.copyOf(candidates);
             this.foregroundMask = foregroundMask;
             this.pieceSize = pieceSize;
+            this.discardedCandidates = discardedCandidates;
         }
 
         List<PieceCandidate> candidates() {
@@ -330,6 +334,10 @@ final class LoosePieceDetectionPipeline {
 
         PieceSizeEstimate pieceSize() {
             return pieceSize;
+        }
+
+        int discardedCandidates() {
+            return discardedCandidates;
         }
 
         @Override

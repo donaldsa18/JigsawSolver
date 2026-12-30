@@ -26,7 +26,6 @@ import java.util.HashSet;
 import java.util.List;
 import java.util.Map;
 import java.util.Set;
-import java.util.concurrent.atomic.AtomicReference;
 import java.util.function.ObjIntConsumer;
 import java.util.stream.IntStream;
 
@@ -365,23 +364,11 @@ final class BoardSlotMatcher {
 
     /** Runs the task once per piece; inputs are read-only and each task owns its piece's rotations. */
     private static void forEachPieceInParallel(List<Piece> pieces, ObjIntConsumer<RotationCache> task) {
-        AtomicReference<Throwable> failure = new AtomicReference<>();
-        // The stream joins every task before returning, so the caller can then release the inputs.
-        IntStream.range(0, pieces.size()).parallel().forEach(pieceIndex -> {
-            if (failure.get() == null) {
-                try (RotationCache rotations = new RotationCache(pieces.get(pieceIndex))) {
-                    task.accept(rotations, pieceIndex);
-                } catch (RuntimeException | Error exception) {
-                    failure.compareAndSet(null, exception);
-                }
+        BoundedPieceWork.forEach(pieces.size(), pieceIndex -> {
+            try (RotationCache rotations = new RotationCache(pieces.get(pieceIndex))) {
+                task.accept(rotations, pieceIndex);
             }
         });
-        if (failure.get() instanceof RuntimeException exception) {
-            throw exception;
-        }
-        if (failure.get() instanceof Error error) {
-            throw error;
-        }
     }
 
     private static BoardSlotMatch bestRotation(

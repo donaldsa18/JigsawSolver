@@ -176,6 +176,8 @@ final class DatasetAnnotationTool {
         progressListener.accept("Checking the board area for loose pieces...");
         try (LoosePieceDetectionPipeline.DetectionResult boardDetection = new LoosePieceDetectionPipeline()
                 .detect(rectified.image(), null, rectified.excludedPolygon(), looseDetection.pieceSize())) {
+            reportDiscardedCandidates("outside the board", looseDetection);
+            reportDiscardedCandidates("on the board", boardDetection);
             List<PieceCandidate> detected = new ArrayList<>(looseDetection.candidates());
             detected.addAll(boardDetection.candidates());
             PieceCandidateSplitter splitter = new PieceCandidateSplitter();
@@ -195,6 +197,15 @@ final class DatasetAnnotationTool {
         }
     }
 
+    private void reportDiscardedCandidates(
+            String location, LoosePieceDetectionPipeline.DetectionResult detection) {
+        if (detection.discardedCandidates() > 0) {
+            progressListener.accept("The threshold detector omitted " + detection.discardedCandidates()
+                    + " candidates " + location + " because its candidate limit was reached. "
+                    + "Use a less crowded selection and review the results.");
+        }
+    }
+
     /**
      * Turns outlines found on the photo into workspace candidates, saving each cutout perspective-corrected at
      * the board's native resolution rather than the workspace's.
@@ -208,11 +219,12 @@ final class DatasetAnnotationTool {
         Mat toWorkspace = new Mat();
         Mat enlarge = Mat.eye(3, 3, CvType.CV_64F);
         Mat toNative = new Mat();
+        Mat empty = new Mat();
         try {
             Core.invert(rectified.inverseTransform(), toWorkspace);
             enlarge.put(0, 0, 1 / rectified.scale());
             enlarge.put(1, 1, 1 / rectified.scale());
-            Core.gemm(enlarge, toWorkspace, 1, new Mat(), 0, toNative);
+            Core.gemm(enlarge, toWorkspace, 1, empty, 0, toNative);
             List<MatOfPoint> ordered = outlines.stream()
                     .sorted(Comparator.comparingInt((MatOfPoint outline) -> Imgproc.boundingRect(outline).y)
                             .thenComparingInt(outline -> Imgproc.boundingRect(outline).x))
@@ -233,6 +245,7 @@ final class DatasetAnnotationTool {
             toWorkspace.release();
             enlarge.release();
             toNative.release();
+            empty.release();
         }
     }
 

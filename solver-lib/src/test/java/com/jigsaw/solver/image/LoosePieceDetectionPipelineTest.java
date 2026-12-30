@@ -46,4 +46,28 @@ class LoosePieceDetectionPipelineTest {
             photo.release();
         }
     }
+
+    @Test
+    void reportsCandidatesOmittedByTheDetectorLimit() {
+        Mat photo = new Mat(1240, 1240, CvType.CV_8UC3, new Scalar(35, 90, 150));
+        Point[] region = {
+                new Point(1, 1), new Point(1238, 1), new Point(1238, 1238), new Point(1, 1238)
+        };
+        try {
+            for (int row = 0; row < 40; row++) {
+                for (int column = 0; column < 40; column++) {
+                    Imgproc.circle(photo, new Point(25 + column * 30, 25 + row * 30),
+                            8, new Scalar(245, 245, 245), Imgproc.FILLED);
+                }
+            }
+            try (LoosePieceDetectionPipeline.DetectionResult result =
+                         new LoosePieceDetectionPipeline().detect(photo, null, region,
+                                 new LoosePieceDetectionPipeline.PieceSizeEstimate(17, 17))) {
+                assertEquals(1500, result.candidates().size());
+                assertEquals(100, result.discardedCandidates());
+            }
+        } finally {
+            photo.release();
+        }
+    }
 }
