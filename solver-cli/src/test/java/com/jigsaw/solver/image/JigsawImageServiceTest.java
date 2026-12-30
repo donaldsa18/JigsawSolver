@@ -32,10 +32,7 @@ class JigsawImageServiceTest {
         OpenCV.loadLocally();
     }
 
-    @Test
-    void callerSuppliesRegionsWithoutDesktopUi(@TempDir Path directory) throws Exception {
-        Path photoPath = directory.resolve("photo.png");
-        Path outputDirectory = directory.resolve("annotations");
+    private static void writeAnnotationPhoto(Path photoPath) throws IOException {
         Mat photo = new Mat(160, 200, CvType.CV_8UC3, new Scalar(20, 70, 150));
         try {
             Imgproc.rectangle(photo, new org.opencv.core.Rect(40, 30, 121, 101),
@@ -44,16 +41,31 @@ class JigsawImageServiceTest {
         } finally {
             photo.release();
         }
-        var board = List.of(
+    }
+
+    private static List<JigsawImageService.AnnotationPoint> boardRegion() {
+        return List.of(
                 new JigsawImageService.AnnotationPoint(40, 30),
                 new JigsawImageService.AnnotationPoint(160, 30),
                 new JigsawImageService.AnnotationPoint(160, 130),
                 new JigsawImageService.AnnotationPoint(40, 130));
-        var loose = List.of(
+    }
+
+    private static List<JigsawImageService.AnnotationPoint> looseRegion() {
+        return List.of(
                 new JigsawImageService.AnnotationPoint(10, 10),
                 new JigsawImageService.AnnotationPoint(190, 10),
                 new JigsawImageService.AnnotationPoint(190, 150),
                 new JigsawImageService.AnnotationPoint(10, 150));
+    }
+
+    @Test
+    void callerSuppliesRegionsWithoutDesktopUi(@TempDir Path directory) throws Exception {
+        Path photoPath = directory.resolve("photo.png");
+        Path outputDirectory = directory.resolve("annotations");
+        writeAnnotationPhoto(photoPath);
+        var board = boardRegion();
+        var loose = looseRegion();
         var reference = List.of(
                 new JigsawImageService.AnnotationPoint(60, 50),
                 new JigsawImageService.AnnotationPoint(120, 50),
@@ -104,20 +116,9 @@ class JigsawImageServiceTest {
     void annotatesAndSolvesWithoutAReferenceAndReusesTheSavedChoice(@TempDir Path directory) throws Exception {
         Path photoPath = directory.resolve("photo.png");
         Path outputDirectory = directory.resolve("annotations");
-        Mat photo = new Mat(160, 200, CvType.CV_8UC3, new Scalar(20, 70, 150));
-        try {
-            Imgproc.rectangle(photo, new org.opencv.core.Rect(40, 30, 121, 101),
-                    new Scalar(220, 80, 30), Imgproc.FILLED);
-            OpenCvImages.writeImage(photoPath, photo);
-        } finally {
-            photo.release();
-        }
-        var board = List.of(
-                new JigsawImageService.AnnotationPoint(40, 30), new JigsawImageService.AnnotationPoint(160, 30),
-                new JigsawImageService.AnnotationPoint(160, 130), new JigsawImageService.AnnotationPoint(40, 130));
-        var loose = List.of(
-                new JigsawImageService.AnnotationPoint(10, 10), new JigsawImageService.AnnotationPoint(190, 10),
-                new JigsawImageService.AnnotationPoint(190, 150), new JigsawImageService.AnnotationPoint(10, 150));
+        writeAnnotationPhoto(photoPath);
+        var board = boardRegion();
+        var loose = looseRegion();
         var selection = new JigsawImageService.AnnotationRegions(board, loose, null);
         var service = new JigsawImageService();
         var result = service.annotate(photoPath, outputDirectory, (image, previous) -> selection);
@@ -142,15 +143,8 @@ class JigsawImageServiceTest {
             throws Exception {
         Path photoPath = directory.resolve("photo.png");
         Path outputDirectory = directory.resolve("annotations");
-        java.nio.file.Files.createDirectories(outputDirectory);
-        Mat photo = new Mat(160, 200, CvType.CV_8UC3, new Scalar(20, 70, 150));
-        try {
-            Imgproc.rectangle(photo, new org.opencv.core.Rect(40, 30, 121, 101),
-                    new Scalar(220, 80, 30), Imgproc.FILLED);
-            OpenCvImages.writeImage(photoPath, photo);
-        } finally {
-            photo.release();
-        }
+        Files.createDirectories(outputDirectory);
+        writeAnnotationPhoto(photoPath);
         List<AnnotationData.PixelPoint> board = List.of(
                 new AnnotationData.PixelPoint(40, 30),
                 new AnnotationData.PixelPoint(160, 30),
@@ -182,7 +176,7 @@ class JigsawImageServiceTest {
         JsonNode annotations = JSON.readTree(outputDirectory.resolve("annotations.json").toFile());
         assertEquals(JSON.valueToTree(board), annotations.get("board"));
         assertEquals(JSON.valueToTree(referenceCorners), annotations.get("referenceCorners"));
-        assertTrue(java.nio.file.Files.isRegularFile(result.previewPath()));
+        assertTrue(Files.isRegularFile(result.previewPath()));
         assertTrue(annotations.path("boardTrace").path("gaps").isArray());
         assertFalse(Files.exists(result.previewPath().getParent().resolve("board-piece-traces.json")));
 

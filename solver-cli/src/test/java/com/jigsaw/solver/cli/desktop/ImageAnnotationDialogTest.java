@@ -54,11 +54,11 @@ class ImageAnnotationDialogTest {
         assertNull(ImageAnnotationDialog.quadrilateralResult(skip, true, false));
         assertNull(ImageAnnotationDialog.quadrilateralResult(empty, true, true));
         assertEquals(selected.value(), ImageAnnotationDialog.quadrilateralResult(selected, true, true));
-        assertThrows(java.io.IOException.class, () -> ImageAnnotationDialog.quadrilateralResult(empty, true, false));
-        assertThrows(java.io.IOException.class, () -> ImageAnnotationDialog.quadrilateralResult(cancel, true, true));
-        assertThrows(java.io.IOException.class, () -> ImageAnnotationDialog.quadrilateralResult(invalid, true, true));
-        assertThrows(java.io.IOException.class, () -> ImageAnnotationDialog.quadrilateralResult(skip, false, false));
-        assertThrows(java.io.IOException.class, () -> ImageAnnotationDialog.quadrilateralResult(empty, false, false));
+        assertThrows(IOException.class, () -> ImageAnnotationDialog.quadrilateralResult(empty, true, false));
+        assertThrows(IOException.class, () -> ImageAnnotationDialog.quadrilateralResult(cancel, true, true));
+        assertThrows(IOException.class, () -> ImageAnnotationDialog.quadrilateralResult(invalid, true, true));
+        assertThrows(IOException.class, () -> ImageAnnotationDialog.quadrilateralResult(skip, false, false));
+        assertThrows(IOException.class, () -> ImageAnnotationDialog.quadrilateralResult(empty, false, false));
     }
 
     @Test
@@ -131,13 +131,13 @@ class ImageAnnotationDialogTest {
         assumeTrue(GraphicsEnvironment.isHeadless());
         BufferedImage image = new BufferedImage(100, 100, BufferedImage.TYPE_INT_RGB);
 
-        assertThrows(java.io.IOException.class, () ->
+        assertThrows(IOException.class, () ->
                 ImageAnnotationDialog.selectRectangle(image, "rectangle", "instruction"));
-        assertThrows(java.io.IOException.class, () ->
+        assertThrows(IOException.class, () ->
                 ImageAnnotationDialog.selectQuadrilateral(image, "quadrilateral", "instruction"));
-        assertThrows(java.io.IOException.class, () ->
+        assertThrows(IOException.class, () ->
                 ImageAnnotationDialog.selectOptionalQuadrilateral(image, "reference", "instruction", null, true));
-        assertThrows(java.io.IOException.class, () ->
+        assertThrows(IOException.class, () ->
                 ImageAnnotationDialog.selectPieceBoxes(image, square(10, 10, 20, 20), "boxes", "instruction"));
     }
 
@@ -149,6 +149,8 @@ class ImageAnnotationDialogTest {
                 new java.awt.Point(left, bottom));
     }
 
+    // The test must surface the original dialog IOException rather than wrap it.
+    @SuppressWarnings("PMD.PreserveStackTrace")
     private static List<java.awt.Point> runOptionalDialog(String button, boolean savedWithoutReference)
             throws Exception {
         String title = "Optional reference test";
