@@ -4,6 +4,7 @@ import com.jigsaw.solver.image.internal.model.AnnotationData;
 import com.jigsaw.solver.image.internal.board.BoardGridSlots;
 import com.jigsaw.solver.image.internal.board.BoardPieceTracer;
 import com.jigsaw.solver.image.internal.solve.BoardMatchingStage;
+import com.jigsaw.solver.image.internal.solve.AssemblyValidator;
 import com.jigsaw.solver.image.internal.solve.BoardSlotMatch;
 import com.jigsaw.solver.image.internal.solve.BoardSlotReport;
 import com.jigsaw.solver.image.internal.solve.BoardTraceStage;
@@ -63,13 +64,16 @@ public final class ZolverSolveStage {
                         Math.max(1, board.cols() / columns), Math.max(1, board.rows() / rows));
         var resultTraces = new BoardTraceStage.Result(slots, List.of(), pieceSize, columns, rows);
         progress.accept(note);
-        return new BoardMatchingStage.Result(report, resultTraces);
+        return BoardMatchingStage.screen(prepared, new BoardMatchingStage.Result(report, resultTraces),
+                assembly.centers(), progress);
     }
 
-    public record Assembly(List<BoardPieceTracer.BoundaryTrace> slots, List<BoardSlotMatch> matches) {
+    public record Assembly(List<BoardPieceTracer.BoundaryTrace> slots, List<BoardSlotMatch> matches,
+            Map<String, AssemblyValidator.Center> centers) {
         public Assembly {
             slots = List.copyOf(slots);
             matches = List.copyOf(matches);
+            centers = Map.copyOf(centers);
         }
     }
 
@@ -85,11 +89,16 @@ public final class ZolverSolveStage {
         int columns = grid.columns();
         List<ZolverAssembly.Piece> pieces = new ArrayList<>();
         Map<String, Double> edgeAngles = new HashMap<>();
+        Map<String, AssemblyValidator.Center> centers = new HashMap<>();
         for (PreparedPuzzle.Piece piece : prepared.pieces()) {
             String id = piece.id();
             var extracted = ZolverPieceExtractor.extract(id, piece.cutout(), prepared.artworkAvailable());
             pieces.add(extracted.piece());
             edgeAngles.put(id, extracted.firstEdgeAngle());
+            if (Double.isFinite(piece.boardScale()) && piece.boardScale() > 0) {
+                centers.put(id, new AssemblyValidator.Center(
+                        extracted.centerX() * piece.boardScale(), extracted.centerY() * piece.boardScale()));
+            }
         }
         List<ZolverAssembly.Placement> placements = ZolverAssembly.solve(pieces, rows, columns);
         var slots = BoardGridSlots.fullGrid(board.cols(), board.rows(), columns, rows);
@@ -106,6 +115,6 @@ public final class ZolverSolveStage {
                     1, Double.NaN, true,
                     bounds.x + bounds.width / 2.0, bounds.y + bounds.height / 2.0, false, true));
         }
-        return new Assembly(slots, matches);
+        return new Assembly(slots, matches, centers);
     }
 }

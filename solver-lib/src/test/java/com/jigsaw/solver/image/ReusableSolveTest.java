@@ -36,6 +36,8 @@ class ReusableSolveTest {
         assertEquals(2, result.detectedPieces().size());
         assertEquals(2, result.suggestions().size());
         assertTrue(result.note().contains("Algorithm: genetic"));
+        assertEquals(2, result.validation().placements().size());
+        assertTrue(result.validation().note().contains("not proof"));
         assertFalse(Files.exists(puzzle.resolve("matches.json")));
 
         IOException error = assertThrows(IOException.class,
@@ -55,5 +57,19 @@ class ReusableSolveTest {
                 null, null, 2, false, "", List.of(first, rejected, second));
         var result = new BoardMatchingStage.Result(report, null);
         assertEquals(List.of(first, second), result.suggestions());
+    }
+
+    @Test
+    void screensEveryAssemblerWithoutPublishing(@TempDir Path directory) throws Exception {
+        Path puzzle = directory.resolve("puzzle");
+        SyntheticPuzzle.generate(puzzle, new SyntheticPuzzle.Options(2, 2, 42, null, 0));
+        JigsawImageService service = new JigsawImageService();
+        for (var algorithm : JigsawImageService.SolveAlgorithm.values()) {
+            var result = service.solveWithoutPublishing(puzzle,
+                    new JigsawImageService.SolveOptions(null, false, false, 0, 0, algorithm));
+            assertEquals(result.suggestions().size(), result.validation().placements().size(), algorithm.cliName());
+            assertTrue(result.note().contains("Post-assembly geometry screen"), algorithm.cliName());
+            assertFalse(Files.exists(puzzle.resolve("matches.json")));
+        }
     }
 }

@@ -117,32 +117,64 @@ public final class AssemblyValidator {
     /** Returns an owned, binary mask; close it after validation. Rotation follows OpenCV's convention. */
     public static PlacedMask place(String id, int row, int column, Mat canonicalMask, double scale,
             double degrees, double targetX, double targetY, boolean flipped) {
+        return place(id, row, column, canonicalMask, scale, degrees, targetX, targetY, flipped,
+                canonicalMask.cols() / 2.0, canonicalMask.rows() / 2.0);
+    }
+
+    public static PlacedMask place(String id, int row, int column, Mat canonicalMask, double scale,
+            double degrees, double targetX, double targetY, boolean flipped, double centerX, double centerY) {
         if (canonicalMask.empty() || canonicalMask.type() != CvType.CV_8UC1
                 || !Double.isFinite(scale) || scale <= 0 || !Double.isFinite(degrees)
-                || !Double.isFinite(targetX) || !Double.isFinite(targetY)) {
+                || !Double.isFinite(targetX) || !Double.isFinite(targetY)
+                || !Double.isFinite(centerX) || !Double.isFinite(centerY)
+                || centerX < 0 || centerX >= canonicalMask.cols()
+                || centerY < 0 || centerY >= canonicalMask.rows()) {
             throw new IllegalArgumentException("Placement requires a mask and a finite, positive-scale pose.");
         }
-        double angle = Math.toRadians(degrees);
-        int width = dimension(scale * (Math.abs(Math.cos(angle)) * canonicalMask.cols()
-                + Math.abs(Math.sin(angle)) * canonicalMask.rows()) + 2);
-        int height = dimension(scale * (Math.abs(Math.sin(angle)) * canonicalMask.cols()
-                + Math.abs(Math.cos(angle)) * canonicalMask.rows()) + 2);
+        double pivotX = flipped ? canonicalMask.cols() - 1 - centerX : centerX;
         Mat transform = Imgproc.getRotationMatrix2D(
-                new Point(canonicalMask.cols() / 2.0, canonicalMask.rows() / 2.0), degrees, scale);
+                new Point(pivotX, centerY), degrees, scale);
         Mat input = new Mat();
         Mat result = new Mat();
         try {
+            double[] first = new double[3];
+            double[] second = new double[3];
+            transform.get(0, 0, first);
+            transform.get(1, 0, second);
+            first[2] += targetX - pivotX;
+            second[2] += targetY - centerY;
+            double minimumX = Double.POSITIVE_INFINITY;
+            double minimumY = Double.POSITIVE_INFINITY;
+            double maximumX = Double.NEGATIVE_INFINITY;
+            double maximumY = Double.NEGATIVE_INFINITY;
+            for (double x : new double[] {0, canonicalMask.cols()}) {
+                for (double y : new double[] {0, canonicalMask.rows()}) {
+                    double mappedX = first[0] * x + first[1] * y + first[2];
+                    double mappedY = second[0] * x + second[1] * y + second[2];
+                    minimumX = Math.min(minimumX, mappedX);
+                    maximumX = Math.max(maximumX, mappedX);
+                    minimumY = Math.min(minimumY, mappedY);
+                    maximumY = Math.max(maximumY, mappedY);
+                }
+            }
+            if (minimumX <= Integer.MIN_VALUE + 1.0 || minimumY <= Integer.MIN_VALUE + 1.0
+                    || maximumX >= Integer.MAX_VALUE - 1.0 || maximumY >= Integer.MAX_VALUE - 1.0) {
+                throw new IllegalArgumentException("Placed-mask coordinates exceed supported integer pixels.");
+            }
+            int left = (int) Math.floor(minimumX) - 1;
+            int top = (int) Math.floor(minimumY) - 1;
+            int width = dimension(Math.ceil(maximumX) + 1 - left);
+            int height = dimension(Math.ceil(maximumY) + 1 - top);
             Imgproc.threshold(canonicalMask, input, 127, 255, Imgproc.THRESH_BINARY);
             if (flipped) {
                 Core.flip(input, input, 1);
             }
-            transform.put(0, 2, transform.get(0, 2)[0] + width / 2.0 - canonicalMask.cols() / 2.0);
-            transform.put(1, 2, transform.get(1, 2)[0] + height / 2.0 - canonicalMask.rows() / 2.0);
+            transform.put(0, 2, first[2] - left);
+            transform.put(1, 2, second[2] - top);
             Imgproc.warpAffine(input, result, transform, new Size(width, height),
                     Imgproc.INTER_NEAREST, Core.BORDER_CONSTANT, new Scalar(0));
             PlacedMask placed = new PlacedMask(id, row, column,
-                    new Rect((int) Math.floor(targetX - width / 2.0),
-                            (int) Math.floor(targetY - height / 2.0), width, height), result);
+                    new Rect(left, top, width, height), result);
             result = null;
             return placed;
         } finally {
@@ -152,6 +184,10 @@ public final class AssemblyValidator {
                 result.release();
             }
         }
+    }
+
+    /** A piece's geometric center in its board-scale mask, not necessarily the canvas center. */
+    public record Center(double x, double y) {
     }
 
     private static int dimension(double size) {

@@ -8,6 +8,7 @@ import com.jigsaw.solver.image.internal.board.BoardGridSlots;
 import com.jigsaw.solver.image.internal.board.GridOccupancy;
 import com.jigsaw.solver.image.internal.model.AnnotationData;
 import com.jigsaw.solver.image.internal.solve.BoardMatchingStage;
+import com.jigsaw.solver.image.internal.solve.AssemblyValidator;
 import com.jigsaw.solver.image.internal.solve.BoardSlotMatch;
 import com.jigsaw.solver.image.internal.solve.BoardSlotReport;
 import com.jigsaw.solver.image.internal.solve.BoardTraceStage;
@@ -97,8 +98,11 @@ public final class PuzzleSolverSolveStage {
         var report = new BoardSlotReport(input.artifacts().resolve("board-region.jpg").toString(),
                 referencePath, slots.size(), false, note, matches, assembly);
         progress.accept(note);
-        return new BoardMatchingStage.Result(report,
-                new BoardTraceStage.Result(slots, List.of(), pieceSize, columns, rows));
+        var centers = result.features().entrySet().stream().collect(java.util.stream.Collectors.toMap(
+                Map.Entry::getKey, entry -> new AssemblyValidator.Center(
+                        entry.getValue().centerX(), entry.getValue().centerY())));
+        return BoardMatchingStage.screen(prepared, new BoardMatchingStage.Result(report,
+                new BoardTraceStage.Result(slots, List.of(), pieceSize, columns, rows)), centers, progress);
     }
 
     public record Assembly(List<BoardPieceTracer.BoundaryTrace> slots, List<BoardSlotMatch> matches,

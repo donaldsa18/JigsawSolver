@@ -1,5 +1,6 @@
 package com.jigsaw.solver.image.internal.solve;
 
+import com.jigsaw.solver.core.AssemblyValidation;
 import com.jigsaw.solver.image.JigsawImageService;
 import com.jigsaw.solver.image.internal.detection.PieceCandidate;
 import com.jigsaw.solver.image.internal.geometry.PieceGeometrySupport;
@@ -16,6 +17,7 @@ import java.nio.file.Files;
 import java.nio.file.Path;
 import java.util.List;
 import java.util.ArrayList;
+import java.util.HashMap;
 import java.util.Map;
 import java.util.function.Consumer;
 
@@ -98,6 +100,58 @@ public final class BoardMatchingStage {
             pieces.add(new PreparedPuzzle.Piece(id, cutout, scale, scaleProblem));
         }
         return PreparedPuzzle.prepare(board, foreground, grid, pieces, input.algorithm(), input.artworkAvailable());
+    }
+
+    public static Result screen(PreparedPuzzle prepared, Result result,
+            Map<String, AssemblyValidator.Center> centers, Consumer<String> progress) throws IOException {
+        var grid = prepared.grid();
+        List<AssemblyValidator.PlacedMask> placed = new ArrayList<>();
+        AssemblyValidation validation;
+        try {
+            if (prepared.readiness().capabilities().boardSpaceMasks()) {
+                Map<String, PreparedPuzzle.Piece> pieces = new HashMap<>();
+                prepared.pieces().forEach(piece -> pieces.put(piece.id(), piece));
+                Map<String, Integer> slots = new HashMap<>();
+                for (int index = 0; index < result.traces().gaps().size(); index++) {
+                    slots.put(String.format(java.util.Locale.ROOT, "slot-%04d", index + 1), index);
+                }
+                for (BoardSlotMatch match : result.suggestions()) {
+                    PreparedPuzzle.Piece piece = pieces.get(match.pieceId());
+                    Integer slot = slots.get(match.slotId());
+                    AssemblyValidator.Center center = centers.get(match.pieceId());
+                    if (piece == null || slot == null || center == null
+                            || match.targetX() == null || match.targetY() == null) {
+                        throw new IOException("Cannot screen an assembly with missing piece, slot or pose geometry: "
+                                + match.pieceId());
+                    }
+                    Mat mask = piece.boardMask();
+                    try {
+                        placed.add(AssemblyValidator.place(piece.id(), slot / grid.columns(), slot % grid.columns(),
+                                mask, 1, match.rotationDegrees(), match.targetX(), match.targetY(), match.flipped(),
+                                center.x(), center.y()));
+                    } catch (IllegalArgumentException exception) {
+                        throw new IOException("Invalid assembly pose for " + piece.id(), exception);
+                    } finally {
+                        mask.release();
+                    }
+                }
+                validation = AssemblyValidator.validate(prepared.foreground(), grid.rows(), grid.columns(), placed);
+            } else {
+                var unavailable = AssemblyValidator.validate(
+                        prepared.foreground(), grid.rows(), grid.columns(), List.of());
+                String reason = "Board-scale cutout geometry is unavailable; no suggested masks were measured.";
+                validation = new AssemblyValidation(AssemblyValidation.Status.UNVERIFIED,
+                        unavailable.tolerances(), List.of(), List.of(), List.of(reason),
+                        unavailable.note() + " " + reason);
+            }
+        } finally {
+            placed.forEach(AssemblyValidator.PlacedMask::close);
+        }
+        BoardSlotReport report = result.report();
+        progress.accept(validation.note());
+        return new Result(new BoardSlotReport(report.boardImage(), report.referenceImage(), report.slotCount(),
+                report.colorAvailable(), report.note() + " " + validation.note(), report.matches(),
+                report.assembly(), validation), result.traces(), result.suggestions());
     }
 
     public record Input(Path artifacts, AnnotationData.BoardPieceTraceReport boardTrace,

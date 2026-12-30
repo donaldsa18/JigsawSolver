@@ -8,6 +8,7 @@ import org.opencv.core.CvType;
 import org.opencv.core.Mat;
 import org.opencv.core.Rect;
 import org.opencv.core.Scalar;
+import org.opencv.imgproc.Imgproc;
 
 import java.util.List;
 
@@ -134,6 +135,26 @@ class AssemblyValidatorTest {
             assertEquals(40, rendered.bounds().y + rendered.bounds().height / 2.0, 1);
         } finally {
             piece.release();
+        }
+    }
+
+    @Test
+    void alignsTheInferredPieceCenterRatherThanItsAsymmetricCanvas() {
+        Mat canvas = Mat.zeros(60, 60, CvType.CV_8UC1);
+        Mat visible = canvas.submat(new Rect(10, 15, 20, 10));
+        try {
+            visible.setTo(new Scalar(255));
+            try (var rendered = AssemblyValidator.place(
+                    "piece", 0, 0, canvas, 1, 90, 30, 40, false, 20, 20)) {
+                Rect bounds = Imgproc.boundingRect(rendered.mask());
+                assertEquals(30, rendered.bounds().x + bounds.x + bounds.width / 2.0, 1);
+                assertEquals(40, rendered.bounds().y + bounds.y + bounds.height / 2.0, 1);
+                assertEquals(10, bounds.width);
+                assertEquals(20, bounds.height);
+            }
+        } finally {
+            visible.release();
+            canvas.release();
         }
     }
 
