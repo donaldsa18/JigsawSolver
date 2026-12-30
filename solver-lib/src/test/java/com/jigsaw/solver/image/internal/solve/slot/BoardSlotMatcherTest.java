@@ -61,6 +61,38 @@ class BoardSlotMatcherTest {
     }
 
     @Test
+    void ignoresSubthresholdAlphaWhenFindingPieceBounds() {
+        Mat board = new Mat(180, 180, CvType.CV_8UC3, new Scalar(20, 100, 200));
+        Mat clean = Mat.zeros(30, 40, CvType.CV_8UC4);
+        Mat content = clean.submat(new Rect(8, 6, 20, 15));
+        content.setTo(new Scalar(20, 100, 200, 9));
+        content.release();
+        Mat noisy = clean.clone();
+        noisy.put(0, 0, 20, 100, 200, 8);
+        Mat empty = new Mat(30, 40, CvType.CV_8UC4, new Scalar(20, 100, 200, 8));
+        PieceCandidate candidate = candidate("piece");
+        try {
+            var matcher = new BoardSlotMatcher();
+            var gap = rectangleGap(40, 40, 50, 50);
+            var thresholds = new AcceptanceThresholds(0, 0);
+            var expected = matcher.match(board, board, board, List.of(gap), List.of(candidate),
+                    Map.of("piece", clean), true, thresholds, true);
+            var actual = matcher.match(board, board, board, List.of(gap), List.of(candidate),
+                    Map.of("piece", noisy), true, thresholds, true);
+            assertEquals(expected, actual);
+            assertThrows(IllegalArgumentException.class, () -> matcher.match(
+                    board, board, board, List.of(gap), List.of(candidate), Map.of("piece", empty),
+                    true, thresholds, true));
+        } finally {
+            board.release();
+            clean.release();
+            noisy.release();
+            empty.release();
+            candidate.close();
+        }
+    }
+
+    @Test
     void reusesPreviouslyAlignedReferenceWithoutFeatureRegistration() {
         Mat board = new Mat(180, 180, CvType.CV_8UC3, new Scalar(20, 20, 20));
         Mat reference = new Mat(180, 180, CvType.CV_8UC3, new Scalar(30, 170, 220));

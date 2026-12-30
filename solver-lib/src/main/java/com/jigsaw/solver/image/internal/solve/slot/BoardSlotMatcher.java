@@ -265,6 +265,7 @@ public final class BoardSlotMatcher {
                             String.format("slot-%04d", index + 1),
                             normalizedMask,
                             normalizedLab,
+                            Core.countNonZero(normalizedMask),
                             gap.confidence()));
                     normalizedMask = null;
                     normalizedLab = null;
@@ -298,7 +299,6 @@ public final class BoardSlotMatcher {
                 Mat flippedMask = null;
                 Mat normalizedColor = null;
                 Mat lab = new Mat();
-                MatOfPoint nonZero = new MatOfPoint();
                 try {
                     if (canonical != null) {
                         if (canonical.empty() || canonical.channels() != 4) {
@@ -335,11 +335,10 @@ public final class BoardSlotMatcher {
                         }
                     }
                     Imgproc.threshold(rawMask, rawMask, 8, 255, Imgproc.THRESH_BINARY);
-                    Core.findNonZero(rawMask, nonZero);
-                    if (nonZero.empty()) {
+                    Rect contentBounds = Imgproc.boundingRect(rawMask);
+                    if (contentBounds.width == 0 || contentBounds.height == 0) {
                         throw new IllegalArgumentException("A piece candidate has an empty cutout mask.");
                     }
-                    Rect contentBounds = Imgproc.boundingRect(nonZero);
                     Mat contentMask = rawMask.submat(contentBounds);
                     Mat contentColor = rawColor.submat(contentBounds);
                     try {
@@ -373,7 +372,6 @@ public final class BoardSlotMatcher {
                     if (lab != null) {
                         lab.release();
                     }
-                    nonZero.release();
                 }
             }
             return pieces;
@@ -468,13 +466,12 @@ public final class BoardSlotMatcher {
             Slot slot, RotationCache rotations, int angle, boolean colorAvailable, boolean flipped) {
         RotatedPiece rotated = rotations.get(angle, flipped);
         Mat intersection = new Mat();
-        Mat union = new Mat();
         try {
             Core.bitwise_and(rotated.mask, slot.mask(), intersection);
-            Core.bitwise_or(rotated.mask, slot.mask(), union);
             int pieceArea = rotated.area;
             int intersectionArea = Core.countNonZero(intersection);
-            int unionArea = Core.countNonZero(union);
+            // Both masks are binary, so inclusion-exclusion gives the exact union area.
+            int unionArea = pieceArea + slot.area() - intersectionArea;
             double shapeOverlap = unionArea == 0 ? 0 : (double) intersectionArea / unionArea;
             double insideSlot = pieceArea == 0 ? 0 : (double) intersectionArea / pieceArea;
             Double colorSimilarity = null;
@@ -495,7 +492,6 @@ public final class BoardSlotMatcher {
                     1 - insideSlot, colorSimilarity, clamp01(score), 0, 0, false, flipped);
         } finally {
             intersection.release();
-            union.release();
         }
     }
 
@@ -554,16 +550,14 @@ public final class BoardSlotMatcher {
         private static RotatedPiece rotate(Mat source, int angle) {
             Mat transform = rotationTransform(angle);
             Mat rotatedMask = new Mat();
-            MatOfPoint nonzero = new MatOfPoint();
             try {
                 Imgproc.warpAffine(
                         source, rotatedMask, transform, new Size(ROTATION_CANVAS_SIZE, ROTATION_CANVAS_SIZE),
                         Imgproc.INTER_NEAREST, Core.BORDER_CONSTANT, new Scalar(0));
-                Core.findNonZero(rotatedMask, nonzero);
-                if (nonzero.empty()) {
+                Rect bounds = Imgproc.boundingRect(rotatedMask);
+                if (bounds.width == 0 || bounds.height == 0) {
                     throw new IllegalStateException("Rotating a non-empty piece produced an empty silhouette.");
                 }
-                Rect bounds = Imgproc.boundingRect(nonzero);
                 Mat cropped = rotatedMask.submat(bounds);
                 try {
                     Mat mask = normalize(cropped, Imgproc.INTER_NEAREST);
@@ -574,7 +568,6 @@ public final class BoardSlotMatcher {
             } finally {
                 transform.release();
                 rotatedMask.release();
-                nonzero.release();
             }
         }
 
@@ -803,7 +796,7 @@ public final class BoardSlotMatcher {
         }
     }
 
-    private record Slot(String id, Mat mask, Mat lab, double confidence) {
+    private record Slot(String id, Mat mask, Mat lab, int area, double confidence) {
         void release() {
             mask.release();
             lab.release();
