@@ -10,7 +10,7 @@ This specification is the version-controlled source of truth for product behavio
 
 - **Stack:** Java 17 or newer, Maven, and OpenCV for image processing. Keep Java-only domain value types free of image dependencies; image processing and matching live in `solver-lib` behind its public service API. Platform-specific runtime and UI concerns require adapters.
 - **Current layout:** the Maven reactor contains `solver-lib` and `solver-cli`. `solver-lib` owns OpenCV-backed processing, the file-backed run adapter, and the public path-based `JigsawImageService` API; `solver-cli` owns argument parsing, console output, desktop selections, animation and native-runtime adapters, and the executable, and depends on the library. Keep Java-only domain types free of OpenCV imports. Do not create a third solver-core module unless a reviewed platform/dependency need justifies it.
-- **Coding style:** use explicit imports, standard Java naming, four-space indentation, and braces on the same line. Keep methods focused, prefer immutable value types (including records where appropriate), and keep implementation types no more visible than required. Preserve the existing package and test layout. Linting tools MUST enforce these conventions as described in §0.3.
+- **Coding style:** use explicit imports, standard Java naming, four-space indentation, and braces on the same line. Keep methods focused, prefer immutable value types (including records where appropriate), and keep implementation types no more visible than required. Keep tests and benchmarks in their subject's package, except external-client contract tests. Linting tools MUST enforce these conventions as described in §0.3.
 - **Types and boundaries:** represent domain concepts with meaningful types rather than loosely structured strings or positional values. Keep image coordinates and transforms explicit; do not mix source-photo, rectified-board, and reference-image coordinate spaces.
 - **Errors:** reject invalid inputs with actionable errors. Do not swallow exceptions, silently substitute invalid data, or report success after an incomplete operation. CLI failures must retain a nonzero exit status and useful stderr output.
 - **OpenCV ownership:** every native `Mat` and related native resource must have one clear owner and be released on every path. Use `try/finally` or an established ownership helper; document any ownership transfer.
@@ -150,6 +150,7 @@ An optional live-camera mode highlights a detected loose piece and draws a guide
 - Remove table/background pixels while retaining the complete piece, including tabs and blanks.
 - When the selected workspace has a sufficiently warm dominant table color and usable estimated piece scale, use the warm-table slicer; otherwise use the threshold-based detector and report that fallback.
 - Detect loose-piece candidates both outside and inside the selected board region so loose pieces resting on the board can be included.
+- In the warm-table slicer, remove shadowed table from piece outlines only where the removed patch differs in colour from the adjacent piece and the new cut follows a visible edge. Otherwise keep the patch.
 - Smooth small segmentation noise without erasing real jigsaw features.
 - Detect touching or merged pieces and propose splits; expose uncertain splits for correction.
 - Include loose pieces on the board in the unplaced-piece inventory.
@@ -179,7 +180,7 @@ Rotation search must support arbitrary in-plane piece orientation; an implementa
 
 The CLI MUST retain the existing matcher as the default `baseline` and allow selecting the experimental `lab-histogram` artwork matcher. The latter compares masked Lab color distributions using Bhattacharyya distance while retaining the existing shape search and assignment. It compares color distributions, not spatial texture, and has not demonstrated better accuracy on reviewed puzzles. Record the selected algorithm in solve reports and cache keys. Histogram scores and existing acceptance thresholds are uncalibrated.
 
-Face-down matching MUST be enabled by default and MUST be disableable when the user knows all pieces are face up. A face-down candidate has no visible front artwork evidence; the solver MUST mark its artwork similarity unavailable rather than infer it from the photographed back.
+For `baseline` and `lab-histogram`, face-down matching MUST be enabled by default and MUST be disableable when the user knows all pieces are face up. A face-down candidate has no visible front artwork evidence; the solver MUST mark its artwork similarity unavailable rather than infer it from the photographed back.
 
 ### FR-6: Global solve and ranked suggestions
 
@@ -189,10 +190,11 @@ Face-down matching MUST be enabled by default and MUST be disableable when the u
 - Refine a proposed placement against the target region and occupied-board mask; for the current CLI, require at most 1% silhouette overlap with occupied pixels at the analysis resolution, and omit a suggestion when no candidate fits.
 - Fit and animate generated canonical cutouts at their original board scale. For photo pieces, cap unusually large candidates using their rotated silhouettes rather than the rotated bounding rectangle.
 - Require each current CLI suggestion to touch the original completed-puzzle boundary; earlier suggestions do not count as completed edges.
-- **Unstarted puzzles:** the experimental `zolver` algorithm assembles an entirely unstarted rectangular puzzle from all available transparent piece cutouts and a saved grid, using border-first edge matching. Reject partial boards or missing pieces explicitly. The result is a heuristic, not a guarantee of correct assembly.
+- **Unstarted puzzles:** the experimental `zolver` algorithm assembles an entirely unstarted rectangular puzzle from all available transparent piece cutouts and a saved grid, using border-first edge matching. Reject partial boards or missing pieces explicitly. The result is a heuristic, not a guarantee of correct assembly. It requires a saved grid, an empty board foreground mask and a transparent cutout of every piece. It does not support face-down pieces and ignores the score, margin and flip options. It MUST fail with an error if no assembly is found within its backtracking limit. Report only selected placements and include the upstream MIT license.
+- Reports and animations MUST preserve placement order: final assembly order for `zolver`, excluding undone attempts; successful fitting order for the slot matchers, including reassignment rounds; or confidence order when fitting is unavailable. Candidate rankings are unchanged.
 - If an assigned piece cannot be fitted, try other eligible ranked candidates before leaving the slot unresolved.
 - Reassign remaining eligible shortlisted pairs after a fit failure, including pieces freed by failed slots; retain successful placements and never reuse a placed piece. This incremental approach does not guarantee a global optimum across geometric conflicts.
-- Abstain from assigning candidates below a minimum score or when a slot's best and second-best scores are too close. The current CLI uses provisional, uncalibrated defaults of 0.55 minimum score and 0.01 minimum score margin; users can override them with `-min-score` and `-min-margin`. If a slot has only one candidate, apply the score cutoff without a margin test. Preserve rejected candidates in the ranking report with `eligible: false`, but never use them as global assignments or placement-fit fallbacks.
+- For `baseline` and `lab-histogram`, abstain from assigning candidates below a minimum score or when a slot's best and second-best scores are too close. The current CLI uses provisional, uncalibrated defaults of 0.55 minimum score and 0.01 minimum score margin; users can override them with `-min-score` and `-min-margin`. If a slot has only one candidate, apply the score cutoff without a margin test. Preserve rejected candidates in the ranking report with `eligible: false`, but never use them as global assignments or placement-fit fallbacks.
 - Rank hypotheses using score and ambiguity margin, not score alone.
 - Show alternatives when the best candidate is not clearly better than the runner-up.
 - Permit partial solutions: unresolved pieces/slots remain unresolved rather than receiving forced assignments.
@@ -206,7 +208,7 @@ Face-down matching MUST be enabled by default and MUST be disableable when the u
 - Start animated pieces in their saved workspace orientation and position. Normalize incorrect rotation metadata from older generated annotations in memory without modifying their saved annotations or ground truth.
 - The MP4 MUST show the workspace alongside an uncluttered slot close-up throughout each placement.
 - The MP4 MUST display the selected algorithm, including when there are no suggestions.
-- As each connecting line is drawn, reveal matching source and destination outlines; retain the outlines and line afterward.
+- MP4 and GIF animations MUST show the initial workspace, then one completed placement per frame at 15 FPS (approximate for GIF), with no intermediate movement. Include every placement, with no frame or duration cap. Each placement adds matching source and destination outlines and a connecting line, which stay visible. Rendering MUST report completed and total frames, percentage and average rendering FPS.
 - Mark flipped pieces and make clear that their front artwork is unknown.
 - Show an empty-state message when there are no suggestions, and report MP4 encoder failures.
 - The displayed score is an uncalibrated ranking score, not a probability, and is not recomputed after placement refinement. The current animation labels it "Match score" rather than explicitly identifying it as a ranking score.
@@ -259,6 +261,7 @@ Each stage must be callable independently for tests and diagnostics.
 ## 6. Shared architecture and platforms
 
 - `solver-lib` MUST expose processing through a stable library API rather than requiring callers to invoke CLI commands. Keep image paths, options, results, and progress reporting at this public boundary; keep OpenCV `Mat` values and implementation classes internal.
+- Keep public entry points in `com.jigsaw.solver.image` and implementation packages under `com.jigsaw.solver.image.internal`. Separate slot matching from Zolver assembly; shared solve models MUST NOT belong to a particular algorithm. Baseline and Lab histogram share the slot-matching package. Separate annotation, detection, board/reference processing, geometry, run storage and synthetic generation by responsibility. Keep desktop selection, native runtime loading and rendering in their respective CLI adapter packages. Java public visibility needed between internal packages does not make those types a supported client API.
 - `solver-cli` MUST remain an adapter: parse arguments, collect CLI-side file selections, call the image library, render results/errors to the console, and supply desktop animation and OpenCV runtime integrations.
 - The image library receives region selections from its caller rather than opening selection windows. It exposes typed solve results without publication and accepts a renderer adapter for the file-backed solve workflow. Clients initialize OpenCV or provide a runtime adapter; the library does not bundle the desktop runtime or AWT renderer. Android bindings and device compatibility still require implementation and validation.
 - Renderer requests expose the selected algorithm, immutable piece and slot geometry, image paths, and an optional board-to-workspace transform through public types, without requiring access to native `Mat` values. The desktop renderer MUST use this same contract rather than library-internal processing objects.
@@ -283,7 +286,7 @@ Every detected object should have a stable session ID, source/rectified geometry
 - registration and source-detection confidence;
 - explanations or warnings, including missing evidence.
 
-Scores are not probabilities unless calibrated against reviewed data. A result may be `suggested`, `ambiguous`, `confirmed`, `rejected`, or `unresolved`.
+Unmeasured components MUST be reported as unavailable (`null` in JSON, `NaN` in Java), not zero. Scores are not probabilities unless calibrated against reviewed data. A result may be `suggested`, `ambiguous`, `confirmed`, `rejected`, or `unresolved`.
 
 ## 8. Acceptance and validation
 
@@ -324,7 +327,7 @@ Performance benchmarks SHOULD isolate expensive stages, use repeatable inputs, a
 
 ## 10. Current prototype status
 
-The current Java/OpenCV prototype is split into the `solver-lib` library and a `solver-cli` client with `annotate`, `solve`, `evaluate`, `generate`, and help. The library exposes path-based annotation and solve operations while keeping native image types internal; the CLI translates command-line inputs and progress/results to console output. Annotation uses saved or user-selected image regions, perspective correction, piece candidates and cutouts, and experimental board traces. Piece slicing selects a warm-table-specific approach when the background and estimated piece scale are suitable; otherwise, it uses the threshold detector. Board refinement uses detected piece scale when available. These are heuristics and require review.
+The current Java/OpenCV prototype is split into the `solver-lib` library and a `solver-cli` client with `annotate`, `solve`, `evaluate`, `generate`, and help. The library exposes path-based annotation and solve operations while keeping native image types internal; the CLI translates command-line inputs and progress/results to console output. Annotation uses saved or user-selected image regions, perspective correction, piece candidates and cutouts, and experimental board traces. Piece slicing selects a warm-table-specific approach when the background and estimated piece scale are suitable; otherwise, it uses the threshold detector. Board refinement uses detected piece scale when available. These are heuristics and require review. The shadow-removal thresholds were tuned on one photo and have not been validated on others.
 
 Board outputs include approximate grid guides, foreground/gap outlines, and experimental traces. Grid guides indicate estimated cells only; they are not confirmed piece boundaries. Reference-based cleanup and seam tracing can be inaccurate, particularly with poor alignment, shadows, glare, or textured artwork.
 
