@@ -1,6 +1,8 @@
 package com.jigsaw.solver.cli;
 
 import nu.pattern.OpenCV;
+import org.opencv.core.Mat;
+import org.opencv.videoio.VideoCapture;
 
 import java.io.ByteArrayOutputStream;
 import java.io.IOException;
@@ -56,7 +58,9 @@ public final class EndToEndBenchmark {
 
         List<String> manifest = manifest(output, recorder.lines);
         Files.write(Path.of(args[3]), manifest);
-        delete(output);
+        if (System.getProperty("keepOutput") == null) {
+            delete(output);
+        }
         System.out.printf(Locale.ROOT, "RESULT annotate=%.1fs solve=%.1fs total=%.1fs%n",
                 annotateSeconds, solveSeconds, annotateSeconds + solveSeconds);
 
@@ -90,8 +94,11 @@ public final class EndToEndBenchmark {
         return text.replace(path.replace("\\", "\\\\"), "<run>")
                 .replace(path, "<run>")
                 .replace(output.getFileName().toString(), "<run>")
-                .replaceAll("(annotation|solve)-(?:v[A-Za-z0-9._+-]+-g[0-9a-fA-F]{7,40}"
-                        + "-b[0-9a-f]{12}-[0-9]{8}T[0-9]{6}Z-[A-Za-z0-9_-]+|[0-9]+)", "$1-<id>");
+                // Run folders are named from the time, build fingerprint and a random suffix.
+                .replaceAll("(annotation|solve)-[0-9v][A-Za-z0-9._+-]*", "$1-<id>")
+                .replaceAll("report-[0-9]+\\.json", "report-<id>.json")
+                // Cache keys hash files that contain those names.
+                .replaceAll("\"(input|report|artifacts)\"( ?: ?)\"[0-9a-f]{64}\"", "\"$1\"$2\"<hash>\"");
     }
 
     /** One entry per output file and per console line. */
@@ -99,7 +106,7 @@ public final class EndToEndBenchmark {
         List<String> manifest = new ArrayList<>();
         try (Stream<Path> files = Files.walk(output)) {
             for (Path file : files.filter(Files::isRegularFile).sorted().toList()) {
-                byte[] content = Files.readAllBytes(file);
+                byte[] content = file.toString().endsWith(".mp4") ? lastFrame(file) : Files.readAllBytes(file);
                 if (file.toString().endsWith(".json")) {
                     content = withoutRunFolder(new String(content, StandardCharsets.UTF_8), output)
                             .getBytes(StandardCharsets.UTF_8);
@@ -108,9 +115,32 @@ public final class EndToEndBenchmark {
             }
         }
         consoleLines.stream()
-                .filter(line -> !line.startsWith("Finished in ") && !line.startsWith("[done] "))
+                .filter(line -> !line.startsWith("Finished in ") && !line.startsWith("[done] ")
+                        && !line.startsWith("Rendering animation: "))
                 .forEach(line -> manifest.add("console " + withoutRunFolder(line, output)));
         return manifest;
+    }
+
+    /** Encoded video bytes are not compared, only the size and pixels of the final decoded frame. */
+    private static byte[] lastFrame(Path video) throws IOException {
+        VideoCapture capture = new VideoCapture(video.toString());
+        Mat frame = new Mat();
+        Mat last = new Mat();
+        try {
+            while (capture.read(frame)) {
+                frame.copyTo(last);
+            }
+            if (last.empty()) {
+                throw new IOException("No frames could be read from " + video);
+            }
+            byte[] pixels = new byte[Math.toIntExact(last.total() * last.elemSize())];
+            last.get(0, 0, pixels);
+            return (last.cols() + "x" + last.rows() + " " + sha256(pixels)).getBytes(StandardCharsets.UTF_8);
+        } finally {
+            capture.release();
+            frame.release();
+            last.release();
+        }
     }
 
     private static String sha256(byte[] content) {

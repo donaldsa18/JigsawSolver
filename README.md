@@ -251,7 +251,7 @@ mvn -f solver-lib\pom.xml -Pbenchmarks exec:exec "-Dexec.executable=java" "-Dexe
 `BoardRefinementBenchmark`, `BoardSlotMatcherBenchmark`, and `FillHolesBenchmark` cover image-library operations and run the same way.
 `FillHolesBenchmark` compares the original and optimized contour drawing on synthetic masks with 100 and 900 holes.
 
-`EndToEndBenchmark` times `annotate -silent` and `solve` on a real photo with saved selections, and records a hash of every output file and each console line. Pass an earlier manifest as the last argument to fail if the output changed:
+`EndToEndBenchmark` times `annotate -silent` and `solve` on a real photo with saved selections, and records a hash of every output file and each console line. For MP4 output it hashes only the decoded last frame. Pass an earlier manifest as the last argument to fail if the output changed:
 
 The saved annotations must use the current format. The consolidated JSON and run folders intentionally differ from the old output format, so create a new baseline after upgrading.
 
@@ -262,6 +262,15 @@ java -cp solver-cli\target\solver-cli-0.1.0-SNAPSHOT.jar com.jigsaw.solver.cli.E
 ```
 
 Use the same JDK, benchmark parameters, and machine when comparing revisions; performance on synthetic images may not predict end-to-end photo-processing time. Add `-prof gc` to either JMH command to report allocation rates alongside throughput.
+
+Optimizations tried and not adopted (measured with `EndToEndBenchmark` on one real photo, 14-core/28-thread machine):
+
+- 28 per-piece workers: slicing improved slightly over 14, but slot matching took about 60% longer.
+- Splitting touching-piece blobs in parallel: saved less than 1 s.
+- Exporting piece cutouts in parallel: saved about 1.5 s, too little to justify the code.
+- Running the two refinement evidence blurs concurrently: faster in a microbenchmark, no end-to-end gain.
+- Blurring one weight channel instead of three in the refiner: not bit-identical.
+- Reusing decoded photos: the large photo is already decoded once; skipping the JPEG round-trips of intermediate images would change pixels.
 
 ## Supplied sample puzzle
 
