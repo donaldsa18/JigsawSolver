@@ -88,6 +88,7 @@ class SyntheticPuzzleTest {
         assertTrue(truth.path("loosePieces").get(0).path("polygon").size() >= 4);
         assertProjected(truth.path("boardPlane"), truth.path("board"), truth.path("planeToPhoto"));
         assertProjected(truth.path("referencePlane"), truth.path("reference"), truth.path("planeToPhoto"));
+        assertProjected(truth.path("tablePlane"), truth.path("table"), truth.path("planeToPhoto"));
         assertProjected(truth.path("loosePieceRegionPlane"), truth.path("loosePieceRegion"),
                 truth.path("planeToPhoto"));
         for (String group : new String[] {"loosePieces", "placedPieces"}) {
@@ -117,15 +118,31 @@ class SyntheticPuzzleTest {
         try {
             assertEquals(truth.path("width").asInt(), photo.cols());
             assertEquals(truth.path("height").asInt(), photo.rows());
-            for (var point : truth.path("board")) {
-                assertTrue(point.path("x").asInt() >= 0 && point.path("x").asInt() < photo.cols());
-                assertTrue(point.path("y").asInt() >= 0 && point.path("y").asInt() < photo.rows());
+            for (String name : new String[] {"table", "board", "reference", "paper", "loosePieceRegion"}) {
+                assertInPhoto(truth.path(name), photo);
             }
+            for (String group : new String[] {"loosePieces", "placedPieces"}) {
+                for (var piece : truth.path(group)) {
+                    assertInPhoto(piece.path("polygon"), photo);
+                }
+            }
+            var table = truth.path("table");
+            assertTrue(table.get(2).path("x").asInt() - table.get(3).path("x").asInt()
+                    > table.get(1).path("x").asInt() - table.get(0).path("x").asInt());
+            assertEquals(photo.get(0, 0)[0], photo.get(0, photo.cols() - 1)[0], 5);
         } finally {
             photo.release();
         }
+
         assertTrue(Files.exists(firstRun.resolve("ground-truth.json")));
         assertTrue(Files.exists(first.resolve("annotations.json")));
+    }
+
+    private static void assertInPhoto(com.fasterxml.jackson.databind.JsonNode points, Mat photo) {
+        for (var point : points) {
+            assertTrue(point.path("x").asInt() >= 0 && point.path("x").asInt() < photo.cols());
+            assertTrue(point.path("y").asInt() >= 0 && point.path("y").asInt() < photo.rows());
+        }
     }
 
     @Test
@@ -175,12 +192,12 @@ class SyntheticPuzzleTest {
             int darkPixels = 0;
             for (int y = by + 8; y < by + 120; y++) {
                 for (int x = bx + 8; x < bx + 120; x++) {
-                    if (plane.get(y, x)[0] < 72) {
+                    if (plane.get(y, x)[0] < 82) {
                         darkPixels++;
                     }
                 }
             }
-            assertTrue(darkPixels > 50 && darkPixels < 1500, "thin visible seams");
+            assertTrue(darkPixels > 50 && darkPixels < 1500, "thin visible seams: " + darkPixels);
             assertTrue(plane.get(by + 24, bx + 24)[0] > 75, "unaffected piece face");
         } finally {
             photo.release();

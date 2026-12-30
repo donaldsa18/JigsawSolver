@@ -114,12 +114,13 @@ final class SyntheticScene {
             List<PieceOutline> placed = drawBoard(scene, reference, labels, missing, board);
             List<PieceOutline> loose = drawLoosePieces(scene, output, scenePlacements);
 
-            MatOfPoint2f source = corners(new Rect(0, 0, width - 1, height - 1));
+            Rect table = new Rect(0, 0, width - 1, height - 1);
+            MatOfPoint2f source = corners(table);
             MatOfPoint2f destination = new MatOfPoint2f(
-                    new Point(-width * 0.025, -height * 0.02),
-                    new Point(width * 1.025, -height * 0.04),
-                    new Point(width * 1.18, height * 1.16),
-                    new Point(-width * 0.18, height * 1.14));
+                    new Point(width * 0.20, height * 0.08),
+                    new Point(width * 0.78, height * 0.11),
+                    new Point(width * 0.94, height * 0.92),
+                    new Point(width * 0.07, height * 0.89));
             try {
                 transform = Imgproc.getPerspectiveTransform(source, destination);
             } finally {
@@ -127,7 +128,7 @@ final class SyntheticScene {
                 destination.release();
             }
             Imgproc.warpPerspective(scene, photo, transform, new Size(width, height),
-                    Imgproc.INTER_LINEAR, Core.BORDER_REPLICATE, Scalar.all(0));
+                    Imgproc.INTER_LINEAR, Core.BORDER_CONSTANT, new Scalar(48, 48, 48));
             applyIllumination(photo, seed);
             Path photoPath = output.resolve("scene.png");
             OpenCvImages.writeImage(photoPath, photo);
@@ -136,7 +137,8 @@ final class SyntheticScene {
                     project(rectangle(image), transform), project(rectangle(workspace), transform),
                     projectOutlines(loose, transform), projectOutlines(placed, transform),
                     rectangle(board), rectangle(image), rectangle(workspace), matrix(transform),
-                    project(rectangle(paper), transform), rectangle(paper));
+                    project(rectangle(paper), transform), rectangle(paper),
+                    project(rectangle(table), transform), rectangle(table));
             JSON.writeValue(output.resolve("scene-ground-truth.json").toFile(), truth);
         } finally {
             scene.release();
@@ -498,6 +500,7 @@ final class SyntheticScene {
             List<Pixel> reference, List<Pixel> loosePieceRegion,
             List<PieceOutline> loosePieces, List<PieceOutline> placedPieces,
             List<Pixel> boardPlane, List<Pixel> referencePlane, List<Pixel> loosePieceRegionPlane,
-            List<List<Double>> planeToPhoto, List<Pixel> paper, List<Pixel> paperPlane) {
+            List<List<Double>> planeToPhoto, List<Pixel> paper, List<Pixel> paperPlane,
+            List<Pixel> table, List<Pixel> tablePlane) {
     }
 }
