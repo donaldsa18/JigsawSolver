@@ -15,13 +15,19 @@ mvn package
 
 The CLI is packaged as `solver-cli\target\solver-cli-0.1.0-SNAPSHOT.jar`.
 
-The Maven reactor has two modules: `solver-image` owns image processing, OpenCV/Jackson dependencies, and the public `JigsawImageService` API; `solver-cli` owns command parsing, console output, reference-file selection, and the shaded executable. The CLI depends on the library and does not import OpenCV or image-implementation classes.
+The Maven reactor has two modules: `solver-image` owns image processing, OpenCV/Jackson dependencies, and the public `JigsawImageService` API; `solver-cli` owns command parsing, desktop region and reference-file selection, console output, and the shaded executable. The CLI depends on the library and does not import OpenCV or image-implementation classes.
+
+Library clients can call `annotate(photo, output, selector)` with a `RegionSelector` that returns the board, loose-piece, and reference quadrilaterals in original-photo pixel coordinates, ordered top-left, top-right, bottom-right, bottom-left. The selector receives a scaled PNG preview, the original dimensions, and any saved regions; it owns the selection UI. Call `annotateSaved(photo, output)` to reuse saved selections without a selector. The former boolean-based `annotate` overload has been replaced by these methods.
 
 From Windows, `make.bat` builds the packaged CLI without running tests, and `test.bat` runs a clean, headless build, all tests, and JaCoCo coverage reports.
 
 ## CLI commands
 
 The CLI exposes three commands: `annotate`, `solve`, and `help`. `annotate` handles the reference image and board selections, detects piece candidates, and saves the rectified workspace; `solve` uses that saved output to rank matches.
+
+Both processing commands reuse their latest results when the compiled library and its dependencies, relevant inputs and options, and generated outputs are unchanged. Cache metadata lives in the existing JSON reports; older reports are processed once before they can be reused. A cache hit does not create another run. Interactive annotation still asks for regions so changes can be detected; use `-silent` to reuse saved selections without the dialogs.
+
+Add `-force` to either command to run it again, for example `annotate photo.jpg puzzle-data -silent -force` or `solve puzzle-data -force`. Fingerprints cover input file contents, selected regions, annotation artifacts, solve options, compiled code, and the Java/OS runtime identity; changes to external native codecs or system configuration may not be detected, so use `-force` after such changes. Fingerprinting large files can still take time.
 
 ## Inspect automatic piece candidates
 
@@ -128,4 +134,4 @@ A reverse-image search of the partially completed puzzle identified it as Thomas
 - Board-slot matching is a heuristic placement suggester, not a complete jigsaw edge/shape assembly solver; backs-up or occluded pieces can lead to incorrect suggestions.
 - This milestone is a CLI, not an Android, Windows desktop, or live-camera AR app. The pure-Java core is the shared foundation for those clients.
 
-OpenCV Java desktop bindings are provided by [OpenPnP's OpenCV package](https://github.com/openpnp/opencv). The Android app can use the official [OpenCV Android artifact](https://central.sonatype.com/artifact/org.opencv/opencv) with the same pure-Java core.
+OpenCV Java desktop bindings are provided by [OpenPnP's OpenCV package](https://github.com/openpnp/opencv). The image library still uses the desktop OpenCV loader and AWT-based animation rendering; Android integration requires adapting those pieces and has not been validated.
