@@ -255,56 +255,48 @@ final class SyntheticScene {
         return List.of(new Point(left, far), new Point(right, far), new Point(left, near), new Point(right, near));
     }
 
-    private static List<Point> circle(Point centre, double radius) {
-        List<Point> points = new ArrayList<>(32);
-        for (int step = 0; step < 32; step++) {
-            double angle = step * Math.PI / 16;
-            points.add(new Point(centre.x + radius * Math.cos(angle), centre.y + radius * Math.sin(angle)));
-        }
-        return points;
+    /** A leg as an upright cylinder on screen: where it meets the desk, the floor, and its size there. */
+    private record LegShape(Point top, Point foot, double halfWidth, double capHeight) {
     }
 
-    /** Where a leg's cross-section lands on the floor: straight below it, without changing shape. */
-    private static Point[] footRing(List<Point> ring, Point leg, Point[] top, Mat upper, Mat lower) {
-        double drop = projectPoints(List.of(leg), lower)[0].y - projectPoints(List.of(leg), upper)[0].y;
-        Point[] foot = new Point[ring.size()];
-        for (int i = 0; i < foot.length; i++) {
-            foot[i] = new Point(top[i].x, top[i].y + drop);
-        }
-        return foot;
-    }
-
-    /** Round steel legs, shaded in strips around the side that faces the camera. */
-    private static void drawLegs(Mat photo, Camera camera, List<Point> legs, double ppc, PointLight light) {
+    private static LegShape legShape(Camera camera, Point leg, double ppc) {
         Mat upper = camera.transform(-SceneDimensions.DESK_THICKNESS * ppc);
         Mat lower = camera.transform(-SceneDimensions.DESK_HEIGHT * ppc);
         try {
-            double radius = SceneDimensions.LEG_DIAMETER * ppc / 2;
-            for (Point leg : legs) {
-                List<Point> ring = circle(leg, radius);
-                Point[] top = projectPoints(ring, upper), foot = footRing(ring, leg, top, upper, lower);
-                double toEye = Math.atan2(camera.eyeY() - leg.y, camera.eyeX() - leg.x);
-                double toLight = Math.atan2(light.y() - leg.y, light.x() - leg.x);
-                for (int i = 0; i < ring.size(); i++) {
-                    int j = (i + 1) % ring.size();
-                    double angle = (i + 0.5) * Math.PI / 16;
-                    if (Math.cos(angle - toEye) <= -0.1) {
-                        continue;
-                    }
-                    double sheen = Math.pow(Math.max(0, Math.cos(angle - (toEye + toLight) / 2)), 12);
-                    double tone = 30 + 14 * Math.max(0, Math.cos(angle - toLight)) + 55 * sheen;
-                    MatOfPoint strip = new MatOfPoint(top[i], top[j], foot[j], foot[i]);
-                    try {
-                        Imgproc.fillConvexPoly(photo, strip, new Scalar(tone, tone, tone + 1),
-                                Imgproc.LINE_AA, 0);
-                    } finally {
-                        strip.release();
-                    }
-                }
-            }
+            Point side = new Point(leg.x + SceneDimensions.LEG_DIAMETER * ppc / 2, leg.y);
+            Point[] top = projectPoints(List.of(leg, side), upper);
+            double halfWidth = top[1].x - top[0].x;
+            return new LegShape(top[0], projectPoints(List.of(leg), lower)[0], halfWidth,
+                    halfWidth * Math.sin(camera.pitch()));
         } finally {
             upper.release();
             lower.release();
+        }
+    }
+
+    /** Round steel legs, shaded in vertical strips. */
+    private static void drawLegs(Mat photo, Camera camera, List<Point> legs, double ppc, PointLight light) {
+        for (Point leg : legs) {
+            LegShape shape = legShape(camera, leg, ppc);
+            double toEye = Math.atan2(camera.eyeY() - leg.y, camera.eyeX() - leg.x);
+            double toLight = Math.atan2(light.y() - leg.y, light.x() - leg.x);
+            for (int i = 0; i < 16; i++) {
+                double left = i * Math.PI / 16 - Math.PI / 2, right = left + Math.PI / 16;
+                double angle = toEye - (left + right) / 2;
+                double sheen = Math.pow(Math.max(0, Math.cos(angle - (toEye + toLight) / 2)), 12);
+                double tone = 30 + 14 * Math.max(0, Math.cos(angle - toLight)) + 55 * sheen;
+                double x0 = shape.halfWidth() * Math.sin(left), x1 = shape.halfWidth() * Math.sin(right);
+                MatOfPoint strip = new MatOfPoint(
+                        new Point(shape.top().x + x0, shape.top().y),
+                        new Point(shape.top().x + x1, shape.top().y),
+                        new Point(shape.foot().x + x1, shape.foot().y + shape.capHeight() * Math.cos(right)),
+                        new Point(shape.foot().x + x0, shape.foot().y + shape.capHeight() * Math.cos(left)));
+                try {
+                    Imgproc.fillConvexPoly(photo, strip, new Scalar(tone, tone, tone + 1), Imgproc.LINE_AA, 0);
+                } finally {
+                    strip.release();
+                }
+            }
         }
     }
 
@@ -324,7 +316,6 @@ final class SyntheticScene {
         }
         Mat mask = Mat.zeros(photo.size(), CvType.CV_8UC1);
         Mat floor = camera.transform(-SceneDimensions.DESK_HEIGHT * ppc);
-        Mat underside = camera.transform(-SceneDimensions.DESK_THICKNESS * ppc);
         try {
             Imgproc.resize(noise, photo, photo.size(), 0, 0, Imgproc.INTER_LINEAR);
             double drop = SceneDimensions.DESK_HEIGHT * ppc;
@@ -340,21 +331,15 @@ final class SyntheticScene {
             darkenShadow(photo, mask, photo.cols() * 0.012, 0.13);
             mask.setTo(Scalar.all(0));
             for (Point leg : legs) {
-                List<Point> ring = circle(leg, SceneDimensions.LEG_DIAMETER * ppc * 0.8);
-                MatOfPoint contact = new MatOfPoint(
-                        footRing(ring, leg, projectPoints(ring, underside), underside, floor));
-                try {
-                    Imgproc.fillConvexPoly(mask, contact, new Scalar(255));
-                } finally {
-                    contact.release();
-                }
+                LegShape shape = legShape(camera, leg, ppc);
+                Imgproc.ellipse(mask, shape.foot(), new Size(shape.halfWidth() * 1.6, shape.capHeight() * 1.6),
+                        0, 0, 360, new Scalar(255), Imgproc.FILLED);
             }
             darkenShadow(photo, mask, photo.cols() * 0.003, 0.2);
         } finally {
             noise.release();
             mask.release();
             floor.release();
-            underside.release();
         }
     }
 
