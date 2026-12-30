@@ -104,7 +104,7 @@ The default `-algorithm baseline` retains the existing pixel-based artwork score
 
 For an entirely unstarted rectangular puzzle, `solve puzzle-data -algorithm zolver` uses an experimental Java adaptation of [Zolver](https://github.com/Kawaboongawa/Zolver): classify four edges per piece, assemble the border first, and prefer empty cells with more placed neighbors using edge shape, length, and available edge colors. This is an adaptation, not a line-for-line port: it uses the saved grid and cutouts, a different corner detector and edge scoring, and reports an error instead of Zolver's fallback when no compatible placement is found. Zolver is MIT-licensed; its license is included in the library.
 
-This algorithm requires a saved grid, an empty board foreground mask, and every piece as a transparent cutout. It does not support partially assembled boards or face-down pieces. The assembly's global orientation is arbitrary. It ignores `-min-score`, `-min-margin`, and flip options; its scores are uncalibrated edge similarities, not probabilities. Only selected placements are reported; the anchor's unmeasured score and unmeasured shape-overlap, outside-slot and margin fields are `null` in JSON and `NaN` in the Java API. `evaluate` and `SyntheticPuzzle.evaluate` remain comparisons of the two slot matchers, not this assembly algorithm. Corner detection, greedy placement, and symmetric or similar edges can produce errors or prevent a solution; real-photo accuracy has not been established. Large puzzles with blank or repetitive artwork may produce mostly incorrect placements even when assembly completes. The default MP4 animation can be very long for large puzzles.
+This algorithm requires a saved grid, an empty board foreground mask, and every piece as a transparent cutout. It does not support partially assembled boards or face-down pieces. The assembly's global orientation is arbitrary. It ignores `-min-score`, `-min-margin`, and flip options; its scores are uncalibrated edge similarities, not probabilities. Only selected placements are reported; the anchor's unmeasured score and unmeasured shape-overlap, outside-slot and margin fields are `null` in JSON and `NaN` in the Java API. Corner detection, greedy placement, and symmetric or similar edges can produce errors or prevent a solution; real-photo accuracy has not been established. Large puzzles with blank or repetitive artwork may produce mostly incorrect placements even when assembly completes. The default MP4 animation can be very long for large puzzles.
 
 For **unstarted or partially assembled** rectangular puzzles, use the Java port of Joe Zeimen's C++ **PuzzleSolver**:
 
@@ -141,10 +141,9 @@ partially assembled boards; fixed pieces never move. An unstarted assembly's glo
 arbitrary. If no further legal placement is found, the result and animation are marked **PARTIAL** and
 list unresolved pieces; the cluster count treats each unplaced piece as a separate singleton. If no
 piece can be fitted, the solver reports an error. These are heuristics, not accuracy guarantees;
-lookahead and population searches can be expensive on large puzzles. The `evaluate solve` command and
-oracle slot benchmark still compare only the baseline and Lab-histogram slot matchers, not assemblers.
+lookahead and population searches can be expensive on large puzzles.
 
-PuzzleSolver ignores reference artwork, face-down matching, and slot score/margin options. Scores are uncalibrated relative edge similarities; overlap, outside-slot, and margin measurements remain `null`. Suggestions and animation follow each loose piece's first participation in an accepted cluster merge, at its final coordinates and orientation. An unstarted puzzle's global orientation is arbitrary. Edge-pair computation reports counts and percentage, and assembly reports remaining clusters; pair count and memory grow quadratically with piece count. This remains an experimental greedy heuristic: even small puzzles can fail, and large puzzles or similar edges can produce incorrect placements. The oracle `evaluate` workflow remains limited to baseline and Lab histogram.
+PuzzleSolver ignores reference artwork, face-down matching, and slot score/margin options. Scores are uncalibrated relative edge similarities; overlap, outside-slot, and margin measurements remain `null`. Suggestions and animation follow each loose piece's first participation in an accepted cluster merge, at its final coordinates and orientation. An unstarted puzzle's global orientation is arbitrary. Edge-pair computation reports counts and percentage, and assembly reports remaining clusters; pair count and memory grow quadratically with piece count. This remains an experimental greedy heuristic: even small puzzles can fail, and large puzzles or similar edges can produce incorrect placements. The separate oracle slot-matcher benchmark remains limited to baseline and Lab histogram.
 
 To compare the two slot matchers against independently reviewed placements without publishing a solve, create a JSON file for the current annotation run:
 
@@ -206,6 +205,38 @@ manufacturer's cutting dies or a physical cutting simulation.
 
 The Bezier control-point geometry adapts the CC0 cutting portion of
 [Draradech/jigsaw](https://github.com/Draradech/jigsaw); its browser save function is not used.
+
+Compare the actual solve pipeline against the current generated ground truth:
+
+```powershell
+java -jar solver-cli\target\solver-cli-0.1.0-SNAPSHOT.jar evaluate solve white-puzzle -repeat 3
+java -jar solver-cli\target\solver-cli-0.1.0-SNAPSHOT.jar evaluate solve white-puzzle -algorithm genetic -json
+```
+
+By default this runs every applicable solver once for warmup and once for measurement. `-repeat` sets
+the number of measured runs (1–10); `-algorithm` selects one solver, and `-json` emits a machine-readable
+report. Each solver uses the same verified annotation run. Failures are reported per solver and give
+the command a nonzero exit status; unsupported combinations are identified separately. No solve report
+or animation is published.
+
+The report counts suggestions, correct grid positions, and correct poses (position and rotation within
+10 degrees), all against the total loose pieces. It also reports correct unordered loose-piece neighbor
+pairs, both among suggested pairs and against all expected pairs; this neighbor metric does not check
+edge orientation. For an unstarted puzzle only, the evaluator chooses one whole-assembly rotation and
+translation that maximizes position matches, breaking ties by pose matches. This accommodates an
+arbitrarily oriented or positioned partial cluster; a single-piece result can therefore score one
+correct pose without establishing its true board location. Started puzzles use the fixed board coordinates.
+Unresolved pieces count against accuracy and coverage. Timing is the median measured in-process solve
+computation, including image loading and feature extraction, but excluding warmup, input fingerprinting,
+publication, and animation. Repetitions with different suggestions are flagged; timings are not JMH
+measurements.
+
+Slot matchers require an existing board edge and only suggest currently adjacent placements, so their
+coverage is not a full-assembly result. Zolver supports only unstarted puzzles. On artwork puzzles the
+slot matchers can use the generated aligned reference and Zolver can use edge color, whereas the other
+assemblers use shape only; this is not an equal-information comparison. These generated examples bypass
+real-photo detection and use simple synthetic cut shapes. Compare several sizes, seeds, completion levels
+and artworks, then validate on independently annotated real puzzles before removing an algorithm.
 
 Library clients can use `SyntheticPuzzle.evaluate` with either algorithm when there is at least one loose piece. White mode explicitly disables artwork scoring; image mode uses the known aligned reference. It reports top-1/top-3 ranking accuracy, correct global assignments, assignment coverage, mean rotation error for correctly top-ranked pieces, and matcher time. Rankings include ineligible candidates; assignment uses the default provisional thresholds, without flips or placement refinement. Symmetric shapes can make rotation labels ambiguous.
 

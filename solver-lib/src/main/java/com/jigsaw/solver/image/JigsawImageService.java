@@ -236,6 +236,57 @@ public final class JigsawImageService {
         return List.copyOf(results);
     }
 
+    /**
+     * Measures solver computation on the same saved inputs, without publication or animation.
+     * Each algorithm receives one untimed warmup. I/O failures are returned per algorithm.
+     */
+    public List<AlgorithmMeasurement> measureAlgorithms(Path annotationDirectory, SolveOptions options,
+            String expectedAnnotationArtifacts, List<SolveAlgorithm> algorithms, int repetitions) throws IOException {
+        Objects.requireNonNull(expectedAnnotationArtifacts, "expectedAnnotationArtifacts");
+        Objects.requireNonNull(algorithms, "algorithms");
+        if (repetitions < 1 || repetitions > 10 || algorithms.isEmpty()
+                || algorithms.stream().anyMatch(Objects::isNull)
+                || algorithms.stream().distinct().count() != algorithms.size()) {
+            throw new IllegalArgumentException("Measurements require unique algorithms and 1 to 10 repetitions.");
+        }
+        SolveInputs inputs = loadSolveInputs(annotationDirectory, options);
+        if (!expectedAnnotationArtifacts.equals(inputs.annotations().artifactDirectory())) {
+            throw new IOException("Evaluation ground truth refers to a different annotation run.");
+        }
+        String fingerprint = solveArtifactsFingerprint(inputs);
+        RunCache.verifyFileUnchanged(inputs.annotationsPath(), inputs.annotationFingerprint());
+        List<AlgorithmMeasurement> results = new ArrayList<>();
+        for (SolveAlgorithm algorithm : algorithms) {
+            SolveOptions selected = new SolveOptions(options.referenceImage(), options.gif(), options.allowFlipped(),
+                    options.minimumScore(), options.minimumMargin(), algorithm);
+            List<Long> samples = new ArrayList<>();
+            SolveData first = null;
+            boolean stable = true;
+            String error = null;
+            try {
+                computeSolve(inputs, selected, null, null);
+                for (int repeat = 0; repeat < repetitions; repeat++) {
+                    long start = System.nanoTime();
+                    SolveData data = computeSolve(inputs, selected, null, null).data();
+                    samples.add(System.nanoTime() - start);
+                    if (first == null) {
+                        first = data;
+                    } else if (!first.suggestions().equals(data.suggestions())) {
+                        stable = false;
+                    }
+                }
+            } catch (IOException exception) {
+                error = exception.toString();
+            }
+            RunCache.verifyFileUnchanged(inputs.annotationsPath(), inputs.annotationFingerprint());
+            if (!fingerprint.equals(solveArtifactsFingerprint(inputs))) {
+                throw new IOException("Solve inputs changed while measuring algorithms.");
+            }
+            results.add(new AlgorithmMeasurement(algorithm, first, samples, stable, error));
+        }
+        return List.copyOf(results);
+    }
+
     private SolveInputs loadSolveInputs(Path annotationDirectory, SolveOptions options) throws IOException {
         Objects.requireNonNull(annotationDirectory, "annotationDirectory");
         Objects.requireNonNull(options, "options");
@@ -421,6 +472,14 @@ public final class JigsawImageService {
     }
 
     public record AlgorithmRun(SolveAlgorithm algorithm, SolveData data, long elapsedNanos) {
+    }
+
+    /** A failed measurement contains its error and any samples collected before the failure. */
+    public record AlgorithmMeasurement(SolveAlgorithm algorithm, SolveData data, List<Long> elapsedNanos,
+            boolean stable, String error) {
+        public AlgorithmMeasurement {
+            elapsedNanos = List.copyOf(elapsedNanos);
+        }
     }
 
     /** A solve result independent of publication; referenceImage is null and its dimensions are zero if absent. */

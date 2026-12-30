@@ -11,6 +11,7 @@ import com.jigsaw.solver.image.JigsawImageService.SolveResult;
 import com.jigsaw.solver.image.SyntheticPuzzle;
 
 import java.io.IOException;
+import java.nio.file.Files;
 import java.nio.file.Path;
 import java.util.HashSet;
 import java.util.Set;
@@ -69,6 +70,11 @@ public final class JigsawSolverCli {
     private static int evaluate(String[] args) throws IOException {
         if (args.length > 1 && args[1].equals("--")) {
             return SolveEvaluation.run(withoutSecondArgument(args));
+        }
+        if (args.length >= 3 && args[1].equals("solve")
+                && (args.length == 3 && !Files.isRegularFile(Path.of(args[2]))
+                        || args.length >= 4 && args[3].startsWith("-"))) {
+            return GeneratedSolveEvaluation.run(withoutSecondArgument(args));
         }
         if (args.length >= 4 && args[1].equals("solve")) {
             return SolveEvaluation.run(withoutSecondArgument(args));
@@ -387,6 +393,9 @@ public final class JigsawSolverCli {
                   java -jar jigsaw-solver.jar evaluate solve <annotation-folder> <reviewed-placements.json> [reference-image]
                     [-no-flip] [-min-score 0..1] [-min-margin 0..1]
                     Compare both algorithms against reviewed piece/slot placements without publishing a solve.
+                  java -jar jigsaw-solver.jar evaluate solve <generated-puzzle-folder>
+                    [-algorithm <name>] [-repeat 1..10] [-json]
+                    Compare all solvers with generated ground truth, without publishing a solve or animation.
                   java -jar jigsaw-solver.jar evaluate scene <scene-ground-truth.json> <annotations.json>
                     Compare annotated loose-piece polygons and board corners against a generated scene.
                   java -jar jigsaw-solver.jar annotate-scene <scene-ground-truth.json> <annotation-folder>
