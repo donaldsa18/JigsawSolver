@@ -617,6 +617,9 @@ public final class SyntheticPuzzle {
     public static Result evaluate(Path directory, JigsawImageService.SolveAlgorithm algorithm) throws IOException {
         Objects.requireNonNull(directory, "directory");
         Objects.requireNonNull(algorithm, "algorithm");
+        if (algorithm == JigsawImageService.SolveAlgorithm.ZOLVER) {
+            throw new IOException("Zolver assembles complete puzzles and cannot use the oracle slot benchmark.");
+        }
         if (Files.exists(directory.resolve("annotations.json"))) {
             var annotations = JSON.readTree(directory.resolve("annotations.json").toFile());
             if (annotations == null || !annotations.path("artifactDirectory").isTextual()) {

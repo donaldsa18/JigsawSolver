@@ -18,6 +18,9 @@ final class BoardMatchingStage {
         Path boardPath = input.artifacts().resolve("board-region.jpg");
         String referencePath = input.referencePath() == null ? null : input.referencePath().toAbsolutePath().toString();
         if (!Files.isRegularFile(boardPath)) {
+            if (input.algorithm() == JigsawImageService.SolveAlgorithm.ZOLVER) {
+                throw new IOException("Zolver requires the saved board image: " + boardPath);
+            }
             String note = "Algorithm: " + input.algorithm().cliName()
                     + ". Board-slot matching was skipped because required annotation output is missing: "
                     + boardPath.getFileName()
@@ -31,6 +34,9 @@ final class BoardMatchingStage {
 
         Mat board = OpenCvImages.readColor(boardPath);
         try {
+            if (input.algorithm() == JigsawImageService.SolveAlgorithm.ZOLVER) {
+                return ZolverSolveStage.process(input, board, progress);
+            }
             var alignment = input.alignment();
             boolean verifiedAlignment = input.referenceAlreadyAligned() && alignment != null
                     && alignment.boardFingerprint() != null && alignment.referenceFingerprint() != null

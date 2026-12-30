@@ -1,6 +1,7 @@
 package com.jigsaw.solver.image;
 
 import com.jigsaw.solver.core.PuzzlePiece;
+import com.fasterxml.jackson.databind.annotation.JsonSerialize;
 import org.opencv.calib3d.Calib3d;
 import org.opencv.core.Core;
 import org.opencv.core.CvType;
@@ -917,12 +918,12 @@ final class BoardSlotMatcher {
             String slotId,
             String pieceId,
             double rotationDegrees,
-            double shapeOverlap,
-            double outsideSlotFraction,
+            @JsonSerialize(using = OptionalMetricSerializer.class) double shapeOverlap,
+            @JsonSerialize(using = OptionalMetricSerializer.class) double outsideSlotFraction,
             Double colorSimilarity,
-            double score,
+            @JsonSerialize(using = OptionalMetricSerializer.class) double score,
             int rank,
-            double slotMargin,
+            @JsonSerialize(using = OptionalMetricSerializer.class) double slotMargin,
             boolean globallyAssigned,
             Double targetX,
             Double targetY,

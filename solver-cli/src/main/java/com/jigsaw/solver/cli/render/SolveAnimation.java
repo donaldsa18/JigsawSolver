@@ -422,7 +422,8 @@ final class SolveAnimation {
                 if (!pieces.isEmpty()) {
                     MovingPiece current = pieces.get(Math.min(movingIndex, pieces.size() - 1));
                     label += (label.isEmpty() ? "" : "  |  ")
-                            + String.format(Locale.ROOT, "Match score: %.2f", current.score());
+                            + (Double.isNaN(current.score()) ? "Match score: n/a"
+                                    : String.format(Locale.ROOT, "Match score: %.2f", current.score()));
                 }
                 graphics.setFont(new Font(Font.SANS_SERIF, Font.PLAIN, 11 * uiScale));
                 int textWidth = graphics.getFontMetrics().stringWidth(label);

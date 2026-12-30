@@ -205,7 +205,7 @@ public final class JigsawImageService {
         String fingerprint = solveArtifactsFingerprint(inputs);
         verifyFileUnchanged(inputs.annotationsPath(), inputs.annotationFingerprint());
         List<AlgorithmRun> results = new ArrayList<>();
-        for (SolveAlgorithm algorithm : SolveAlgorithm.values()) {
+        for (SolveAlgorithm algorithm : List.of(SolveAlgorithm.BASELINE, SolveAlgorithm.LAB_HISTOGRAM)) {
             SolveOptions selected = new SolveOptions(options.referenceImage(), options.gif(), options.allowFlipped(),
                     options.minimumScore(), options.minimumMargin(), algorithm);
             long start = System.nanoTime();
@@ -314,7 +314,7 @@ public final class JigsawImageService {
                             inputs.artwork().available()), progress);
             BoardSlotReport boardSlotReport = boardSlots.report();
             List<BoardSlotMatcher.BoardSlotMatch> boardSlotSuggestions =
-                    bestBoardSlotSuggestions(boardSlotReport.matches());
+                    bestBoardSlotSuggestions(boardSlotReport.matches(), options.algorithm());
             SolveData data = new SolveData(inputs.annotationDirectory(), workspacePath,
                     inputs.referencePath(), workspace.cols(), workspace.rows(),
                     reference == null ? 0 : reference.cols(), reference == null ? 0 : reference.rows(),
@@ -440,9 +440,19 @@ public final class JigsawImageService {
         }
     }
 
+    /** Unmeasured score, shape, outside-slot and margin metrics are NaN (serialized as null). */
     public record SlotMatch(
-            String slotId, String pieceId, double rotationDegrees, double shapeOverlap,
-            double outsideSlotFraction, Double colorSimilarity, double score, int rank, double slotMargin,
+            String slotId, String pieceId, double rotationDegrees,
+            @com.fasterxml.jackson.databind.annotation.JsonSerialize(using = OptionalMetricSerializer.class)
+            double shapeOverlap,
+            @com.fasterxml.jackson.databind.annotation.JsonSerialize(using = OptionalMetricSerializer.class)
+            double outsideSlotFraction,
+            Double colorSimilarity,
+            @com.fasterxml.jackson.databind.annotation.JsonSerialize(using = OptionalMetricSerializer.class)
+            double score,
+            int rank,
+            @com.fasterxml.jackson.databind.annotation.JsonSerialize(using = OptionalMetricSerializer.class)
+            double slotMargin,
             boolean globallyAssigned, Double targetX, Double targetY, boolean flipped, boolean eligible) {
         private static SlotMatch from(BoardSlotMatcher.BoardSlotMatch match) {
             return new SlotMatch(match.slotId(), match.pieceId(), match.rotationDegrees(), match.shapeOverlap(),
@@ -453,7 +463,7 @@ public final class JigsawImageService {
     }
 
     public enum SolveAlgorithm {
-        BASELINE("baseline"), LAB_HISTOGRAM("lab-histogram");
+        BASELINE("baseline"), LAB_HISTOGRAM("lab-histogram"), ZOLVER("zolver");
 
         private final String cliName;
 
@@ -472,7 +482,7 @@ public final class JigsawImageService {
                 }
             }
             throw new IllegalArgumentException("Unknown solve algorithm: " + name
-                    + " (choose baseline or lab-histogram)");
+                    + " (choose baseline, lab-histogram, or zolver)");
         }
     }
 
@@ -563,11 +573,12 @@ public final class JigsawImageService {
     }
 
     private static List<BoardSlotMatcher.BoardSlotMatch> bestBoardSlotSuggestions(
-            List<BoardSlotMatcher.BoardSlotMatch> matches) {
-        return matches.stream()
-                .filter(BoardSlotMatcher.BoardSlotMatch::globallyAssigned)
-                .sorted(java.util.Comparator.comparing(BoardSlotMatcher.BoardSlotMatch::slotId))
-                .toList();
+            List<BoardSlotMatcher.BoardSlotMatch> matches, SolveAlgorithm algorithm) {
+        var selected = matches.stream().filter(BoardSlotMatcher.BoardSlotMatch::globallyAssigned);
+        if (algorithm != SolveAlgorithm.ZOLVER) {
+            selected = selected.sorted(java.util.Comparator.comparing(BoardSlotMatcher.BoardSlotMatch::slotId));
+        }
+        return selected.toList();
     }
 
     private static List<PieceCandidate> createCandidates(

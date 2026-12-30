@@ -100,6 +100,37 @@ class JigsawSolverCliTest {
     }
 
     @Test
+    void solvesAnUnstartedPuzzleWithZolver(@TempDir Path directory) throws Exception {
+        Path puzzle = directory.resolve("unstarted");
+        assertEquals(0, JigsawSolverCli.run(new String[] {
+                "generate", puzzle.toString(), "-white", "-pieces", "9", "-seed", "42", "-completion", "0"
+        }));
+        assertEquals(0, JigsawSolverCli.run(new String[] {
+                "solve", puzzle.toString(), "-algorithm", "zolver", "-gif"
+        }));
+        var report = new com.fasterxml.jackson.databind.ObjectMapper()
+                .readTree(puzzle.resolve("matches.json").toFile());
+        assertEquals(9, report.path("boardSlotSuggestions").size());
+        assertTrue(report.path("boardSlotSuggestions").get(0).path("score").isNull());
+        assertTrue(report.path("boardSlotSuggestions").get(0).path("shapeOverlap").isNull());
+        assertTrue(report.path("boardSlotSuggestions").get(0).path("outsideSlotFraction").isNull());
+        assertTrue(report.path("boardSlotSuggestions").get(0).path("slotMargin").isNull());
+        assertTrue(report.path("boardSlotSuggestions").get(1).path("score").isNumber());
+        assertTrue(report.path("note").asText().contains("initial anchor has no score"));
+        assertEquals("slot-0005", report.path("boardSlotSuggestions").get(8).path("slotId").asText());
+        assertTrue(Files.isRegularFile(puzzle.resolve(report.path("animation").asText())));
+
+        Path partial = directory.resolve("partial");
+        assertEquals(0, JigsawSolverCli.run(new String[] {
+                "generate", partial.toString(), "-white", "-pieces", "9", "-seed", "42", "-completion", "25"
+        }));
+        assertThrows(IOException.class, () -> JigsawSolverCli.run(new String[] {
+                "solve", partial.toString(), "-algorithm", "zolver", "-gif"
+        }));
+        assertFalse(Files.exists(partial.resolve("matches.json")));
+    }
+
+    @Test
     void generatedPuzzleCanBeSolvedByCli(@TempDir Path directory) throws Exception {
         Path puzzle = directory.resolve("synthetic");
         JigsawSolverCli.run(new String[] {
