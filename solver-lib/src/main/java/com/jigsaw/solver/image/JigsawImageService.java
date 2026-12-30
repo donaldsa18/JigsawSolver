@@ -132,11 +132,17 @@ public final class JigsawImageService {
             progress.accept("Detecting pieces and preparing annotation images...");
             try (RunPublication run = new RunPublication(outputDirectory, "annotation")) {
                 DatasetAnnotationTool.Annotations processed = tool.process(photo, selection, run.temporaryDirectory());
+                Path correctedReference = run.temporaryDirectory().resolve("reference-image-board-corrected.jpg");
+                DatasetAnnotationTool.ReferenceAlignment alignment = Files.isRegularFile(correctedReference)
+                        ? new DatasetAnnotationTool.ReferenceAlignment(
+                                RunCache.fileFingerprint(run.temporaryDirectory().resolve("board-region.jpg")),
+                                RunCache.fileFingerprint(correctedReference))
+                        : null;
                 DatasetAnnotationTool.Annotations annotations = new DatasetAnnotationTool.Annotations(
                         processed.photo(), processed.imageWidth(), processed.imageHeight(),
                         processed.board(), processed.loosePieceRegion(), processed.referenceImage(),
                         processed.referenceCorners(), processed.estimatedPieceSize(), processed.pieceCandidates(),
-                        1, run.relativeDirectory(), processed.boardTrace());
+                        1, run.relativeDirectory(), processed.boardTrace(), alignment);
                 stages.accept(ProcessingStage.PUBLISH_ANNOTATION);
                 verifyFileUnchanged(photoPath, photoFingerprint);
                 if (!input.equals(annotationInput(photoPath, outputDirectory, photoFingerprint, selection))) {
@@ -203,8 +209,10 @@ public final class JigsawImageService {
                     ? correctedReferencePath
                     : artifactDirectory.resolve("reference-image.jpg");
         }
+        boolean referenceAlreadyAligned = referencePath.toAbsolutePath().normalize()
+                .equals(correctedReferencePath.toAbsolutePath().normalize());
         return new SolveInputs(annotationDirectory, annotationsPath, annotationFingerprint, annotations,
-                artifactDirectory, referencePath.toAbsolutePath().normalize());
+                artifactDirectory, referencePath.toAbsolutePath().normalize(), referenceAlreadyAligned);
     }
 
     ComputedSolve computeSolve(
@@ -224,7 +232,8 @@ public final class JigsawImageService {
             stages.accept(ProcessingStage.MATCH_SLOTS);
             BoardSlotReport boardSlotReport =
                     boardSlotMatches(inputs.artifactDirectory(), inputs.annotations().boardTrace(),
-                            inputs.referencePath(), reference, workspace, pieces, canonicalPieces,
+                            inputs.referencePath(), reference, inputs.referenceAlreadyAligned(),
+                            inputs.annotations().referenceAlignment(), workspace, pieces, canonicalPieces,
                             inputs.annotations().estimatedPieceSize(), options.allowFlipped(),
                             new BoardSlotMatcher.AcceptanceThresholds(options.minimumScore(), options.minimumMargin()));
             List<BoardSlotMatcher.BoardSlotMatch> boardSlotSuggestions =
@@ -383,6 +392,8 @@ public final class JigsawImageService {
             DatasetAnnotationTool.BoardPieceTraceReport boardTrace,
             Path referencePath,
             Mat reference,
+            boolean referenceAlreadyAligned,
+            DatasetAnnotationTool.ReferenceAlignment alignment,
             Mat workspace,
             List<PieceCandidate> pieces,
             Map<String, Mat> canonicalPieces,
@@ -406,10 +417,25 @@ public final class JigsawImageService {
 
         Mat board = OpenCvImages.readColor(boardPath);
         try {
+            boolean verifiedAlignment = false;
+            if (referenceAlreadyAligned && alignment != null
+                    && alignment.boardFingerprint() != null && alignment.referenceFingerprint() != null) {
+                verifiedAlignment = alignment.boardFingerprint().equals(RunCache.fileFingerprint(boardPath))
+                        && alignment.referenceFingerprint().equals(RunCache.fileFingerprint(referencePath));
+            }
+            if (referenceAlreadyAligned && !verifiedAlignment) {
+                progress.accept("The saved corrected-reference alignment could not be verified; "
+                        + "registering the reference again.");
+            }
+            if (verifiedAlignment
+                    && (board.cols() != reference.cols() || board.rows() != reference.rows())) {
+                throw new IOException("The board-aligned reference dimensions do not match board-region.jpg: "
+                        + referencePath);
+            }
             BoardTraceData traces = readBoardTraces(JSON.valueToTree(boardTrace), annotationDirectory, board);
             BoardSlotMatcher.Result result = new BoardSlotMatcher().match(
                     board, workspace, reference, traces.gaps(), pieces, canonicalPieces,
-                    allowFlipped, acceptanceThresholds);
+                    allowFlipped, acceptanceThresholds, verifiedAlignment);
             List<BoardSlotMatcher.BoardSlotMatch> matches = result.matches();
             String note = result.note();
             if (traces.columns() == 0) {
@@ -686,7 +712,8 @@ public final class JigsawImageService {
 
     record SolveInputs(
             Path annotationDirectory, Path annotationsPath, String annotationFingerprint,
-            DatasetAnnotationTool.Annotations annotations, Path artifactDirectory, Path referencePath) {
+            DatasetAnnotationTool.Annotations annotations, Path artifactDirectory, Path referencePath,
+            boolean referenceAlreadyAligned) {
     }
 
     record ComputedSolve(

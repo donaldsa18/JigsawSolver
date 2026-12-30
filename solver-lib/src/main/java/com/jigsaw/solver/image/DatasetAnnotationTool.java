@@ -891,13 +891,25 @@ final class DatasetAnnotationTool {
             List<PieceCandidateAnnotation> pieceCandidates,
             int formatVersion,
             String artifactDirectory,
-            BoardPieceTraceReport boardTrace) {
+            BoardPieceTraceReport boardTrace,
+            ReferenceAlignment referenceAlignment) {
+        Annotations(String photo, int imageWidth, int imageHeight, List<PixelPoint> board,
+                List<PixelPoint> loosePieceRegion, PixelBounds referenceImage, List<PixelPoint> referenceCorners,
+                EstimatedPieceSize estimatedPieceSize, List<PieceCandidateAnnotation> pieceCandidates,
+                int formatVersion, String artifactDirectory, BoardPieceTraceReport boardTrace) {
+            this(photo, imageWidth, imageHeight, board, loosePieceRegion, referenceImage, referenceCorners,
+                    estimatedPieceSize, pieceCandidates, formatVersion, artifactDirectory, boardTrace, null);
+        }
+
         Annotations(String photo, int imageWidth, int imageHeight, List<PixelPoint> board,
                 List<PixelPoint> loosePieceRegion, PixelBounds referenceImage, List<PixelPoint> referenceCorners,
                 EstimatedPieceSize estimatedPieceSize, List<PieceCandidateAnnotation> pieceCandidates) {
             this(photo, imageWidth, imageHeight, board, loosePieceRegion, referenceImage, referenceCorners,
                     estimatedPieceSize, pieceCandidates, 0, null, null);
         }
+    }
+
+    record ReferenceAlignment(String boardFingerprint, String referenceFingerprint) {
     }
 
     record BoardPieceTraceReport(

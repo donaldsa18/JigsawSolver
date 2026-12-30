@@ -74,8 +74,25 @@ final class BoardSlotMatcher {
             Map<String, Mat> canonicalPieces,
             boolean allowFlipped,
             AcceptanceThresholds acceptanceThresholds) {
+        return match(board, workspace, reference, gaps, candidates, canonicalPieces,
+                allowFlipped, acceptanceThresholds, false);
+    }
+
+    Result match(
+            Mat board,
+            Mat workspace,
+            Mat reference,
+            List<BoardPieceTracer.BoundaryTrace> gaps,
+            List<PieceCandidate> candidates,
+            Map<String, Mat> canonicalPieces,
+            boolean allowFlipped,
+            AcceptanceThresholds acceptanceThresholds,
+            boolean referenceAlreadyAligned) {
         validateInputs(board, workspace, reference, gaps, candidates, canonicalPieces);
         java.util.Objects.requireNonNull(acceptanceThresholds, "acceptanceThresholds");
+        if (referenceAlreadyAligned && (board.cols() != reference.cols() || board.rows() != reference.rows())) {
+            throw new IllegalArgumentException("The board-aligned reference must match the board dimensions.");
+        }
         String flipNote = allowFlipped
                 ? " Flipped candidates are shape-only hypotheses; their hidden artwork is unknown."
                 : " Flipped-piece matching is disabled.";
@@ -88,7 +105,9 @@ final class BoardSlotMatcher {
                             : "No loose-piece candidates were available for slot matching.")
                             + flipNote + " " + acceptanceThresholds.note());
         }
-        Registration registration = registerReference(board, reference);
+        Registration registration = referenceAlreadyAligned
+                ? new Registration(reference.clone(), true, "Using the previously aligned reference image.")
+                : registerReference(board, reference);
         List<Slot> slots = new ArrayList<>();
         List<Piece> pieces = new ArrayList<>();
         try {

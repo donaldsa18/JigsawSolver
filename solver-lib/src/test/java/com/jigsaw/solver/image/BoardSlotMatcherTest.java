@@ -32,6 +32,37 @@ class BoardSlotMatcherTest {
     }
 
     @Test
+    void reusesPreviouslyAlignedReferenceWithoutFeatureRegistration() {
+        Mat board = new Mat(180, 180, CvType.CV_8UC3, new Scalar(20, 20, 20));
+        Mat reference = new Mat(180, 180, CvType.CV_8UC3, new Scalar(30, 170, 220));
+        Mat wrongSize = new Mat(179, 180, CvType.CV_8UC3, new Scalar(30, 170, 220));
+        Mat piece = coloredPiece(new Scalar(30, 170, 220));
+        PieceCandidate candidate = candidate("piece");
+        var gap = rectangleGap(40, 40, 50, 50);
+        try {
+            BoardSlotMatcher matcher = new BoardSlotMatcher();
+            var thresholds = new BoardSlotMatcher.AcceptanceThresholds(0, 0);
+            var unaligned = matcher.match(board, board, reference, List.of(gap), List.of(candidate),
+                    Map.of("piece", piece), false, thresholds);
+            assertFalse(unaligned.colorAvailable());
+            var aligned = matcher.match(board, board, reference, List.of(gap), List.of(candidate),
+                    Map.of("piece", piece), false, thresholds, true);
+            assertTrue(aligned.colorAvailable());
+            assertTrue(aligned.note().contains("previously aligned"));
+            assertTrue(aligned.matches().get(0).colorSimilarity() != null);
+            assertThrows(IllegalArgumentException.class,
+                    () -> matcher.match(board, board, wrongSize, List.of(gap), List.of(candidate),
+                            Map.of("piece", piece), false, thresholds, true));
+        } finally {
+            board.release();
+            reference.release();
+            wrongSize.release();
+            piece.release();
+            candidate.close();
+        }
+    }
+
+    @Test
     void ranksTheCorrectlyRotatedAndColoredPieceFirst() {
         Mat board = Mat.zeros(180, 180, CvType.CV_8UC3);
         Mat reference = new Mat();
