@@ -142,6 +142,7 @@ An optional live-camera mode highlights a detected loose piece and draws a guide
 - Normalize rotation and scale for analysis without discarding the original pixels.
 - Keep any color/lighting correction separate from geometry so the solver can compare corrected and original evidence.
 - In the current annotation workflow, save a board-aligned, color-corrected reference when correction is reliable; otherwise retain the original reference. Solve uses the corrected reference by default when available, unless the user supplies another reference.
+- Save board and corrected-reference fingerprints with verified alignment; reuse that alignment only while both files match. If provenance is absent or stale, report the fallback and register the reference again.
 
 ### FR-3: Piece segmentation
 
@@ -186,6 +187,7 @@ Face-down matching MUST be enabled by default and MUST be disableable when the u
 - Refine a proposed placement against the target region and occupied-board mask; for the current CLI, require at most 1% silhouette overlap with occupied pixels at the analysis resolution, and omit a suggestion when no candidate fits.
 - Require each current CLI suggestion to touch the original completed-puzzle boundary; earlier suggestions do not count as completed edges.
 - If an assigned piece cannot be fitted, try other eligible ranked candidates before leaving the slot unresolved.
+- Reassign remaining eligible shortlisted pairs after a fit failure, including pieces freed by failed slots; retain successful placements and never reuse a placed piece. This incremental approach does not guarantee a global optimum across geometric conflicts.
 - Abstain from assigning candidates below a minimum score or when a slot's best and second-best scores are too close. The current CLI uses provisional, uncalibrated defaults of 0.55 minimum score and 0.01 minimum score margin; users can override them with `-min-score` and `-min-margin`. If a slot has only one candidate, apply the score cutoff without a margin test. Preserve rejected candidates in the ranking report with `eligible: false`, but never use them as global assignments or placement-fit fallbacks.
 - Rank hypotheses using score and ambiguity margin, not score alone.
 - Show alternatives when the best candidate is not clearly better than the runner-up.
@@ -213,11 +215,12 @@ Face-down matching MUST be enabled by default and MUST be disableable when the u
 - The current annotation workflow reports estimated total, placed, and remaining piece counts when a grid estimate is available; these are estimates, not confirmed progress. Solve reports when a missing board image, grid, or completed-puzzle outline prevents board-slot matching.
 - Never overwrite original photos.
 - Version persisted session/result schemas and define compatibility or migration behavior before saved data becomes a supported cross-version contract.
+- Store complete per-run reports separately and retain compact report references in `previousRuns`. Migrate embedded legacy history on the next successful publication without modifying previous run artifacts.
 
 ### Non-functional requirements
 
 - **Reliability:** malformed or incomplete inputs must produce a clear failure or an explicitly marked partial result, never a success-shaped fallback. Release gates must include corrupted files, missing stages, and out-of-bounds geometry.
-- **Bounded resource use:** image dimensions, candidate counts, and native allocations must be validated or bounded before expensive processing. Concrete production limits must be chosen and tested against target desktop and Android devices.
+- **Bounded resource use:** do not impose an application-level maximum photo size. Bound concurrent native-heavy per-piece work, release native allocations, and report candidate truncation. Memory use still depends on image dimensions; measure and improve it on target desktop and Android devices.
 - **Performance:** measure each expensive stage separately on a documented representative dataset and hardware. Set numeric latency and memory targets before release; do not infer them from synthetic benchmarks alone.
 - **Privacy:** image processing remains local by default. Any later network-backed reference lookup or cloud processing requires an explicit product decision, disclosure, and user control.
 - **Portability:** the Java-only domain/ranking code must not depend on Android objects. Platform adapters must preserve the same coordinate, score, and result contracts.
@@ -246,6 +249,7 @@ Each stage must be callable independently for tests and diagnostics.
 - `solver-lib` MUST expose processing through a stable library API rather than requiring callers to invoke CLI commands. Keep image paths, options, results, and progress reporting at this public boundary; keep OpenCV `Mat` values and implementation classes internal.
 - `solver-cli` MUST remain an adapter: parse arguments, collect CLI-side file selections, call the image library, render results/errors to the console, and supply desktop animation and OpenCV runtime integrations.
 - The image library receives region selections from its caller rather than opening selection windows. It exposes typed solve results without publication and accepts a renderer adapter for the file-backed solve workflow. Clients initialize OpenCV or provide a runtime adapter; the library does not bundle the desktop runtime or AWT renderer. Android bindings and device compatibility still require implementation and validation.
+- Renderer requests expose immutable piece and slot geometry, image paths, and an optional board-to-workspace transform through public types, without requiring access to native `Mat` values.
 - Make the CLI suitable for batch processing and repeatable experiments.
 - Build the Windows desktop UI and Android UI as clients of the same session and matching concepts; do not duplicate solver rules in the UI.
 - Treat live camera capture/tracking as a separate adapter around the same board registration and placement engine.
@@ -253,7 +257,7 @@ Each stage must be callable independently for tests and diagnostics.
 
 ## 7. Data and result contracts
 
-The current CLI workflow writes one versioned `annotations.json` and one versioned `matches.json`. Annotation board traces are embedded in `boardTrace`; ranked match details are embedded in `boardSlotReport`. Each document points to its run-specific artifacts and retains prior published metadata under `previousRuns`. A solve result identifies the annotation run it used. Previous-format annotation files are not supported.
+The current CLI workflow publishes `annotations.json` and `matches.json` as the current reports. Annotation board traces are embedded in `boardTrace`; ranked match details are embedded in `boardSlotReport`. Each document points to its run-specific artifacts, its complete report snapshot, and compact `previousRuns` entries that reference earlier snapshots under `history`. History format version 1 replaces embedded prior reports with references; legacy embedded history is migrated on the next successful publication. A solve result identifies the annotation run it used. Previous-format annotation files are not supported.
 
 New annotation run directory names include the UTC timestamp followed by the Maven version, build-time Git commit, and running JAR or library-class fingerprint, without a unique suffix. New solve run names use the associated annotation timestamp, current build identifiers, and a unique suffix. When an older annotation name has no recognizable timestamp, solve reports that it uses its own timestamp instead. The fingerprint distinguishes different builds even when their Maven version and commit are unchanged. Existing run paths remain supported.
 
@@ -278,7 +282,7 @@ For every implemented requirement, define input conditions, expected observable 
 Known unresolved decisions, to be closed before their relevant release phase:
 
 - Representative labeled dataset composition and numeric accuracy thresholds.
-- Supported maximum image dimensions, piece counts, and target-device performance limits.
+- Candidate counts and target-device performance limits; no application-level maximum image dimensions are planned.
 - Persisted session schema migration policy for future format versions.
 - Android camera/AR tracking stack and supported device capabilities.
 
