@@ -350,7 +350,8 @@ public final class JigsawImageService {
                     pieces.stream().map(PieceCandidate::piece).toList(), boardSlotReport.slotCount(),
                     boardSlotReport.colorAvailable(), boardSlotReport.note(),
                     boardSlotReport.matches().stream().map(SlotMatch::from).toList(),
-                    boardSlotSuggestions.stream().map(SlotMatch::from).toList(), boardSlotReport.assembly());
+                    boardSlotSuggestions.stream().map(SlotMatch::from).toList(),
+                    boardSlotReport.assembly(), boardSlotReport.validation());
             if (activeRenderer != null) {
                 stages.accept(ProcessingStage.WRITE_ANIMATION);
                 SolveRenderer.Geometry geometry = rendererGeometry(
@@ -441,7 +442,19 @@ public final class JigsawImageService {
             List<PuzzlePiece> detectedPieces, int slotCount, boolean colorAvailable, String note,
             List<SlotMatch> candidates, List<SlotMatch> suggestions,
             @com.fasterxml.jackson.annotation.JsonInclude(com.fasterxml.jackson.annotation.JsonInclude.Include.NON_NULL)
-            com.jigsaw.solver.core.AssemblySummary assembly) {
+            com.jigsaw.solver.core.AssemblySummary assembly,
+            @com.fasterxml.jackson.annotation.JsonInclude(com.fasterxml.jackson.annotation.JsonInclude.Include.NON_NULL)
+            com.jigsaw.solver.core.AssemblyValidation validation) {
+        public SolveData(Path annotationDirectory, Path workspaceImage, Path referenceImage,
+                int workspaceWidth, int workspaceHeight, int referenceWidth, int referenceHeight,
+                List<PuzzlePiece> detectedPieces, int slotCount, boolean colorAvailable, String note,
+                List<SlotMatch> candidates, List<SlotMatch> suggestions,
+                com.jigsaw.solver.core.AssemblySummary assembly) {
+            this(annotationDirectory, workspaceImage, referenceImage, workspaceWidth, workspaceHeight,
+                    referenceWidth, referenceHeight, detectedPieces, slotCount, colorAvailable, note,
+                    candidates, suggestions, assembly, null);
+        }
+
         public SolveData(Path annotationDirectory, Path workspaceImage, Path referenceImage,
                 int workspaceWidth, int workspaceHeight, int referenceWidth, int referenceHeight,
                 List<PuzzlePiece> detectedPieces, int slotCount, boolean colorAvailable, String note,
