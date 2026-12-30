@@ -18,6 +18,24 @@ public final class BoardGridSlots {
     private BoardGridSlots() {
     }
 
+    /** Full-grid renderer geometry for algorithms that assemble beyond the current board frontier. */
+    public static List<BoardPieceTracer.BoundaryTrace> fullGrid(int width, int height, int columns, int rows) {
+        List<BoardPieceTracer.BoundaryTrace> slots = new ArrayList<>();
+        for (int row = 0; row < rows; row++) {
+            int top = (int) Math.round((double) row * height / rows);
+            int bottom = (int) Math.round((double) (row + 1) * height / rows);
+            for (int column = 0; column < columns; column++) {
+                int left = (int) Math.round((double) column * width / columns);
+                int right = (int) Math.round((double) (column + 1) * width / columns);
+                Point[] polygon = {new Point(left, top), new Point(right - 1, top),
+                        new Point(right - 1, bottom - 1), new Point(left, bottom - 1)};
+                slots.add(new BoardPieceTracer.BoundaryTrace(
+                        polygon, new Rect(left, top, right - left, bottom - top), 1));
+            }
+        }
+        return List.copyOf(slots);
+    }
+
     public static List<BoardPieceTracer.BoundaryTrace> split(
             int width, int height, int columns, int rows, List<BoardPieceTracer.BoundaryTrace> gaps,
             Mat foreground) {

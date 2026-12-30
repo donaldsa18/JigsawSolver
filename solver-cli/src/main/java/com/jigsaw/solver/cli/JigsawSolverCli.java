@@ -241,7 +241,7 @@ public final class JigsawSolverCli {
                     throw new IllegalArgumentException("solve accepts -algorithm only once");
                 }
                 if (++index >= args.length) {
-                    throw new IllegalArgumentException("-algorithm requires baseline, lab-histogram, or zolver");
+                    throw new IllegalArgumentException("-algorithm requires baseline, lab-histogram, zolver, or puzzlesolver");
                 }
                 algorithm = SolveAlgorithm.fromCliName(args[index]);
                 algorithmSpecified = true;
@@ -297,12 +297,13 @@ public final class JigsawSolverCli {
                     The reference artwork selection can be skipped.
                     -silent reuses saved regions from annotations.json without opening selection windows.
                   java -jar jigsaw-solver.jar solve <annotation-folder> [reference-image|choose] [-gif] [-no-flip]
-                    [-min-score 0..1] [-min-margin 0..1] [-algorithm baseline|lab-histogram|zolver] [-force]
+                    [-min-score 0..1] [-min-margin 0..1] [-algorithm baseline|lab-histogram|zolver|puzzlesolver] [-force]
                     Rank board-slot candidates and create an MP4 of unconfirmed suggestions.
                     -gif creates a GIF instead of an MP4.
                     -no-flip disables face-down piece matching.
                     -min-score and -min-margin set provisional abstention thresholds (defaults: 0.55 and 0.01).
                     -algorithm selects the solver (default: baseline); zolver requires an unstarted puzzle.
+                    puzzlesolver supports unstarted and partially assembled puzzles; existing pieces remain fixed.
                   java -jar jigsaw-solver.jar evaluate <annotation-folder> <reviewed-placements.json> [reference-image]
                     [-no-flip] [-min-score 0..1] [-min-margin 0..1]
                     Compare both algorithms against reviewed piece/slot placements without publishing a solve.

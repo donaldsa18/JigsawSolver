@@ -453,7 +453,7 @@ public final class JigsawImageService {
     }
 
     public enum SolveAlgorithm {
-        BASELINE("baseline"), LAB_HISTOGRAM("lab-histogram"), ZOLVER("zolver");
+        BASELINE("baseline"), LAB_HISTOGRAM("lab-histogram"), ZOLVER("zolver"), PUZZLESOLVER("puzzlesolver");
 
         private final String cliName;
 
@@ -472,7 +472,7 @@ public final class JigsawImageService {
                 }
             }
             throw new IllegalArgumentException("Unknown solve algorithm: " + name
-                    + " (choose baseline, lab-histogram, or zolver)");
+                    + " (choose baseline, lab-histogram, zolver, or puzzlesolver)");
         }
     }
 

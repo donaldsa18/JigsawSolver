@@ -5,6 +5,7 @@ import com.jigsaw.solver.image.internal.detection.PieceCandidate;
 import com.jigsaw.solver.image.internal.model.AnnotationData;
 import com.jigsaw.solver.image.internal.opencv.OpenCvImages;
 import com.jigsaw.solver.image.internal.run.RunCache;
+import com.jigsaw.solver.image.internal.solve.puzzlesolver.PuzzleSolverSolveStage;
 import com.jigsaw.solver.image.internal.solve.slot.BoardPlacementRefiner;
 import com.jigsaw.solver.image.internal.solve.slot.BoardSlotMatcher;
 import com.jigsaw.solver.image.internal.solve.zolver.ZolverSolveStage;
@@ -29,6 +30,9 @@ public final class BoardMatchingStage {
             if (input.algorithm() == JigsawImageService.SolveAlgorithm.ZOLVER) {
                 throw new IOException("Zolver requires the saved board image: " + boardPath);
             }
+            if (input.algorithm() == JigsawImageService.SolveAlgorithm.PUZZLESOLVER) {
+                throw new IOException("PuzzleSolver requires the saved board image: " + boardPath);
+            }
             String note = "Algorithm: " + input.algorithm().cliName()
                     + ". Board-slot matching was skipped because required annotation output is missing: "
                     + boardPath.getFileName()
@@ -44,6 +48,9 @@ public final class BoardMatchingStage {
         try {
             if (input.algorithm() == JigsawImageService.SolveAlgorithm.ZOLVER) {
                 return ZolverSolveStage.process(input, board, progress);
+            }
+            if (input.algorithm() == JigsawImageService.SolveAlgorithm.PUZZLESOLVER) {
+                return PuzzleSolverSolveStage.process(input, board, progress);
             }
             var alignment = input.alignment();
             boolean verifiedAlignment = input.referenceAlreadyAligned() && alignment != null

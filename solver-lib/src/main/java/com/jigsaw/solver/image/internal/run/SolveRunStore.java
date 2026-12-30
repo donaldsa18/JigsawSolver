@@ -73,7 +73,8 @@ public final class SolveRunStore {
                     inputs.annotations().artifactDirectory(), run.relativeDirectory() + "/" + animationFile,
                     options.algorithm().cliName(),
                     false, false, null,
-                    options.algorithm() == JigsawImageService.SolveAlgorithm.ZOLVER ? data.note()
+                    options.algorithm() == JigsawImageService.SolveAlgorithm.ZOLVER
+                            || options.algorithm() == JigsawImageService.SolveAlgorithm.PUZZLESOLVER ? data.note()
                     : "Board-slot suggestions use traced gap shape, available reference color, "
                             + "and a global one-piece-per-slot assignment; they are heuristic hypotheses, not "
                             + "confirmed placements or neighbor-edge-validated placements."

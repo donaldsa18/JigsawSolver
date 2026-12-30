@@ -1,15 +1,14 @@
 package com.jigsaw.solver.image.internal.solve.zolver;
 
-import com.jigsaw.solver.image.internal.board.BoardPieceTracer;
 import com.jigsaw.solver.image.internal.detection.PieceCandidate;
 import com.jigsaw.solver.image.internal.model.AnnotationData;
+import com.jigsaw.solver.image.internal.board.BoardGridSlots;
 import com.jigsaw.solver.image.internal.solve.BoardMatchingStage;
 import com.jigsaw.solver.image.internal.solve.BoardSlotMatch;
 import com.jigsaw.solver.image.internal.solve.BoardSlotReport;
 import com.jigsaw.solver.image.internal.solve.BoardTraceStage;
 import org.opencv.core.Core;
 import org.opencv.core.Mat;
-import org.opencv.core.Point;
 import org.opencv.core.Rect;
 
 import java.io.IOException;
@@ -60,19 +59,7 @@ public final class ZolverSolveStage {
             edgeAngles.put(id, extracted.firstEdgeAngle());
         }
         List<ZolverAssembly.Placement> placements = ZolverAssembly.solve(pieces, rows, columns);
-        List<BoardPieceTracer.BoundaryTrace> slots = new ArrayList<>();
-        for (int row = 0; row < rows; row++) {
-            int top = (int) Math.round((double) row * board.rows() / rows);
-            int bottom = (int) Math.round((double) (row + 1) * board.rows() / rows);
-            for (int column = 0; column < columns; column++) {
-                int left = (int) Math.round((double) column * board.cols() / columns);
-                int right = (int) Math.round((double) (column + 1) * board.cols() / columns);
-                Point[] polygon = {new Point(left, top), new Point(right - 1, top),
-                        new Point(right - 1, bottom - 1), new Point(left, bottom - 1)};
-                slots.add(new BoardPieceTracer.BoundaryTrace(
-                        polygon, new Rect(left, top, right - left, bottom - top), 1));
-            }
-        }
+        var slots = BoardGridSlots.fullGrid(board.cols(), board.rows(), columns, rows);
         List<BoardSlotMatch> matches = new ArrayList<>();
         for (var placement : placements) {
             int index = placement.row() * columns + placement.column();

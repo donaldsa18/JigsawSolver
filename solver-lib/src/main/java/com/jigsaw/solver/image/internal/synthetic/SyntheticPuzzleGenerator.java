@@ -594,6 +594,9 @@ public final class SyntheticPuzzleGenerator {
         if (algorithm == JigsawImageService.SolveAlgorithm.ZOLVER) {
             throw new IOException("Zolver assembles complete puzzles and cannot use the oracle slot benchmark.");
         }
+        if (algorithm == JigsawImageService.SolveAlgorithm.PUZZLESOLVER) {
+            throw new IOException("PuzzleSolver assembles puzzles and cannot use the oracle slot benchmark.");
+        }
         if (Files.exists(directory.resolve("annotations.json"))) {
             var annotations = JSON.readTree(directory.resolve("annotations.json").toFile());
             if (annotations == null || !annotations.path("artifactDirectory").isTextual()) {

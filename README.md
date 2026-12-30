@@ -19,7 +19,7 @@ The Maven reactor has two modules: `solver-lib` owns image processing, the publi
 
 The public library entry points remain in `com.jigsaw.solver.image`; Java-only domain types remain in `com.jigsaw.solver.core`. Implementation code lives under `com.jigsaw.solver.image.internal`:
 
-- `solve.slot` contains the shared baseline/Lab-histogram matcher and placement fitting; `solve.zolver` contains the independent edge assembler.
+- `solve.slot` contains the shared baseline/Lab-histogram matcher and placement fitting; `solve.zolver` and `solve.puzzlesolver` contain independent edge assemblers.
 - `solve` owns shared matching inputs, results and acceptance thresholds. `model` owns saved annotation records, independent of annotation processing or a particular solver.
 - `annotation`, `detection`, `board` and `reference` separate annotation orchestration, loose-piece processing, board processing and reference alignment/correction.
 - `geometry` and `opencv` contain shared image/coordinate helpers; `run` owns caching, history and publication; `synthetic` implements the public synthetic-puzzle facade; `experiment` contains diagnostic experiments.
@@ -106,7 +106,19 @@ For an entirely unstarted rectangular puzzle, `solve puzzle-data -algorithm zolv
 
 This algorithm requires a saved grid, an empty board foreground mask, and every piece as a transparent cutout. It does not support partially assembled boards or face-down pieces. The assembly's global orientation is arbitrary. It ignores `-min-score`, `-min-margin`, and flip options; its scores are uncalibrated edge similarities, not probabilities. Only selected placements are reported; the anchor's unmeasured score and unmeasured shape-overlap, outside-slot and margin fields are `null` in JSON and `NaN` in the Java API. `evaluate` and `SyntheticPuzzle.evaluate` remain comparisons of the two slot matchers, not this assembly algorithm. Corner detection, greedy placement, and symmetric or similar edges can produce errors or prevent a solution; real-photo accuracy has not been established. Large puzzles with blank or repetitive artwork may produce mostly incorrect placements even when assembly completes. The default MP4 animation can be very long for large puzzles.
 
-To compare both algorithms against independently reviewed placements without publishing a solve, create a JSON file for the current annotation run:
+For **unstarted or partially assembled** rectangular puzzles, use the Java port of Joe Zeimen's C++ **PuzzleSolver**:
+
+```powershell
+java -jar solver-cli\target\solver-cli-0.1.0-SNAPSHOT.jar solve jigsaw-generated -algorithm puzzlesolver
+```
+
+This separate algorithm normalizes contour edges, compares each contour point with its nearest point on the reversed candidate edge, and greedily merges rotating disjoint-set clusters in increasing edge-cost order. A spatial index accelerates the original directional distance without resampling contours. Existing pieces form one fixed cluster, including disconnected islands; only loose pieces become suggestions. Anchors are reconstructed from the saved foreground and grid, so older generated partial puzzles with no placed-piece traces work without consulting ground truth. Hidden seams between fixed pieces are not scored. Photo cutouts are scaled using the saved board/workspace piece-size estimates.
+
+The port adapts upstream corner extraction to scale-aware Harris features and a maximum-area corner quadrilateral, because the original exact-four quality search can fail on tied raster responses. Flat edges must also be nearly collinear: the original `1.3` arc/chord test alone misclassifies shallow generated tabs. Rejected joins never mutate clusters; joins reject occupied-cell collisions, incompatible incidental edge types, and layouts that cannot fit the saved grid. Missing cutouts, inconsistent placed counts, ambiguous occupied cells, or unsuccessful greedy assembly produce an error rather than a forced solution. The original scan-directory loader and image-viewer frontend are not included; this algorithm uses existing annotation artifacts. Its MIT license is bundled with the library.
+
+PuzzleSolver ignores reference artwork, face-down matching, and slot score/margin options. Scores are uncalibrated relative edge similarities; overlap, outside-slot, and margin measurements remain `null`. Suggestions and animation follow each loose piece's first participation in an accepted cluster merge, at its final coordinates and orientation. An unstarted puzzle's global orientation is arbitrary. Edge-pair computation reports counts and percentage, and assembly reports remaining clusters; pair count and memory grow quadratically with piece count. This remains an experimental greedy heuristic: even small puzzles can fail, and large puzzles or similar edges can produce incorrect placements. The oracle `evaluate` workflow remains limited to baseline and Lab histogram.
+
+To compare the two slot matchers against independently reviewed placements without publishing a solve, create a JSON file for the current annotation run:
 
 ```json
 {"annotationArtifacts":"runs/annotation-example","placements":[{"slotId":"slot-0001","pieceId":"piece-0001"}]}
@@ -148,7 +160,7 @@ The same seed, dimensions, and completion setting produce identical geometry, lo
 
 Library clients can use `SyntheticPuzzle.evaluate` with either algorithm when there is at least one loose piece. White mode explicitly disables artwork scoring; image mode uses the known aligned reference. It reports top-1/top-3 ranking accuracy, correct global assignments, assignment coverage, mean rotation error for correctly top-ranked pieces, and matcher time. Rankings include ineligible candidates; assignment uses the default provisional thresholds, without flips or placement refinement. Symmetric shapes can make rotation labels ambiguous.
 
-The baseline and histogram solvers only suggest placements adjacent to an already-assembled boundary. To try the experimental edge assembler on a generated unstarted puzzle, use `solve unstarted -algorithm zolver`. A fully completed generated puzzle has no loose pieces to solve.
+The baseline and histogram solvers only suggest placements adjacent to an already-assembled boundary. For a generated unstarted puzzle, try `solve unstarted -algorithm zolver` or `solve unstarted -algorithm puzzlesolver`; PuzzleSolver also supports partial boards. A fully completed generated puzzle has no loose pieces to solve.
 
 **This is an oracle piece-to-known-slot matcher benchmark**, not a full puzzle assembler or an end-to-end photo test: it bypasses detection, segmentation, alignment, and placement refinement. The clean reference, exact outlines, limited simple shapes, and rotated cutouts make it optimistic. Use held-out seeds and independently reviewed real puzzles before concluding an algorithm is better; timing is not a controlled performance measurement.
 

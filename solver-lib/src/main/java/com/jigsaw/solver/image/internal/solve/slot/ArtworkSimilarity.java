@@ -18,6 +18,7 @@ interface ArtworkSimilarity {
             case BASELINE -> ArtworkSimilarity::pixelDifference;
             case LAB_HISTOGRAM -> ArtworkSimilarity::histogram;
             case ZOLVER -> throw new IllegalArgumentException("Zolver does not use board-slot artwork matching.");
+            case PUZZLESOLVER -> throw new IllegalArgumentException("PuzzleSolver does not use board-slot artwork matching.");
         };
     }
 

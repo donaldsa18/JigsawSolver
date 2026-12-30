@@ -6,6 +6,7 @@ import org.junit.jupiter.api.Test;
 import org.junit.jupiter.api.io.TempDir;
 import org.junit.jupiter.params.ParameterizedTest;
 import org.junit.jupiter.params.provider.ValueSource;
+import org.junit.jupiter.params.provider.CsvSource;
 
 import java.awt.image.BufferedImage;
 import java.io.ByteArrayOutputStream;
@@ -130,6 +131,115 @@ class JigsawSolverCliTest {
                 "solve", partial.toString(), "-algorithm", "zolver", "-gif"
         }));
         assertFalse(Files.exists(partial.resolve("matches.json")));
+    }
+
+    @ParameterizedTest
+    @CsvSource({"9,0", "9,25", "9,75", "9,100", "12,50"})
+    void solvesUnstartedAndPartialPuzzlesWithPuzzleSolver(int pieceCount, int completion,
+            @TempDir Path directory) throws Exception {
+        Path puzzle = directory.resolve("puzzlesolver");
+        assertEquals(0, JigsawSolverCli.run(new String[] {
+                "generate", puzzle.toString(), "-white", "-pieces", Integer.toString(pieceCount), "-seed", "42",
+                "-completion", Integer.toString(completion)
+        }));
+        var json = new com.fasterxml.jackson.databind.ObjectMapper();
+        Path truthPath = artifactDirectory(puzzle).resolve("ground-truth.json");
+        var truth = json.readTree(truthPath.toFile());
+        int columns = truth.path("columns").asInt();
+        java.util.Map<String, Integer> expectedSlots = new java.util.HashMap<>();
+        for (var piece : truth.path("placements")) {
+            int minX = Integer.MAX_VALUE;
+            int maxX = Integer.MIN_VALUE;
+            int minY = Integer.MAX_VALUE;
+            int maxY = Integer.MIN_VALUE;
+            for (var point : piece.path("slotContour")) {
+                minX = Math.min(minX, point.path("x").asInt());
+                maxX = Math.max(maxX, point.path("x").asInt());
+                minY = Math.min(minY, point.path("y").asInt());
+                maxY = Math.max(maxY, point.path("y").asInt());
+            }
+            expectedSlots.put(piece.path("pieceId").asText(), (minY + maxY) / 128 * columns + (minX + maxX) / 128);
+        }
+        Files.delete(truthPath);
+        var console = new ByteArrayOutputStream();
+        var original = System.out;
+        try {
+            System.setOut(new PrintStream(console, true));
+            assertEquals(0, JigsawSolverCli.run(new String[] {
+                    "solve", puzzle.toString(), "-algorithm", "puzzlesolver", "-gif"
+            }));
+        } finally {
+            System.setOut(original);
+        }
+        var report = json.readTree(puzzle.resolve("matches.json").toFile());
+        assertEquals("puzzlesolver", report.path("algorithm").asText());
+        assertEquals(expectedSlots.size(), report.path("boardSlotSuggestions").size());
+        assertTrue(report.path("note").asText().contains("existing placements remain fixed"));
+        assertTrue(Files.isRegularFile(puzzle.resolve(report.path("animation").asText())));
+        java.util.Map<String, Integer> actualSlots = new java.util.HashMap<>();
+        for (var suggestion : report.path("boardSlotSuggestions")) {
+            String id = suggestion.path("pieceId").asText();
+            int cell = Integer.parseInt(suggestion.path("slotId").asText().substring(5)) - 1;
+            actualSlots.put(id, cell);
+            assertTrue(expectedSlots.containsKey(id));
+            assertTrue(suggestion.path("shapeOverlap").isNull());
+            assertTrue(suggestion.path("outsideSlotFraction").isNull());
+            assertTrue(suggestion.path("slotMargin").isNull());
+            if (completion > 0) {
+                assertEquals(expectedSlots.get(id), cell, "Incorrect anchored placement for " + id);
+                var expectedPiece = java.util.stream.StreamSupport.stream(truth.path("placements").spliterator(), false)
+                        .filter(piece -> piece.path("pieceId").asText().equals(id)).findFirst().orElseThrow();
+                assertTrue(Math.abs(Math.IEEEremainder(suggestion.path("rotationDegrees").asDouble()
+                        + expectedPiece.path("rotationDegrees").asDouble(), 360)) < 10,
+                        "Incorrect rotation for " + id);
+            }
+        }
+        assertEquals(actualSlots.size(), actualSlots.values().stream().distinct().count());
+        if (completion == 0) {
+            for (String first : actualSlots.keySet()) {
+                for (String second : actualSlots.keySet()) {
+                    if (neighboring(actualSlots.get(first), actualSlots.get(second), columns)) {
+                        assertTrue(neighboring(expectedSlots.get(first), expectedSlots.get(second), columns),
+                                "Incorrect neighbors: " + first + " and " + second);
+                    }
+                }
+            }
+        }
+        if (completion < 100) {
+            assertTrue(console.toString().contains("PuzzleSolver edge costs"));
+        }
+    }
+
+    private static boolean neighboring(int first, int second, int columns) {
+        return Math.abs(first / columns - second / columns) + Math.abs(first % columns - second % columns) == 1;
+    }
+
+    @ParameterizedTest
+    @ValueSource(strings = {"board-region.jpg", "board-gap-outline.png"})
+    void puzzleSolverRejectsMissingBoardInputs(String missing, @TempDir Path directory) throws Exception {
+        Path puzzle = directory.resolve("missing");
+        assertEquals(0, JigsawSolverCli.run(new String[] {
+                "generate", puzzle.toString(), "-white", "-pieces", "4", "-seed", "42", "-completion", "0"
+        }));
+        Files.delete(artifactDirectory(puzzle).resolve(missing));
+        var exception = assertThrows(IOException.class, () -> JigsawSolverCli.run(new String[] {
+                "solve", puzzle.toString(), "-algorithm", "puzzlesolver", "-gif"
+        }));
+        assertTrue(exception.getMessage().contains("PuzzleSolver"));
+        assertFalse(Files.exists(puzzle.resolve("matches.json")));
+    }
+
+    @Test
+    void puzzleSolverReportsGreedyFailureWithoutPublishingAnIncompleteAssembly(@TempDir Path directory) throws Exception {
+        Path puzzle = directory.resolve("greedy-failure");
+        assertEquals(0, JigsawSolverCli.run(new String[] {
+                "generate", puzzle.toString(), "-white", "-pieces", "12", "-seed", "42", "-completion", "0"
+        }));
+        var exception = assertThrows(IOException.class, () -> JigsawSolverCli.run(new String[] {
+                "solve", puzzle.toString(), "-algorithm", "puzzlesolver", "-gif"
+        }));
+        assertTrue(exception.getMessage().contains("clusters remain after greedy edge merging"));
+        assertFalse(Files.exists(puzzle.resolve("matches.json")));
     }
 
     @ParameterizedTest
