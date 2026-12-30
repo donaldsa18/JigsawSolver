@@ -177,6 +177,8 @@ For each piece, slot, and plausible rotation, calculate and retain:
 
 Rotation search must support arbitrary in-plane piece orientation; an implementation may use coarse-to-fine search. Shape and artwork evidence must remain inspectable and independently weighted.
 
+The CLI MUST retain the existing matcher as the default `baseline` and allow selecting the experimental `lab-histogram` artwork matcher. The latter compares masked Lab color distributions using Bhattacharyya distance while retaining the existing shape search and assignment. It compares color distributions, not spatial texture, and has not demonstrated better accuracy on reviewed puzzles. Record the selected algorithm in solve reports and cache keys. Histogram scores and existing acceptance thresholds are uncalibrated.
+
 Face-down matching MUST be enabled by default and MUST be disableable when the user knows all pieces are face up. A face-down candidate has no visible front artwork evidence; the solver MUST mark its artwork similarity unavailable rather than infer it from the photographed back.
 
 ### FR-6: Global solve and ranked suggestions
@@ -200,6 +202,7 @@ Face-down matching MUST be enabled by default and MUST be disableable when the u
 - Indicate target position, rotation, and a concise explanation of why the suggestion ranks well.
 - The CLI MUST write a suggestion animation as MP4 by default and support GIF when requested. If the animation displays a match score, label it as a ranking score rather than a probability.
 - The MP4 MUST show the workspace alongside an uncluttered slot close-up throughout each placement.
+- The MP4 MUST display the selected algorithm, including when there are no suggestions.
 - As each connecting line is drawn, reveal matching source and destination outlines; retain the outlines and line afterward.
 - Mark flipped pieces and make clear that their front artwork is unknown.
 - Show an empty-state message when there are no suggestions, and report MP4 encoder failures.
@@ -222,6 +225,7 @@ Face-down matching MUST be enabled by default and MUST be disableable when the u
 - **Reliability:** malformed or incomplete inputs must produce a clear failure or an explicitly marked partial result, never a success-shaped fallback. Release gates must include corrupted files, missing stages, and out-of-bounds geometry.
 - **Bounded resource use:** do not impose an application-level maximum photo size. Bound concurrent native-heavy per-piece work, release native allocations, and report candidate truncation. Memory use still depends on image dimensions; measure and improve it on target desktop and Android devices.
 - **Performance:** measure each expensive stage separately on a documented representative dataset and hardware. Set numeric latency and memory targets before release; do not infer them from synthetic benchmarks alone.
+- **Algorithm evaluation:** compare both matching algorithms on the same saved inputs and options without publishing a solve, and report elapsed time separately for each. Accept a non-empty reviewed subset of piece/slot labels for the current annotation run; reject duplicate or unknown piece/slot IDs and labels from a different run. Calculate top-1 and top-3 accuracy over ranked candidates, including ineligible candidates. Report correct final assignments and assignment coverage separately, using all reviewed labels as the denominator. Synthetic fixtures verify behavior but do not establish real-puzzle accuracy.
 - **Privacy:** image processing remains local by default. Any later network-backed reference lookup or cloud processing requires an explicit product decision, disclosure, and user control.
 - **Portability:** the Java-only domain/ranking code must not depend on Android objects. Platform adapters must preserve the same coordinate, score, and result contracts.
 - **Repeat runs:** reuse a completed annotation or solve only when its input, compiled-library/dependency, and output fingerprints match. Interactive annotation collects selections before checking the cache; `-silent` uses saved selections. The `-force` option bypasses reuse for either command; incomplete, modified, or older unversioned cache metadata must cause a fresh run.
@@ -249,7 +253,7 @@ Each stage must be callable independently for tests and diagnostics.
 - `solver-lib` MUST expose processing through a stable library API rather than requiring callers to invoke CLI commands. Keep image paths, options, results, and progress reporting at this public boundary; keep OpenCV `Mat` values and implementation classes internal.
 - `solver-cli` MUST remain an adapter: parse arguments, collect CLI-side file selections, call the image library, render results/errors to the console, and supply desktop animation and OpenCV runtime integrations.
 - The image library receives region selections from its caller rather than opening selection windows. It exposes typed solve results without publication and accepts a renderer adapter for the file-backed solve workflow. Clients initialize OpenCV or provide a runtime adapter; the library does not bundle the desktop runtime or AWT renderer. Android bindings and device compatibility still require implementation and validation.
-- Renderer requests expose immutable piece and slot geometry, image paths, and an optional board-to-workspace transform through public types, without requiring access to native `Mat` values.
+- Renderer requests expose the selected algorithm, immutable piece and slot geometry, image paths, and an optional board-to-workspace transform through public types, without requiring access to native `Mat` values.
 - Make the CLI suitable for batch processing and repeatable experiments.
 - Build the Windows desktop UI and Android UI as clients of the same session and matching concepts; do not duplicate solver rules in the UI.
 - Treat live camera capture/tracking as a separate adapter around the same board registration and placement engine.
@@ -312,11 +316,13 @@ Performance benchmarks SHOULD isolate expensive stages, use repeatable inputs, a
 
 ## 10. Current prototype status
 
-The current Java/OpenCV prototype is split into the `solver-lib` library and a `solver-cli` client with `annotate`, `solve`, and `help` commands. The library exposes path-based annotation and solve operations while keeping native image types internal; the CLI translates command-line inputs and progress/results to console output. Annotation uses saved or user-selected image regions, perspective correction, piece candidates and cutouts, and experimental board traces. Piece slicing selects a warm-table-specific approach when the background and estimated piece scale are suitable; otherwise, it uses the threshold detector. Board refinement uses detected piece scale when available. These are heuristics and require review.
+The current Java/OpenCV prototype is split into the `solver-lib` library and a `solver-cli` client with `annotate`, `solve`, `evaluate`, and `help` commands. The library exposes path-based annotation and solve operations while keeping native image types internal; the CLI translates command-line inputs and progress/results to console output. Annotation uses saved or user-selected image regions, perspective correction, piece candidates and cutouts, and experimental board traces. Piece slicing selects a warm-table-specific approach when the background and estimated piece scale are suitable; otherwise, it uses the threshold detector. Board refinement uses detected piece scale when available. These are heuristics and require review.
 
 Board outputs include approximate grid guides, foreground/gap outlines, and experimental traces. Grid guides indicate estimated cells only; they are not confirmed piece boundaries. Reference-based cleanup and seam tracing can be inaccurate, particularly with poor alignment, shadows, glare, or textured artwork.
 
 `solve` writes JSON match reports and selects suggestions using shape overlap, spill outside a gap, rotation, and available reference-artwork evidence. It considers face-down pieces by default; `-no-flip` disables that search. A flipped candidate has no visible artwork evidence. The solver uses a one-piece-per-slot global selection and refines placements against the board, but its scores are uncalibrated rankings, not probabilities, and it is not a complete jigsaw assembly solver.
+
+The selectable experimental Lab histogram matcher changes only the artwork comparison; segmentation, shape, assignment, and refinement remain shared with the baseline. `evaluate` compares both against reviewed labels without publishing a solve. No accuracy improvement has yet been established on reviewed puzzles.
 
 The solver produces an MP4 suggestion animation by default, or a GIF with `-gif`; the animation displays match scores. Suggestions are unconfirmed and may be wrong.
 
