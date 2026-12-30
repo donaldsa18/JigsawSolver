@@ -39,16 +39,23 @@ class SolveAnimationTest {
         Mat workspace = new Mat(100, 400, CvType.CV_8UC3, new Scalar(80, 80, 80));
         Mat board = new Mat(100, 200, CvType.CV_8UC3, new Scalar(80, 80, 80));
         Mat canonical = new Mat(20, 20, CvType.CV_8UC4, new Scalar(0, 0, 240, 255));
+        Mat originalSlot = workspace.submat(new Rect(160, 10, 20, 20));
+        Mat originalPiece = workspace.submat(new Rect(70, 10, 20, 20));
+        originalSlot.setTo(new Scalar(0, 220, 0));
+        originalPiece.setTo(new Scalar(220, 40, 20));
+        originalSlot.release();
+        originalPiece.release();
         Point[] firstPoints = {new Point(10, 10), new Point(29, 10), new Point(29, 29), new Point(10, 29)};
-        Point[] secondPoints = {new Point(40, 10), new Point(59, 10), new Point(59, 29), new Point(40, 29)};
+        Point[] secondPoints = {new Point(70, 10), new Point(89, 10), new Point(89, 29), new Point(70, 29)};
+        Point[] secondGap = {new Point(40, 10), new Point(59, 10), new Point(59, 29), new Point(40, 29)};
         PieceCandidate first = new PieceCandidate(
                 new PuzzlePiece("first", new NormalizedBounds(0.025, 0.1, 0.05, 0.2), 4, 1),
                 new MatOfPoint(firstPoints), new Rect(10, 10, 20, 20));
         PieceCandidate second = new PieceCandidate(
-                new PuzzlePiece("second", new NormalizedBounds(0.1, 0.1, 0.05, 0.2), 4, 1),
-                new MatOfPoint(secondPoints), new Rect(40, 10, 20, 20));
+                new PuzzlePiece("second", new NormalizedBounds(0.175, 0.1, 0.05, 0.2), 4, 1),
+                new MatOfPoint(secondPoints), new Rect(70, 10, 20, 20));
         var firstBounds = new DatasetAnnotationTool.PixelBounds(10, 10, 20, 20);
-        var secondBounds = new DatasetAnnotationTool.PixelBounds(40, 10, 20, 20);
+        var secondBounds = new DatasetAnnotationTool.PixelBounds(70, 10, 20, 20);
         var annotations = List.of(
                 new DatasetAnnotationTool.PieceCandidateAnnotation(
                         "first", firstBounds, List.of(), firstBounds, List.of(), 1, 4, "first.png", 0),
@@ -56,7 +63,7 @@ class SolveAnimationTest {
                         "second", secondBounds, List.of(), secondBounds, List.of(), 1, 4, "second.png", 0));
         var gaps = List.of(
                 new BoardPieceTracer.BoundaryTrace(firstPoints, new Rect(10, 10, 20, 20), 1),
-                new BoardPieceTracer.BoundaryTrace(secondPoints, new Rect(40, 10, 20, 20), 1));
+                new BoardPieceTracer.BoundaryTrace(secondGap, new Rect(40, 10, 20, 20), 1));
         var matches = List.of(
                 new BoardSlotMatcher.BoardSlotMatch("slot-0001", "first", 0, 1, 0, 1.0, 0.27, 1, 1, true),
                 new BoardSlotMatcher.BoardSlotMatch("slot-0002", "second", 0, 1, 0, 1.0, 0.83, 1, 1, true));
@@ -86,12 +93,25 @@ class SolveAnimationTest {
             Mat firstLabel = null;
             try {
                 assertTrue(capture.isOpened());
-                for (int index = 0; index <= 54; index++) {
+                for (int index = 0; index <= 155; index++) {
                     assertTrue(capture.read(frame), "Missing video frame " + index);
                     if (index == 0) {
                         Mat region = frame.submat(new Rect(24, 46, 250, 32));
                         firstLabel = region.clone();
                         region.release();
+                    }
+                    if (index == 114) {
+                        double[] previousSlot = frame.get(134, 448 + 182);
+                        assertTrue(previousSlot[1] > 160 && previousSlot[2] < 100,
+                                "The next close-up must show the original slot, not the previous suggestion");
+                        double[] originalSource = frame.get(134, 448 + 54);
+                        assertTrue(originalSource[0] > 160 && originalSource[2] < 100,
+                                "The close-up must retain original pixels before the piece moves");
+                    }
+                    if (index == 155) {
+                        double[] sourceAfterMoving = frame.get(134, 448 + 54);
+                        assertTrue(sourceAfterMoving[0] < 130 && sourceAfterMoving[2] < 130,
+                                "The source should be cleared as the piece moves");
                     }
                 }
                 Mat secondLabel = frame.submat(new Rect(24, 46, 250, 32));
@@ -139,6 +159,9 @@ class SolveAnimationTest {
     @Test
     void movesSuggestedPieceFromWorkspaceToBoard(@TempDir Path directory) throws Exception {
         Mat workspace = new Mat(80, 230, CvType.CV_8UC3, new Scalar(80, 80, 80));
+        Mat slotMarker = workspace.submat(new Rect(129, 17, 7, 7));
+        slotMarker.setTo(new Scalar(0, 220, 0));
+        slotMarker.release();
         Mat board = new Mat(80, 60, CvType.CV_8UC3, new Scalar(20, 100, 20));
         Mat canonical = new Mat(20, 20, CvType.CV_8UC4, new Scalar(0, 0, 240, 255));
         Point[] points = {new Point(10, 10), new Point(29, 10), new Point(29, 29), new Point(10, 29)};
@@ -184,26 +207,50 @@ class SolveAnimationTest {
             Mat decoded = new Mat();
             try {
                 assertTrue(capture.isOpened());
-                assertEquals(278, (int) capture.get(Videoio.CAP_PROP_FRAME_WIDTH));
+                assertEquals(556, (int) capture.get(Videoio.CAP_PROP_FRAME_WIDTH));
                 assertEquals(188, (int) capture.get(Videoio.CAP_PROP_FRAME_HEIGHT));
                 assertEquals(30, capture.get(Videoio.CAP_PROP_FPS), 0.01);
-                assertEquals(114, (int) capture.get(Videoio.CAP_PROP_FRAME_COUNT));
-                for (int index = 0; index < 114; index++) {
+                assertEquals(174, (int) capture.get(Videoio.CAP_PROP_FRAME_COUNT));
+                for (int index = 0; index < 174; index++) {
                     assertTrue(capture.read(decoded), "Missing video frame " + index);
-                    if (index == 0 || index == 41 || index == 113) {
-                        int x = index == 0 ? 44 : index == 41 ? 100 : 156;
+                    if (index == 0 || index == 30 || index == 71 || index == 84 || index == 173) {
+                        int x = index <= 30 ? 44 : index == 71 ? 100 : 156;
                         double[] color = decoded.get(107, x);
                         assertTrue(color[2] > 170 && color[1] < 100,
                                 "Piece is not at the expected position in frame " + index
                                         + ": " + java.util.Arrays.toString(color));
                     }
-                    if (index == 41 || index == 113) {
-                        double[] trail = decoded.get(104, index == 41 ? 65 : 100);
+                    if (index == 71 || index == 173) {
+                        double[] trail = decoded.get(104, index == 71 ? 65 : 100);
                         assertTrue(trail[2] > trail[1] + 60, "Missing placement trail in frame " + index);
                     }
-                    if (index == 41) {
+                    if (index == 71) {
                         double[] ahead = decoded.get(104, 130);
                         assertTrue(Math.abs(ahead[2] - ahead[1]) < 40, "Trail extends beyond the moving piece");
+                        double[] closeupMovingPiece = decoded.get(124, 278 + 76);
+                        assertTrue(closeupMovingPiece[2] > 170 && closeupMovingPiece[1] < 100,
+                                "The close-up should show the piece moving toward the slot");
+                    }
+                    if (index == 83) {
+                        double[] closeupBackground = decoded.get(124, 278 + 98);
+                        assertTrue(Math.abs(closeupBackground[2] - closeupBackground[1]) < 30,
+                                "The placement close-up must not show the overview's connecting line");
+                    }
+                    if (index == 0 || index == 30 || index == 71 || index == 84 || index == 173) {
+                        double[] center = decoded.get(124, 278 + 139);
+                        assertTrue(index <= 71 ? center[1] > 160 && center[2] < 100
+                                        : center[2] > 170 && center[1] < 100,
+                                "Close-up should stay beside the overview at frame " + index);
+                    }
+                    if (index == 84) {
+                        boolean lightOutline = false;
+                        for (int y = 110; y <= 138; y++) {
+                            for (int x = 278 + 125; x <= 278 + 153; x++) {
+                                double[] color = decoded.get(y, x);
+                                lightOutline |= color[0] > 130 && color[1] > 130 && color[2] > 130;
+                            }
+                        }
+                        assertTrue(lightOutline, "The placed piece should have a light outline");
                     }
                 }
                 assertTrue(decoded.get(107, 44)[2] < 150);
@@ -306,6 +353,40 @@ class SolveAnimationTest {
                 capture.release();
             }
         } finally {
+            workspace.release();
+        }
+    }
+
+    @Test
+    void sideBySideVideoStaysWithin1080p(@TempDir Path directory) throws Exception {
+        Mat workspace = new Mat(1000, 2000, CvType.CV_8UC3, new Scalar(80, 80, 80));
+        Mat board = new Mat(1000, 1000, CvType.CV_8UC3, new Scalar(80, 80, 80));
+        Point[] points = {new Point(10, 10), new Point(29, 10), new Point(29, 29), new Point(10, 29)};
+        PieceCandidate candidate = new PieceCandidate(
+                new PuzzlePiece("piece", new NormalizedBounds(0.005, 0.01, 0.01, 0.02), 4, 1),
+                new MatOfPoint(points), new Rect(10, 10, 20, 20));
+        var bounds = new DatasetAnnotationTool.PixelBounds(10, 10, 20, 20);
+        var annotation = new DatasetAnnotationTool.PieceCandidateAnnotation(
+                "piece", bounds, List.of(), bounds, List.of(), 1, 4, "piece.png", 0);
+        var gap = new BoardPieceTracer.BoundaryTrace(points, new Rect(10, 10, 20, 20), 1);
+        var match = new BoardSlotMatcher.BoardSlotMatch("slot-0001", "piece", 0, 1, 0, 1.0, 1, 1, 1, true);
+        try {
+            Path video = directory.resolve("large.mp4");
+            var size = new DatasetAnnotationTool.EstimatedPieceSize(20, 20);
+            SolveAnimation.write(video, workspace, board, List.of(gap),
+                    new PerspectiveCropper.WorkspaceMapping(1000, 0, 1), size, size,
+                    List.of(candidate), List.of(annotation), Map.of(), List.of(match), SolveAnimation.Format.MP4);
+            VideoCapture capture = new VideoCapture(video.toString());
+            try {
+                assertTrue(capture.isOpened());
+                assertEquals(1920, (int) capture.get(Videoio.CAP_PROP_FRAME_WIDTH));
+                assertEquals(522, (int) capture.get(Videoio.CAP_PROP_FRAME_HEIGHT));
+            } finally {
+                capture.release();
+            }
+        } finally {
+            candidate.close();
+            board.release();
             workspace.release();
         }
     }
@@ -548,21 +629,31 @@ class SolveAnimationTest {
                 var reader = ImageIO.getImageReaders(stream).next();
                 try {
                     reader.setInput(stream);
+                    var completed = reader.read(17);
+                    int firstColor = completed.getRGB(31, 52);
+                    int secondColor = completed.getRGB(81, 52);
+                    assertTrue(firstColor != secondColor);
                     for (int frameIndex : List.of(0, 4, 9, 13, 17)) {
                         var frame = reader.read(frameIndex);
                         int first = frame.getRGB(31, 52);
                         int second = frame.getRGB(81, 52);
-                        assertEquals(first, frame.getRGB(143, 97));
-                        assertEquals(second, frame.getRGB(193, 97));
-                        assertTrue(first != second);
-                        assertTrue(first != new Color(80, 80, 80).getRGB());
+                        assertEquals(frameIndex == 0 ? new Color(80, 80, 80).getRGB() : firstColor, first);
+                        assertEquals(frameIndex < 9 ? new Color(80, 80, 80).getRGB() : secondColor, second);
+                        if (frameIndex > 0) {
+                            assertEquals(first, frame.getRGB(143, 97));
+                        }
+                        if (frameIndex >= 9) {
+                            assertEquals(second, frame.getRGB(193, 97));
+                        } else {
+                            assertEquals(new Color(80, 80, 80).getRGB(), frame.getRGB(193, 97));
+                        }
                         if (frameIndex == 0) {
-                            assertTrue(first != frame.getRGB(88, 84) && first != frame.getRGB(88, 85));
-                            assertTrue(second != frame.getRGB(138, 84) && second != frame.getRGB(138, 85));
+                            assertTrue(firstColor != frame.getRGB(88, 84) && firstColor != frame.getRGB(88, 85));
+                            assertTrue(secondColor != frame.getRGB(138, 84) && secondColor != frame.getRGB(138, 85));
                         } else if (frameIndex == 4) {
                             assertTrue(first == frame.getRGB(60, 73) || first == frame.getRGB(60, 74));
                             assertTrue(first != frame.getRGB(116, 95) && first != frame.getRGB(116, 96));
-                            assertTrue(second != frame.getRGB(138, 84) && second != frame.getRGB(138, 85));
+                            assertTrue(secondColor != frame.getRGB(138, 84) && secondColor != frame.getRGB(138, 85));
                         } else {
                             assertTrue(first == frame.getRGB(88, 84) || first == frame.getRGB(88, 85));
                             if (frameIndex == 9) {
@@ -622,7 +713,7 @@ class SolveAnimationTest {
                 var reader = ImageIO.getImageReaders(stream).next();
                 try {
                     reader.setInput(stream);
-                    var frame = reader.read(0);
+                    var frame = reader.read(209);
                     var colors = new java.util.HashSet<Integer>();
                     for (int index = 0; index < 26; index++) {
                         int x = 5 + (index % 8) * 23;

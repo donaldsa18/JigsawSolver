@@ -154,6 +154,7 @@ final class SolveAnimation {
                         outline(gaps.get(slotIndex).polygon(), boardScale,
                                 margin + boardMapping.x() * workspaceScale,
                                 top + boardMapping.y() * workspaceScale),
+                        format == Format.MP4 ? spriteOutline(sprite.image()) : null,
                         Color.getHSBColor((float) ((pieces.size() * 0.61803398875) % 1), 0.9f, 1),
                         match.flipped(), match.score()));
             }
@@ -171,7 +172,8 @@ final class SolveAnimation {
             int width = margin * 2 + background.getWidth();
             int height = top + background.getHeight() + margin;
             if (format == Format.MP4) {
-                writeVideo(output, (width + 1) & ~1, (height + 1) & ~1, background, pieces, uiScale);
+                BufferedImage original = pieces.isEmpty() ? null : image(resizedWorkspace);
+                writeVideo(output, (width + 1) & ~1, (height + 1) & ~1, background, original, pieces, uiScale);
             } else {
                 writeFrames(output, width, height, background, pieces);
             }
@@ -263,29 +265,45 @@ final class SolveAnimation {
     }
 
     private static void writeVideo(Path output, int width, int height, BufferedImage workspace,
-            List<MovingPiece> pieces, int uiScale) throws IOException {
+            BufferedImage original, List<MovingPiece> pieces, int uiScale) throws IOException {
+        int panelWidth = width;
+        int panelHeight = height;
+        if (!pieces.isEmpty()) {
+            double scale = Math.min(1, Math.min(1920.0 / (2 * panelWidth), 1080.0 / panelHeight));
+            width = Math.max(2, (int) Math.floor(2 * panelWidth * scale) & ~1);
+            height = Math.max(2, (int) Math.floor(panelHeight * scale) & ~1);
+        }
         Path absoluteOutput = output.toAbsolutePath();
         Path temporary = Files.createTempFile(absoluteOutput.getParent(), ".solve-suggestions-", ".mp4");
         try {
             VideoWriter writer = new VideoWriter();
             Mat pixels = new Mat(height, width, CvType.CV_8UC3);
             BufferedImage videoFrame = new BufferedImage(width, height, BufferedImage.TYPE_3BYTE_BGR);
+            BufferedImage overview = new BufferedImage(panelWidth, panelHeight, BufferedImage.TYPE_INT_RGB);
+            BufferedImage closeup = pieces.isEmpty() ? null
+                    : new BufferedImage(panelWidth, panelHeight, BufferedImage.TYPE_INT_RGB);
             try {
                 if (!writer.open(temporary.toString(), VideoWriter.fourcc('m', 'p', '4', 'v'),
                         VIDEO_FPS, new Size(width, height), true)) {
                     throw new IOException("OpenCV could not open the MP4 video encoder (mp4v). "
                             + "Install an OpenCV video backend with MP4 encoding support or use -gif.");
                 }
-                renderFrame(videoFrame, workspace, pieces, 0, 0, uiScale);
+                renderVideoFrame(videoFrame, overview, closeup, workspace, original, pieces, 0, 0, uiScale);
                 writeVideoFrame(writer, pixels, videoFrame, VIDEO_FPS);
                 for (int index = 0; index < pieces.size(); index++) {
+                    renderVideoFrame(videoFrame, overview, closeup, workspace, original, pieces, index, 0, uiScale);
+                    writeVideoFrame(writer, pixels, videoFrame, VIDEO_FPS);
                     for (int step = 1; step <= VIDEO_STEPS; step++) {
-                        renderFrame(videoFrame, workspace, pieces, index, (double) step / VIDEO_STEPS, uiScale);
+                        renderVideoFrame(videoFrame, overview, closeup, workspace, original, pieces, index,
+                                (double) step / VIDEO_STEPS, uiScale);
                         writeVideoFrame(writer, pixels, videoFrame, 1);
                     }
+                    renderVideoFrame(videoFrame, overview, closeup, workspace, original, pieces, index, 1, uiScale);
+                    writeVideoFrame(writer, pixels, videoFrame, VIDEO_FPS);
                 }
                 if (!pieces.isEmpty()) {
-                    renderFrame(videoFrame, workspace, pieces, pieces.size(), 0, uiScale);
+                    renderVideoFrame(videoFrame, overview, closeup, workspace, original, pieces, pieces.size(), 0,
+                            uiScale);
                     writeVideoFrame(writer, pixels, videoFrame, 2 * VIDEO_FPS);
                 }
             } finally {
@@ -313,6 +331,28 @@ final class SolveAnimation {
         pixels.put(0, 0, ((DataBufferByte) frame.getRaster().getDataBuffer()).getData());
         for (int index = 0; index < count; index++) {
             writer.write(pixels);
+        }
+    }
+
+    private static void renderVideoFrame(BufferedImage frame, BufferedImage overview, BufferedImage closeup,
+            BufferedImage workspace, BufferedImage original, List<MovingPiece> pieces,
+            int movingIndex, double progress, int uiScale) {
+        renderFrame(overview, workspace, pieces, movingIndex, progress, uiScale);
+        Graphics2D graphics = frame.createGraphics();
+        try {
+            graphics.setRenderingHint(RenderingHints.KEY_INTERPOLATION, RenderingHints.VALUE_INTERPOLATION_BILINEAR);
+            if (pieces.isEmpty()) {
+                graphics.drawImage(overview, 0, 0, frame.getWidth(), frame.getHeight(), null);
+            } else {
+                int current = Math.min(movingIndex, pieces.size() - 1);
+                double position = current < movingIndex ? 1 : progress;
+                renderCloseup(closeup, overview, original, workspace, pieces.get(current), position, uiScale);
+                int halfWidth = frame.getWidth() / 2;
+                graphics.drawImage(overview, 0, 0, halfWidth, frame.getHeight(), null);
+                graphics.drawImage(closeup, halfWidth, 0, frame.getWidth() - halfWidth, frame.getHeight(), null);
+            }
+        } finally {
+            graphics.dispose();
         }
     }
 
@@ -353,8 +393,55 @@ final class SolveAnimation {
                 double position = index < movingIndex ? 1 : index == movingIndex ? progress : 0;
                 drawPiece(graphics, pieces.get(index), position);
             }
-            for (MovingPiece piece : pieces) {
-                drawOutlines(graphics, piece, uiScale);
+            for (int index = 0; index < pieces.size(); index++) {
+                if (index < movingIndex || (index == movingIndex && progress > 0)) {
+                    drawOutlines(graphics, pieces.get(index), uiScale);
+                }
+            }
+        } finally {
+            graphics.dispose();
+        }
+    }
+
+    private static void renderCloseup(BufferedImage frame, BufferedImage overview, BufferedImage workspace,
+            BufferedImage cleanedWorkspace, MovingPiece piece, double progress, int uiScale) {
+        var bounds = piece.targetOutline().getBounds2D();
+        double radius = Math.hypot(piece.image().getWidth(), piece.image().getHeight()) * piece.targetScale() / 2;
+        double left = Math.min(bounds.getMinX(), piece.targetX() - radius);
+        double right = Math.max(bounds.getMaxX(), piece.targetX() + radius);
+        double top = Math.min(bounds.getMinY(), piece.targetY() - radius);
+        double bottom = Math.max(bounds.getMaxY(), piece.targetY() + radius);
+        int margin = MARGIN * uiScale;
+        int workspaceTop = TOP * uiScale;
+        double zoom = Math.max(1, Math.min(6, Math.min(
+                workspace.getWidth() / (2.5 * (right - left)),
+                workspace.getHeight() / (2.5 * (bottom - top)))));
+        Graphics2D graphics = frame.createGraphics();
+        try {
+            graphics.drawImage(overview, 0, 0, null);
+            graphics.clipRect(margin, workspaceTop, workspace.getWidth(), workspace.getHeight());
+            graphics.setColor(new Color(32, 32, 32));
+            graphics.fillRect(margin, workspaceTop, workspace.getWidth(), workspace.getHeight());
+            graphics.setRenderingHint(RenderingHints.KEY_INTERPOLATION, RenderingHints.VALUE_INTERPOLATION_BILINEAR);
+            graphics.translate(margin + workspace.getWidth() / 2.0, workspaceTop + workspace.getHeight() / 2.0);
+            graphics.scale(zoom, zoom);
+            graphics.translate(-(left + right) / 2, -(top + bottom) / 2);
+            graphics.drawImage(workspace, margin, workspaceTop, null);
+            if (progress > 0) {
+                Graphics2D source = (Graphics2D) graphics.create();
+                try {
+                    source.clip(piece.sourceOutline());
+                    source.drawImage(cleanedWorkspace, margin, workspaceTop, null);
+                } finally {
+                    source.dispose();
+                }
+                drawPiece(graphics, piece, progress);
+            }
+            if (progress >= 1) {
+                graphics.setStroke(new BasicStroke((float) (1.5 * uiScale / zoom),
+                        BasicStroke.CAP_ROUND, BasicStroke.JOIN_ROUND));
+                graphics.setColor(new Color(255, 255, 255, 200));
+                graphics.draw(pieceTransform(piece, progress).createTransformedShape(piece.spriteOutline()));
             }
         } finally {
             graphics.dispose();
@@ -383,6 +470,41 @@ final class SolveAnimation {
         return path;
     }
 
+    private static Path2D spriteOutline(BufferedImage image) throws IOException {
+        Mat alpha = new Mat(image.getHeight(), image.getWidth(), CvType.CV_8UC1);
+        Mat hierarchy = new Mat();
+        List<MatOfPoint> contours = new ArrayList<>();
+        try {
+            byte[] row = new byte[image.getWidth()];
+            for (int y = 0; y < image.getHeight(); y++) {
+                for (int x = 0; x < image.getWidth(); x++) {
+                    row[x] = (byte) ((image.getRGB(x, y) >>> 24) > 8 ? 255 : 0);
+                }
+                alpha.put(y, 0, row);
+            }
+            Imgproc.findContours(alpha, contours, hierarchy, Imgproc.RETR_EXTERNAL, Imgproc.CHAIN_APPROX_SIMPLE);
+            if (contours.isEmpty()) {
+                throw new IOException("Cannot outline a piece with an empty silhouette.");
+            }
+            Path2D path = new Path2D.Double();
+            for (MatOfPoint contour : contours) {
+                Point[] points = contour.toArray();
+                if (points.length > 0) {
+                    path.moveTo(points[0].x, points[0].y);
+                    for (int index = 1; index < points.length; index++) {
+                        path.lineTo(points[index].x, points[index].y);
+                    }
+                    path.closePath();
+                }
+            }
+            return path;
+        } finally {
+            contours.forEach(Mat::release);
+            hierarchy.release();
+            alpha.release();
+        }
+    }
+
     private static void drawOutlines(Graphics2D graphics, MovingPiece piece, int uiScale) {
         graphics.setStroke(new BasicStroke(3 * uiScale, BasicStroke.CAP_ROUND, BasicStroke.JOIN_ROUND));
         graphics.setColor(Color.BLACK);
@@ -405,6 +527,10 @@ final class SolveAnimation {
     }
 
     private static void drawPiece(Graphics2D graphics, MovingPiece piece, double progress) {
+        graphics.drawImage(piece.image(), pieceTransform(piece, progress), null);
+    }
+
+    private static java.awt.geom.AffineTransform pieceTransform(MovingPiece piece, double progress) {
         double x = interpolate(piece.sourceX(), piece.targetX(), progress);
         double y = interpolate(piece.sourceY(), piece.targetY(), progress);
         double size = interpolate(piece.sourceScale(), piece.targetScale(), progress);
@@ -415,7 +541,7 @@ final class SolveAnimation {
         transform.rotate(piece.sourceAngle() + progress * delta);
         transform.scale(piece.flipped() ? size * (1 - 2 * progress) : size, size);
         transform.translate(-piece.image().getWidth() / 2.0, -piece.image().getHeight() / 2.0);
-        graphics.drawImage(piece.image(), transform, null);
+        return transform;
     }
 
     private static void writeFrame(ImageWriter writer, BufferedImage frame, int delay, boolean first)
@@ -491,6 +617,7 @@ final class SolveAnimation {
 
     private record MovingPiece(BufferedImage image, double sourceX, double sourceY, double targetX, double targetY,
             double sourceScale, double targetScale, double sourceAngle, double targetAngle,
-            Path2D sourceOutline, Path2D targetOutline, Color outlineColor, boolean flipped, double score) {
+            Path2D sourceOutline, Path2D targetOutline, Path2D spriteOutline,
+            Color outlineColor, boolean flipped, double score) {
     }
 }
