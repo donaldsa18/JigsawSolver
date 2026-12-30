@@ -262,8 +262,6 @@ final class SyntheticScene {
         Mat mask = new Mat();
         Mat foreground = Mat.zeros(board.height, board.width, CvType.CV_8UC1);
         Mat seams = Mat.zeros(board.height, board.width, CvType.CV_8UC1);
-        Mat interior = new Mat();
-        Mat kernel = Mat.ones(3, 3, CvType.CV_8UC1);
         Mat darkened = new Mat();
         try {
             int total = labels.rows() / 64 * (labels.cols() / 64);
@@ -285,9 +283,7 @@ final class SyntheticScene {
                         translated(points, board.x, board.y), null));
             }
             reference.copyTo(destination, foreground);
-            Imgproc.erode(foreground, interior, kernel, new Point(-1, -1), 1,
-                    Core.BORDER_CONSTANT, Scalar.all(0));
-            Core.bitwise_and(seams, interior, seams);
+            restrictSeamsToInterior(foreground, seams);
             destination.convertTo(darkened, -1, 0.78);
             darkened.copyTo(destination, seams);
             return outlines;
@@ -296,9 +292,20 @@ final class SyntheticScene {
             mask.release();
             foreground.release();
             seams.release();
+            darkened.release();
+        }
+    }
+
+    static void restrictSeamsToInterior(Mat foreground, Mat seams) {
+        Mat interior = new Mat();
+        Mat kernel = Mat.ones(3, 3, CvType.CV_8UC1);
+        try {
+            Imgproc.erode(foreground, interior, kernel, new Point(-1, -1), 1,
+                    Core.BORDER_CONSTANT, Scalar.all(0));
+            Core.bitwise_and(seams, interior, seams);
+        } finally {
             interior.release();
             kernel.release();
-            darkened.release();
         }
     }
 
