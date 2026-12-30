@@ -1,4 +1,4 @@
-Red Oak Veneer diffuse texture by Jenelle van Heerden, Poly Haven.
-Source: https://polyhaven.com/a/red_oak_veneer
-File: https://dl.polyhaven.org/file/ph-assets/Textures/jpg/2k/red_oak_veneer/red_oak_veneer_diff_2k.jpg
+Oak Wood Planks diffuse texture, Poly Haven (covers 120 cm x 120 cm).
+Source: https://polyhaven.com/a/oak_wood_planks
+File: https://dl.polyhaven.org/file/ph-assets/Textures/jpg/2k/oak_wood_planks/oak_wood_planks_diff_2k.jpg
 License: CC0 1.0 Universal, https://creativecommons.org/publicdomain/zero/1.0/
