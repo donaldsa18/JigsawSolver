@@ -1,8 +1,8 @@
 # Jigsaw Solver
 
-A Java 17+ project with a pure-Java model core and an OpenCV-backed Windows command-line prototype. The core is kept free of OpenCV native dependencies so an Android app can reuse its models.
+A Java 17+ Maven project with a reusable OpenCV-backed image-processing library and a Windows command-line client. Java-only domain types remain free of OpenCV imports.
 
-See [SOLVER_SPEC.md](SOLVER_SPEC.md) for the project constitution and coding standards, target workflow, requirements, architecture, validation plan, and GitHub prior art.
+See [REQUIREMENTS.md](REQUIREMENTS.md) for the project constitution and coding standards, target workflow, requirements, architecture, validation plan, and GitHub prior art.
 
 ## Build
 
@@ -14,6 +14,8 @@ mvn package
 ```
 
 The CLI is packaged as `solver-cli\target\solver-cli-0.1.0-SNAPSHOT.jar`.
+
+The Maven reactor has two modules: `solver-image` owns image processing, OpenCV/Jackson dependencies, and the public `JigsawImageService` API; `solver-cli` owns command parsing, console output, reference-file selection, and the shaded executable. The CLI depends on the library and does not import OpenCV or image-implementation classes.
 
 From Windows, `make.bat` builds the packaged CLI without running tests, and `test.bat` runs a clean, headless build, all tests, and JaCoCo coverage reports.
 
@@ -61,6 +63,8 @@ To solve from those saved candidates instead of detecting the photo again:
 java -jar solver-cli\target\solver-cli-0.1.0-SNAPSHOT.jar solve jigsaw-annotations
 ```
 
+The provisional, uncalibrated abstention defaults are a minimum score of `0.55` and a minimum top-versus-runner-up slot margin of `0.05`. Override them with `-min-score <0..1>` and `-min-margin <0..1>`. A slot with no runner-up is checked against the score threshold only. `board-slot-matches.json` retains all ranked candidates and marks threshold-qualified candidates with `eligible`; only eligible candidates can be globally assigned or used as placement-fit fallbacks. These heuristic cutoffs are configurable, not probabilities, and should be recalibrated against reviewed placement outcomes before being treated as accuracy guarantees.
+
 By default, `solve` uses `reference-image-board-corrected.jpg` when `annotate` produced it, otherwise it uses `reference-image.jpg`; pass a different reference-image path or `choose` to select another. It loads `annotations.json`, the rectified workspace, and the canonical piece cutouts, then writes `matches.json` and `board-slot-matches.json` back into the annotation folder. `matches.json` includes the selected candidates in `boardSlotSuggestions`; the former artwork-feature `suggestions` and `piecesWithoutVisualMatch` fields are no longer produced. `board-slot-matches.json` contains the piece/gap rankings when board traces are present. Rankings use silhouette overlap, spill outside the gap, free-angle rotation, and reference-artwork color after feature-based board/reference alignment. Ranked alternatives may reuse the same piece; selected suggestions do not. Connected gaps are split into saved grid cells, and only cells adjacent to the detected completed-puzzle boundary are ranked. Each selected piece is fitted near its cell and must touch that original boundary while allowing at most 1% silhouette overlap with occupied pixels at the analysis resolution. Earlier suggestions do not count as completed edges. The solver tries other ranked pieces if the assigned one cannot fit, and omits slots for which it cannot find a fit. Large grids use a coarse rotation search to shortlist candidates before the full search. The saved grid and `board-gap-outline.png` are required; if either is missing, matching is skipped and the report explains why. The outline is an approximate foreground mask and may include stray pieces, especially without reliable reference alignment. These are experimental, unconfirmed placements based on approximate segmentation and grid positions, not a guarantee of zero overlap or correct matches; score margins are not calibrated probabilities. If the images cannot be aligned, color is marked unavailable and the report says so. This is not yet a complete global solver. Older annotation files without individual cutouts can still be matched from their saved polygons and rectified workspace.
 
 By default, the solver also tries each silhouette flipped horizontally before rotation, as a possible face-down piece. Add `-no-flip` to `solve` to disable these candidates when all pieces are face up; it can also be combined with `-gif` and a reference-image path. Flipped matches use shape only: their visible backs are not compared to the reference, and when reference color is available the unknown artwork gets a neutral contribution to the score. Reports mark these suggestions with `flipped: true` and a null `colorSimilarity`. Trying flips for every piece can produce false matches; the hidden artwork cannot be recovered from the photograph.
@@ -83,20 +87,18 @@ Run the full test suite and generate JaCoCo line/branch coverage reports with:
 mvn clean verify
 ```
 
-The report is written to `solver-cli\target\site\jacoco\index.html`. Swing selection behavior is tested through its panels; dialog-launch tests are skipped when running without a desktop.
+The image-library coverage report is written to `solver-image\target\site\jacoco\index.html`; the CLI report is in `solver-cli\target\site\jacoco\index.html`. Swing selection behavior is tested through its panels; dialog-launch tests are skipped when running without a desktop.
 
 The optional JMH benchmarks use deterministic synthetic workspaces with 80 and 900 piece-shaped contours. Their setup checks candidate counts before timing:
 
 ```powershell
-mvn -pl solver-cli -Pbenchmarks install
-mvn -f solver-cli\pom.xml -Pbenchmarks exec:exec "-Dexec.executable=java" "-Dexec.args=-classpath %classpath org.openjdk.jmh.Main PieceDetectorBenchmark -wi 3 -i 5 -f 2"
-mvn -f solver-cli\pom.xml -Pbenchmarks exec:exec "-Dexec.executable=java" "-Dexec.args=-classpath %classpath org.openjdk.jmh.Main LoosePieceDetectionBenchmark -wi 3 -i 5 -f 2"
+mvn -pl solver-image -am -Pbenchmarks install
+mvn -f solver-image\pom.xml -Pbenchmarks exec:exec "-Dexec.executable=java" "-Dexec.args=-classpath %classpath org.openjdk.jmh.Main PieceDetectorBenchmark -wi 3 -i 5 -f 2"
+mvn -f solver-image\pom.xml -Pbenchmarks exec:exec "-Dexec.executable=java" "-Dexec.args=-classpath %classpath org.openjdk.jmh.Main LoosePieceDetectionBenchmark -wi 3 -i 5 -f 2"
 ```
 
-`BoardRefinementBenchmark` and `BoardSlotMatcherBenchmark` cover the most expensive steps of `annotate` and `solve` and run the same way.
+`BoardRefinementBenchmark`, `BoardSlotMatcherBenchmark`, and `FillHolesBenchmark` cover image-library operations and run the same way.
 `FillHolesBenchmark` compares the original and optimized contour drawing on synthetic masks with 100 and 900 holes.
-
-`NearestLabelBenchmark` compares the nearest-label search with the original pixel-by-pixel implementation across sparse and dense synthetic masks. Its setup verifies that both implementations select the same label.
 
 `EndToEndBenchmark` times `annotate -silent` and `solve` on a real photo with saved selections, and records a hash of every output file and each console line. Pass an earlier manifest as the last argument to fail if the output changed:
 
