@@ -357,7 +357,7 @@ class JigsawImageServiceTest {
         try {
             assertTrue(capture.isOpened());
             assertEquals(280, (int) capture.get(Videoio.CAP_PROP_FRAME_WIDTH));
-            assertEquals(30, capture.get(Videoio.CAP_PROP_FPS), 0.01);
+            assertEquals(15, capture.get(Videoio.CAP_PROP_FPS), 0.01);
             assertTrue(capture.read(decoded));
         } finally {
             decoded.release();

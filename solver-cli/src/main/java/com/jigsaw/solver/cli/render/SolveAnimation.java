@@ -43,15 +43,15 @@ import java.util.Iterator;
 import java.util.List;
 import java.util.Locale;
 import java.util.Map;
+import java.util.function.Consumer;
+import java.util.function.LongSupplier;
 
 final class SolveAnimation {
     private static final int PANEL_WIDTH = 960;
     private static final int PANEL_HEIGHT = 600;
     private static final int MARGIN = 12;
     private static final int TOP = 42;
-    private static final int STEPS = 8;
-    private static final int VIDEO_FPS = 30;
-    private static final int VIDEO_STEPS = 24;
+    private static final int VIDEO_FPS = 15;
 
     enum Format {
         GIF, MP4
@@ -72,6 +72,7 @@ final class SolveAnimation {
         JigsawImageService.PieceSize workspacePieceSize = geometry.workspacePieceSize().orElse(null);
         List<SolveRenderer.PieceGeometry> candidates = geometry.pieces();
         List<JigsawImageService.SlotMatch> matches = request.result().suggestions();
+        request.progress().accept("Preparing animation for " + matches.size() + " placements.");
         boolean synthetic = geometry.synthetic();
         java.util.Objects.requireNonNull(algorithm, "algorithm");
         if ((boardPieceSize != null && (boardPieceSize.width() <= 0 || boardPieceSize.height() <= 0))
@@ -178,9 +179,9 @@ final class SolveAnimation {
             if (format == Format.MP4) {
                 BufferedImage original = pieces.isEmpty() ? null : image(resizedWorkspace);
                 writeVideo(output, (width + 1) & ~1, (height + 1) & ~1, background, original, pieces, uiScale,
-                        algorithm);
+                        algorithm, request.progress());
             } else {
-                writeFrames(output, width, height, background, pieces);
+                writeFrames(output, width, height, background, pieces, request.progress());
             }
         } finally {
             mask.release();
@@ -271,7 +272,7 @@ final class SolveAnimation {
     }
 
     private static void writeFrames(Path output, int width, int height, BufferedImage workspace,
-            List<MovingPiece> pieces) throws IOException {
+            List<MovingPiece> pieces, Consumer<String> progress) throws IOException {
         Iterator<ImageWriter> writers = ImageIO.getImageWritersByFormatName("gif");
         if (!writers.hasNext()) {
             throw new IOException("No GIF image writer is available.");
@@ -283,15 +284,13 @@ final class SolveAnimation {
             }
             writer.setOutput(stream);
             writer.prepareWriteSequence(null);
-            writeFrame(writer, frame(width, height, workspace, pieces, 0, 0), 100, true);
+            FrameProgress frames = new FrameProgress(progress, pieces.size() + 1, System::nanoTime);
+            writeFrame(writer, frame(width, height, workspace, pieces, 0, 0), 100 / VIDEO_FPS, true);
+            frames.written();
             for (int index = 0; index < pieces.size(); index++) {
-                for (int step = 1; step <= STEPS; step++) {
-                    writeFrame(writer, frame(width, height, workspace, pieces, index,
-                            (double) step / STEPS), 10, false);
-                }
-            }
-            if (!pieces.isEmpty()) {
-                writeFrame(writer, frame(width, height, workspace, pieces, pieces.size(), 0), 200, false);
+                writeFrame(writer, frame(width, height, workspace, pieces, index, 1),
+                        (index + 2) * 100 / VIDEO_FPS - (index + 1) * 100 / VIDEO_FPS, false);
+                frames.written();
             }
             writer.endWriteSequence();
         } finally {
@@ -301,7 +300,7 @@ final class SolveAnimation {
 
     private static void writeVideo(Path output, int width, int height, BufferedImage workspace,
             BufferedImage original, List<MovingPiece> pieces, int uiScale,
-            JigsawImageService.SolveAlgorithm algorithm) throws IOException {
+            JigsawImageService.SolveAlgorithm algorithm, Consumer<String> progress) throws IOException {
         int panelWidth = Math.max(width, 280);
         int panelHeight = height;
         if (!pieces.isEmpty()) {
@@ -326,25 +325,13 @@ final class SolveAnimation {
                     throw new IOException("OpenCV could not open the MP4 video encoder (mp4v). "
                             + "Install an OpenCV video backend with MP4 encoding support or use -gif.");
                 }
+                FrameProgress frames = new FrameProgress(progress, pieces.size() + 1, System::nanoTime);
                 renderVideoFrame(videoFrame, overview, closeup, workspace, original, pieces, 0, 0, uiScale, algorithm);
-                writeVideoFrame(writer, pixels, videoFrame, VIDEO_FPS);
+                writeVideoFrame(writer, pixels, videoFrame, frames);
                 for (int index = 0; index < pieces.size(); index++) {
-                    renderVideoFrame(videoFrame, overview, closeup, workspace, original, pieces, index, 0, uiScale,
-                            algorithm);
-                    writeVideoFrame(writer, pixels, videoFrame, VIDEO_FPS);
-                    for (int step = 1; step <= VIDEO_STEPS; step++) {
-                        renderVideoFrame(videoFrame, overview, closeup, workspace, original, pieces, index,
-                                (double) step / VIDEO_STEPS, uiScale, algorithm);
-                        writeVideoFrame(writer, pixels, videoFrame, 1);
-                    }
-                    renderVideoFrame(videoFrame, overview, closeup, workspace, original, pieces, index, 1, uiScale,
-                            algorithm);
-                    writeVideoFrame(writer, pixels, videoFrame, VIDEO_FPS);
-                }
-                if (!pieces.isEmpty()) {
-                    renderVideoFrame(videoFrame, overview, closeup, workspace, original, pieces, pieces.size(), 0,
+                    renderVideoFrame(videoFrame, overview, closeup, workspace, original, pieces, index, 1,
                             uiScale, algorithm);
-                    writeVideoFrame(writer, pixels, videoFrame, 2 * VIDEO_FPS);
+                    writeVideoFrame(writer, pixels, videoFrame, frames);
                 }
             } finally {
                 writer.release();
@@ -367,10 +354,50 @@ final class SolveAnimation {
         }
     }
 
-    private static void writeVideoFrame(VideoWriter writer, Mat pixels, BufferedImage frame, int count) {
+    private static void writeVideoFrame(VideoWriter writer, Mat pixels, BufferedImage frame,
+            FrameProgress progress) {
         pixels.put(0, 0, ((DataBufferByte) frame.getRaster().getDataBuffer()).getData());
-        for (int index = 0; index < count; index++) {
-            writer.write(pixels);
+        writer.write(pixels);
+        progress.written();
+    }
+
+    static final class FrameProgress {
+        private final Consumer<String> progress;
+        private final int total;
+        private final LongSupplier clock;
+        private final long start;
+        private long last;
+        private int completed;
+
+        FrameProgress(Consumer<String> progress, int total, LongSupplier clock) {
+            if (total < 1) {
+                throw new IllegalArgumentException("Animation must have at least one frame.");
+            }
+            this.progress = progress;
+            this.total = total;
+            this.clock = clock;
+            start = clock.getAsLong();
+            last = start;
+            report(start);
+        }
+
+        void written() {
+            if (++completed > total) {
+                throw new IllegalStateException("Animation exceeded its planned frame count.");
+            }
+            long now = clock.getAsLong();
+            if (completed == total || now - last >= 1_000_000_000L) {
+                report(now);
+                last = now;
+            }
+        }
+
+        private void report(long now) {
+            long elapsed = now - start;
+            double rate = elapsed > 0 ? completed * 1_000_000_000.0 / elapsed : 0;
+            progress.accept(String.format(Locale.ROOT,
+                    "Rendering animation: %d/%d frames (%.1f%%), %.1f fps rendered.",
+                    completed, total, completed * 100.0 / total, rate));
         }
     }
 

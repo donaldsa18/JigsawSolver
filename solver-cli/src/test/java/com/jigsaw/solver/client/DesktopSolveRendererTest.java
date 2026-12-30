@@ -83,8 +83,9 @@ class DesktopSolveRendererTest {
         new DesktopSolveRenderer().render(new SolveRenderer.Request(output, data,
                 JigsawImageService.SolveAlgorithm.BASELINE, true, geometry, progress::add));
 
-        assertEquals(1, progress.size());
         assertTrue(progress.get(0).contains("Board piece size is unavailable"));
+        assertTrue(progress.stream().anyMatch(message -> message.contains("0/2 frames (0.0%)")));
+        assertTrue(progress.stream().anyMatch(message -> message.contains("2/2 frames (100.0%)")));
         try (var stream = ImageIO.createImageInputStream(output.toFile())) {
             var reader = ImageIO.getImageReaders(stream).next();
             try {

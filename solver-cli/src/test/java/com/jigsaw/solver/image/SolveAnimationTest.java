@@ -198,8 +198,8 @@ class SolveAnimationTest {
                 try {
                     reader.setInput(stream);
                     assertScoreLabel(reader.read(0), "Match score: 0.27");
-                    assertScoreLabel(reader.read(9), "Match score: 0.83");
-                    assertScoreLabel(reader.read(17), "Match score: 0.83");
+                    assertScoreLabel(reader.read(1), "Match score: 0.27");
+                    assertScoreLabel(reader.read(2), "Match score: 0.83");
                 } finally {
                     reader.dispose();
                 }
@@ -213,7 +213,7 @@ class SolveAnimationTest {
             Mat firstLabel = null;
             try {
                 assertTrue(capture.isOpened());
-                for (int index = 0; index <= 155; index++) {
+                for (int index = 0; index <= 2; index++) {
                     assertTrue(capture.read(frame), "Missing video frame " + index);
                     if (index == 0) {
                         Mat region = frame.submat(new Rect(0, 46, 448, 32));
@@ -229,17 +229,12 @@ class SolveAnimationTest {
                             closeup.release();
                         }
                     }
-                    if (index == 114) {
+                    if (index == 2) {
                         assertVideoLabel(frame, 448, "Algorithm: lab-histogram  |  Match score: 0.83",
                                 "Algorithm: baseline  |  Match score: 0.83");
                         double[] previousSlot = frame.get(134, 448 + 182);
                         assertTrue(previousSlot[1] > 160 && previousSlot[2] < 100,
                                 "The next close-up must show the original slot, not the previous suggestion");
-                        double[] originalSource = frame.get(134, 448 + 54);
-                        assertTrue(originalSource[0] > 160 && originalSource[2] < 100,
-                                "The close-up must retain original pixels before the piece moves");
-                    }
-                    if (index == 155) {
                         double[] sourceAfterMoving = frame.get(134, 448 + 54);
                         assertTrue(sourceAfterMoving[0] < 130 && sourceAfterMoving[2] < 130,
                                 "The source should be cleared as the piece moves");
@@ -351,15 +346,14 @@ class SolveAnimationTest {
                 var reader = ImageIO.getImageReaders(stream).next();
                 try {
                     reader.setInput(stream);
-                    assertEquals(10, reader.getNumImages(true));
+                    assertEquals(2, reader.getNumImages(true));
                     var first = reader.read(0);
-                    var middle = reader.read(4);
-                    var last = reader.read(9);
+                    var last = reader.read(1);
                     assertEquals(254, first.getWidth());
                     assertTrue(new Color(first.getRGB(32, 62)).getRed() > 200);
                     assertTrue(new Color(last.getRGB(144, 62)).getRed() > 200);
                     assertTrue(new Color(last.getRGB(32, 65)).getRed() < 150);
-                    assertTrue(new Color(middle.getRGB(88, 62)).getRed() > 200);
+                    assertTrue(new Color(last.getRGB(88, 68)).getRed() < 150);
                 } finally {
                     reader.dispose();
                 }
@@ -376,40 +370,33 @@ class SolveAnimationTest {
                 assertTrue(capture.isOpened());
                 assertEquals(560, (int) capture.get(Videoio.CAP_PROP_FRAME_WIDTH));
                 assertEquals(188, (int) capture.get(Videoio.CAP_PROP_FRAME_HEIGHT));
-                assertEquals(30, capture.get(Videoio.CAP_PROP_FPS), 0.01);
-                assertEquals(174, (int) capture.get(Videoio.CAP_PROP_FRAME_COUNT));
-                for (int index = 0; index < 174; index++) {
+                assertEquals(15, capture.get(Videoio.CAP_PROP_FPS), 0.01);
+                assertEquals(2, (int) capture.get(Videoio.CAP_PROP_FRAME_COUNT));
+                for (int index = 0; index < 2; index++) {
                     assertTrue(capture.read(decoded), "Missing video frame " + index);
-                    if (index == 0 || index == 30 || index == 71 || index == 84 || index == 173) {
-                        int x = index <= 30 ? 44 : index == 71 ? 100 : 156;
+                    {
+                        int x = index == 0 ? 44 : 156;
                         double[] color = decoded.get(107, x);
                         assertTrue(color[2] > 170 && color[1] < 100,
                                 "Piece is not at the expected position in frame " + index
                                         + ": " + java.util.Arrays.toString(color));
                     }
-                    if (index == 71 || index == 173) {
-                        double[] trail = decoded.get(104, index == 71 ? 65 : 100);
+                    if (index == 1) {
+                        double[] trail = decoded.get(104, 100);
                         assertTrue(trail[2] > trail[1] + 60, "Missing placement trail in frame " + index);
                     }
-                    if (index == 71) {
-                        double[] ahead = decoded.get(104, 130);
-                        assertTrue(Math.abs(ahead[2] - ahead[1]) < 40, "Trail extends beyond the moving piece");
-                        double[] closeupMovingPiece = decoded.get(124, 280 + 76);
-                        assertTrue(closeupMovingPiece[2] > 170 && closeupMovingPiece[1] < 100,
-                                "The close-up should show the piece moving toward the slot");
-                    }
-                    if (index == 83) {
+                    if (index == 1) {
                         double[] closeupBackground = decoded.get(124, 280 + 98);
                         assertTrue(Math.abs(closeupBackground[2] - closeupBackground[1]) < 30,
                                 "The placement close-up must not show the overview's connecting line");
                     }
-                    if (index == 0 || index == 30 || index == 71 || index == 84 || index == 173) {
+                    {
                         double[] center = decoded.get(124, 280 + 139);
-                        assertTrue(index <= 71 ? center[1] > 160 && center[2] < 100
+                        assertTrue(index == 0 ? center[1] > 160 && center[2] < 100
                                         : center[2] > 170 && center[1] < 100,
                                 "Close-up should stay beside the overview at frame " + index);
                     }
-                    if (index == 84) {
+                    if (index == 1) {
                         boolean lightOutline = false;
                         for (int y = 110; y <= 138; y++) {
                             for (int x = 280 + 125; x <= 280 + 153; x++) {
@@ -434,7 +421,7 @@ class SolveAnimationTest {
                 var reader = ImageIO.getImageReaders(stream).next();
                 try {
                     reader.setInput(stream);
-                    assertTrue(new Color(reader.read(9).getRGB(144, 62)).getRed() > 60);
+                    assertTrue(new Color(reader.read(1).getRGB(144, 62)).getRed() > 60);
                 } finally {
                     reader.dispose();
                 }
@@ -514,8 +501,8 @@ class SolveAnimationTest {
                 assertVideoLabel(decoded, 1668, "Algorithm: baseline", "Algorithm: lab-histogram");
                 assertEquals(1668, decoded.cols());
                 assertEquals(1080, decoded.rows());
-                assertEquals(30, capture.get(Videoio.CAP_PROP_FPS), 0.01);
-                assertEquals(30, (int) capture.get(Videoio.CAP_PROP_FRAME_COUNT));
+                assertEquals(15, capture.get(Videoio.CAP_PROP_FPS), 0.01);
+                assertEquals(1, (int) capture.get(Videoio.CAP_PROP_FRAME_COUNT));
             } finally {
                 decoded.release();
                 capture.release();
@@ -604,7 +591,7 @@ class SolveAnimationTest {
                 try {
                     reader.setInput(stream);
                     var first = reader.read(0);
-                    var last = reader.read(9);
+                    var last = reader.read(1);
                     assertEquals(254, first.getWidth());
                     assertTrue(new Color(first.getRGB(39, 64)).getRed() > 200);
                     assertTrue(new Color(first.getRGB(45, 64)).getRed() < 150);
@@ -692,7 +679,7 @@ class SolveAnimationTest {
                 try {
                     reader.setInput(stream);
                     var first = reader.read(0);
-                    var last = reader.read(9);
+                    var last = reader.read(1);
                     assertTrue(new Color(first.getRGB(37, 57)).getRed() > 200);
                     assertTrue(new Color(first.getRGB(27, 57)).getBlue() > 200);
                     assertTrue(new Color(last.getRGB(139, 57)).getRed() > 200);
@@ -740,7 +727,7 @@ class SolveAnimationTest {
                         var reader = ImageIO.getImageReaders(stream).next();
                         try {
                             reader.setInput(stream);
-                            var last = reader.read(9);
+                            var last = reader.read(1);
                             assertTrue(new Color(last.getRGB(182, 92)).getRed() > 200);
                             assertTrue(new Color(last.getRGB(188, 92)).getRed() < 150);
                             if (size <= 20) {
@@ -797,20 +784,20 @@ class SolveAnimationTest {
                 var reader = ImageIO.getImageReaders(stream).next();
                 try {
                     reader.setInput(stream);
-                    var completed = reader.read(17);
+                    var completed = reader.read(2);
                     int firstColor = completed.getRGB(31, 52);
                     int secondColor = completed.getRGB(81, 52);
                     assertTrue(firstColor != secondColor);
-                    for (int frameIndex : List.of(0, 4, 9, 13, 17)) {
+                    for (int frameIndex : List.of(0, 1, 2)) {
                         var frame = reader.read(frameIndex);
                         int first = frame.getRGB(31, 52);
                         int second = frame.getRGB(81, 52);
                         assertEquals(frameIndex == 0 ? new Color(80, 80, 80).getRGB() : firstColor, first);
-                        assertEquals(frameIndex < 9 ? new Color(80, 80, 80).getRGB() : secondColor, second);
+                        assertEquals(frameIndex < 2 ? new Color(80, 80, 80).getRGB() : secondColor, second);
                         if (frameIndex > 0) {
                             assertEquals(first, frame.getRGB(143, 97));
                         }
-                        if (frameIndex >= 9) {
+                        if (frameIndex >= 2) {
                             assertEquals(second, frame.getRGB(193, 97));
                         } else {
                             assertEquals(new Color(80, 80, 80).getRGB(), frame.getRGB(193, 97));
@@ -818,14 +805,11 @@ class SolveAnimationTest {
                         if (frameIndex == 0) {
                             assertTrue(firstColor != frame.getRGB(88, 84) && firstColor != frame.getRGB(88, 85));
                             assertTrue(secondColor != frame.getRGB(138, 84) && secondColor != frame.getRGB(138, 85));
-                        } else if (frameIndex == 4) {
-                            assertTrue(first == frame.getRGB(60, 73) || first == frame.getRGB(60, 74));
-                            assertTrue(first != frame.getRGB(116, 95) && first != frame.getRGB(116, 96));
-                            assertTrue(secondColor != frame.getRGB(138, 84) && secondColor != frame.getRGB(138, 85));
                         } else {
                             assertTrue(first == frame.getRGB(88, 84) || first == frame.getRGB(88, 85));
-                            if (frameIndex == 9) {
-                                assertTrue(second != frame.getRGB(138, 84) && second != frame.getRGB(138, 85));
+                            if (frameIndex == 1) {
+                                assertTrue(secondColor != frame.getRGB(138, 84)
+                                        && secondColor != frame.getRGB(138, 85));
                             } else {
                                 assertTrue(second == frame.getRGB(138, 84) || second == frame.getRGB(138, 85));
                             }
@@ -881,7 +865,7 @@ class SolveAnimationTest {
                 var reader = ImageIO.getImageReaders(stream).next();
                 try {
                     reader.setInput(stream);
-                    var frame = reader.read(209);
+                    var frame = reader.read(26);
                     var colors = new java.util.HashSet<Integer>();
                     for (int index = 0; index < 26; index++) {
                         int x = 5 + (index % 8) * 23;

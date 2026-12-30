@@ -102,7 +102,7 @@ public interface SolveRenderer {
             return geometry;
         }
 
-        /** Receives renderer warnings through the solve's progress callback. */
+        /** Receives renderer progress and warnings through the solve's progress callback. */
         public Consumer<String> progress() {
             return progress;
         }
