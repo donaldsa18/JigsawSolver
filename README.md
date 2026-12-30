@@ -32,9 +32,13 @@ Library clients can also supply a `ProcessingStage` listener alongside the exist
 
 `solveWithoutPublishing(annotationDirectory, options)` reads the saved annotation artifacts and returns immutable typed candidates and suggestions without writing a report or animation. The existing `solve` method retains the cached, file-backed workflow and uses a `SolveRenderer` adapter; the desktop CLI discovers its renderer using Java's service-provider mechanism. A client can supply its own renderer through the `JigsawImageService` constructor. The request exposes immutable results, piece and slot geometry, image paths, coordinate spaces, and a board-to-workspace mapping when suggestions require it; it does not expose native images or internal annotation types. Renderers read the input paths during the call and must create the requested output file or fail explicitly.
 
+<<<<<<< HEAD
 Call `inspectReadiness(annotationDirectory, options)` before assembly to obtain a native-resource-free `PuzzleReadiness`: saved grid provenance, occupied/empty/uncertain cells, loose-piece inventory, solver capabilities, and machine-readable issues with corrective actions. Solving an unreconciled puzzle throws `PuzzleNotReadyException`, which exposes the same report. Malformed JSON or unreadable annotations still fail as I/O errors. Readiness does not invent missing pieces or repair the grid from ground truth.
 
 The CLI also supplies an `OpenCvRuntime` service provider. Other clients can initialize native OpenCV themselves before using the library or provide their own `OpenCvRuntime`. These boundaries prepare the library for reuse, but Android bindings, native loading, and device compatibility have not yet been implemented or verified.
+=======
+The CLI also supplies an `OpenCvRuntime` service provider. It extracts the native library from the OpenPnP JAR once per library build into a per-user cache (`%LOCALAPPDATA%\JigsawSolver\opencv` on Windows, `~/Library/Caches/JigsawSolver/opencv` on macOS, otherwise `$XDG_CACHE_HOME` or `~/.cache` followed by `JigsawSolver/opencv`), verifies its size and CRC on each run, and falls back to OpenPnP's temporary-directory loader if that fails. The cache can be deleted when no CLI process is running. Other clients can initialize native OpenCV themselves before using the library or provide their own `OpenCvRuntime`. These boundaries prepare the library for reuse, but Android bindings, native loading, and device compatibility have not yet been implemented or verified.
+>>>>>>> perf3/opencv-load
 
 From Windows, `make.bat` builds the packaged CLI without running tests, and `test.bat` runs a clean, headless build, all tests, and JaCoCo coverage reports.
 
