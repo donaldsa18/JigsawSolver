@@ -10,10 +10,11 @@ import org.opencv.core.Core;
 import org.opencv.core.CvType;
 import org.opencv.core.Mat;
 import org.opencv.core.MatOfByte;
+import org.opencv.core.MatOfInt;
 import org.opencv.core.MatOfPoint;
 import org.opencv.core.MatOfPoint2f;
 import org.opencv.core.Point;
-import org.opencv.core.Rect;
+import org.opencv.core.Point3;import org.opencv.core.Rect;
 import org.opencv.core.Scalar;
 import org.opencv.core.Size;
 import org.opencv.imgcodecs.Imgcodecs;
@@ -31,9 +32,11 @@ final class SyntheticScene {
     private static final int PIECE_CANVAS = 160;
     private static final double PIECE_HEIGHT = 2.5;
     private static final int CELL_PIXELS = 64;
-    // A person standing in front of the desk, holding a phone at about 165 cm.
+    // A person standing at the near edge, holding a phone at about 163 cm and tilting it down.
     private static final double CAMERA_ABOVE_DESK_CM = 90;
-    private static final double CAMERA_FROM_CENTRE_CM = 105;
+    private static final double CAMERA_BEHIND_EDGE_CM = 30;
+    // Side of one cell of the grid used to pack loose pieces, in plane pixels.
+    private static final int PACKING_CELL = 3;
     private static final int SUPERSAMPLE = 2;
     private static final ObjectMapper JSON = new ObjectMapper().enable(SerializationFeature.INDENT_OUTPUT);
 
@@ -53,7 +56,7 @@ final class SyntheticScene {
         int boxHeight = Math.max(4, (int) Math.round(desk.boxHeightCm() * ppc));
         int width = table.width + 2 * PIECE_CANVAS;
         int height = table.height + 2 * PIECE_CANVAS;
-        int photoWidth = (int) Math.min(4032, Math.max(640, Math.round(table.width * 1.9)));
+        int photoWidth = (int) Math.min(4032, Math.max(640, Math.round(table.width * 1.1)));
         int photoHeight = (int) Math.round(photoWidth * 3 / 4.0);
         Mat scene = new Mat(height, width, CvType.CV_8UC3);
         Mat silhouettes = Mat.zeros(height, width, CvType.CV_8UC1);
@@ -101,8 +104,8 @@ final class SyntheticScene {
 
             List<Point> outline = deskOutline(table, ppc);
             double thickness = SceneDimensions.DESK_THICKNESS * ppc;
-            List<Rect> legs = legs(table, ppc);
-            Camera camera = camera(width, height, photoWidth, photoHeight, ppc, outline, legs, paper, boxHeight);
+            List<Point> legs = legs(table, ppc);
+            Camera camera = camera(table, photoWidth, photoHeight, ppc, outline, paper, boxHeight);
             transform = camera.transform(0);
             topTransform = camera.transform(boxHeight);
             Camera large = camera.scaled(SUPERSAMPLE);
@@ -110,7 +113,7 @@ final class SyntheticScene {
             renderTop = large.transform(boxHeight);
             render.create(photoHeight * SUPERSAMPLE, photoWidth * SUPERSAMPLE, CvType.CV_8UC3);
             drawFloor(render, large, outline, legs, ppc, light, seed);
-            drawLegs(render, large, legs, ppc);
+            drawLegs(render, large, legs, ppc, light);
             drawDeskEdge(render, scene, large, outline, thickness, light);
             drawDeskTop(render, scene, outline, ppc, light, renderTransform);
             drawBox(render, reference, image, paper, scene.size(), renderTransform, renderTop, boxHeight, light,
@@ -142,9 +145,9 @@ final class SyntheticScene {
 
     private static Desk arrangeDesk(Path output, int columns, int rows, List<Placement> placements, long seed)
             throws IOException {
-        List<Rect> bounds = new ArrayList<>(placements.size());
+        List<PieceShape> shapes = new ArrayList<>(placements.size());
         for (Placement placement : placements) {
-            bounds.add(pieceBounds(output, placement));
+            shapes.add(pieceShape(output, placement));
         }
         int total = columns / CELL_PIXELS * (rows / CELL_PIXELS);
         double ppc = CELL_PIXELS / SceneDimensions.piecePitch(total);
@@ -167,32 +170,37 @@ final class SyntheticScene {
             int depth = (int) Math.round(size.depth() * ppc);
             Rect table = new Rect(PIECE_CANVAS, PIECE_CANVAS,
                     (int) Math.round(depth * size.width() / size.depth()), depth);
-            int inset = (int) Math.max(4, Math.round(1.5 * ppc));
+            int inset = (int) Math.round(SceneDimensions.PIECE_EDGE_MARGIN * ppc);
             int boxInset = (int) Math.round(5 * ppc);
+            int clearance = (int) Math.round(ppc);
             Rect paper = new Rect(table.x + table.width - boxInset - lidWidth, table.y + boxInset,
                     lidWidth, lidHeight);
             Rect image = new Rect(paper.x + (lidWidth - imageWidth) / 2, paper.y + (lidHeight - imageHeight) / 2,
                     imageWidth, imageHeight);
             Rect workspace = new Rect(table.x + inset, table.y + inset,
-                    paper.x - inset - table.x - inset, table.height - 2 * inset);
-            if (workspace.width < columns || workspace.height < rows
+                    table.width - 2 * inset, table.height - 2 * inset);
+            int beside = paper.x - clearance - workspace.x;
+            if (beside < columns || workspace.height < rows
                     || paper.y + paper.height > table.y + table.height) {
                 continue;
             }
             // Centre the puzzle on the desk unless that would push it into the box.
             Rect board = new Rect(Math.max(workspace.x, Math.min(table.x + (table.width - columns) / 2,
-                    workspace.x + workspace.width - columns)), table.y + (table.height - rows) / 2, columns, rows);
-            // Scatter loosely; pack tightly before resorting to a bigger desk.
-            List<ScenePlacement> pieces = layoutPieces(placements, bounds, workspace, board, seed, 0.4);
-            if (pieces == null) {
-                pieces = layoutPieces(placements, bounds, workspace, board, seed, 0.02);
+                    workspace.x + beside - columns)), table.y + (table.height - rows) / 2, columns, rows);
+            PackingGrid grid = packingGrid(table, workspace, board, paper, box.height() * ppc, ppc);
+            int gap = (int) Math.max(1, Math.round(SceneDimensions.PIECE_GAP * ppc / PACKING_CELL));
+            // Spread the pieces over all free space. Failing that, take the widest even spacing that fits
+            // before resorting to a bigger desk.
+            List<ScenePlacement> pieces = layoutPieces(placements, shapes, grid, gap, seed, true);
+            for (int spacing = gap + 3; pieces == null && spacing >= gap; spacing--) {
+                pieces = layoutPieces(placements, shapes, grid, spacing, seed, false);
             }
             if (pieces != null) {
                 return new Desk(ppc, table, board, image, paper, workspace, pieces, box.height());
             }
         }
         throw new IOException("The " + total + "-piece puzzle and its loose pieces do not fit at real size on a "
-                + "160 x 80 cm desk; use fewer pieces or a higher completion.");
+                + "200 x 80 cm desk; use fewer pieces or a higher completion.");
     }
 
     private record Desk(double pixelsPerCm, Rect table, Rect board, Rect image, Rect paper, Rect workspace,
@@ -239,28 +247,60 @@ final class SyntheticScene {
         }
     }
 
-    /** Leg footprints in plane pixels, far pair first so that nearer legs are drawn over them. */
-    private static List<Rect> legs(Rect table, double ppc) {
-        int size = (int) Math.round(SceneDimensions.LEG_SIZE * ppc);
-        int inset = (int) Math.round(SceneDimensions.LEG_INSET * ppc);
-        int left = table.x + inset, right = table.x + table.width - inset - size;
-        int far = table.y + inset, near = table.y + table.height - inset - size;
-        return List.of(new Rect(left, far, size, size), new Rect(right, far, size, size),
-                new Rect(left, near, size, size), new Rect(right, near, size, size));
+    /** Leg centres in plane pixels, far pair first so that nearer legs are drawn over them. */
+    private static List<Point> legs(Rect table, double ppc) {
+        double inset = SceneDimensions.LEG_INSET * ppc;
+        double left = table.x + inset, right = table.x + table.width - inset;
+        double far = table.y + inset, near = table.y + table.height - inset;
+        return List.of(new Point(left, far), new Point(right, far), new Point(left, near), new Point(right, near));
     }
 
-    private static void drawLegs(Mat photo, Camera camera, List<Rect> legs, double ppc) {
+    private static List<Point> circle(Point centre, double radius) {
+        List<Point> points = new ArrayList<>(32);
+        for (int step = 0; step < 32; step++) {
+            double angle = step * Math.PI / 16;
+            points.add(new Point(centre.x + radius * Math.cos(angle), centre.y + radius * Math.sin(angle)));
+        }
+        return points;
+    }
+
+    /** Where a leg's cross-section lands on the floor: straight below it, without changing shape. */
+    private static Point[] footRing(List<Point> ring, Point leg, Point[] top, Mat upper, Mat lower) {
+        double drop = projectPoints(List.of(leg), lower)[0].y - projectPoints(List.of(leg), upper)[0].y;
+        Point[] foot = new Point[ring.size()];
+        for (int i = 0; i < foot.length; i++) {
+            foot[i] = new Point(top[i].x, top[i].y + drop);
+        }
+        return foot;
+    }
+
+    /** Round steel legs, shaded in strips around the side that faces the camera. */
+    private static void drawLegs(Mat photo, Camera camera, List<Point> legs, double ppc, PointLight light) {
         Mat upper = camera.transform(-SceneDimensions.DESK_THICKNESS * ppc);
         Mat lower = camera.transform(-SceneDimensions.DESK_HEIGHT * ppc);
         try {
-            for (Rect leg : legs) {
-                List<Pixel> top = project(rectangle(leg), upper), foot = project(rectangle(leg), lower);
-                // The viewer sees the side facing the middle of the desk, then the front.
-                int side = leg.x + leg.width / 2 < camera.width() / 2 ? 1 : 3;
-                fillFace(photo, List.of(top.get(side), top.get((side + 1) % 4),
-                        foot.get((side + 1) % 4), foot.get(side)), new Scalar(30, 31, 33));
-                fillFace(photo, List.of(top.get(3), top.get(2), foot.get(2), foot.get(3)),
-                        new Scalar(46, 47, 50));
+            double radius = SceneDimensions.LEG_DIAMETER * ppc / 2;
+            for (Point leg : legs) {
+                List<Point> ring = circle(leg, radius);
+                Point[] top = projectPoints(ring, upper), foot = footRing(ring, leg, top, upper, lower);
+                double toEye = Math.atan2(camera.eyeY() - leg.y, camera.eyeX() - leg.x);
+                double toLight = Math.atan2(light.y() - leg.y, light.x() - leg.x);
+                for (int i = 0; i < ring.size(); i++) {
+                    int j = (i + 1) % ring.size();
+                    double angle = (i + 0.5) * Math.PI / 16;
+                    if (Math.cos(angle - toEye) <= -0.1) {
+                        continue;
+                    }
+                    double sheen = Math.pow(Math.max(0, Math.cos(angle - (toEye + toLight) / 2)), 12);
+                    double tone = 30 + 14 * Math.max(0, Math.cos(angle - toLight)) + 55 * sheen;
+                    MatOfPoint strip = new MatOfPoint(top[i], top[j], foot[j], foot[i]);
+                    try {
+                        Imgproc.fillConvexPoly(photo, strip, new Scalar(tone, tone, tone + 1),
+                                Imgproc.LINE_AA, 0);
+                    } finally {
+                        strip.release();
+                    }
+                }
             }
         } finally {
             upper.release();
@@ -268,7 +308,7 @@ final class SyntheticScene {
         }
     }
 
-    private static void drawFloor(Mat photo, Camera camera, List<Point> outline, List<Rect> legs, double ppc,
+    private static void drawFloor(Mat photo, Camera camera, List<Point> outline, List<Point> legs, double ppc,
             PointLight light, long seed) {
         Random random = new Random(seed ^ 0x464c4f4f52L);
         Mat noise = new Mat(photo.rows() / 4 + 1, photo.cols() / 4 + 1, CvType.CV_8UC3);
@@ -284,6 +324,7 @@ final class SyntheticScene {
         }
         Mat mask = Mat.zeros(photo.size(), CvType.CV_8UC1);
         Mat floor = camera.transform(-SceneDimensions.DESK_HEIGHT * ppc);
+        Mat underside = camera.transform(-SceneDimensions.DESK_THICKNESS * ppc);
         try {
             Imgproc.resize(noise, photo, photo.size(), 0, 0, Imgproc.INTER_LINEAR);
             double drop = SceneDimensions.DESK_HEIGHT * ppc;
@@ -298,16 +339,22 @@ final class SyntheticScene {
             }
             darkenShadow(photo, mask, photo.cols() * 0.012, 0.13);
             mask.setTo(Scalar.all(0));
-            for (Rect leg : legs) {
-                List<Pixel> contact = project(rectangle(new Rect(leg.x - leg.width / 4, leg.y - leg.height / 4,
-                        leg.width * 3 / 2, leg.height * 3 / 2)), floor);
-                fillFace(mask, contact, new Scalar(255));
+            for (Point leg : legs) {
+                List<Point> ring = circle(leg, SceneDimensions.LEG_DIAMETER * ppc * 0.8);
+                MatOfPoint contact = new MatOfPoint(
+                        footRing(ring, leg, projectPoints(ring, underside), underside, floor));
+                try {
+                    Imgproc.fillConvexPoly(mask, contact, new Scalar(255));
+                } finally {
+                    contact.release();
+                }
             }
             darkenShadow(photo, mask, photo.cols() * 0.003, 0.2);
         } finally {
             noise.release();
             mask.release();
             floor.release();
+            underside.release();
         }
     }
 
@@ -325,8 +372,8 @@ final class SyntheticScene {
                 transform.release();
             }
         }
-        double cameraX = camera.width() / 2.0;
-        double cameraY = camera.height() / 2.0 + camera.distance();
+        double cameraX = camera.eyeX();
+        double cameraY = camera.eyeY();
         // One average wood colour: sampling per segment left visible bands along the edge.
         Mat top = scene.submat(boundingBox(outline));
         Scalar wood = Core.mean(top);
@@ -468,50 +515,83 @@ final class SyntheticScene {
     }
 
     /**
-     * A level camera framed downward like a shift lens: the horizon stays above the frame, so vertical edges
-     * of the box and legs remain exactly vertical in the photo.
+     * A phone held by someone standing just behind the near edge and tilted down at the desk, framed so that
+     * the whole desktop is in the photo.
      */
-    private static Camera camera(int width, int height, int photoWidth, int photoHeight, double ppc,
-            List<Point> outline, List<Rect> legs, Rect box, int boxHeight) {
-        double distance = CAMERA_FROM_CENTRE_CM * ppc, above = CAMERA_ABOVE_DESK_CM * ppc;
+    private static Camera camera(Rect table, int photoWidth, int photoHeight, double ppc, List<Point> outline,
+            Rect box, int boxHeight) {
+        Point3 eye = cameraPosition(table, ppc);
+        double pitch = pitch(table, ppc);
+        Camera unit = new Camera(photoWidth, photoHeight, 1, 0, eye.x, eye.y, eye.z, pitch);
         List<double[]> extremes = new ArrayList<>();
         for (Point point : outline) {
-            extremes.add(new double[] {point.x, point.y, 0});
-        }
-        for (Rect leg : legs) {
-            for (Pixel corner : rectangle(leg)) {
-                extremes.add(new double[] {corner.x(), corner.y(), -SceneDimensions.DESK_HEIGHT * ppc});
-            }
+            extremes.add(unit.view(point.x, point.y, 0));
+            extremes.add(unit.view(point.x, point.y, -SceneDimensions.DESK_THICKNESS * ppc));
         }
         for (Pixel corner : rectangle(box)) {
-            extremes.add(new double[] {corner.x(), corner.y(), boxHeight});
+            extremes.add(unit.view(corner.x(), corner.y(), boxHeight));
         }
         double maxX = 0, minY = Double.MAX_VALUE, maxY = -Double.MAX_VALUE;
-        for (double[] point : extremes) {
-            double depth = distance + height / 2.0 - point[1];
-            maxX = Math.max(maxX, Math.abs(point[0] - width / 2.0) / depth);
-            minY = Math.min(minY, (above - point[2]) / depth);
-            maxY = Math.max(maxY, (above - point[2]) / depth);
+        for (double[] view : extremes) {
+            maxX = Math.max(maxX, Math.abs(view[0] / view[2]));
+            minY = Math.min(minY, view[1] / view[2]);
+            maxY = Math.max(maxY, view[1] / view[2]);
         }
-        double focal = Math.min(photoWidth * 0.48 / maxX, photoHeight * 0.94 / (maxY - minY));
-        double horizon = photoHeight / 2.0 - focal * (maxY + minY) / 2;
-        return new Camera(width, height, photoWidth, photoHeight, focal, horizon, distance, above);
+        double focal = Math.min(photoWidth * 0.485 / maxX, photoHeight * 0.85 / (maxY - minY));
+        // Slightly above the middle, so that the floor and the tops of the near legs show below the desk.
+        double centreY = photoHeight * 0.45 - focal * (maxY + minY) / 2;
+        return new Camera(photoWidth, photoHeight, focal, centreY, eye.x, eye.y, eye.z, pitch);
     }
 
-    private record Camera(int width, int height, int photoWidth, int photoHeight, double focal, double horizon,
-            double distance, double above) {
+    /** Halfway between the angles down to the near and far desk edges. */
+    private static double pitch(Rect table, double ppc) {
+        double behind = CAMERA_BEHIND_EDGE_CM * ppc, height = CAMERA_ABOVE_DESK_CM * ppc;
+        return (Math.atan2(height, behind) + Math.atan2(height, behind + table.height)) / 2;
+    }
+
+    private static Point3 cameraPosition(Rect table, double ppc) {
+        return new Point3(table.x + table.width / 2.0, table.y + table.height + CAMERA_BEHIND_EDGE_CM * ppc,
+                CAMERA_ABOVE_DESK_CM * ppc);
+    }
+
+    /** Pinhole camera looking towards decreasing plane y, pitched down by {@code pitch} radians. */
+    private record Camera(int photoWidth, int photoHeight, double focal, double centreY,
+            double eyeX, double eyeY, double eyeZ, double pitch) {
         Camera scaled(int factor) {
-            return new Camera(width, height, photoWidth * factor, photoHeight * factor, focal * factor,
-                    horizon * factor, distance, above);
+            return new Camera(photoWidth * factor, photoHeight * factor, focal * factor, centreY * factor,
+                    eyeX, eyeY, eyeZ, pitch);
         }
 
+        /**
+         * Right, down and forward distances of a point from the camera. Height only moves a point up or down, as
+         * in a tilt-corrected photo, so that vertical edges stay vertical.
+         */
+        double[] view(double x, double y, double elevation) {
+            double sin = Math.sin(pitch), cos = Math.cos(pitch);
+            return new double[] {x - eyeX, sin * (y - eyeY) + cos * (eyeZ - elevation),
+                -cos * (y - eyeY) + sin * eyeZ};
+        }
+
+        /** The desktop point that a point at {@code elevation} covers in the photo. */
+        Point hiddenPoint(double x, double y, double elevation) {
+            double sin = Math.sin(pitch), cos = Math.cos(pitch);
+            double[] view = view(x, y, elevation);
+            double slope = view[1] / view[2];
+            double forward = (slope * sin - cos) * eyeZ / (sin + slope * cos);
+            return new Point(eyeX + view[0] / view[2] * (-cos * forward + sin * eyeZ), eyeY + forward);
+        }
+
+        /** Homography from the horizontal plane at {@code elevation} to the photo. */
         Mat transform(double elevation) {
+            double sin = Math.sin(pitch), cos = Math.cos(pitch);
             double cx = photoWidth / 2.0;
-            double depth = distance + height / 2.0;
+            double offset = cos * eyeY + sin * eyeZ;
             Mat matrix = new Mat(3, 3, CvType.CV_64F);
-            matrix.put(0, 0, focal / depth, -cx / depth, (cx * depth - focal * width / 2.0) / depth,
-                    0, -horizon / depth, (focal * (above - elevation) + horizon * depth) / depth,
-                    0, -1 / depth, 1);
+            matrix.put(0, 0,
+                    focal / offset, -cx * cos / offset, (cx * offset - focal * eyeX) / offset,
+                    0, (focal * sin - centreY * cos) / offset,
+                    (focal * (cos * (eyeZ - elevation) - sin * eyeY) + centreY * offset) / offset,
+                    0, -cos / offset, 1);
             return matrix;
         }
     }
@@ -828,57 +908,196 @@ final class SyntheticScene {
         }
     }
 
-    /** Scatters pieces near the puzzle; returns null when they do not all fit. */
-    private static List<ScenePlacement> layoutPieces(List<Placement> placements, List<Rect> bounds,
-            Rect workspace, Rect board, long seed, double spread) {
+    /** A piece silhouette on the packing grid: its pixel bounds and the cells it covers, one long per row. */
+    private record PieceShape(Rect bounds, int columns, long[] rows) {
+        long[] widened(int gap) {
+            long[] result = new long[rows.length + 2 * gap];
+            for (int row = 0; row < rows.length; row++) {
+                long spread = 0;
+                for (int shift = 0; shift <= 2 * gap; shift++) {
+                    spread |= rows[row] << shift;
+                }
+                for (int offset = 0; offset <= 2 * gap; offset++) {
+                    result[row + offset] |= spread;
+                }
+            }
+            return result;
+        }
+    }
+
+    private static PieceShape pieceShape(Path output, Placement placement) throws IOException {
+        Rect bounds = pieceBounds(output, placement);
+        Mat piece = readPiece(output, placement);
+        Mat alpha = new Mat();
+        try {
+            Core.extractChannel(piece, alpha, 3);
+            byte[] pixels = new byte[alpha.cols() * alpha.rows()];
+            alpha.get(0, 0, pixels);
+            long[] rows = new long[(bounds.height + PACKING_CELL - 1) / PACKING_CELL];
+            for (int y = 0; y < bounds.height; y++) {
+                for (int x = 0; x < bounds.width; x++) {
+                    if (pixels[(bounds.y + y) * alpha.cols() + bounds.x + x] != 0) {
+                        rows[y / PACKING_CELL] |= 1L << (x / PACKING_CELL);
+                    }
+                }
+            }
+            return new PieceShape(bounds, (bounds.width + PACKING_CELL - 1) / PACKING_CELL, rows);
+        } finally {
+            piece.release();
+            alpha.release();
+        }
+    }
+
+    /** Occupancy of the free desk area in cells of {@code PACKING_CELL} pixels. */
+    private record PackingGrid(Rect workspace, int columns, int rows, long[][] occupied) {
+        PackingGrid copy() {
+            return new PackingGrid(workspace, columns, rows,
+                    java.util.Arrays.stream(occupied).map(long[]::clone).toArray(long[][]::new));
+        }
+
+        boolean fits(long[] mask, int x, int y) {
+            int word = x >> 6, shift = x & 63;
+            for (int row = 0; row < mask.length; row++) {
+                long[] line = occupied[y + row];
+                if ((line[word] & mask[row] << shift) != 0
+                        || shift > 0 && (line[word + 1] & mask[row] >>> 64 - shift) != 0) {
+                    return false;
+                }
+            }
+            return true;
+        }
+
+        void occupy(long[] mask, int x, int y) {
+            int word = x >> 6, shift = x & 63;
+            for (int row = 0; row < mask.length; row++) {
+                occupied[y + row][word] |= mask[row] << shift;
+                if (shift > 0) {
+                    occupied[y + row][word + 1] |= mask[row] >>> 64 - shift;
+                }
+            }
+        }
+    }
+
+    /** Blocks the puzzle and the box, including the tabletop hidden behind the box, with some clearance. */
+    private static PackingGrid packingGrid(Rect table, Rect workspace, Rect board, Rect box, double boxHeight,
+            double ppc) {
+        int columns = workspace.width / PACKING_CELL, rows = workspace.height / PACKING_CELL;
+        Point3 eye = cameraPosition(table, ppc);
+        Camera camera = new Camera(1, 1, 1, 0, eye.x, eye.y, eye.z, pitch(table, ppc));
+        List<Point> boxArea = new ArrayList<>();
+        for (Pixel corner : rectangle(box)) {
+            boxArea.add(new Point(corner.x(), corner.y()));
+            boxArea.add(camera.hiddenPoint(corner.x(), corner.y(), boxHeight));
+        }
+        List<Point> puzzleArea = rectangle(board).stream().map(p -> new Point(p.x(), p.y())).toList();
+        Mat blocked = Mat.zeros(rows, columns, CvType.CV_8UC1);
+        try {
+            for (List<Point> area : List.of(puzzleArea, boxArea)) {
+                Point[] cells = area.stream().map(p -> new Point((p.x - workspace.x) / PACKING_CELL,
+                        (p.y - workspace.y) / PACKING_CELL)).toArray(Point[]::new);
+                MatOfPoint points = new MatOfPoint(cells);
+                MatOfInt indices = new MatOfInt();
+                try {
+                    Imgproc.convexHull(points, indices);
+                    Point[] hull = java.util.Arrays.stream(indices.toArray()).mapToObj(i -> cells[i])
+                            .toArray(Point[]::new);
+                    fillMask(blocked, hull);
+                    MatOfPoint outline = new MatOfPoint(hull);
+                    try {
+                        // One centimetre of clearance.
+                        Imgproc.polylines(blocked, List.of(outline), true, new Scalar(255),
+                                (int) Math.max(1, Math.round(2 * ppc / PACKING_CELL)));
+                    } finally {
+                        outline.release();
+                    }
+                } finally {
+                    points.release();
+                    indices.release();
+                }
+            }
+            long[][] occupied = new long[rows][(columns + 63) / 64 + 1];
+            byte[] line = new byte[columns];
+            for (int y = 0; y < rows; y++) {
+                blocked.get(y, 0, line);
+                for (int x = 0; x < columns; x++) {
+                    if (line[x] != 0) {
+                        occupied[y][x >> 6] |= 1L << (x & 63);
+                    }
+                }
+            }
+            return new PackingGrid(workspace, columns, rows, occupied);
+        } finally {
+            blocked.release();
+        }
+    }
+
+    /**
+     * Places pieces on free tabletop without overlap, nesting their tabs; returns null when they do not all
+     * fit. Spreading picks, of several random free spots, the one farthest from other pieces; otherwise each
+     * piece takes the first free spot.
+     */
+    private static List<ScenePlacement> layoutPieces(List<Placement> placements, List<PieceShape> shapes,
+            PackingGrid free, int gap, long seed, boolean spread) {
         Random random = new Random(seed ^ 0x7343656e654c6179L);
+        PackingGrid grid = free.copy();
         List<ScenePlacement> result = new ArrayList<>();
-        for (int i = 0; i < placements.size(); i++) {
-            Rect face = bounds.get(i);
-            int freeX = workspace.width - face.width, freeY = workspace.height - face.height;
-            if (freeX < 0 || freeY < 0) {
+        List<Point> centres = new ArrayList<>();
+        // Piece IDs follow the finished picture, so shuffle them to keep the desk from looking pre-sorted.
+        List<Integer> order = new ArrayList<>(java.util.stream.IntStream.range(0, placements.size()).boxed().toList());
+        java.util.Collections.shuffle(order, random);
+        int filledRows = 0;
+        for (int index : order) {
+            PieceShape shape = shapes.get(index);
+            long[] mask = shape.widened(gap);
+            int maxX = grid.columns() - shape.columns() - 2 * gap, maxY = grid.rows() - mask.length;
+            if (maxX < 0 || maxY < 0) {
                 return null;
             }
-            ScenePlacement best = null;
-            double bestScore = Double.MAX_VALUE;
-            for (int attempt = 0; attempt < 1500; attempt++) {
-                int faceX = workspace.x + random.nextInt(freeX + 1);
-                int faceY = workspace.y + random.nextInt(freeY + 1);
-                ScenePlacement candidate = new ScenePlacement(placements.get(i), faceX - face.x, faceY - face.y,
-                        PIECE_CANVAS, PIECE_CANVAS, face);
-                if (intersects(candidate.face(), board, 10)
-                        || result.stream().anyMatch(other -> intersects(candidate.face(), other.face(), 6))) {
+            int bestX = -1, bestY = -1;
+            double bestDistance = -1;
+            for (int attempt = 0, found = 0; spread && attempt < 300 && found < 12; attempt++) {
+                int x = random.nextInt(maxX + 1), y = random.nextInt(maxY + 1);
+                if (!grid.fits(mask, x, y)) {
                     continue;
                 }
-                double dx = Math.max(0, Math.max(board.x - faceX - face.width, faceX - board.x - board.width));
-                double dy = Math.max(0, Math.max(board.y - faceY - face.height, faceY - board.y - board.height));
-                double score = Math.hypot(dx, dy) + random.nextDouble() * spread * workspace.width;
-                // Tight packing also prefers one corner side so that gaps do not fragment.
-                if (spread < 0.1) {
-                    score += 0.05 * (faceX - workspace.x + faceY - workspace.y);
+                found++;
+                double nearest = Double.MAX_VALUE;
+                for (Point centre : centres) {
+                    nearest = Math.min(nearest, Math.hypot(centre.x - x - shape.columns() / 2.0,
+                            centre.y - y - mask.length / 2.0));
                 }
-                if (score < bestScore) {
-                    best = candidate;
-                    bestScore = score;
+                if (nearest > bestDistance) {
+                    bestDistance = nearest;
+                    bestX = x;
+                    bestY = y;
                 }
             }
-            if (best == null) {
+            long positions = (long) (maxX + 1) * (maxY + 1);
+            // First fit resumes just above the previous piece: the rows before it are already full.
+            long start = spread ? Math.floorMod(random.nextLong(), positions)
+                    : (long) Math.min(filledRows, maxY) * (maxX + 1);
+            for (long step = 0; bestX < 0 && step < positions; step++) {
+                long position = (start + step) % positions;
+                int x = (int) (position % (maxX + 1)), y = (int) (position / (maxX + 1));
+                if (grid.fits(mask, x, y)) {
+                    bestX = x;
+                    bestY = y;
+                }
+            }
+            if (bestX < 0) {
                 return null;
             }
-            result.add(best);
+            grid.occupy(shape.rows(), bestX + gap, bestY + gap);
+            filledRows = Math.max(filledRows, bestY - 2 * mask.length);
+            centres.add(new Point(bestX + shape.columns() / 2.0, bestY + mask.length / 2.0));
+            int faceX = grid.workspace().x + (bestX + gap) * PACKING_CELL;
+            int faceY = grid.workspace().y + (bestY + gap) * PACKING_CELL;
+            result.add(new ScenePlacement(placements.get(index), faceX - shape.bounds().x, faceY - shape.bounds().y));
         }
         return result;
     }
 
-    private static boolean intersects(Rect a, Rect b, int gap) {
-        return (long) a.x < (long) b.x + b.width + gap && (long) b.x < (long) a.x + a.width + gap
-                && (long) a.y < (long) b.y + b.height + gap && (long) b.y < (long) a.y + a.height + gap;
-    }
-
-    private record ScenePlacement(Placement source, int x, int y, int width, int height, Rect bounds) {
-        Rect face() {
-            return new Rect(x + bounds.x, y + bounds.y, bounds.width, bounds.height);
-        }
+    private record ScenePlacement(Placement source, int x, int y) {
     }
 
     private static Mat readPiece(Path output, Placement placement) throws IOException {

@@ -203,7 +203,6 @@ class SyntheticPuzzleTest {
         Rect box = polygonBounds(truth.path("paperPlane"));
         assertTrue(contains(desk, workspace));
         assertTrue(contains(desk, box));
-        assertFalse(overlaps(workspace, box));
         var image = truth.path("referencePlane");
         var board = truth.path("boardPlane");
         int iw = image.get(1).path("x").asInt() - image.get(0).path("x").asInt();
@@ -213,30 +212,25 @@ class SyntheticPuzzleTest {
         assertTrue(Math.abs((long) iw * bh - (long) ih * bw) <= (long) bw + bh,
                 "reference aspect ratio differs only by pixel rounding");
 
-        MatOfPoint2f region = polygon(truth.path("loosePieceRegion"));
-        Mat intersection = new Mat();
+        var top = truth.path("paper");
+        var base = truth.path("boxBase");
+        List<MatOfPoint2f> covered = new ArrayList<>(List.of(polygon(truth.path("board")), polygon(top)));
+        for (int i = 0; i < 4; i++) {
+            int j = (i + 1) % 4;
+            covered.add(new MatOfPoint2f(point(top.get(i)), point(top.get(j)), point(base.get(j)),
+                    point(base.get(i))));
+        }
         try {
-            var top = truth.path("paper");
-            var base = truth.path("boxBase");
-            MatOfPoint2f topFace = polygon(top);
-            try {
-                assertEquals(0, Imgproc.intersectConvexConvex(region, topFace, intersection), 0.01);
-            } finally {
-                topFace.release();
-            }
-            for (int i = 0; i < 4; i++) {
-                int j = (i + 1) % 4;
-                MatOfPoint2f side = new MatOfPoint2f(point(top.get(i)), point(top.get(j)),
-                        point(base.get(j)), point(base.get(i)));
-                try {
-                    assertEquals(0, Imgproc.intersectConvexConvex(region, side, intersection), 0.01);
-                } finally {
-                    side.release();
+            for (var piece : truth.path("loosePieces")) {
+                for (var vertex : piece.path("polygon")) {
+                    for (MatOfPoint2f area : covered) {
+                        assertTrue(Imgproc.pointPolygonTest(area, point(vertex), false) < 0,
+                                "loose piece clear of the puzzle and box");
+                    }
                 }
             }
         } finally {
-            region.release();
-            intersection.release();
+            covered.forEach(Mat::release);
         }
     }
 
@@ -307,7 +301,6 @@ class SyntheticPuzzleTest {
         assertTrue(paper.get(0).path("y").asInt() < reference.get(0).path("y").asInt());
         assertTrue(paper.get(2).path("x").asInt() > reference.get(2).path("x").asInt());
         assertTrue(paper.get(2).path("y").asInt() > reference.get(2).path("y").asInt());
-        assertFalse(overlaps(polygonBounds(paper), polygonBounds(truth.path("loosePieceRegionPlane"))));
         for (String polygon : List.of("reference", "paper")) {
             for (var point : truth.path(polygon)) {
                 assertTrue(point.path("x").asInt() >= 0 && point.path("x").asInt() < truth.path("width").asInt());
@@ -380,18 +373,19 @@ class SyntheticPuzzleTest {
                 + matrix.get(2).get(2).asDouble());
     }
 
-    /** A level camera with a shifted frame: square pixels and exactly vertical box edges. */
+    /** A tilt-corrected standing view: no roll or yaw, and exactly vertical box edges. */
     private static void assertBoxCamera(com.fasterxml.jackson.databind.JsonNode truth) {
         var plane = truth.path("planeToPhoto");
         var top = truth.path("boxTopToPhoto");
         assertEquals(0, plane.get(1).get(0).asDouble(), 1e-12, "no roll");
         assertEquals(0, plane.get(2).get(0).asDouble(), 1e-12, "no yaw");
-        assertEquals(plane.get(0).get(2).asDouble(), top.get(0).get(2).asDouble(), 1e-9, "vertical edges");
-        assertEquals(plane.get(2).get(2).asDouble(), top.get(2).get(2).asDouble(), 1e-12, "parallel verticals");
+        for (int column = 0; column < 3; column++) {
+            assertEquals(plane.get(0).get(column).asDouble(), top.get(0).get(column).asDouble(), 1e-12);
+            assertEquals(plane.get(2).get(column).asDouble(), top.get(2).get(column).asDouble(), 1e-12);
+        }
         double rise = (plane.get(1).get(2).asDouble() - top.get(1).get(2).asDouble())
                 / truth.path("boxHeight").asDouble();
-        double across = plane.get(0).get(0).asDouble();
-        assertEquals(across, rise, across * 1e-8, "heights and widths share one scale");
+        assertTrue(rise > 0 && rise < plane.get(0).get(0).asDouble(), "height foreshortened by the downward view");
     }
 
     private static void assertProjected(com.fasterxml.jackson.databind.JsonNode plane,
@@ -592,6 +586,8 @@ class SyntheticPuzzleTest {
             Rect reference = polygonBounds(truth.path("referencePlane"));
             Rect region = polygonBounds(truth.path("loosePieceRegionPlane"));
             List<Rect> faces = new ArrayList<>();
+            var table = polygonBounds(truth.path("tablePlane"));
+            Mat occupied = Mat.zeros(table.y + table.height, table.x + table.width, CvType.CV_8UC1);
             var ids = new HashSet<String>();
             var xs = new HashSet<Integer>();
             var ys = new HashSet<Integer>();
@@ -603,8 +599,21 @@ class SyntheticPuzzleTest {
                 assertTrue(contains(region, face));
                 assertFalse(overlaps(face, board));
                 assertFalse(overlaps(face, reference));
-                for (Rect other : faces) {
-                    assertFalse(overlaps(face, other));
+                // Tabs may nest, so bounding boxes can overlap while the pieces themselves do not.
+                Mat silhouette = Mat.zeros(occupied.size(), CvType.CV_8UC1);
+                List<Point> vertices = new ArrayList<>();
+                plane.forEach(vertex -> vertices.add(point(vertex)));
+                MatOfPoint outline = new MatOfPoint(vertices.toArray(Point[]::new));
+                Mat shared = new Mat();
+                try {
+                    Imgproc.fillPoly(silhouette, List.of(outline), new Scalar(255));
+                    Core.bitwise_and(occupied, silhouette, shared);
+                    assertEquals(0, Core.countNonZero(shared), "loose pieces do not overlap");
+                    Core.bitwise_or(occupied, silhouette, occupied);
+                } finally {
+                    silhouette.release();
+                    outline.release();
+                    shared.release();
                 }
                 faces.add(face);
                 xs.add(face.x);
