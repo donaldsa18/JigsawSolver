@@ -144,6 +144,8 @@ An optional live-camera mode highlights a detected loose piece and draws a guide
 
 - Produce one mask, contour, bounding box, and canonical cutout per piece candidate.
 - Remove table/background pixels while retaining the complete piece, including tabs and blanks.
+- When the selected workspace has a sufficiently warm dominant table color and usable estimated piece scale, use the warm-table slicer; otherwise use the threshold-based detector and report that fallback.
+- Detect loose-piece candidates both outside and inside the selected board region so loose pieces resting on the board can be included.
 - Smooth small segmentation noise without erasing real jigsaw features.
 - Detect touching or merged pieces and propose splits; expose uncertain splits for correction.
 - Include loose pieces on the board in the unplaced-piece inventory.
@@ -154,6 +156,7 @@ An optional live-camera mode highlights a detected loose piece and draws a guide
 - Trace likely seams between placed pieces, including seams surrounding completed regions.
 - Distinguish true piece seams from printed artwork edges, glare, shadows, and background-removal holes.
 - Identify candidate missing slots from interior gaps and/or neighboring seam evidence.
+- Any estimated grid guides over gaps must be identified as approximate guides, not detected piece boundaries; they must not count as occupied pixels during matching.
 - Store each slot's polygon, bounds, neighbors, evidence source, and confidence.
 - Allow correction of false, fragmented, or missed seam/slot traces.
 
@@ -169,10 +172,14 @@ For each piece, slot, and plausible rotation, calculate and retain:
 
 Rotation search must support arbitrary in-plane piece orientation; an implementation may use coarse-to-fine search. Shape and artwork evidence must remain inspectable and independently weighted.
 
+Face-down matching MUST be enabled by default and MUST be disableable when the user knows all pieces are face up. A face-down candidate has no visible front artwork evidence; the solver MUST mark its artwork similarity unavailable rather than infer it from the photographed back.
+
 ### FR-6: Global solve and ranked suggestions
 
 - Enforce one piece per slot and one slot per piece in a proposed complete assignment.
 - Treat confirmed placements as constraints and reject assignments that collide with the board or contradict confirmed neighbors.
+- When choosing a set of suggestions, use a global one-piece-per-slot assignment so a locally lower-ranked candidate may be selected when it improves the complete assignment.
+- Refine a proposed placement against the target region and occupied-board mask; for the current CLI, require at most 1% silhouette overlap with occupied pixels at the analysis resolution, and omit a suggestion when no candidate fits.
 - Rank hypotheses using score and ambiguity margin, not score alone.
 - Show alternatives when the best candidate is not clearly better than the runner-up.
 - Permit partial solutions: unresolved pieces/slots remain unresolved rather than receiving forced assignments.
@@ -182,6 +189,7 @@ Rotation search must support arbitrary in-plane piece orientation; an implementa
 
 - Highlight the selected loose piece and predicted target.
 - Indicate target position, rotation, and a concise explanation of why the suggestion ranks well.
+- The CLI MUST write a suggestion animation as MP4 by default and support GIF when requested. If the animation displays a match score, label it as a ranking score rather than a probability.
 - In AR, track the board plane and piece pose, draw a line/target overlay, and indicate when registration is not reliable.
 - Keep visual guidance synchronized with the current puzzle session and confirmed placements.
 
@@ -263,6 +271,8 @@ Measure each stage separately:
 
 Release gates and numeric targets should be set from a representative labeled dataset, not guessed from one sample image. Include regressions for perspective, uneven light, glare, shadows, textured artwork, touching pieces, pieces on the board, missing border pieces, and low-texture/ambiguous art.
 
+Performance benchmarks SHOULD isolate expensive stages, use repeatable inputs, and record the JDK, machine, and benchmark parameters. Where an optimization is intended to preserve behavior, tests or end-to-end comparisons MUST verify the relevant output equivalence; report performance measurements separately from accuracy evidence.
+
 ## 9. Delivery phases
 
 1. **Data/evaluation foundation:** define session/result contracts and build a reviewed image set.
@@ -275,9 +285,19 @@ Release gates and numeric targets should be set from a representative labeled da
 
 ## 10. Current prototype status
 
-The current Java/OpenCV project has manual/saved region annotation, perspective crops, piece candidates and canonical cutouts, watershed-based occupied-piece traces, and experimental piece-to-gap ranking using shape and available reference color. The current CLI exposes `annotate`, `solve`, and `help`; `solve` writes JSON reports (`matches.json` and `board-slot-matches.json`) and an animated GIF of unconfirmed slot suggestions. Slot suggestions use a global one-piece-per-region assignment so a locally second-best match can be selected when it improves the complete assignment.
+The current Java/OpenCV prototype is a CLI with `annotate`, `solve`, and `help` commands. Annotation uses saved or user-selected image regions, perspective correction, piece candidates and cutouts, and experimental board traces. Piece slicing selects a warm-table-specific approach when the background and estimated piece scale are suitable; otherwise, it uses the threshold detector. Board refinement uses detected piece scale when available. These are heuristics and require review.
 
-An earlier isolated sample run found 8 connected candidate gaps and ranked 912 piece/slot pairs. Reference alignment succeeded, but top-versus-runner-up margins were only 0.004-0.018, and some gap regions were larger than one piece. The global assignment prevents the same piece from being suggested for multiple regions, but it does not yet infer individual slots inside connected multi-piece openings or use neighbor-edge compatibility. This historical sample validates pipeline wiring, not placement accuracy or a release threshold. Automatic scene detection, robust seam-versus-art discrimination, calibrated confidence, and live AR remain incomplete.
+Board outputs include approximate grid guides, foreground/gap outlines, and experimental traces. Grid guides indicate estimated cells only; they are not confirmed piece boundaries. Reference-based cleanup and seam tracing can be inaccurate, particularly with poor alignment, shadows, glare, or textured artwork.
+
+`solve` writes JSON match reports and selects suggestions using shape overlap, spill outside a gap, rotation, and available reference-artwork evidence. It considers face-down pieces by default; `-no-flip` disables that search. A flipped candidate has no visible artwork evidence. The solver uses a one-piece-per-slot global selection and refines placements against the board, but its scores are uncalibrated rankings, not probabilities, and it is not a complete jigsaw assembly solver.
+
+The solver produces an MP4 suggestion animation by default, or a GIF with `-gif`; the animation displays match scores. Suggestions are unconfirmed and may be wrong.
+
+Performance work includes benchmarks for piece detection, loose-piece detection, board refinement, board-slot matching, hole filling, and nearest-component lookup. Some optimized operations have equivalence tests; end-to-end benchmarks can compare output hashes against a prior run. Performance results depend on the machine and dataset and do not establish placement accuracy.
+
+Automatic scene detection, calibrated confidence, reliable separation of seams from artwork, robust individual-slot inference for connected openings, interactive correction of all detections, progress tracking across new photos, and live AR remain incomplete.
+
+An earlier isolated sample run found 8 connected candidate gaps and ranked 912 piece/slot pairs. Reference alignment succeeded, but top-versus-runner-up margins were only 0.004-0.018, and some gap regions were larger than one piece. This historical sample validates pipeline wiring, not placement accuracy or a release threshold.
 
 ## 11. GitHub references
 
