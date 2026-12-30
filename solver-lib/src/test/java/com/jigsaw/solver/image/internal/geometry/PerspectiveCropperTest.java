@@ -1,5 +1,7 @@
 package com.jigsaw.solver.image.internal.geometry;
 
+import com.jigsaw.solver.image.internal.model.AnnotationData.CoordinateMetadata;
+import com.jigsaw.solver.image.internal.model.AnnotationData.CoordinateTransform;
 import nu.pattern.OpenCV;
 import org.junit.jupiter.api.BeforeAll;
 import org.junit.jupiter.api.Test;
@@ -99,5 +101,69 @@ class PerspectiveCropperTest {
         assertEquals(scale, mapping.scale(), 1e-9);
         assertEquals(1002 * scale, mapping.x(), 1e-9);
         assertEquals(1002 * scale, mapping.y(), 1e-9);
+    }
+
+    @Test
+    void persistsProjectivePhotoAndBoardMappingsWithValidatedSimilarityScale() {
+        Mat photo = new Mat(240, 260, CvType.CV_8UC3, new Scalar(20, 30, 40));
+        Point[] board = {new Point(60, 55), new Point(190, 65),
+                new Point(205, 180), new Point(45, 170)};
+        Point[] loose = {new Point(15, 20), new Point(225, 15),
+                new Point(240, 220), new Point(10, 210)};
+        try (PerspectiveCropper.RectifiedRegion region = PerspectiveCropper.rectifyRegion(photo, board, loose)) {
+            int boardWidth = PerspectiveCropper.rectifiedWidth(board);
+            int boardHeight = PerspectiveCropper.rectifiedHeight(board);
+            CoordinateMetadata coordinates = PerspectiveCropper.coordinateMetadata(
+                    photo.cols(), photo.rows(), board, boardWidth, boardHeight, region);
+            var projectedBoardOrigin = coordinates.photoToBoard().map(board[0].x, board[0].y);
+            var workspaceBoardOrigin = coordinates.photoToWorkspace().map(board[0].x, board[0].y);
+            var boardWorkspaceOrigin = coordinates.boardToWorkspace().map(0, 0);
+            assertEquals(0, projectedBoardOrigin.x(), 0.01);
+            assertEquals(0, projectedBoardOrigin.y(), 0.01);
+            assertEquals(region.excludedPolygon()[0].x, workspaceBoardOrigin.x(), 0.01);
+            assertEquals(region.excludedPolygon()[0].y, workspaceBoardOrigin.y(), 0.01);
+            var restoredBoardOrigin = coordinates.boardToWorkspace().inverse()
+                    .map(workspaceBoardOrigin.x(), workspaceBoardOrigin.y());
+            assertEquals(0, restoredBoardOrigin.x(), 0.01);
+            assertEquals(0, restoredBoardOrigin.y(), 0.01);
+            assertEquals(1, coordinates.workspaceToBoardScale() * coordinates.boardToWorkspaceScale(), 1e-9);
+        } finally {
+            photo.release();
+        }
+    }
+
+    @Test
+    void projectiveTransformsRoundTripRotatedCutoutCoordinatesAtNonIdentityScale() {
+        CoordinateTransform canonicalToWorkspace = new CoordinateTransform(
+                "canonical-cutout", "rectified-workspace", "pixel", 40, 20, 100, 100,
+                java.util.List.of(0.0, -0.5, 50.0, 0.5, 0.0, 10.0, 0.0, 0.0, 1.0));
+        var workspacePoint = canonicalToWorkspace.map(13, 7);
+        assertEquals(46.5, workspacePoint.x(), 1e-9);
+        assertEquals(16.5, workspacePoint.y(), 1e-9);
+        assertEquals(0.5, canonicalToWorkspace.scaleAt(13, 7), 1e-9);
+        var restored = canonicalToWorkspace.inverse().map(workspacePoint.x(), workspacePoint.y());
+        assertEquals(13, restored.x(), 1e-9);
+        assertEquals(7, restored.y(), 1e-9);
+        var coordinates = new CoordinateMetadata(
+                CoordinateTransform.affine("photo", "rectified-workspace",
+                        100, 100, 100, 100, 1, 0, 0, 0, 1, 0),
+                CoordinateTransform.affine("photo", "rectified-board",
+                        100, 100, 40, 20, 0.4, 0, 0, 0, 0.2, 0),
+                canonicalToWorkspace.withSpaces("rectified-board", "rectified-workspace"),
+                0.5);
+        assertEquals(0.5, coordinates.boardToWorkspaceScale(), 1e-9);
+        assertEquals(2, coordinates.workspaceToBoardScale(), 1e-9);
+    }
+
+    @Test
+    void rejectsReducingNonUniformBoardMappingToOnePixelScale() {
+        var photoToWorkspace = CoordinateTransform.affine(
+                "photo", "rectified-workspace", 100, 100, 50, 75, 0.5, 0, 0, 0, 0.75, 0);
+        var photoToBoard = CoordinateTransform.affine(
+                "photo", "rectified-board", 100, 100, 100, 100, 1, 0, 0, 0, 1, 0);
+        var boardToWorkspace = CoordinateTransform.affine(
+                "rectified-board", "rectified-workspace", 100, 100, 50, 75, 0.5, 0, 0, 0, 0.75, 0);
+        assertThrows(IllegalArgumentException.class,
+                () -> new CoordinateMetadata(photoToWorkspace, photoToBoard, boardToWorkspace, 0.5));
     }
 }

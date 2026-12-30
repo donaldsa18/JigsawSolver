@@ -60,6 +60,9 @@ class PieceImageExporterTest {
                     Imgcodecs.IMREAD_UNCHANGED);
 
             assertTrue(metadata.canonicalRotationDegrees() < -45 || metadata.canonicalRotationDegrees() > 45);
+            assertTrue(metadata.canonicalToSource().matrix().get(1) != 0);
+            assertTrue(metadata.canonicalToSource().matrix().get(3) != 0);
+            assertEquals(1, metadata.canonicalToSource().similarityScale(), 0.02);
             assertTrue(cutout.cols() > cutout.rows());
             assertEquals(4, cutout.channels());
             assertEquals(0, (int) cutout.get(0, 0)[3]);

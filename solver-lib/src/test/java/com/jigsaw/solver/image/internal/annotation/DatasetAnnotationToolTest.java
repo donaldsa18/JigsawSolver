@@ -155,6 +155,8 @@ class DatasetAnnotationToolTest {
         legacyJson.remove("referenceImage");
         legacyJson.remove("referenceCorners");
         json.writeValue(annotationsPath.toFile(), legacyJson);
+        assertEquals(null, DatasetAnnotationTool.readAnnotations(annotationsPath).coordinateMetadata(),
+                "Old annotation JSON without transform fields must remain readable.");
 
         DatasetAnnotationTool.InitialRegions legacy =
                 DatasetAnnotationTool.loadExistingRegions(annotationsPath, photo, 100, 100);
@@ -264,6 +266,29 @@ class DatasetAnnotationToolTest {
         try {
             AnnotationData.Annotations annotations = new DatasetAnnotationTool()
                     .process(photo, selection, outputDirectory);
+
+            assertEquals(400, annotations.coordinateMetadata().photoToWorkspace().sourceWidth());
+            assertEquals(300, annotations.coordinateMetadata().photoToWorkspace().sourceHeight());
+            assertTrue(annotations.coordinateMetadata().boardToWorkspaceScale() > 0);
+            assertTrue(annotations.pieceCandidates().stream()
+                    .allMatch(candidate -> candidate.canonicalToWorkspace() != null
+                            && candidate.canonicalToWorkspace().similarityScale() > 0));
+            var chosenCandidate = annotations.pieceCandidates().get(0);
+            var canonicalToBoard = annotations.coordinateMetadata().cutoutToBoard(chosenCandidate);
+            assertEquals(canonicalToBoard.similarityScale(),
+                    annotations.coordinateMetadata().cutoutToBoardScale(chosenCandidate), 1e-9);
+            var canonicalCenter = canonicalToBoard.map(
+                    chosenCandidate.canonicalToWorkspace().sourceWidth() / 2.0,
+                    chosenCandidate.canonicalToWorkspace().sourceHeight() / 2.0);
+            var restoredCenter = canonicalToBoard.inverse().map(canonicalCenter.x(), canonicalCenter.y());
+            assertEquals(chosenCandidate.canonicalToWorkspace().sourceWidth() / 2.0, restoredCenter.x(), 0.01);
+            assertEquals(chosenCandidate.canonicalToWorkspace().sourceHeight() / 2.0, restoredCenter.y(), 0.01);
+            var json = new ObjectMapper();
+            AnnotationData.Annotations roundTrip =
+                    json.treeToValue(json.valueToTree(annotations), AnnotationData.Annotations.class);
+            assertEquals(annotations.coordinateMetadata(), roundTrip.coordinateMetadata());
+            assertEquals(chosenCandidate.canonicalToWorkspace(),
+                    roundTrip.pieceCandidates().get(0).canonicalToWorkspace());
 
             assertTrue(annotations.pieceCandidates().stream().anyMatch(candidate ->
                     Math.abs(candidate.bounds().x() + candidate.bounds().width() / 2.0 - 200) < 5

@@ -66,6 +66,27 @@ class SyntheticPuzzleTest {
     }
 
     @Test
+    void generatedAnnotationsPersistBoardAndCanonicalCutoutTransforms(@TempDir Path directory) throws Exception {
+        Path puzzle = directory.resolve("transforms");
+        SyntheticPuzzle.generate(puzzle, new SyntheticPuzzle.Options(2, 2, 13, null, 50));
+        var json = new ObjectMapper();
+        var saved = json.readTree(puzzle.resolve("annotations.json").toFile());
+        var coordinates = json.treeToValue(
+                saved.path("coordinateMetadata"),
+                com.jigsaw.solver.image.internal.model.AnnotationData.CoordinateMetadata.class);
+        assertEquals("rectified-board", coordinates.boardToWorkspace().sourceSpace());
+        assertEquals(1, coordinates.boardToWorkspaceScale(), 1e-9);
+        var piece = saved.path("pieceCandidates").get(0);
+        var cutout = json.treeToValue(
+                piece.path("canonicalToWorkspace"),
+                com.jigsaw.solver.image.internal.model.AnnotationData.CoordinateTransform.class);
+        assertEquals("canonical-cutout", cutout.sourceSpace());
+        assertEquals("rectified-workspace", cutout.targetSpace());
+        assertTrue(cutout.targetWidth() > 0 && cutout.targetHeight() > 0);
+        assertTrue(cutout.similarityScale() > 0);
+    }
+
+    @Test
     void sceneProvidesRepeatablePhotoSpaceGroundTruth(@TempDir Path directory) throws Exception {
         Path first = directory.resolve("first");
         Path second = directory.resolve("second");

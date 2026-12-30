@@ -132,7 +132,8 @@ public final class JigsawImageService {
                             JSON.treeToValue(cached.get(), AnnotationData.Annotations.class);
                     Path preview = outputDirectory.resolve(existing.artifactDirectory()).resolve("annotations-preview.jpg");
                     if (existing.referenceAvailable() != null
-                            && existing.pieceCandidates() != null && Files.isRegularFile(preview)) {
+                            && existing.pieceCandidates() != null && existing.coordinateMetadata() != null
+                            && Files.isRegularFile(preview)) {
                         RunCache.verifyFileUnchanged(photoPath, photoFingerprint);
                         if (!input.equals(annotationInput(photoPath, outputDirectory, photoFingerprint, selection))) {
                             throw new IOException("Annotation inputs changed while checking cached results.");
@@ -158,7 +159,8 @@ public final class JigsawImageService {
                         processed.board(), processed.loosePieceRegion(), processed.referenceImage(),
                         processed.referenceCorners(), processed.estimatedPieceSize(), processed.pieceCandidates(),
                         1, run.relativeDirectory(), processed.boardTrace(), alignment, null,
-                        processed.referenceImage() != null || processed.referenceCorners() != null);
+                        processed.referenceImage() != null || processed.referenceCorners() != null,
+                        null, processed.coordinateMetadata());
                 stages.accept(ProcessingStage.PUBLISH_ANNOTATION);
                 RunCache.verifyFileUnchanged(photoPath, photoFingerprint);
                 if (!input.equals(annotationInput(photoPath, outputDirectory, photoFingerprint, selection))) {
@@ -327,13 +329,14 @@ public final class JigsawImageService {
                 : new AnnotationData.PieceCandidateAnnotation(
                         candidate.id(), candidate.bounds(), candidate.polygon(), candidate.rectifiedBounds(),
                         candidate.rectifiedPolygon(), candidate.confidence(), candidate.contourPointCount(),
-                        candidate.imageFile(), 0)).toList();
+                        candidate.imageFile(), 0, candidate.canonicalToWorkspace())).toList();
         return new AnnotationData.Annotations(
                 annotations.photo(), annotations.imageWidth(), annotations.imageHeight(), annotations.board(),
                 annotations.loosePieceRegion(), annotations.referenceImage(), annotations.referenceCorners(),
                 annotations.estimatedPieceSize(), candidates, annotations.formatVersion(),
                 annotations.artifactDirectory(), annotations.boardTrace(), annotations.referenceAlignment(),
-                annotations.artworkAvailable(), annotations.referenceAvailable(), annotations.cutStyle());
+                annotations.artworkAvailable(), annotations.referenceAvailable(), annotations.cutStyle(),
+                annotations.coordinateMetadata());
     }
 
     private ComputedSolve computeSolve(
@@ -637,7 +640,7 @@ public final class JigsawImageService {
                     candidate.imageFile() == null || candidate.imageFile().isBlank()
                             ? Optional.empty()
                             : Optional.of(inputs.artifactDirectory().resolve(candidate.imageFile()).normalize()),
-                    candidate.canonicalRotationDegrees());
+                    candidate.canonicalRotationDegrees(), candidate.canonicalToWorkspace());
         }).toList();
         Optional<SolveRenderer.BoardGeometry> board = Optional.empty();
         if (traces != null) {
@@ -648,11 +651,26 @@ public final class JigsawImageService {
                         annotations.imageWidth(), annotations.imageHeight(), "board");
                 DatasetAnnotationTool.validateCorners(annotations.loosePieceRegion(),
                         annotations.imageWidth(), annotations.imageHeight(), "loose-piece area");
-                var value = PerspectiveCropper.boardToWorkspace(
-                        DatasetAnnotationTool.toOpenCvPoints(annotations.board()),
-                        DatasetAnnotationTool.toOpenCvPoints(annotations.loosePieceRegion()),
-                        traceReport.boardWidth(), traceReport.boardHeight(), workspace.cols(), workspace.rows());
-                mapping = Optional.of(new SolveRenderer.BoardToWorkspace(value.x(), value.y(), value.scale()));
+                AnnotationData.CoordinateMetadata coordinates = annotations.coordinateMetadata();
+                if (coordinates == null) {
+                    var boardCorners = DatasetAnnotationTool.toOpenCvPoints(annotations.board());
+                    var regionCorners = DatasetAnnotationTool.toOpenCvPoints(annotations.loosePieceRegion());
+                    var boardToWorkspace = PerspectiveCropper.boardToWorkspaceTransform(
+                            boardCorners, regionCorners, traceReport.boardWidth(), traceReport.boardHeight(),
+                            workspace.cols(), workspace.rows());
+                    var photoToBoard = PerspectiveCropper.photoToBoard(
+                            boardCorners, annotations.imageWidth(), annotations.imageHeight(),
+                            traceReport.boardWidth(), traceReport.boardHeight());
+                    coordinates = AnnotationData.CoordinateMetadata.legacyFallback(
+                            photoToBoard.then(boardToWorkspace), photoToBoard, boardToWorkspace,
+                            boardToWorkspace.scaleAt(traceReport.boardWidth() / 2.0,
+                                    traceReport.boardHeight() / 2.0));
+                }
+                var value = coordinates.boardToWorkspace();
+                var origin = value.map(0, 0);
+                double scale = value.scaleAt(traceReport.boardWidth() / 2.0, traceReport.boardHeight() / 2.0);
+                mapping = Optional.of(new SolveRenderer.BoardToWorkspace(
+                        origin.x(), origin.y(), scale, value));
             }
             List<SolveRenderer.SlotGeometry> slots = new ArrayList<>();
             for (int index = 0; index < traces.gaps().size(); index++) {

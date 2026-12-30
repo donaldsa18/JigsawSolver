@@ -14,6 +14,8 @@ import com.jigsaw.solver.image.internal.detection.PieceImageExporter;
 import com.jigsaw.solver.image.internal.geometry.PerspectiveCropper;
 import com.jigsaw.solver.image.internal.model.AnnotationData.Annotations;
 import com.jigsaw.solver.image.internal.model.AnnotationData.BoardPieceTraceReport;
+import com.jigsaw.solver.image.internal.model.AnnotationData.CoordinateMetadata;
+import com.jigsaw.solver.image.internal.model.AnnotationData.CoordinateTransform;
 import com.jigsaw.solver.image.internal.model.AnnotationData.EstimatedPieceSize;
 import com.jigsaw.solver.image.internal.model.AnnotationData.PieceCandidateAnnotation;
 import com.jigsaw.solver.image.internal.model.AnnotationData.PixelBounds;
@@ -131,6 +133,10 @@ public final class DatasetAnnotationTool {
         Point[] looseCorners = toOpenCvPoints(selection.loosePieceRegion());
         try (PerspectiveCropper.RectifiedRegion rectified =
                      PerspectiveCropper.rectifyRegion(photo, boardCorners, looseCorners)) {
+            int boardWidth = PerspectiveCropper.rectifiedWidth(boardCorners);
+            int boardHeight = PerspectiveCropper.rectifiedHeight(boardCorners);
+            CoordinateMetadata coordinateMetadata = PerspectiveCropper.coordinateMetadata(
+                    photo.cols(), photo.rows(), boardCorners, boardWidth, boardHeight, rectified);
             stages.accept(JigsawImageService.ProcessingStage.DETECT_PIECES);
             progressListener.accept("Detecting loose pieces outside the board...");
             try (LoosePieceDetectionPipeline.DetectionResult looseDetection =
@@ -166,7 +172,8 @@ public final class DatasetAnnotationTool {
                                 selection.referenceImage(),
                                 selection.referenceCorners(),
                                 estimatedSize,
-                                List.copyOf(pieces));
+                                List.copyOf(pieces), 0, null, null, null, null, null, null,
+                                coordinateMetadata);
                         Mat foregroundMask = PieceImageExporter.tracePiecesMask(rectified.image(), candidates);
                         try {
                             BoardPieceTraceReport boardTrace = imageStages.process(
@@ -177,7 +184,8 @@ public final class DatasetAnnotationTool {
                                     processed.photo(), processed.imageWidth(), processed.imageHeight(),
                                     processed.board(), processed.loosePieceRegion(), processed.referenceImage(),
                                     processed.referenceCorners(), processed.estimatedPieceSize(),
-                                    processed.pieceCandidates(), 0, null, boardTrace);
+                                    processed.pieceCandidates(), 0, null, boardTrace, null, null, null,
+                                    null, processed.coordinateMetadata());
                         } finally {
                             foregroundMask.release();
                         }
@@ -216,7 +224,10 @@ public final class DatasetAnnotationTool {
                 PieceImageExporter.Metadata image = PieceImageExporter.write(
                         rectified.image(), candidate, id, outputDirectory.resolve("pieces"));
                 pieces.add(toAnnotation(
-                        candidate, id, rectified.inverseTransform(), photo.cols(), photo.rows(), image));
+                        candidate, id, rectified.inverseTransform(), photo.cols(), photo.rows(), image,
+                        image.canonicalToSource() == null ? null
+                                : image.canonicalToSource().withSpaces(
+                                        "canonical-cutout", "rectified-workspace")));
             }
             return pieces;
         }
@@ -261,9 +272,10 @@ public final class DatasetAnnotationTool {
                         workspaceCandidate(rectified.image(), transform(outline, toWorkspace), id);
                 candidates.add(candidate);
                 PieceImageExporter.Metadata image =
-                        writeNativeCutout(photo, outline, toNative, candidate.piece(), outputDirectory);
+                        writeNativeCutout(photo, outline, toNative, candidate.piece(), outputDirectory, rectified);
                 pieces.add(toAnnotation(
-                        candidate, id, rectified.inverseTransform(), photo.cols(), photo.rows(), image));
+                        candidate, id, rectified.inverseTransform(), photo.cols(), photo.rows(), image,
+                        image.canonicalToSource()));
             }
             return pieces;
         } finally {
@@ -292,7 +304,8 @@ public final class DatasetAnnotationTool {
     }
 
     private static PieceImageExporter.Metadata writeNativeCutout(
-            Mat photo, MatOfPoint outline, Mat toNative, PuzzlePiece piece, Path outputDirectory)
+            Mat photo, MatOfPoint outline, Mat toNative, PuzzlePiece piece, Path outputDirectory,
+            PerspectiveCropper.RectifiedRegion rectified)
             throws IOException {
         MatOfPoint contour = transform(outline, toNative);
         Mat shift = Mat.eye(3, 3, CvType.CV_64F);
@@ -310,7 +323,16 @@ public final class DatasetAnnotationTool {
                     .toArray(Point[]::new));
             PieceCandidate candidate = new PieceCandidate(
                     piece, local, new Rect(0, 0, bounds.width, bounds.height));
-            return PieceImageExporter.write(cutout, candidate, piece.id(), outputDirectory.resolve("pieces"));
+            PieceImageExporter.Metadata image =
+                    PieceImageExporter.write(cutout, candidate, piece.id(), outputDirectory.resolve("pieces"));
+            CoordinateTransform photoToNativeCutout = new CoordinateTransform(
+                    "photo", "native-cutout", "pixel", photo.cols(), photo.rows(), bounds.width, bounds.height,
+                    matrixValues(toCutout));
+            CoordinateTransform canonicalToWorkspace = image.canonicalToSource()
+                    .withSpaces("canonical-cutout", "native-cutout")
+                    .then(photoToNativeCutout.inverse())
+                    .then(rectified.photoToWorkspace());
+            return image.withCanonicalToWorkspace(canonicalToWorkspace);
         } finally {
             contour.release();
             shift.release();
@@ -420,13 +442,24 @@ public final class DatasetAnnotationTool {
         return Math.hypot(first.x - second.x, first.y - second.y);
     }
 
+    private static List<Double> matrixValues(Mat transform) {
+        List<Double> values = new ArrayList<>(9);
+        for (int row = 0; row < 3; row++) {
+            for (int column = 0; column < 3; column++) {
+                values.add(transform.get(row, column)[0]);
+            }
+        }
+        return List.copyOf(values);
+    }
+
     private static PieceCandidateAnnotation toAnnotation(
             PieceCandidate candidate,
             String id,
             Mat inverseTransform,
             int sourceWidth,
             int sourceHeight,
-            PieceImageExporter.Metadata image) {
+            PieceImageExporter.Metadata image,
+            CoordinateTransform canonicalToWorkspace) {
         MatOfPoint2f contour = new MatOfPoint2f(candidate.contour().toArray());
         MatOfPoint2f simplified = new MatOfPoint2f();
         MatOfPoint2f sourceContour = new MatOfPoint2f();
@@ -448,7 +481,8 @@ public final class DatasetAnnotationTool {
                     candidate.piece().shapeConfidence(),
                     candidate.piece().contourPointCount(),
                     image.imageFile(),
-                    image.canonicalRotationDegrees());
+                    image.canonicalRotationDegrees(),
+                    canonicalToWorkspace);
         } finally {
             contour.release();
             simplified.release();
