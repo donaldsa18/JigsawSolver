@@ -1,5 +1,6 @@
 # Maven / Java build output
 **/target/
+**/target-ide/
 *.class
 *.jar
 /solver-cli/dependency-reduced-pom.xml
