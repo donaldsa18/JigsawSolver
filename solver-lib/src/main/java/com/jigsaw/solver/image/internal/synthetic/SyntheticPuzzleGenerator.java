@@ -222,8 +222,7 @@ public final class SyntheticPuzzleGenerator {
                 OpenCvImages.writeImage(output.resolve("workspace.png"), workspace);
                 JSON.writeValue(output.resolve("ground-truth.json").toFile(), dataset);
                 if (options.scene()) {
-                    SyntheticScene.write(output, reference, labels, missingIds, placements,
-                            workspace.cols(), workspace.rows(), options.seed());
+                    SyntheticScene.write(output, reference, labels, missingIds, placements, options.seed());
                 }
                 if (source != null) {
                     Files.copy(options.image(), output.resolve("source-artwork.jpg"));
