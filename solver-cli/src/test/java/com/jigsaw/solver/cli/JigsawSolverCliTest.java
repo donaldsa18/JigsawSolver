@@ -237,6 +237,7 @@ class JigsawSolverCliTest {
         var report = json.readTree(puzzle.resolve("matches.json").toFile());
         assertEquals("puzzlesolver", report.path("algorithm").asText());
         assertEquals(expectedSlots.size(), report.path("boardSlotSuggestions").size());
+        assertTrue(report.path("boardSlotReport").path("assembly").path("complete").asBoolean());
         assertTrue(report.path("note").asText().contains("existing placements remain fixed"));
         assertTrue(Files.isRegularFile(puzzle.resolve(report.path("animation").asText())));
         java.util.Map<String, Integer> actualSlots = new java.util.HashMap<>();
@@ -293,16 +294,53 @@ class JigsawSolverCliTest {
     }
 
     @Test
-    void puzzleSolverReportsGreedyFailureWithoutPublishingAnIncompleteAssembly(@TempDir Path directory) throws Exception {
+    void puzzleSolverPublishesPartialAssemblyWhenGreedyMergesStall(@TempDir Path directory) throws Exception {
         Path puzzle = directory.resolve("greedy-failure");
         assertEquals(0, JigsawSolverCli.run(new String[] {
                 "generate", puzzle.toString(), "-white", "-pieces", "12", "-seed", "42", "-completion", "0"
         }));
-        var exception = assertThrows(IOException.class, () -> JigsawSolverCli.run(new String[] {
-                "solve", puzzle.toString(), "-algorithm", "puzzlesolver", "-gif"
-        }));
-        assertTrue(exception.getMessage().contains("clusters remain after greedy edge merging"));
-        assertFalse(Files.exists(puzzle.resolve("matches.json")));
+        var console = new ByteArrayOutputStream();
+        var original = System.out;
+        var json = new com.fasterxml.jackson.databind.ObjectMapper();
+        try {
+            System.setOut(new PrintStream(console, true));
+            assertEquals(0, JigsawSolverCli.run(new String[] {
+                    "solve", puzzle.toString(), "-algorithm", "puzzlesolver", "-gif"
+            }));
+            assertTrue(console.toString().contains("PARTIAL PuzzleSolver assembly:"));
+            var report = json.readTree(puzzle.resolve("matches.json").toFile());
+            var summary = report.path("boardSlotReport").path("assembly");
+            assertFalse(summary.path("complete").asBoolean(true));
+            assertEquals(2, summary.path("clustersRemaining").asInt());
+            int assembled = summary.path("assembledPieces").asInt();
+            assertTrue(assembled >= 6 && assembled < 12, "Expected the larger of the two clusters.");
+            assertEquals(12, summary.path("totalPieces").asInt());
+            assertEquals(assembled, report.path("boardSlotSuggestions").size());
+            assertEquals(12 - assembled, summary.path("unresolvedPieceIds").size());
+            java.util.Set<String> ids = new java.util.HashSet<>();
+            for (var suggestion : report.path("boardSlotSuggestions")) {
+                assertTrue(ids.add(suggestion.path("pieceId").asText()));
+            }
+            for (var unresolved : summary.path("unresolvedPieceIds")) {
+                assertTrue(ids.add(unresolved.asText()), "Selected and unresolved IDs must not overlap.");
+            }
+            var annotations = json.readTree(puzzle.resolve("annotations.json").toFile());
+            for (var candidate : annotations.path("pieceCandidates")) {
+                assertTrue(ids.contains(candidate.path("id").asText()));
+            }
+            assertTrue(report.path("note").asText().startsWith("PARTIAL PuzzleSolver assembly:"));
+            String animation = report.path("animation").asText();
+            assertTrue(Files.isRegularFile(puzzle.resolve(animation)));
+            console.reset();
+            assertEquals(0, JigsawSolverCli.run(new String[] {
+                    "solve", puzzle.toString(), "-algorithm", "puzzlesolver", "-gif"
+            }));
+            assertTrue(console.toString().contains("Reusing cached solve results"));
+            assertTrue(console.toString().contains("PARTIAL PuzzleSolver assembly:"));
+            assertEquals(animation, json.readTree(puzzle.resolve("matches.json").toFile()).path("animation").asText());
+        } finally {
+            System.setOut(original);
+        }
     }
 
     @ParameterizedTest

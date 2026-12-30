@@ -1,5 +1,7 @@
 package com.jigsaw.solver.image.internal.solve.puzzlesolver;
 
+import com.jigsaw.solver.core.AssemblySummary;
+
 import com.jigsaw.solver.image.internal.board.BoardPieceTracer;
 import com.jigsaw.solver.image.internal.board.BoardGridSlots;
 import com.jigsaw.solver.image.internal.detection.PieceCandidate;
@@ -101,9 +103,11 @@ public final class PuzzleSolverSolveStage {
             }
         }
         List<BoardSlotMatch> matches = new ArrayList<>();
+        AssemblySummary assembly = new AssemblySummary(true, 1, grid.totalPieces(), grid.totalPieces(), List.of());
         if (!input.pieces().isEmpty()) {
-            var placements = PuzzleSolverAssembly.solve(pieces, rows, columns, progress);
-            for (var placement : placements) {
+            var result = PuzzleSolverAssembly.solve(pieces, rows, columns, progress);
+            assembly = result.summary();
+            for (var placement : result.placements()) {
                 int index = placement.row() * columns + placement.column();
                 Rect bounds = slots.get(index).bounds();
                 double rotation = alignment.get(placement.pieceId()) + placement.rotation() * 90;
@@ -120,9 +124,16 @@ public final class PuzzleSolverSolveStage {
                 + "Scores are relative edge similarities, not probabilities. Only selected candidates are reported; "
                 + "shape overlap and outside-slot fraction were not measured. Reference artwork, flip, slot score "
                 + "and margin options do not apply. Greedy assembly can fail or produce incorrect placements.";
+        if (!assembly.complete()) {
+            note = "PARTIAL PuzzleSolver assembly: " + assembly.assembledPieces() + "/" + assembly.totalPieces()
+                    + " pieces in the selected cluster; " + assembly.unresolvedPieceIds().size() + " unresolved pieces; "
+                    + assembly.clustersRemaining() + " clusters remain. "
+                    + (grid.placedPieces() == 0 ? "The selected unstarted cluster's board pose is provisional. " : "")
+                    + "Independent clusters were not positioned relative to each other. " + note;
+        }
         String referencePath = input.referencePath() == null ? null : input.referencePath().toString();
         var report = new BoardSlotReport(input.artifacts().resolve("board-region.jpg").toString(),
-                referencePath, slots.size(), false, note, matches);
+                referencePath, slots.size(), false, note, matches, assembly);
         progress.accept(note);
         return new BoardMatchingStage.Result(report,
                 new BoardTraceStage.Result(slots, List.of(), pieceSize, columns, rows));

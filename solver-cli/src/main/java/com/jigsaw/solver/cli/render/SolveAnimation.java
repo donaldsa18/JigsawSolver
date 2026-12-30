@@ -1,6 +1,7 @@
 package com.jigsaw.solver.cli.render;
 
 import com.jigsaw.solver.image.JigsawImageService;
+import com.jigsaw.solver.core.AssemblySummary;
 import com.jigsaw.solver.image.PieceGeometry;
 import com.jigsaw.solver.image.SolveRenderer;
 import org.opencv.core.Core;
@@ -178,9 +179,9 @@ final class SolveAnimation {
             if (format == Format.MP4) {
                 BufferedImage original = pieces.isEmpty() ? null : image(resizedWorkspace);
                 writeVideo(output, (width + 1) & ~1, (height + 1) & ~1, background, original, pieces, uiScale,
-                        algorithm, request.progress());
+                        algorithm, request.result().assembly(), request.progress());
             } else {
-                writeFrames(output, width, height, background, pieces, request.progress());
+                writeFrames(output, width, height, background, pieces, request.result().assembly(), request.progress());
             }
         } finally {
             mask.release();
@@ -271,7 +272,7 @@ final class SolveAnimation {
     }
 
     private static void writeFrames(Path output, int width, int height, BufferedImage workspace,
-            List<MovingPiece> pieces, Consumer<String> progress) throws IOException {
+            List<MovingPiece> pieces, AssemblySummary assembly, Consumer<String> progress) throws IOException {
         Iterator<ImageWriter> writers = ImageIO.getImageWritersByFormatName("gif");
         if (!writers.hasNext()) {
             throw new IOException("No GIF image writer is available.");
@@ -284,10 +285,10 @@ final class SolveAnimation {
             writer.setOutput(stream);
             writer.prepareWriteSequence(null);
             FrameProgress frames = new FrameProgress(progress, pieces.size() + 1, System::nanoTime);
-            writeFrame(writer, frame(width, height, workspace, pieces, 0, 0), 100 / VIDEO_FPS, true);
+            writeFrame(writer, frame(width, height, workspace, pieces, 0, 0, assembly), 100 / VIDEO_FPS, true);
             frames.written();
             for (int index = 0; index < pieces.size(); index++) {
-                writeFrame(writer, frame(width, height, workspace, pieces, index, 1),
+                writeFrame(writer, frame(width, height, workspace, pieces, index, 1, assembly),
                         (index + 2) * 100 / VIDEO_FPS - (index + 1) * 100 / VIDEO_FPS, false);
                 frames.written();
             }
@@ -299,7 +300,7 @@ final class SolveAnimation {
 
     private static void writeVideo(Path output, int width, int height, BufferedImage workspace,
             BufferedImage original, List<MovingPiece> pieces, int uiScale,
-            JigsawImageService.SolveAlgorithm algorithm, Consumer<String> progress) throws IOException {
+            JigsawImageService.SolveAlgorithm algorithm, AssemblySummary assembly, Consumer<String> progress) throws IOException {
         int panelWidth = Math.max(width, 280);
         int panelHeight = height;
         if (!pieces.isEmpty()) {
@@ -325,11 +326,11 @@ final class SolveAnimation {
                             + "Install an OpenCV video backend with MP4 encoding support or use -gif.");
                 }
                 FrameProgress frames = new FrameProgress(progress, pieces.size() + 1, System::nanoTime);
-                renderVideoFrame(videoFrame, overview, closeup, workspace, original, pieces, 0, 0, uiScale, algorithm);
+                renderVideoFrame(videoFrame, overview, closeup, workspace, original, pieces, 0, 0, uiScale, algorithm, assembly);
                 writeVideoFrame(writer, pixels, videoFrame, frames);
                 for (int index = 0; index < pieces.size(); index++) {
                     renderVideoFrame(videoFrame, overview, closeup, workspace, original, pieces, index, 1,
-                            uiScale, algorithm);
+                            uiScale, algorithm, assembly);
                     writeVideoFrame(writer, pixels, videoFrame, frames);
                 }
             } finally {
@@ -402,8 +403,9 @@ final class SolveAnimation {
 
     private static void renderVideoFrame(BufferedImage frame, BufferedImage overview, BufferedImage closeup,
             BufferedImage workspace, BufferedImage original, List<MovingPiece> pieces,
-            int movingIndex, double progress, int uiScale, JigsawImageService.SolveAlgorithm algorithm) {
-        renderFrame(overview, workspace, pieces, movingIndex, progress, uiScale, algorithm);
+            int movingIndex, double progress, int uiScale, JigsawImageService.SolveAlgorithm algorithm,
+            AssemblySummary assembly) {
+        renderFrame(overview, workspace, pieces, movingIndex, progress, uiScale, algorithm, assembly);
         Graphics2D graphics = frame.createGraphics();
         try {
             graphics.setRenderingHint(RenderingHints.KEY_INTERPOLATION, RenderingHints.VALUE_INTERPOLATION_BILINEAR);
@@ -423,15 +425,15 @@ final class SolveAnimation {
     }
 
     private static BufferedImage frame(int width, int height, BufferedImage workspace,
-            List<MovingPiece> pieces, int movingIndex, double progress) {
+            List<MovingPiece> pieces, int movingIndex, double progress, AssemblySummary assembly) {
         BufferedImage frame = new BufferedImage(width, height, BufferedImage.TYPE_INT_RGB);
-        renderFrame(frame, workspace, pieces, movingIndex, progress, 1, null);
+        renderFrame(frame, workspace, pieces, movingIndex, progress, 1, null, assembly);
         return frame;
     }
 
     private static void renderFrame(BufferedImage frame, BufferedImage workspace,
             List<MovingPiece> pieces, int movingIndex, double progress, int uiScale,
-            JigsawImageService.SolveAlgorithm algorithm) {
+            JigsawImageService.SolveAlgorithm algorithm, AssemblySummary assembly) {
         Graphics2D graphics = frame.createGraphics();
         try {
             graphics.setRenderingHint(RenderingHints.KEY_INTERPOLATION, RenderingHints.VALUE_INTERPOLATION_BILINEAR);
@@ -439,13 +441,17 @@ final class SolveAnimation {
             graphics.fillRect(0, 0, frame.getWidth(), frame.getHeight());
             graphics.setColor(Color.WHITE);
             graphics.setFont(new Font(Font.SANS_SERIF, Font.BOLD, 13 * uiScale));
-            graphics.drawString(pieces.isEmpty() ? "No board-slot suggestions available"
+            boolean partial = assembly != null && !assembly.complete();
+            graphics.drawString(partial ? "PARTIAL assembly" : pieces.isEmpty() ? "No board-slot suggestions available"
                     : pieces.stream().anyMatch(MovingPiece::flipped)
                             ? "Suggested placements - FLIP pieces have unknown artwork"
                             : "Suggested placements - not confirmed", MARGIN * uiScale, 19 * uiScale);
-            if (!pieces.isEmpty() || algorithm != null) {
+            if (!pieces.isEmpty() || algorithm != null || partial) {
                 String label = algorithm == null ? "" : "Algorithm: " + algorithm.cliName();
-                if (!pieces.isEmpty()) {
+                if (partial) {
+                    label += (label.isEmpty() ? "" : "  |  ") + assembly.assembledPieces() + "/"
+                            + assembly.totalPieces() + " assembled; " + assembly.unresolvedPieceIds().size() + " unresolved";
+                } else if (!pieces.isEmpty()) {
                     MovingPiece current = pieces.get(Math.min(movingIndex, pieces.size() - 1));
                     label += (label.isEmpty() ? "" : "  |  ")
                             + (Double.isNaN(current.score()) ? "Match score: n/a"
@@ -454,7 +460,7 @@ final class SolveAnimation {
                 graphics.setFont(new Font(Font.SANS_SERIF, Font.PLAIN, 11 * uiScale));
                 int textWidth = graphics.getFontMetrics().stringWidth(label);
                 int available = frame.getWidth() - 2 * MARGIN * uiScale;
-                if (algorithm != null && textWidth > available) {
+                if ((algorithm != null || partial) && textWidth > available) {
                     graphics.setFont(graphics.getFont().deriveFont(
                             graphics.getFont().getSize2D() * available / textWidth));
                 }

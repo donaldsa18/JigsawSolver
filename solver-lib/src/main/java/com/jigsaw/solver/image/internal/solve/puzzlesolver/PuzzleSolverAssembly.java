@@ -1,5 +1,7 @@
 package com.jigsaw.solver.image.internal.solve.puzzlesolver;
 
+import com.jigsaw.solver.core.AssemblySummary;
+
 import java.io.IOException;
 import java.util.ArrayList;
 import java.util.Arrays;
@@ -36,6 +38,12 @@ final class PuzzleSolverAssembly {
     }
 
     record Placement(String pieceId, int row, int column, int rotation, double distance) {
+    }
+
+    record Result(List<Placement> placements, AssemblySummary summary) {
+        Result {
+            placements = List.copyOf(placements);
+        }
     }
 
     private record Pose(int piece, int x, int y, int rotation) {
@@ -97,12 +105,12 @@ final class PuzzleSolverAssembly {
         }
     }
 
-    static List<Placement> solve(List<Piece> pieces, int rows, int columns, Consumer<String> progress)
+    static Result solve(List<Piece> pieces, int rows, int columns, Consumer<String> progress)
             throws IOException {
         return new PuzzleSolverAssembly(pieces, rows, columns).assemble(progress);
     }
 
-    private List<Placement> assemble(Consumer<String> progress) throws IOException {
+    private Result assemble(Consumer<String> progress) throws IOException {
         MatchHeap matches = costs(progress);
         Set<Integer> order = new LinkedHashSet<>();
         double[] selectedCosts = new double[pieces.size()];
@@ -159,26 +167,53 @@ final class PuzzleSolverAssembly {
                 progress.accept("PuzzleSolver assembly: " + components + " clusters remaining.");
             }
         }
-        if (components != 1) {
-            throw new IOException("PuzzleSolver could not assemble a compatible rectangular puzzle: "
-                    + components + " clusters remain after greedy edge merging.");
+        List<Pose> finalPoses = null;
+        boolean selectedAnchored = false;
+        for (int index = 0; index < clusters.size(); index++) {
+            if (parents[index] != index || clusters.get(index).isEmpty()) {
+                continue;
+            }
+            List<Pose> candidate = fitted(clusters.get(index), anchored[index]);
+            if (candidate != null && (finalPoses == null || anchored[index] && !selectedAnchored
+                    || anchored[index] == selectedAnchored && candidate.size() > finalPoses.size())) {
+                finalPoses = candidate;
+                selectedAnchored = anchored[index];
+            }
         }
-        int root = root(0);
-        List<Pose> finalPoses = fitted(clusters.get(root), anchored[root]);
         if (finalPoses == null) {
-            throw new IOException("PuzzleSolver assembly does not fit the saved board grid.");
+            throw new IOException("PuzzleSolver could not produce a grid-fitting assembly, even as a partial result.");
         }
         Map<Integer, Pose> byPiece = new HashMap<>();
         for (Pose pose : finalPoses) {
             byPiece.put(pose.piece(), pose);
         }
         List<Placement> placements = new ArrayList<>();
+        List<String> unresolved = new ArrayList<>();
+        for (int index = 0; index < pieces.size(); index++) {
+            if (pieces.get(index).anchor() == null) {
+                if (byPiece.containsKey(index)) {
+                    order.add(index);
+                } else {
+                    unresolved.add(pieces.get(index).id());
+                }
+            }
+        }
         for (int index : order) {
             Pose pose = byPiece.get(index);
-            placements.add(new Placement(pieces.get(index).id(), pose.y(), pose.x(),
-                    pose.rotation(), selectedCosts[index]));
+            if (pose != null) {
+                placements.add(new Placement(pieces.get(index).id(), pose.y(), pose.x(),
+                        pose.rotation(), selectedCosts[index]));
+            }
         }
-        return List.copyOf(placements);
+        AssemblySummary summary = new AssemblySummary(components == 1, components, finalPoses.size(),
+                pieces.size(), unresolved);
+        if (!summary.complete()) {
+            progress.accept("PARTIAL PuzzleSolver assembly: " + summary.assembledPieces() + "/" + summary.totalPieces()
+                    + " pieces in the " + (selectedAnchored ? "anchored" : "largest grid-fitting") + " cluster; "
+                    + unresolved.size() + " unresolved pieces; " + components + " clusters remain. "
+                    + "No further valid greedy merges were found.");
+        }
+        return new Result(placements, summary);
     }
 
     private MatchHeap costs(Consumer<String> progress) throws IOException {

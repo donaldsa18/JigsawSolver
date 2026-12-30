@@ -4,6 +4,7 @@ import com.fasterxml.jackson.databind.ObjectMapper;
 import com.fasterxml.jackson.databind.node.ObjectNode;
 import com.jigsaw.solver.cli.render.DesktopSolveRenderer;
 import com.jigsaw.solver.core.NormalizedBounds;
+import com.jigsaw.solver.core.AssemblySummary;
 import com.jigsaw.solver.core.PuzzlePiece;
 import com.jigsaw.solver.image.JigsawImageService;
 import com.jigsaw.solver.image.SolveRenderer;
@@ -48,6 +49,72 @@ class SolveAnimationTest {
     @BeforeAll
     static void loadOpenCv() {
         OpenCV.loadLocally();
+    }
+
+    @Test
+    void labelsPartialGifAndVideoEvenWithoutNewPlacements(@TempDir Path directory) throws Exception {
+        Mat workspace = new Mat(80, 320, CvType.CV_8UC3, new Scalar(80, 80, 80));
+        Path workspacePath = directory.resolve("workspace.png");
+        try {
+            OpenCvImages.writeImage(workspacePath, workspace);
+            var summary = new AssemblySummary(false, 3, 1, 4, List.of("b", "c", "d"));
+            var data = new JigsawImageService.SolveData(directory, workspacePath, null, 320, 80, 0, 0,
+                    List.of(), 4, false, "PARTIAL PuzzleSolver assembly", List.of(), List.of(), summary);
+            var geometry = new SolveRenderer.Geometry(directory, java.util.Optional.empty(),
+                    List.of(), java.util.Optional.empty());
+            for (Format format : Format.values()) {
+                Path output = directory.resolve(format == Format.GIF ? "partial.gif" : "partial.mp4");
+                new DesktopSolveRenderer().render(new SolveRenderer.Request(output, data,
+                        JigsawImageService.SolveAlgorithm.PUZZLESOLVER, format == Format.GIF, geometry, message -> {}));
+                if (format == Format.GIF) {
+                    BufferedImage first = ImageIO.read(output.toFile());
+                    assertPartialTitle(first, 1);
+                    assertGifLabel(first, "1/4 assembled; 3 unresolved");
+                } else {
+                    VideoCapture capture = new VideoCapture(output.toString());
+                    Mat first = new Mat();
+                    try {
+                        assertTrue(capture.read(first));
+                        BufferedImage image = new BufferedImage(first.cols(), first.rows(), BufferedImage.TYPE_3BYTE_BGR);
+                        first.get(0, 0, ((DataBufferByte) image.getRaster().getDataBuffer()).getData());
+                        assertPartialTitle(image, 2);
+                        assertVideoLabel(first, first.cols(),
+                                "Algorithm: puzzlesolver  |  1/4 assembled; 3 unresolved",
+                                "Algorithm: puzzlesolver");
+                    } finally {
+                        first.release();
+                        capture.release();
+                    }
+                }
+            }
+        } finally {
+            workspace.release();
+        }
+    }
+
+    private static void assertPartialTitle(BufferedImage actual, int uiScale) {
+        BufferedImage expected = new BufferedImage(actual.getWidth(), 42 * uiScale, BufferedImage.TYPE_INT_RGB);
+        var graphics = expected.createGraphics();
+        try {
+            graphics.setColor(Color.WHITE);
+            graphics.setFont(new Font(Font.SANS_SERIF, Font.BOLD, 13 * uiScale));
+            graphics.drawString("PARTIAL assembly", 12 * uiScale, 19 * uiScale);
+        } finally {
+            graphics.dispose();
+        }
+        int pixels = 0;
+        int matching = 0;
+        for (int y = 0; y < 22 * uiScale; y++) {
+            for (int x = 0; x < actual.getWidth(); x++) {
+                if ((expected.getRGB(x, y) & 0xff) > 220) {
+                    pixels++;
+                    if ((actual.getRGB(x, y) & 0xff) > 160) {
+                        matching++;
+                    }
+                }
+            }
+        }
+        assertTrue(pixels > 0 && matching >= pixels * 0.9, "Encoded animation must visibly say PARTIAL assembly.");
     }
 
     @Test
@@ -206,9 +273,9 @@ class SolveAnimationTest {
                 var reader = ImageIO.getImageReaders(stream).next();
                 try {
                     reader.setInput(stream);
-                    assertScoreLabel(reader.read(0), "Match score: 0.27");
-                    assertScoreLabel(reader.read(1), "Match score: 0.27");
-                    assertScoreLabel(reader.read(2), "Match score: 0.83");
+                    assertGifLabel(reader.read(0), "Match score: 0.27");
+                    assertGifLabel(reader.read(1), "Match score: 0.27");
+                    assertGifLabel(reader.read(2), "Match score: 0.83");
                 } finally {
                     reader.dispose();
                 }
@@ -308,7 +375,7 @@ class SolveAnimationTest {
         return result;
     }
 
-    private static void assertScoreLabel(BufferedImage actual, String label) {
+    private static void assertGifLabel(BufferedImage actual, String label) {
         BufferedImage expected = new BufferedImage(actual.getWidth(), 42, BufferedImage.TYPE_INT_RGB);
         var graphics = expected.createGraphics();
         try {

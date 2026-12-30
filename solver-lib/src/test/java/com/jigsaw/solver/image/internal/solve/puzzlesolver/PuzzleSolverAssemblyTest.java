@@ -12,11 +12,15 @@ import java.util.stream.Collectors;
 import static org.junit.jupiter.api.Assertions.assertEquals;
 import static org.junit.jupiter.api.Assertions.assertFalse;
 import static org.junit.jupiter.api.Assertions.assertThrows;
+import static org.junit.jupiter.api.Assertions.assertTrue;
 
 class PuzzleSolverAssemblyTest {
     @Test
     void assemblesAnUnstartedPuzzleWithTheCorrectNeighborGraph() throws Exception {
-        var result = PuzzleSolverAssembly.solve(pieces(false), 2, 2, message -> {});
+        var solved = PuzzleSolverAssembly.solve(pieces(false), 2, 2, message -> {});
+        assertTrue(solved.summary().complete());
+        assertEquals(List.of(), solved.summary().unresolvedPieceIds());
+        var result = solved.placements();
         assertEquals(4, result.size());
         var byId = result.stream().collect(Collectors.toMap(PuzzleSolverAssembly.Placement::pieceId, Function.identity()));
         for (String[] pair : List.of(new String[] {"a", "b"}, new String[] {"a", "c"},
@@ -37,7 +41,7 @@ class PuzzleSolverAssemblyTest {
                 new PuzzleSolverAssembly.Piece("d", List.of(flat, flat, edge(90, true), edge(40, false))),
                 new PuzzleSolverAssembly.Piece("e", List.of(edge(90, false), flat, edge(100, true), edge(60, false))),
                 new PuzzleSolverAssembly.Piece("f", List.of(edge(100, false), flat, flat, edge(80, false))));
-        var result = PuzzleSolverAssembly.solve(pieces, 2, 3, message -> {});
+        var result = PuzzleSolverAssembly.solve(pieces, 2, 3, message -> {}).placements();
         assertEquals(6, result.size());
         var byId = result.stream().collect(Collectors.toMap(PuzzleSolverAssembly.Placement::pieceId, Function.identity()));
         for (var placement : result) {
@@ -61,7 +65,7 @@ class PuzzleSolverAssemblyTest {
         var second = pieces.get(1);
         pieces.set(1, new PuzzleSolverAssembly.Piece(second.id(), List.of(second.edges().get(3),
                 second.edges().get(0), second.edges().get(1), second.edges().get(2))));
-        var result = PuzzleSolverAssembly.solve(pieces, 2, 2, message -> {});
+        var result = PuzzleSolverAssembly.solve(pieces, 2, 2, message -> {}).placements();
         assertEquals(3, result.size());
         assertFalse(result.stream().anyMatch(placement -> placement.pieceId().equals("a")));
         Map<String, int[]> cells = Map.of("b", new int[] {0, 1, 3},
@@ -83,7 +87,7 @@ class PuzzleSolverAssemblyTest {
                     new PuzzleSolverAssembly.Anchor(index == 0 ? 0 : 1, index == 0 ? 0 : 1),
                     new boolean[] {true, true, true, true}));
         }
-        var result = PuzzleSolverAssembly.solve(pieces, 2, 2, message -> {});
+        var result = PuzzleSolverAssembly.solve(pieces, 2, 2, message -> {}).placements();
         assertEquals(2, result.size());
         for (var placement : result) {
             assertEquals(placement.pieceId().equals("b") ? 0 : 1, placement.row());
@@ -94,12 +98,60 @@ class PuzzleSolverAssemblyTest {
 
     @Test
     void rejectedOverlappingJoinDoesNotChangeTheSubsequentAssembly() throws Exception {
-        var expected = PuzzleSolverAssembly.solve(pieces(false), 2, 2, message -> {});
-        var actual = PuzzleSolverAssembly.solve(pieces(true), 2, 2, message -> {});
+        var expected = PuzzleSolverAssembly.solve(pieces(false), 2, 2, message -> {}).placements();
+        var actual = PuzzleSolverAssembly.solve(pieces(true), 2, 2, message -> {}).placements();
         assertEquals(expected.stream().map(placement -> List.of(placement.pieceId(),
                         placement.row(), placement.column(), placement.rotation())).toList(),
                 actual.stream().map(placement -> List.of(placement.pieceId(),
                         placement.row(), placement.column(), placement.rotation())).toList());
+    }
+
+    @Test
+    void returnsLargestStalledClusterInAcceptedMergeOrder() throws Exception {
+        var pieces = pieces(false);
+        pieces.set(2, new PuzzleSolverAssembly.Piece("c", List.of(flat(), flat(), edge(70, true), edge(80, true))));
+        pieces.set(3, new PuzzleSolverAssembly.Piece("d", List.of(edge(90, true), flat(), flat(), edge(100, true))));
+        List<String> progress = new ArrayList<>();
+        var result = PuzzleSolverAssembly.solve(pieces, 2, 2, progress::add);
+        assertFalse(result.summary().complete());
+        assertEquals(3, result.summary().clustersRemaining());
+        assertEquals(2, result.summary().assembledPieces());
+        assertEquals(List.of("c", "d"), result.summary().unresolvedPieceIds());
+        assertEquals(List.of("a", "b"), result.placements().stream().map(PuzzleSolverAssembly.Placement::pieceId).toList());
+        assertEquals(List.of(0, 1), result.placements().stream().map(PuzzleSolverAssembly.Placement::column).toList());
+        assertTrue(progress.stream().anyMatch(message -> message.startsWith("PARTIAL PuzzleSolver assembly:")));
+    }
+
+    @Test
+    void prefersFixedClusterOverLargerUnanchoredCluster() throws Exception {
+        var original = pieces(false).get(0);
+        var pieces = List.of(
+                new PuzzleSolverAssembly.Piece("a", original.edges(), new PuzzleSolverAssembly.Anchor(0, 0),
+                        new boolean[] {true, true, true, true}),
+                new PuzzleSolverAssembly.Piece("b", List.of(edge(110, true), edge(120, true), flat(), flat())),
+                new PuzzleSolverAssembly.Piece("c", List.of(flat(), flat(), edge(70, true), edge(80, true))),
+                new PuzzleSolverAssembly.Piece("d", List.of(edge(70, false), flat(), flat(), edge(100, true))));
+        var result = PuzzleSolverAssembly.solve(pieces, 2, 2, message -> {});
+        assertFalse(result.summary().complete());
+        assertEquals(3, result.summary().clustersRemaining());
+        assertEquals(1, result.summary().assembledPieces());
+        assertEquals(List.of("b", "c", "d"), result.summary().unresolvedPieceIds());
+        assertEquals(List.of(), result.placements());
+    }
+
+    @Test
+    void returnsUnscoredSingletonWhenNoMergesArePossible() throws Exception {
+        var pieces = List.of(
+                new PuzzleSolverAssembly.Piece("a", List.of(flat(), edge(40, true), edge(50, true), flat())),
+                new PuzzleSolverAssembly.Piece("b", List.of(edge(60, true), edge(70, true), flat(), flat())),
+                new PuzzleSolverAssembly.Piece("c", List.of(flat(), flat(), edge(80, true), edge(90, true))),
+                new PuzzleSolverAssembly.Piece("d", List.of(edge(100, true), flat(), flat(), edge(110, true))));
+        var result = PuzzleSolverAssembly.solve(pieces, 2, 2, message -> {});
+        assertEquals(4, result.summary().clustersRemaining());
+        assertEquals(1, result.summary().assembledPieces());
+        assertEquals(List.of("b", "c", "d"), result.summary().unresolvedPieceIds());
+        assertEquals("a", result.placements().get(0).pieceId());
+        assertTrue(Double.isNaN(result.placements().get(0).distance()));
     }
 
     @Test

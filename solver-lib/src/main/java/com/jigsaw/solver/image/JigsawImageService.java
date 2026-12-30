@@ -338,7 +338,7 @@ public final class JigsawImageService {
                     pieces.stream().map(PieceCandidate::piece).toList(), boardSlotReport.slotCount(),
                     boardSlotReport.colorAvailable(), boardSlotReport.note(),
                     boardSlotReport.matches().stream().map(SlotMatch::from).toList(),
-                    boardSlotSuggestions.stream().map(SlotMatch::from).toList());
+                    boardSlotSuggestions.stream().map(SlotMatch::from).toList(), boardSlotReport.assembly());
             if (activeRenderer != null) {
                 stages.accept(ProcessingStage.WRITE_ANIMATION);
                 SolveRenderer.Geometry geometry = rendererGeometry(
@@ -422,7 +422,18 @@ public final class JigsawImageService {
             Path annotationDirectory, Path workspaceImage, Path referenceImage,
             int workspaceWidth, int workspaceHeight, int referenceWidth, int referenceHeight,
             List<PuzzlePiece> detectedPieces, int slotCount, boolean colorAvailable, String note,
-            List<SlotMatch> candidates, List<SlotMatch> suggestions) {
+            List<SlotMatch> candidates, List<SlotMatch> suggestions,
+            @com.fasterxml.jackson.annotation.JsonInclude(com.fasterxml.jackson.annotation.JsonInclude.Include.NON_NULL)
+            com.jigsaw.solver.core.AssemblySummary assembly) {
+        public SolveData(Path annotationDirectory, Path workspaceImage, Path referenceImage,
+                int workspaceWidth, int workspaceHeight, int referenceWidth, int referenceHeight,
+                List<PuzzlePiece> detectedPieces, int slotCount, boolean colorAvailable, String note,
+                List<SlotMatch> candidates, List<SlotMatch> suggestions) {
+            this(annotationDirectory, workspaceImage, referenceImage, workspaceWidth, workspaceHeight,
+                    referenceWidth, referenceHeight, detectedPieces, slotCount, colorAvailable, note,
+                    candidates, suggestions, null);
+        }
+
         public SolveData {
             detectedPieces = List.copyOf(detectedPieces);
             candidates = List.copyOf(candidates);
