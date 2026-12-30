@@ -1,6 +1,5 @@
 package com.jigsaw.solver.image;
 
-import com.fasterxml.jackson.databind.JsonNode;
 import com.fasterxml.jackson.databind.ObjectMapper;
 import com.fasterxml.jackson.databind.SerializationFeature;
 import com.fasterxml.jackson.databind.node.ObjectNode;
@@ -116,7 +115,8 @@ public final class JigsawImageService {
                     DatasetAnnotationTool.Annotations existing =
                             JSON.treeToValue(cached.get(), DatasetAnnotationTool.Annotations.class);
                     Path preview = outputDirectory.resolve(existing.artifactDirectory()).resolve("annotations-preview.jpg");
-                    if (existing.pieceCandidates() != null && Files.isRegularFile(preview)) {
+                    if (existing.referenceAvailable() != null
+                            && existing.pieceCandidates() != null && Files.isRegularFile(preview)) {
                         verifyFileUnchanged(photoPath, photoFingerprint);
                         if (!input.equals(annotationInput(photoPath, outputDirectory, photoFingerprint, selection))) {
                             throw new IOException("Annotation inputs changed while checking cached results.");
@@ -141,7 +141,8 @@ public final class JigsawImageService {
                         processed.photo(), processed.imageWidth(), processed.imageHeight(),
                         processed.board(), processed.loosePieceRegion(), processed.referenceImage(),
                         processed.referenceCorners(), processed.estimatedPieceSize(), processed.pieceCandidates(),
-                        1, run.relativeDirectory(), processed.boardTrace(), alignment);
+                        1, run.relativeDirectory(), processed.boardTrace(), alignment, null,
+                        processed.referenceImage() != null || processed.referenceCorners() != null);
                 stages.accept(ProcessingStage.PUBLISH_ANNOTATION);
                 verifyFileUnchanged(photoPath, photoFingerprint);
                 if (!input.equals(annotationInput(photoPath, outputDirectory, photoFingerprint, selection))) {
@@ -225,13 +226,7 @@ public final class JigsawImageService {
         annotationDirectory = annotationDirectory.toAbsolutePath().normalize();
         Path annotationsPath = annotationDirectory.resolve("annotations.json");
         String annotationFingerprint = RunCache.fileFingerprint(annotationsPath);
-        JsonNode document = JSON.readTree(annotationsPath.toFile());
-        if (document != null && document.hasNonNull("artworkAvailable")
-                && !document.get("artworkAvailable").isBoolean()) {
-            throw new IOException("Annotation artwork availability must be a boolean: " + annotationsPath);
-        }
-        DatasetAnnotationTool.Annotations annotations =
-                JSON.treeToValue(document, DatasetAnnotationTool.Annotations.class);
+        DatasetAnnotationTool.Annotations annotations = DatasetAnnotationTool.readAnnotations(annotationsPath);
         verifyFileUnchanged(annotationsPath, annotationFingerprint);
         if (annotations == null || annotations.formatVersion() != 1
                 || annotations.artifactDirectory() == null || annotations.boardTrace() == null
@@ -245,18 +240,31 @@ public final class JigsawImageService {
                 annotationDirectory, artifactDirectory, annotations.photo(), annotations.artworkAvailable());
 
         Path correctedReferencePath = artifactDirectory.resolve("reference-image-board-corrected.jpg");
+        Path savedReferencePath = artifactDirectory.resolve("reference-image.jpg");
+        if (Boolean.FALSE.equals(annotations.referenceAvailable())
+                && (annotations.referenceImage() != null || annotations.referenceCorners() != null)) {
+            throw new IOException("Annotations mark the reference unavailable but contain reference regions: "
+                    + annotationsPath);
+        }
+        boolean referenceAvailable = annotations.referenceAvailable() != null
+                ? annotations.referenceAvailable()
+                : annotations.referenceImage() != null || annotations.referenceCorners() != null
+                        || Files.isRegularFile(correctedReferencePath) || Files.isRegularFile(savedReferencePath);
         Path referencePath;
         if (options.referenceImage() != null) {
             referencePath = options.referenceImage();
-        } else {
+        } else if (referenceAvailable) {
             referencePath = Files.isRegularFile(correctedReferencePath)
                     ? correctedReferencePath
-                    : artifactDirectory.resolve("reference-image.jpg");
+                    : savedReferencePath;
+        } else {
+            referencePath = null;
         }
-        boolean referenceAlreadyAligned = referencePath.toAbsolutePath().normalize()
-                .equals(correctedReferencePath.toAbsolutePath().normalize());
+        referencePath = referencePath == null ? null : referencePath.toAbsolutePath().normalize();
+        boolean referenceAlreadyAligned = referencePath != null
+                && referencePath.equals(correctedReferencePath.toAbsolutePath().normalize());
         return new SolveInputs(annotationDirectory, annotationsPath, annotationFingerprint, annotations,
-                artifactDirectory, referencePath.toAbsolutePath().normalize(), referenceAlreadyAligned, artwork);
+                artifactDirectory, referencePath, referenceAlreadyAligned, artwork);
     }
 
     private static DatasetAnnotationTool.Annotations normalizeSyntheticPieceRotations(
@@ -275,7 +283,7 @@ public final class JigsawImageService {
                 annotations.loosePieceRegion(), annotations.referenceImage(), annotations.referenceCorners(),
                 annotations.estimatedPieceSize(), candidates, annotations.formatVersion(),
                 annotations.artifactDirectory(), annotations.boardTrace(), annotations.referenceAlignment(),
-                annotations.artworkAvailable());
+                annotations.artworkAvailable(), annotations.referenceAvailable());
     }
 
     ComputedSolve computeSolve(
@@ -288,7 +296,9 @@ public final class JigsawImageService {
         List<PieceCandidate> pieces = new ArrayList<>();
         Map<String, Mat> canonicalPieces = new HashMap<>();
         try {
-            reference = OpenCvImages.readColor(inputs.referencePath());
+            if (inputs.referencePath() != null) {
+                reference = OpenCvImages.readColor(inputs.referencePath());
+            }
             pieces.addAll(createCandidates(inputs.annotations(), workspace));
             loadCanonicalPieceImages(inputs.annotations(), inputs.artifactDirectory(), canonicalPieces);
 
@@ -306,7 +316,8 @@ public final class JigsawImageService {
             List<BoardSlotMatcher.BoardSlotMatch> boardSlotSuggestions =
                     bestBoardSlotSuggestions(boardSlotReport.matches());
             SolveData data = new SolveData(inputs.annotationDirectory(), workspacePath,
-                    inputs.referencePath(), workspace.cols(), workspace.rows(), reference.cols(), reference.rows(),
+                    inputs.referencePath(), workspace.cols(), workspace.rows(),
+                    reference == null ? 0 : reference.cols(), reference == null ? 0 : reference.rows(),
                     pieces.stream().map(PieceCandidate::piece).toList(), boardSlotReport.slotCount(),
                     boardSlotReport.colorAvailable(), boardSlotReport.note(),
                     boardSlotReport.matches().stream().map(SlotMatch::from).toList(),
@@ -337,7 +348,10 @@ public final class JigsawImageService {
         RunCache.Fingerprint fingerprint = new RunCache.Fingerprint();
         fingerprint.addFile(inputs.annotationsPath());
         fingerprint.addDirectory(inputs.artifactDirectory());
-        fingerprint.addFile(inputs.referencePath());
+        fingerprint.add(Boolean.toString(inputs.referencePath() != null));
+        if (inputs.referencePath() != null) {
+            fingerprint.addFile(inputs.referencePath());
+        }
         inputs.artwork().addTo(fingerprint);
         return fingerprint.finish();
     }
@@ -360,8 +374,11 @@ public final class JigsawImageService {
         input.add(inputs.annotationDirectory().toAbsolutePath().normalize().toString());
         input.addFile(inputs.annotationsPath());
         input.addDirectory(inputs.artifactDirectory());
-        input.add(inputs.referencePath().toAbsolutePath().normalize().toString());
-        input.addFile(inputs.referencePath());
+        input.add(Boolean.toString(inputs.referencePath() != null));
+        if (inputs.referencePath() != null) {
+            input.add(inputs.referencePath().toAbsolutePath().normalize().toString());
+            input.addFile(inputs.referencePath());
+        }
         inputs.artwork().addTo(input);
         input.add(Boolean.toString(options.gif()));
         input.add(Boolean.toString(options.allowFlipped()));
@@ -384,7 +401,7 @@ public final class JigsawImageService {
     public record AnnotationPoint(int x, int y) {
     }
 
-    /** Corners are top-left, top-right, bottom-right, bottom-left in original-photo coordinates. */
+    /** Corners are top-left, top-right, bottom-right, bottom-left; reference corners may be null. */
     public record AnnotationRegions(
             List<AnnotationPoint> board,
             List<AnnotationPoint> loosePieceRegion,
@@ -410,7 +427,7 @@ public final class JigsawImageService {
     public record AlgorithmRun(SolveAlgorithm algorithm, SolveData data, long elapsedNanos) {
     }
 
-    /** A solve result independent of report publication and rendering. */
+    /** A solve result independent of publication; referenceImage is null and its dimensions are zero if absent. */
     public record SolveData(
             Path annotationDirectory, Path workspaceImage, Path referenceImage,
             int workspaceWidth, int workspaceHeight, int referenceWidth, int referenceHeight,

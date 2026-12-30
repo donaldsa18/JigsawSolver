@@ -464,7 +464,7 @@ public final class SyntheticPuzzle {
                         List.of(), gaps),
                 new SolveAlignment(RunCache.fileFingerprint(boardPath),
                         RunCache.fileFingerprint(alignedReferencePath)),
-                artworkAvailable);
+                artworkAvailable, true);
     }
 
     private static int solveRegionMaxCoordinate(int workspaceExtent, int boardExtent) {
@@ -801,7 +801,8 @@ public final class SyntheticPuzzle {
             String artifactDirectory,
             SolveBoardTrace boardTrace,
             SolveAlignment referenceAlignment,
-            boolean artworkAvailable) {
+            boolean artworkAvailable,
+            boolean referenceAvailable) {
     }
 
     private record SolveCandidate(

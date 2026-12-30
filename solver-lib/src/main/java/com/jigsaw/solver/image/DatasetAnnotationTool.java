@@ -2,6 +2,7 @@ package com.jigsaw.solver.image;
 
 import com.fasterxml.jackson.annotation.JsonIgnoreProperties;
 import com.fasterxml.jackson.annotation.JsonInclude;
+import com.fasterxml.jackson.databind.JsonNode;
 import com.fasterxml.jackson.databind.ObjectMapper;
 import com.fasterxml.jackson.databind.SerializationFeature;
 import com.jigsaw.solver.core.NormalizedBounds;
@@ -70,8 +71,11 @@ final class DatasetAnnotationTool {
         List<PixelPoint> referenceCorners = toPixelPoints(selection.referenceCorners());
         validateCorners(board, photo.cols(), photo.rows(), "board");
         validateCorners(looseRegion, photo.cols(), photo.rows(), "loose-piece area");
-        validateCorners(referenceCorners, photo.cols(), photo.rows(), "reference-artwork");
-        PixelBounds referenceImage = boundsOf(referenceCorners, photo.cols(), photo.rows());
+        if (referenceCorners != null) {
+            validateCorners(referenceCorners, photo.cols(), photo.rows(), "reference-artwork");
+        }
+        PixelBounds referenceImage = referenceCorners == null ? null
+                : boundsOf(referenceCorners, photo.cols(), photo.rows());
         return new Annotations(
                 photoPath.toAbsolutePath().toString(),
                 photo.cols(),
@@ -79,7 +83,7 @@ final class DatasetAnnotationTool {
                 List.copyOf(board),
                 List.copyOf(looseRegion),
                 referenceImage,
-                List.copyOf(referenceCorners),
+                referenceCorners == null ? null : List.copyOf(referenceCorners),
                 null,
                 List.of());
     }
@@ -94,7 +98,7 @@ final class DatasetAnnotationTool {
         if (referenceCorners == null && initial.referenceImage() != null) {
             referenceCorners = cornersOf(initial.referenceImage());
         }
-        if (referenceCorners == null) {
+        if (referenceCorners == null && !Boolean.FALSE.equals(initial.referenceAvailable())) {
             throw new IOException("Silent annotation requires saved reference-artwork coordinates in "
                     + annotationPath);
         }
@@ -354,7 +358,7 @@ final class DatasetAnnotationTool {
         if (!Files.isRegularFile(annotationPath)) {
             return null;
         }
-        Annotations saved = JSON.readValue(annotationPath.toFile(), Annotations.class);
+        Annotations saved = readAnnotations(annotationPath);
         if (saved != null && saved.formatVersion() != 1) {
             throw new IOException("Unsupported annotation format in " + annotationPath
                     + ". Create a new annotation run in a new folder.");
@@ -371,8 +375,26 @@ final class DatasetAnnotationTool {
         if (saved.referenceCorners() != null) {
             validateCorners(saved.referenceCorners(), imageWidth, imageHeight, "reference-artwork");
         }
+        if (Boolean.FALSE.equals(saved.referenceAvailable())
+                && (saved.referenceCorners() != null || saved.referenceImage() != null)) {
+            throw new IOException("Existing annotations mark the reference unavailable but contain reference regions.");
+        }
         return new InitialRegions(
-                saved.board(), saved.loosePieceRegion(), saved.referenceImage(), saved.referenceCorners());
+                saved.board(), saved.loosePieceRegion(), saved.referenceImage(), saved.referenceCorners(),
+                saved.referenceAvailable());
+    }
+
+    static Annotations readAnnotations(Path path) throws IOException {
+        JsonNode document = JSON.readTree(path.toFile());
+        if (document != null) {
+            if (document.has("referenceAvailable") && !document.get("referenceAvailable").isBoolean()) {
+                throw new IOException("Annotation referenceAvailable must be a boolean: " + path);
+            }
+            if (document.hasNonNull("artworkAvailable") && !document.get("artworkAvailable").isBoolean()) {
+                throw new IOException("Annotation artworkAvailable must be a boolean: " + path);
+            }
+        }
+        return JSON.treeToValue(document, Annotations.class);
     }
 
     private static double distance(Point first, Point second) {
@@ -478,7 +500,12 @@ final class DatasetAnnotationTool {
             List<PixelPoint> board,
             List<PixelPoint> loosePieceRegion,
             PixelBounds referenceImage,
-            List<PixelPoint> referenceCorners) {
+            List<PixelPoint> referenceCorners,
+            Boolean referenceAvailable) {
+        InitialRegions(List<PixelPoint> board, List<PixelPoint> loosePieceRegion,
+                PixelBounds referenceImage, List<PixelPoint> referenceCorners) {
+            this(board, loosePieceRegion, referenceImage, referenceCorners, null);
+        }
     }
 
     @JsonIgnoreProperties({"previousRuns", "cache", "historyFormatVersion", "report"})
@@ -496,7 +523,18 @@ final class DatasetAnnotationTool {
             String artifactDirectory,
             BoardPieceTraceReport boardTrace,
             ReferenceAlignment referenceAlignment,
-            @JsonInclude(JsonInclude.Include.NON_NULL) Boolean artworkAvailable) {
+            @JsonInclude(JsonInclude.Include.NON_NULL) Boolean artworkAvailable,
+            @JsonInclude(JsonInclude.Include.NON_NULL) Boolean referenceAvailable) {
+        Annotations(String photo, int imageWidth, int imageHeight, List<PixelPoint> board,
+                List<PixelPoint> loosePieceRegion, PixelBounds referenceImage, List<PixelPoint> referenceCorners,
+                EstimatedPieceSize estimatedPieceSize, List<PieceCandidateAnnotation> pieceCandidates,
+                int formatVersion, String artifactDirectory, BoardPieceTraceReport boardTrace,
+                ReferenceAlignment referenceAlignment, Boolean artworkAvailable) {
+            this(photo, imageWidth, imageHeight, board, loosePieceRegion, referenceImage, referenceCorners,
+                    estimatedPieceSize, pieceCandidates, formatVersion, artifactDirectory, boardTrace,
+                    referenceAlignment, artworkAvailable, null);
+        }
+
         Annotations(String photo, int imageWidth, int imageHeight, List<PixelPoint> board,
                 List<PixelPoint> loosePieceRegion, PixelBounds referenceImage, List<PixelPoint> referenceCorners,
                 EstimatedPieceSize estimatedPieceSize, List<PieceCandidateAnnotation> pieceCandidates,

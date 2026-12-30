@@ -16,12 +16,15 @@ final class BoardMatchingStage {
 
     static Result process(Input input, Consumer<String> progress) throws IOException {
         Path boardPath = input.artifacts().resolve("board-region.jpg");
+        String referencePath = input.referencePath() == null ? null : input.referencePath().toAbsolutePath().toString();
         if (!Files.isRegularFile(boardPath)) {
             String note = "Algorithm: " + input.algorithm().cliName()
                     + ". Board-slot matching was skipped because required annotation output is missing: "
-                    + boardPath.getFileName() + " " + input.acceptanceThresholds().note();
+                    + boardPath.getFileName()
+                    + (referencePath == null ? " No reference image is available." : "")
+                    + " " + input.acceptanceThresholds().note();
             var report = new JigsawImageService.BoardSlotReport(
-                    null, input.referencePath().toAbsolutePath().toString(), 0, false, note, List.of());
+                    null, referencePath, 0, false, note, List.of());
             progress.accept(note);
             return new Result(report, null);
         }
@@ -46,7 +49,7 @@ final class BoardMatchingStage {
             BoardSlotMatcher.Result result = new BoardSlotMatcher(input.algorithm()).match(
                     board, input.workspace(), input.reference(), traces.gaps(), input.pieces(),
                     input.canonicalPieces(), input.allowFlipped(), input.acceptanceThresholds(),
-                    verifiedAlignment, !input.artworkAvailable());
+                    verifiedAlignment, !input.artworkAvailable() || input.reference() == null);
             List<BoardSlotMatcher.BoardSlotMatch> matches = result.matches();
             String note = "Algorithm: " + input.algorithm().cliName() + ". " + result.note();
             if (traces.columns() == 0) {
@@ -76,7 +79,7 @@ final class BoardMatchingStage {
                 note += " No empty grid cells adjacent to a completed-puzzle edge were detected.";
             }
             var report = new JigsawImageService.BoardSlotReport(
-                    boardPath.toAbsolutePath().toString(), input.referencePath().toAbsolutePath().toString(),
+                    boardPath.toAbsolutePath().toString(), referencePath,
                     result.slotCount(), result.colorAvailable(), note, matches);
             progress.accept(String.format(
                     "Board-slot matches: %d slots, %d ranked piece/angle candidates; %s",

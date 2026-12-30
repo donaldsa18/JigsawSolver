@@ -59,7 +59,8 @@ final class SolveRunStore {
                     run.temporaryDirectory().resolve(animationFile));
             SolveData data = computed.data();
             SolveReport report = new SolveReport(
-                    1, data.workspaceImage().toString(), data.referenceImage().toString(),
+                    1, data.workspaceImage().toString(),
+                    data.referenceImage() == null ? null : data.referenceImage().toString(),
                     data.workspaceWidth(), data.workspaceHeight(), data.referenceWidth(), data.referenceHeight(),
                     data.detectedPieces(), computed.suggestions(), computed.boardSlotReport(),
                     inputs.annotations().artifactDirectory(), run.relativeDirectory() + "/" + animationFile,

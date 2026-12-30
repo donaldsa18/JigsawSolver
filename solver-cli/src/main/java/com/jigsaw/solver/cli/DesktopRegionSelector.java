@@ -12,8 +12,23 @@ import java.io.ByteArrayInputStream;
 import java.io.IOException;
 import java.util.List;
 import java.util.Optional;
+import java.util.function.UnaryOperator;
 
 final class DesktopRegionSelector implements RegionSelector {
+    private final QuadrilateralSelector selector;
+
+    DesktopRegionSelector() {
+        this((image, title, instruction, autoFix, initialCorners, optional, savedWithoutReference) ->
+                optional
+                        ? ImageAnnotationDialog.selectOptionalQuadrilateral(
+                                image, title, instruction, initialCorners, savedWithoutReference)
+                        : ImageAnnotationDialog.selectQuadrilateral(image, title, instruction, autoFix, initialCorners));
+    }
+
+    DesktopRegionSelector(QuadrilateralSelector selector) {
+        this.selector = selector;
+    }
+
     @Override
     public AnnotationRegions select(AnnotationPreview selectionPreview, Optional<AnnotationRegions> previous)
             throws IOException {
@@ -26,31 +41,41 @@ final class DesktopRegionSelector implements RegionSelector {
                 : toPreview(saved.referenceCorners(), preview, selectionPreview);
         List<Point> initialBoard = saved == null ? null : toPreview(saved.board(), preview, selectionPreview);
         List<Point> initialLoose = saved == null ? null : toPreview(saved.loosePieceRegion(), preview, selectionPreview);
-        List<Point> reference = ImageAnnotationDialog.selectQuadrilateral(
+        boolean savedWithoutReference = saved != null && saved.referenceCorners() == null;
+        List<Point> reference = selector.select(
                 preview, "Select reference artwork",
-                initialReference == null
-                        ? "Drag a rough box around the puzzle reference artwork, then drag the four numbered "
-                                + "corners to its edges. Click Submit when the outline fits the artwork."
+                savedWithoutReference
+                        ? "No reference artwork was saved. Click Submit to keep this, or draw an outline to add one."
+                        : initialReference == null
+                        ? "Draw and adjust the reference artwork outline, then click Submit; "
+                                + "or click Skip reference if there is no reference artwork."
                         : "Adjust the saved reference-artwork corners if needed, then click Submit.",
-                null, initialReference);
-        List<Point> board = ImageAnnotationDialog.selectQuadrilateral(
+                null, initialReference, true, savedWithoutReference);
+        List<Point> board = selector.select(
                 preview, "Select puzzle board",
                 initialBoard == null
                         ? "Drag a rough box around the board, then drag the four numbered corners onto its corners. "
                                 + "Click Auto-fix corners to snap toward nearby edges, review or adjust the result, "
                                 + "then click Submit."
                         : "Adjust the saved board corners if needed, then click Submit.",
-                corners -> new BoardCornerRefiner().refine(preview, corners), initialBoard);
-        List<Point> loose = ImageAnnotationDialog.selectQuadrilateral(
+                corners -> new BoardCornerRefiner().refine(preview, corners), initialBoard, false, false);
+        List<Point> loose = selector.select(
                 preview, "Select loose-piece area",
                 initialLoose == null
                         ? "Drag a rough box around all loose pieces, including pieces lying on the board, then "
                                 + "adjust its four corners. Include a margin around the pieces. Click Submit."
                         : "Adjust the saved loose-piece area if needed, then click Submit.",
-                null, initialLoose);
+                null, initialLoose, false, false);
         return new AnnotationRegions(
                 toSource(board, preview, selectionPreview), toSource(loose, preview, selectionPreview),
-                toSource(reference, preview, selectionPreview));
+                reference == null ? null : toSource(reference, preview, selectionPreview));
+    }
+
+    @FunctionalInterface
+    interface QuadrilateralSelector {
+        List<Point> select(BufferedImage image, String title, String instruction,
+                UnaryOperator<List<Point>> autoFix, List<Point> initialCorners,
+                boolean optional, boolean savedWithoutReference) throws IOException;
     }
 
     private static List<Point> toPreview(

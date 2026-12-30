@@ -271,6 +271,7 @@ public final class JigsawSolverCli {
                   java -jar jigsaw-solver.jar help
                   java -jar jigsaw-solver.jar annotate <photo> [output-folder] [-silent] [-force]
                     Select image regions, detect pieces, and save polygons, cutouts, and rectified images.
+                    The reference artwork selection can be skipped.
                     -silent reuses saved regions from annotations.json without opening selection windows.
                   java -jar jigsaw-solver.jar solve <annotation-folder> [reference-image|choose] [-gif] [-no-flip]
                     [-min-score 0..1] [-min-margin 0..1] [-algorithm baseline|lab-histogram] [-force]

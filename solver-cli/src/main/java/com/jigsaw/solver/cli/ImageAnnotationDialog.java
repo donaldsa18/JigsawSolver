@@ -47,7 +47,7 @@ final class ImageAnnotationDialog {
             panel.add(selectionPanel, BorderLayout.CENTER);
             return selectionPanel;
         });
-        if (!result.submitted() || result.value() == null
+        if (result.action() != DialogAction.SUBMIT || result.value() == null
                 || result.value().width < 10 || result.value().height < 10) {
             throw new IOException("Rectangle selection was cancelled or too small.");
         }
@@ -73,6 +73,19 @@ final class ImageAnnotationDialog {
             String instruction,
             UnaryOperator<List<java.awt.Point>> autoFix,
             List<java.awt.Point> initialCorners) throws IOException {
+        return selectQuadrilateral(image, title, instruction, autoFix, initialCorners, false, false);
+    }
+
+    static List<java.awt.Point> selectOptionalQuadrilateral(
+            BufferedImage image, String title, String instruction,
+            List<java.awt.Point> initialCorners, boolean savedWithoutReference) throws IOException {
+        return selectQuadrilateral(image, title, instruction, null, initialCorners, true, savedWithoutReference);
+    }
+
+    private static List<java.awt.Point> selectQuadrilateral(
+            BufferedImage image, String title, String instruction,
+            UnaryOperator<List<java.awt.Point>> autoFix, List<java.awt.Point> initialCorners,
+            boolean optional, boolean savedWithoutReference) throws IOException {
         DialogResult<List<java.awt.Point>> result = show(title, instruction, image, panel -> {
             QuadrilateralSelectionPanel selectionPanel = new QuadrilateralSelectionPanel(image, initialCorners);
             panel.add(selectionPanel, BorderLayout.CENTER);
@@ -115,8 +128,18 @@ final class ImageAnnotationDialog {
                 panel.add(controls, BorderLayout.SOUTH);
             }
             return selectionPanel;
-        });
-        if (!result.submitted() || result.value() == null || result.value().size() != 4
+        }, optional);
+        return quadrilateralResult(result, optional, savedWithoutReference);
+    }
+
+    static List<java.awt.Point> quadrilateralResult(
+            DialogResult<List<java.awt.Point>> result, boolean optional, boolean savedWithoutReference)
+            throws IOException {
+        if (optional && (result.action() == DialogAction.SKIP
+                || (savedWithoutReference && result.action() == DialogAction.SUBMIT && result.value() == null))) {
+            return null;
+        }
+        if (result.action() != DialogAction.SUBMIT || result.value() == null || result.value().size() != 4
                 || !QuadrilateralSelectionPanel.isValid(result.value())) {
             throw new IOException("Quadrilateral selection was cancelled or is not a valid region.");
         }
@@ -138,7 +161,7 @@ final class ImageAnnotationDialog {
             panel.add(controls, BorderLayout.SOUTH);
             return selectionPanel;
         });
-        if (!result.submitted() || result.value() == null || result.value().isEmpty()) {
+        if (result.action() != DialogAction.SUBMIT || result.value() == null || result.value().isEmpty()) {
             throw new IOException("Piece annotation was cancelled or contains no labeled pieces.");
         }
         return result.value();
@@ -149,10 +172,20 @@ final class ImageAnnotationDialog {
             String instruction,
             BufferedImage image,
             PanelFactory<P> panelFactory) throws IOException {
+        return show(title, instruction, image, panelFactory, false);
+    }
+
+    private static <T, P extends ScalableImagePanel<T>> DialogResult<T> show(
+            String title,
+            String instruction,
+            BufferedImage image,
+            PanelFactory<P> panelFactory,
+            boolean optional) throws IOException {
         if (GraphicsEnvironment.isHeadless()) {
             throw new IOException("Image annotation needs a desktop environment.");
         }
-        AtomicReference<DialogResult<T>> result = new AtomicReference<>(new DialogResult<>(false, null));
+        AtomicReference<DialogResult<T>> result =
+                new AtomicReference<>(new DialogResult<>(DialogAction.CANCEL, null));
         CountDownLatch windowClosed = new CountDownLatch(1);
         try {
             SwingUtilities.invokeAndWait(() -> {
@@ -174,11 +207,19 @@ final class ImageAnnotationDialog {
                 JButton submit = new JButton("Submit");
                 JButton cancel = new JButton("Cancel");
                 submit.addActionListener(event -> {
-                    result.set(new DialogResult<>(true, selectionPanel.value()));
+                    result.set(new DialogResult<>(DialogAction.SUBMIT, selectionPanel.value()));
                     window.dispose();
                 });
                 cancel.addActionListener(event -> window.dispose());
                 buttons.add(submit);
+                if (optional) {
+                    JButton skip = new JButton("Skip reference");
+                    skip.addActionListener(event -> {
+                        result.set(new DialogResult<>(DialogAction.SKIP, null));
+                        window.dispose();
+                    });
+                    buttons.add(skip);
+                }
                 buttons.add(cancel);
                 window.add(buttons, BorderLayout.SOUTH);
                 window.setResizable(true);
@@ -212,7 +253,11 @@ final class ImageAnnotationDialog {
         return new Dimension(width, height);
     }
 
-    private record DialogResult<T>(boolean submitted, T value) {
+    enum DialogAction {
+        SUBMIT, SKIP, CANCEL
+    }
+
+    record DialogResult<T>(DialogAction action, T value) {
     }
 
     @FunctionalInterface

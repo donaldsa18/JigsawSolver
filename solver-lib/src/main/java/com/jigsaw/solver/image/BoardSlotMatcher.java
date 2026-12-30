@@ -112,9 +112,10 @@ final class BoardSlotMatcher {
             AcceptanceThresholds acceptanceThresholds,
             boolean referenceAlreadyAligned,
             boolean ignoreArtwork) {
-        validateInputs(board, workspace, reference, gaps, candidates, canonicalPieces);
+        validateInputs(board, workspace, reference, gaps, candidates, canonicalPieces, ignoreArtwork);
         java.util.Objects.requireNonNull(acceptanceThresholds, "acceptanceThresholds");
-        if (referenceAlreadyAligned && (board.cols() != reference.cols() || board.rows() != reference.rows())) {
+        if (referenceAlreadyAligned && (reference == null
+                || board.cols() != reference.cols() || board.rows() != reference.rows())) {
             throw new IllegalArgumentException("The board-aligned reference must match the board dimensions.");
         }
         String flipNote = allowFlipped
@@ -127,10 +128,13 @@ final class BoardSlotMatcher {
                     false,
                     (gaps.isEmpty() ? "No internal piece-sized candidate slots were detected."
                             : "No loose-piece candidates were available for slot matching.")
+                            + (reference == null ? " No reference image is available; artwork scoring is disabled." : "")
                             + flipNote + " " + acceptanceThresholds.note());
         }
         Registration registration = ignoreArtwork
-                ? new Registration(reference.clone(), false, "Artwork scoring is disabled for this puzzle.")
+                ? new Registration(null, false, reference == null
+                        ? "No reference image is available; artwork scoring is disabled."
+                        : "Artwork scoring is disabled for this puzzle.")
                 : referenceAlreadyAligned
                 ? new Registration(reference.clone(), true, "Using the previously aligned reference image.")
                 : registerReference(board, reference);
@@ -192,7 +196,9 @@ final class BoardSlotMatcher {
         } finally {
             slots.forEach(Slot::release);
             pieces.forEach(Piece::release);
-            registration.alignedReference().release();
+            if (registration.alignedReference() != null) {
+                registration.alignedReference().release();
+            }
         }
     }
 
@@ -202,11 +208,15 @@ final class BoardSlotMatcher {
             Mat reference,
             List<BoardPieceTracer.BoundaryTrace> gaps,
             List<PieceCandidate> candidates,
-            Map<String, Mat> canonicalPieces) {
+            Map<String, Mat> canonicalPieces,
+            boolean ignoreArtwork) {
         if (board == null || board.empty() || board.channels() != 3
-                || workspace == null || workspace.empty() || workspace.channels() != 3
-                || reference == null || reference.empty() || reference.channels() != 3) {
-            throw new IllegalArgumentException("Board-slot matching requires color board, workspace, and reference images.");
+                || workspace == null || workspace.empty() || workspace.channels() != 3) {
+            throw new IllegalArgumentException("Board-slot matching requires color board and workspace images.");
+        }
+        if ((!ignoreArtwork && reference == null)
+                || (reference != null && (reference.empty() || reference.channels() != 3))) {
+            throw new IllegalArgumentException("Artwork scoring requires a color reference image.");
         }
         if (gaps == null || candidates == null || canonicalPieces == null
                 || gaps.stream().anyMatch(java.util.Objects::isNull)

@@ -24,6 +24,7 @@ import java.util.Map;
 
 import static org.junit.jupiter.api.Assertions.assertEquals;
 import static org.junit.jupiter.api.Assertions.assertFalse;
+import static org.junit.jupiter.api.Assertions.assertNull;
 import static org.junit.jupiter.api.Assertions.assertThrows;
 import static org.junit.jupiter.api.Assertions.assertTrue;
 
@@ -77,6 +78,7 @@ class JigsawImageServiceTest {
         assertEquals(JSON.valueToTree(board), annotations.get("board"));
         assertEquals(JSON.valueToTree(loose), annotations.get("loosePieceRegion"));
         assertEquals(JSON.valueToTree(reference), annotations.get("referenceCorners"));
+        assertTrue(annotations.path("referenceAvailable").asBoolean());
 
         byte[] before = Files.readAllBytes(annotationPath);
         var cached = service.annotate(photoPath, outputDirectory, (image, previous) -> {
@@ -100,6 +102,44 @@ class JigsawImageServiceTest {
         var changed = new JigsawImageService.AnnotationRegions(changedBoard, loose, reference);
         var rerun = service.annotate(photoPath, outputDirectory, (image, previous) -> changed);
         assertFalse(result.previewPath().equals(rerun.previewPath()));
+    }
+
+    @Test
+    void annotatesAndSolvesWithoutAReferenceAndReusesTheSavedChoice(@TempDir Path directory) throws Exception {
+        Path photoPath = directory.resolve("photo.png");
+        Path outputDirectory = directory.resolve("annotations");
+        Mat photo = new Mat(160, 200, CvType.CV_8UC3, new Scalar(20, 70, 150));
+        try {
+            Imgproc.rectangle(photo, new org.opencv.core.Rect(40, 30, 121, 101),
+                    new Scalar(220, 80, 30), Imgproc.FILLED);
+            OpenCvImages.writeImage(photoPath, photo);
+        } finally {
+            photo.release();
+        }
+        var board = List.of(
+                new JigsawImageService.AnnotationPoint(40, 30), new JigsawImageService.AnnotationPoint(160, 30),
+                new JigsawImageService.AnnotationPoint(160, 130), new JigsawImageService.AnnotationPoint(40, 130));
+        var loose = List.of(
+                new JigsawImageService.AnnotationPoint(10, 10), new JigsawImageService.AnnotationPoint(190, 10),
+                new JigsawImageService.AnnotationPoint(190, 150), new JigsawImageService.AnnotationPoint(10, 150));
+        var selection = new JigsawImageService.AnnotationRegions(board, loose, null);
+        var service = new JigsawImageService();
+        var result = service.annotate(photoPath, outputDirectory, (image, previous) -> selection);
+        JsonNode annotations = JSON.readTree(outputDirectory.resolve("annotations.json").toFile());
+        assertTrue(annotations.path("referenceAvailable").isBoolean());
+        assertFalse(annotations.path("referenceAvailable").asBoolean());
+        assertTrue(annotations.path("referenceCorners").isNull());
+        assertFalse(Files.exists(result.previewPath().getParent().resolve("reference-image.jpg")));
+
+        var solve = service.solveWithoutPublishing(outputDirectory, JigsawImageService.SolveOptions.defaults());
+        assertNull(solve.referenceImage());
+        assertFalse(solve.colorAvailable());
+        assertTrue(solve.note().contains("No reference image"));
+        assertEquals(result.previewPath(), service.annotateSaved(photoPath, outputDirectory).previewPath());
+        var rerun = service.annotateSaved(photoPath, outputDirectory, true);
+        assertTrue(Files.isRegularFile(rerun.previewPath()));
+        assertFalse(JSON.readTree(outputDirectory.resolve("annotations.json").toFile())
+                .path("referenceAvailable").asBoolean());
     }
 
     @Test

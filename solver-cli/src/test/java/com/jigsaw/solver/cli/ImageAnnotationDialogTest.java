@@ -3,21 +3,64 @@ package com.jigsaw.solver.cli;
 import org.junit.jupiter.api.Test;
 
 import javax.swing.JLabel;
+import javax.swing.JButton;
+import javax.swing.JFrame;
 import javax.swing.SwingUtilities;
 import java.awt.Component;
+import java.awt.Container;
 import java.awt.GraphicsEnvironment;
 import java.awt.Rectangle;
+import java.awt.Window;
 import java.awt.image.BufferedImage;
 import java.awt.event.InputEvent;
 import java.awt.event.MouseEvent;
+import java.awt.event.WindowEvent;
+import java.io.IOException;
 import java.util.List;
+import java.util.concurrent.ExecutionException;
+import java.util.concurrent.FutureTask;
+import java.util.concurrent.TimeUnit;
 import java.util.concurrent.atomic.AtomicReference;
 
 import static org.junit.jupiter.api.Assertions.assertThrows;
 import static org.junit.jupiter.api.Assertions.assertEquals;
+import static org.junit.jupiter.api.Assertions.assertNull;
 import static org.junit.jupiter.api.Assumptions.assumeTrue;
 
 class ImageAnnotationDialogTest {
+    @Test
+    void optionalReferenceDialogButtonsPreserveSkipSubmitAndCancelSemantics() throws Exception {
+        assumeTrue(!GraphicsEnvironment.isHeadless());
+        assertNull(runOptionalDialog("Skip reference", false));
+        assertNull(runOptionalDialog("Submit", true));
+        assertThrows(IOException.class, () -> runOptionalDialog("Submit", false));
+        assertThrows(IOException.class, () -> runOptionalDialog("Cancel", true));
+        assertThrows(IOException.class, () -> runOptionalDialog(null, true));
+    }
+
+    @Test
+    void optionalReferenceDistinguishesSkippingFromCancellationAndInvalidSubmission() throws Exception {
+        var skip = new ImageAnnotationDialog.DialogResult<List<java.awt.Point>>(
+                ImageAnnotationDialog.DialogAction.SKIP, null);
+        var empty = new ImageAnnotationDialog.DialogResult<List<java.awt.Point>>(
+                ImageAnnotationDialog.DialogAction.SUBMIT, null);
+        var cancel = new ImageAnnotationDialog.DialogResult<List<java.awt.Point>>(
+                ImageAnnotationDialog.DialogAction.CANCEL, null);
+        var selected = new ImageAnnotationDialog.DialogResult<>(
+                ImageAnnotationDialog.DialogAction.SUBMIT, square(10, 10, 90, 90));
+        var invalid = new ImageAnnotationDialog.DialogResult<>(
+                ImageAnnotationDialog.DialogAction.SUBMIT, square(10, 10, 15, 15));
+
+        assertNull(ImageAnnotationDialog.quadrilateralResult(skip, true, false));
+        assertNull(ImageAnnotationDialog.quadrilateralResult(empty, true, true));
+        assertEquals(selected.value(), ImageAnnotationDialog.quadrilateralResult(selected, true, true));
+        assertThrows(java.io.IOException.class, () -> ImageAnnotationDialog.quadrilateralResult(empty, true, false));
+        assertThrows(java.io.IOException.class, () -> ImageAnnotationDialog.quadrilateralResult(cancel, true, true));
+        assertThrows(java.io.IOException.class, () -> ImageAnnotationDialog.quadrilateralResult(invalid, true, true));
+        assertThrows(java.io.IOException.class, () -> ImageAnnotationDialog.quadrilateralResult(skip, false, false));
+        assertThrows(java.io.IOException.class, () -> ImageAnnotationDialog.quadrilateralResult(empty, false, false));
+    }
+
     @Test
     void referenceRectanglePanelStartsFromSavedSelection() throws Exception {
         AtomicReference<Rectangle> result = new AtomicReference<>();
@@ -93,6 +136,8 @@ class ImageAnnotationDialogTest {
         assertThrows(java.io.IOException.class, () ->
                 ImageAnnotationDialog.selectQuadrilateral(image, "quadrilateral", "instruction"));
         assertThrows(java.io.IOException.class, () ->
+                ImageAnnotationDialog.selectOptionalQuadrilateral(image, "reference", "instruction", null, true));
+        assertThrows(java.io.IOException.class, () ->
                 ImageAnnotationDialog.selectPieceBoxes(image, square(10, 10, 20, 20), "boxes", "instruction"));
     }
 
@@ -102,6 +147,76 @@ class ImageAnnotationDialogTest {
                 new java.awt.Point(right, top),
                 new java.awt.Point(right, bottom),
                 new java.awt.Point(left, bottom));
+    }
+
+    private static List<java.awt.Point> runOptionalDialog(String button, boolean savedWithoutReference)
+            throws Exception {
+        String title = "Optional reference test";
+        FutureTask<List<java.awt.Point>> task = new FutureTask<>(() ->
+                ImageAnnotationDialog.selectOptionalQuadrilateral(
+                        new BufferedImage(100, 100, BufferedImage.TYPE_INT_RGB),
+                        title, "instruction", null, savedWithoutReference));
+        Thread thread = new Thread(task, "annotation-dialog-test");
+        thread.setDaemon(true);
+        thread.start();
+        AtomicReference<JFrame> frame = new AtomicReference<>();
+        try {
+            long deadline = System.nanoTime() + TimeUnit.SECONDS.toNanos(10);
+            while (frame.get() == null && System.nanoTime() < deadline) {
+                SwingUtilities.invokeAndWait(() -> {
+                    for (Window window : Window.getWindows()) {
+                        if (window instanceof JFrame candidate && title.equals(candidate.getTitle())
+                                && candidate.isShowing()) {
+                            frame.set(candidate);
+                        }
+                    }
+                });
+                if (frame.get() == null) {
+                    Thread.sleep(25);
+                }
+            }
+            if (frame.get() == null) {
+                throw new AssertionError("Annotation dialog did not open.");
+            }
+            SwingUtilities.invokeAndWait(() -> {
+                if (button == null) {
+                    frame.get().dispatchEvent(new WindowEvent(frame.get(), WindowEvent.WINDOW_CLOSING));
+                } else {
+                    JButton found = findButton(frame.get(), button);
+                    if (found == null) {
+                        throw new AssertionError("Button not found: " + button);
+                    }
+                    found.doClick();
+                }
+            });
+            try {
+                return task.get(10, TimeUnit.SECONDS);
+            } catch (ExecutionException exception) {
+                if (exception.getCause() instanceof IOException ioException) {
+                    throw ioException;
+                }
+                throw exception;
+            }
+        } finally {
+            if (frame.get() != null) {
+                SwingUtilities.invokeAndWait(() -> frame.get().dispose());
+            }
+        }
+    }
+
+    private static JButton findButton(Container container, String text) {
+        for (Component component : container.getComponents()) {
+            if (component instanceof JButton button && text.equals(button.getText())) {
+                return button;
+            }
+            if (component instanceof Container nested) {
+                JButton found = findButton(nested, text);
+                if (found != null) {
+                    return found;
+                }
+            }
+        }
+        return null;
     }
 
     private static void drag(Component component, int startX, int startY, int endX, int endY) {

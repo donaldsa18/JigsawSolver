@@ -50,6 +50,8 @@ class SyntheticPuzzleTest {
         ObjectMapper json = new ObjectMapper();
         assertFalse(json.readTree(white.resolve("annotations.json").toFile()).path("artworkAvailable").asBoolean());
         assertTrue(json.readTree(colored.resolve("annotations.json").toFile()).path("artworkAvailable").asBoolean());
+        assertTrue(json.readTree(white.resolve("annotations.json").toFile()).path("referenceAvailable").asBoolean());
+        assertTrue(json.readTree(colored.resolve("annotations.json").toFile()).path("referenceAvailable").asBoolean());
 
         var service = new JigsawImageService();
         var options = new JigsawImageService.SolveOptions(null, false, false, 0, 0);
@@ -114,6 +116,67 @@ class SyntheticPuzzleTest {
         annotations.put("artworkAvailable", "false");
         json.writeValue(white.resolve("annotations.json").toFile(), annotations);
         assertThrows(IOException.class, () -> service.solveWithoutPublishing(white, options));
+    }
+
+    @Test
+    void solvesWithoutReferenceAndAcceptsAnExplicitOverride(@TempDir Path directory) throws Exception {
+        Path artwork = directory.resolve("art.png");
+        Mat image = new Mat(192, 192, CvType.CV_8UC3, new Scalar(20, 70, 180));
+        try {
+            Imgproc.rectangle(image, new Rect(96, 0, 96, 192), new Scalar(200, 30, 20), -1);
+            assertTrue(Imgcodecs.imwrite(artwork.toString(), image));
+        } finally {
+            image.release();
+        }
+        Path puzzle = directory.resolve("puzzle");
+        SyntheticPuzzle.generate(puzzle, new SyntheticPuzzle.Options(3, 3, 42, artwork, 89));
+        ObjectMapper json = new ObjectMapper();
+        Path annotationPath = puzzle.resolve("annotations.json");
+        var annotations = (com.fasterxml.jackson.databind.node.ObjectNode) json.readTree(annotationPath.toFile());
+        Path artifacts = artifactDirectory(puzzle);
+        Path reference = artifacts.resolve("reference-image-board-corrected.jpg");
+        annotations.put("referenceAvailable", false);
+        json.writeValue(annotationPath.toFile(), annotations);
+
+        var options = new JigsawImageService.SolveOptions(null, true, false, 0, 0);
+        var rendererCount = new java.util.concurrent.atomic.AtomicInteger();
+        var service = new JigsawImageService(message -> { }, stage -> { }, request -> {
+            assertNull(request.result().referenceImage());
+            Files.writeString(request.output(), "rendered");
+            rendererCount.incrementAndGet();
+        });
+        var without = service.solveWithoutPublishing(puzzle, options);
+        assertNull(without.referenceImage());
+        assertEquals(0, without.referenceWidth());
+        assertEquals(0, without.referenceHeight());
+        assertFalse(without.colorAvailable());
+        assertFalse(without.candidates().isEmpty());
+        assertTrue(without.candidates().stream().allMatch(match -> match.colorSimilarity() == null));
+        assertTrue(without.note().contains("No reference image"));
+        service.solve(puzzle, options);
+        service.solve(puzzle, options);
+        assertEquals(1, rendererCount.get());
+        assertTrue(json.readTree(puzzle.resolve("matches.json").toFile()).path("referenceImage").isNull());
+
+        var withReference = service.solveWithoutPublishing(puzzle,
+                new JigsawImageService.SolveOptions(reference, true, false, 0, 0));
+        assertEquals(reference.toAbsolutePath().normalize(), withReference.referenceImage());
+        assertTrue(withReference.colorAvailable());
+        assertNotNull(withReference.candidates().get(0).colorSimilarity());
+        assertThrows(IOException.class, () -> service.solveWithoutPublishing(puzzle,
+                new JigsawImageService.SolveOptions(directory.resolve("missing.png"), true, false, 0, 0)));
+
+        annotations.remove("referenceAvailable");
+        json.writeValue(annotationPath.toFile(), annotations);
+        assertTrue(service.solveWithoutPublishing(puzzle, options).colorAvailable());
+        annotations.put("referenceAvailable", "false");
+        json.writeValue(annotationPath.toFile(), annotations);
+        assertThrows(IOException.class, () -> service.solveWithoutPublishing(puzzle, options));
+        annotations.put("referenceAvailable", true);
+        json.writeValue(annotationPath.toFile(), annotations);
+        Files.delete(reference);
+        Files.delete(artifacts.resolve("reference-image.jpg"));
+        assertThrows(IOException.class, () -> service.solveWithoutPublishing(puzzle, options));
     }
 
     @Test
