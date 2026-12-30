@@ -13,7 +13,7 @@
 .settings/
 
 # Generated solver output
-/jigsaw-output*/
+/jigsaw-*
 
 # Logs and crash dumps
 *.log
@@ -25,8 +25,6 @@ replay_pid*.log
 Thumbs.db
 Desktop.ini
 
-/jigsaw-annotations*
-/jigsaw-output*
 /*.jpg
 /solver-cli/target*
 /scripts
