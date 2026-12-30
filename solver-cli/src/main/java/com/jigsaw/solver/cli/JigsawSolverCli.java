@@ -8,7 +8,6 @@ import com.jigsaw.solver.image.JigsawImageService.SolveResult;
 
 import java.io.IOException;
 import java.nio.file.Path;
-import java.util.Locale;
 
 public final class JigsawSolverCli {
     private JigsawSolverCli() {
@@ -83,24 +82,23 @@ public final class JigsawSolverCli {
             }
         }
 
-        long[] started = {0};
-        JigsawImageService service = new JigsawImageService(message -> {
-            if (message.startsWith("Using saved selections;")
-                    || message.startsWith("Selections submitted;")) {
-                started[0] = System.nanoTime();
-            }
-            System.out.println(message);
-            System.out.flush();
-        });
-        AnnotationResult result = silent
-                ? service.annotateSaved(photoPath, outputDirectory, force)
-                : service.annotate(photoPath, outputDirectory, new DesktopRegionSelector(), force);
+        CliProgress progress = new CliProgress(System.out);
+        JigsawImageService service = new JigsawImageService(System.out::println, progress::start);
+        AnnotationResult result;
+        boolean success = false;
+        try {
+            result = silent
+                    ? service.annotateSaved(photoPath, outputDirectory, force)
+                    : service.annotate(photoPath, outputDirectory, new DesktopRegionSelector(), force);
+            success = true;
+        } finally {
+            progress.finish(success);
+        }
         String estimate = result.estimatedPieceSize()
                 .map(JigsawSolverCli::formatPieceSize)
                 .orElse("unknown");
         System.out.printf("Detected %d loose-piece candidates (estimated size: %s). Review %s%n",
                 result.pieceCandidateCount(), estimate, result.previewPath());
-        printElapsed(started[0]);
         return 0;
     }
 
@@ -172,12 +170,18 @@ public final class JigsawSolverCli {
                         : Path.of(referenceArgument);
         SolveOptions options = new SolveOptions(
                 referencePath, gif, allowFlipped, minimumScore, minimumMargin);
-        long started = System.nanoTime();
-        SolveResult result = new JigsawImageService(System.out::println)
-                .solve(Path.of(args[1]), options, force);
+        CliProgress progress = new CliProgress(System.out);
+        SolveResult result;
+        boolean success = false;
+        try {
+            result = new JigsawImageService(System.out::println, progress::start)
+                    .solve(Path.of(args[1]), options, force);
+            success = true;
+        } finally {
+            progress.finish(success);
+        }
         System.out.printf("Board-slot suggestions: %d. Report: %s%nSuggestion animation: %s%n",
                 result.suggestionCount(), result.matchReport(), result.animation());
-        printElapsed(started);
         return 0;
     }
 
@@ -191,13 +195,6 @@ public final class JigsawSolverCli {
             throw new IllegalArgumentException(optionName + " must be a number between 0 and 1", exception);
         }
         throw new IllegalArgumentException(optionName + " must be a number between 0 and 1");
-    }
-
-    private static void printElapsed(long startedNanos) {
-        double seconds = (System.nanoTime() - startedNanos) / 1e9;
-        long minutes = (long) seconds / 60;
-        System.out.println("Finished in " + (minutes > 0 ? minutes + "m " : "")
-                + String.format(Locale.ROOT, "%.1fs", seconds - minutes * 60));
     }
 
     private static void printUsage() {

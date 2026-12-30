@@ -30,13 +30,39 @@ import java.util.function.Consumer;
 public final class JigsawImageService {
     private static final ObjectMapper JSON = new ObjectMapper().enable(SerializationFeature.INDENT_OUTPUT);
     private final Consumer<String> progress;
+    private final Consumer<ProcessingStage> stages;
 
     public JigsawImageService() {
         this(message -> { });
     }
 
     public JigsawImageService(Consumer<String> progress) {
+        this(progress, stage -> { });
+    }
+
+    public JigsawImageService(Consumer<String> progress, Consumer<ProcessingStage> stages) {
         this.progress = Objects.requireNonNull(progress, "progress");
+        this.stages = Objects.requireNonNull(stages, "stages");
+    }
+
+    public enum ProcessingStage {
+        ANNOTATION_INPUT,
+        REGION_SELECTION,
+        SAVED_REGIONS,
+        ANNOTATION_CACHE,
+        RECTIFY_WORKSPACE,
+        DETECT_PIECES,
+        CUT_PIECES,
+        PREPARE_BOARD,
+        REFINE_BOARD,
+        TRACE_BOARD,
+        WRITE_PREVIEWS,
+        PUBLISH_ANNOTATION,
+        SOLVE_INPUTS,
+        LOAD_SOLVE_DATA,
+        MATCH_SLOTS,
+        WRITE_ANIMATION,
+        PUBLISH_SOLVE
     }
 
     public AnnotationResult annotate(Path photoPath, Path outputDirectory, RegionSelector selector)
@@ -63,14 +89,17 @@ public final class JigsawImageService {
             throws IOException {
         Objects.requireNonNull(photoPath, "photoPath");
         Objects.requireNonNull(outputDirectory, "outputDirectory");
+        stages.accept(ProcessingStage.ANNOTATION_INPUT);
         outputDirectory = outputDirectory.toAbsolutePath().normalize();
         String photoFingerprint = RunCache.fileFingerprint(photoPath);
         Mat photo = OpenCvImages.readColor(photoPath);
         try {
-            DatasetAnnotationTool tool = new DatasetAnnotationTool(progress);
+            DatasetAnnotationTool tool = new DatasetAnnotationTool(progress, stages);
+            stages.accept(reuseSavedRegions ? ProcessingStage.SAVED_REGIONS : ProcessingStage.REGION_SELECTION);
             DatasetAnnotationTool.Annotations selection = reuseSavedRegions
                     ? tool.annotateSavedRegions(photo, photoPath, outputDirectory)
                     : tool.annotate(photo, photoPath, outputDirectory, selector);
+            stages.accept(ProcessingStage.ANNOTATION_CACHE);
             progress.accept(reuseSavedRegions
                     ? "Using saved selections; checking for reusable results..."
                     : "Selections submitted; checking for reusable results...");
@@ -102,6 +131,7 @@ public final class JigsawImageService {
                         processed.board(), processed.loosePieceRegion(), processed.referenceImage(),
                         processed.referenceCorners(), processed.estimatedPieceSize(), processed.pieceCandidates(),
                         1, run.relativeDirectory(), processed.boardTrace());
+                stages.accept(ProcessingStage.PUBLISH_ANNOTATION);
                 verifyFileUnchanged(photoPath, photoFingerprint);
                 if (!input.equals(annotationInput(photoPath, outputDirectory, photoFingerprint, selection))) {
                     throw new IOException("Annotation inputs changed during processing.");
@@ -127,6 +157,7 @@ public final class JigsawImageService {
     public SolveResult solve(Path annotationDirectory, SolveOptions options, boolean force) throws IOException {
         Objects.requireNonNull(annotationDirectory, "annotationDirectory");
         Objects.requireNonNull(options, "options");
+        stages.accept(ProcessingStage.SOLVE_INPUTS);
         annotationDirectory = annotationDirectory.toAbsolutePath().normalize();
         Path annotationsPath = annotationDirectory.resolve("annotations.json");
         String annotationFingerprint = RunCache.fileFingerprint(annotationsPath);
@@ -169,6 +200,7 @@ public final class JigsawImageService {
             }
         }
 
+        stages.accept(ProcessingStage.LOAD_SOLVE_DATA);
         Mat workspace = OpenCvImages.readColor(workspacePath);
         Mat reference = null;
         List<PieceCandidate> pieces = new ArrayList<>();
@@ -178,6 +210,7 @@ public final class JigsawImageService {
             pieces.addAll(createCandidates(annotations, workspace));
             loadCanonicalPieceImages(annotations, artifactDirectory, canonicalPieces);
 
+            stages.accept(ProcessingStage.MATCH_SLOTS);
             BoardSlotReport boardSlotReport =
                     boardSlotMatches(artifactDirectory, annotations.boardTrace(), referencePath, reference,
                             workspace, pieces, canonicalPieces, annotations.estimatedPieceSize(), options.allowFlipped(),
@@ -209,6 +242,7 @@ public final class JigsawImageService {
                                     ? " Flipped candidates use shape only; their hidden artwork is unknown."
                                     : " Flipped-piece matching is disabled.")
                             + " " + acceptanceThresholds.note());
+            stages.accept(ProcessingStage.WRITE_ANIMATION);
             Path animationPath = run.temporaryDirectory().resolve(animationFile);
             Path boardPath = artifactDirectory.resolve("board-region.jpg");
             Mat animationBoard = Files.isRegularFile(boardPath) ? OpenCvImages.readColor(boardPath) : null;
@@ -241,6 +275,7 @@ public final class JigsawImageService {
                     animationBoard.release();
                 }
             }
+            stages.accept(ProcessingStage.PUBLISH_SOLVE);
             if (!input.equals(solveInput(annotationDirectory, annotationsPath, artifactDirectory, referencePath,
                     options))) {
                 throw new IOException("Solve inputs changed during processing.");

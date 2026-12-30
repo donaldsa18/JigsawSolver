@@ -31,13 +31,19 @@ import java.util.function.Consumer;
 final class DatasetAnnotationTool {
     private static final ObjectMapper JSON = new ObjectMapper().enable(SerializationFeature.INDENT_OUTPUT);
     private final Consumer<String> progressListener;
+    private final Consumer<JigsawImageService.ProcessingStage> stages;
 
     DatasetAnnotationTool() {
         this(message -> { });
     }
 
     DatasetAnnotationTool(Consumer<String> progressListener) {
+        this(progressListener, stage -> { });
+    }
+
+    DatasetAnnotationTool(Consumer<String> progressListener, Consumer<JigsawImageService.ProcessingStage> stages) {
         this.progressListener = Objects.requireNonNull(progressListener, "progressListener");
+        this.stages = Objects.requireNonNull(stages, "stages");
     }
 
     Annotations annotate(
@@ -104,14 +110,17 @@ final class DatasetAnnotationTool {
     }
 
     Annotations process(Mat photo, Annotations selection, Path outputDirectory) throws IOException {
+        stages.accept(JigsawImageService.ProcessingStage.RECTIFY_WORKSPACE);
         Point[] boardCorners = toOpenCvPoints(selection.board());
         Point[] looseCorners = toOpenCvPoints(selection.loosePieceRegion());
         try (PerspectiveCropper.RectifiedRegion rectified =
                      PerspectiveCropper.rectifyRegion(photo, boardCorners, looseCorners)) {
+            stages.accept(JigsawImageService.ProcessingStage.DETECT_PIECES);
             progressListener.accept("Detecting loose pieces outside the board...");
             try (LoosePieceDetectionPipeline.DetectionResult looseDetection =
                          new LoosePieceDetectionPipeline().detect(
                                  rectified.image(), rectified.excludedPolygon(), rectified.includedPolygon())) {
+                stages.accept(JigsawImageService.ProcessingStage.CUT_PIECES);
                 progressListener.accept("Cutting out the pieces...");
                 LoosePieceDetectionPipeline.PieceSizeEstimate size = looseDetection.pieceSize();
                 Optional<List<MatOfPoint>> outlines = GrabCutPieceSlicer.slice(
@@ -357,6 +366,7 @@ final class DatasetAnnotationTool {
             PerspectiveCropper.RectifiedRegion rectified,
             Mat foregroundMask,
             Path outputDirectory) throws IOException {
+        stages.accept(JigsawImageService.ProcessingStage.PREPARE_BOARD);
         progressListener.accept("Saving board crop and scaled annotation previews...");
         Point[] boardCorners = toOpenCvPoints(annotations.board());
         Mat board = PerspectiveCropper.rectify(photo, boardCorners);
@@ -384,6 +394,7 @@ final class DatasetAnnotationTool {
                                     board, correctedReference, annotations.pieceCandidates(), boardCorners),
                             boardCorners);
                     try {
+                        stages.accept(JigsawImageService.ProcessingStage.TRACE_BOARD);
                         boardTrace = writeBoardPieceTraces(
                                 board, boardForegroundMask, puzzleForegroundMask, boardPieceSize, outputDirectory);
                     } finally {
@@ -402,6 +413,7 @@ final class DatasetAnnotationTool {
             board.release();
         }
 
+        stages.accept(JigsawImageService.ProcessingStage.WRITE_PREVIEWS);
         Mat rectifiedLooseMask = polygonMask(
                 rectified.image().rows(),
                 rectified.image().cols(),
@@ -501,6 +513,7 @@ final class DatasetAnnotationTool {
     private Mat refineBoardForeground(Mat boardWithoutBackground,
             LoosePieceDetectionPipeline.PieceSizeEstimate pieceSize, Path outputDirectory)
             throws IOException {
+        stages.accept(JigsawImageService.ProcessingStage.REFINE_BOARD);
         progressListener.accept("Refining the board cutout against the reference image (this takes a minute or two)...");
         Mat board = OpenCvImages.readColor(outputDirectory.resolve("board-region.jpg"));
         Mat reference = null;

@@ -108,7 +108,7 @@ public final class EndToEndBenchmark {
             }
         }
         consoleLines.stream()
-                .filter(line -> !line.startsWith("Finished in "))
+                .filter(line -> !line.startsWith("Finished in ") && !line.startsWith("[done] "))
                 .forEach(line -> manifest.add("console " + withoutRunFolder(line, output)));
         return manifest;
     }

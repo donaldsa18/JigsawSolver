@@ -3,19 +3,77 @@ package com.jigsaw.solver.cli;
 import org.junit.jupiter.api.Test;
 import org.junit.jupiter.api.io.TempDir;
 import com.jigsaw.solver.image.JigsawImageService;
+import com.jigsaw.solver.image.JigsawImageService.ProcessingStage;
 
 import javax.imageio.ImageIO;
 import java.awt.image.BufferedImage;
+import java.io.ByteArrayOutputStream;
+import java.io.IOException;
+import java.io.PrintStream;
 import java.nio.file.Files;
 import java.nio.file.Path;
 import java.util.List;
+import java.util.concurrent.atomic.AtomicLong;
 
 import static org.junit.jupiter.api.Assertions.assertEquals;
+import static org.junit.jupiter.api.Assertions.assertFalse;
 import static org.junit.jupiter.api.Assertions.assertNotEquals;
 import static org.junit.jupiter.api.Assertions.assertThrows;
 import static org.junit.jupiter.api.Assertions.assertTrue;
 
 class JigsawSolverCliTest {
+    @Test
+    void reportsStageDurationsAndExcludesInteractiveSelectionFromProcessingTotal() {
+        var console = new ByteArrayOutputStream();
+        var clock = new AtomicLong();
+        var progress = new CliProgress(new PrintStream(console, true), clock::get);
+        progress.start(ProcessingStage.ANNOTATION_INPUT);
+        clock.set(2_000_000_000L);
+        progress.start(ProcessingStage.REGION_SELECTION);
+        clock.set(12_000_000_000L);
+        progress.start(ProcessingStage.ANNOTATION_CACHE);
+        clock.set(13_000_000_000L);
+        progress.finish(true);
+
+        String output = console.toString();
+        assertTrue(output.contains("[done] Load and fingerprint photo (2.0s)"));
+        assertTrue(output.contains("[done] Select regions (10.0s)"));
+        assertTrue(output.contains("[done] Check annotation cache (1.0s)"));
+        assertTrue(output.contains("Finished in 3.0s (excluding interactive selection)"));
+        assertTrue(output.contains("Interactive selection: 10.0s"));
+    }
+
+    @Test
+    void reportsFailedStageWithoutClaimingItCompleted() {
+        var console = new ByteArrayOutputStream();
+        var clock = new AtomicLong();
+        var progress = new CliProgress(new PrintStream(console, true), clock::get);
+        progress.start(ProcessingStage.MATCH_SLOTS);
+        clock.set(2_000_000_000L);
+        progress.finish(false);
+
+        String output = console.toString();
+        assertTrue(output.contains("[failed] Match pieces to board slots (2.0s)"));
+        assertTrue(output.contains("Processing time before failure: 2.0s"));
+        assertFalse(output.contains("[done] Match pieces"));
+        assertFalse(output.contains("Finished in "));
+    }
+
+    @Test
+    void reportsTheFailedStageWhenSolveInputIsMissing(@TempDir Path directory) {
+        var console = new ByteArrayOutputStream();
+        var original = System.out;
+        try {
+            System.setOut(new PrintStream(console, true));
+            assertThrows(IOException.class,
+                    () -> JigsawSolverCli.run(new String[] {"solve", directory.toString()}));
+        } finally {
+            System.setOut(original);
+        }
+        assertTrue(console.toString().contains("[failed] Load inputs and check solve cache"));
+        assertFalse(console.toString().contains("Finished in "));
+    }
+
     @Test
     void solvePublishesOneReportAndPrintsItsAnimationPath(@TempDir Path directory) throws Exception {
         Path artifacts = Files.createDirectories(directory.resolve("runs").resolve("annotation-test"));
@@ -41,9 +99,13 @@ class JigsawSolverCliTest {
             var json = new com.fasterxml.jackson.databind.ObjectMapper();
             Path report = directory.resolve("matches.json");
             String firstAnimation = json.readTree(report.toFile()).path("animation").asText();
+            assertTrue(console.toString().contains("[stage] Match pieces to board slots"));
+            assertTrue(console.toString().contains("[done] Create suggestion animation"));
+            console.reset();
             assertEquals(0, JigsawSolverCli.run(new String[] {"solve", directory.toString(), "-gif"}));
             assertEquals(firstAnimation, json.readTree(report.toFile()).path("animation").asText());
             assertTrue(console.toString().contains("Reusing cached solve results"));
+            assertFalse(console.toString().contains("[stage] Match pieces to board slots"));
             assertEquals(0, JigsawSolverCli.run(new String[] {"solve", directory.toString(), "-gif", "-force"}));
             String forcedAnimation = json.readTree(report.toFile()).path("animation").asText();
             assertNotEquals(firstAnimation, forcedAnimation);
@@ -105,9 +167,14 @@ class JigsawSolverCliTest {
                     "annotate", photo.toString(), output.toString(), "-silent"
             }));
             assertTrue(console.toString().contains("Reusing cached annotation results"));
+            assertTrue(console.toString().contains("[done] Load saved regions"));
+            assertFalse(console.toString().contains("[stage] Detect loose pieces"));
+            console.reset();
             assertEquals(0, JigsawSolverCli.run(new String[] {
                     "annotate", photo.toString(), output.toString(), "-silent", "-force"
             }));
+            assertTrue(console.toString().contains("[done] Detect loose pieces"));
+            assertTrue(console.toString().contains("[done] Verify and publish annotation"));
         } finally {
             System.setOut(original);
         }
