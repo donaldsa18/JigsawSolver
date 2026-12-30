@@ -1,5 +1,6 @@
 package com.jigsaw.solver.image.internal.reference;
 
+import com.jigsaw.solver.image.internal.opencv.ParallelBlur;
 import org.opencv.core.Core;
 import org.opencv.core.CvType;
 import org.opencv.core.Mat;
@@ -166,8 +167,8 @@ final class ReferenceFlowAligner {
             Core.merge(List.of(weight, weight), weights);
             Core.multiply(flow, weights, flow);
             double sigma = boardSample.cols() / 100.0;
-            Imgproc.GaussianBlur(flow, flow, new Size(), sigma);
-            Imgproc.GaussianBlur(weights, weights, new Size(), sigma);
+            ParallelBlur.gaussian(flow, flow, sigma);
+            ParallelBlur.gaussian(weights, weights, sigma);
             Core.add(weights, new Scalar(1e-3, 1e-3), weights);
             Core.divide(flow, weights, flow);
             return flow;

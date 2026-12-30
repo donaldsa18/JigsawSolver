@@ -1,6 +1,7 @@
 package com.jigsaw.solver.image.internal.board;
 
 import com.jigsaw.solver.image.internal.detection.LoosePieceDetectionPipeline;
+import com.jigsaw.solver.image.internal.opencv.ParallelBlur;
 import com.jigsaw.solver.image.internal.reference.BoardReferenceCalibration;
 import org.opencv.core.Core;
 import org.opencv.core.CvType;
@@ -13,7 +14,6 @@ import java.util.ArrayList;
 import java.util.List;
 import java.util.LinkedHashMap;
 import java.util.Map;
-import java.util.concurrent.CompletableFuture;
 
 /**
  * Uses the corrected reference as the expected appearance of the board to find leftover table, loose pieces and
@@ -218,9 +218,9 @@ public final class BoardForegroundRefiner {
             // Positive where a pixel looks more like the table than like the artwork expected there.
             Mat evidence = scope.add(new Mat());
             Core.subtract(difference, tableDistance, evidence);
-            Imgproc.GaussianBlur(evidence, evidence, new Size(), Math.sqrt(pieceArea) / 14);
+            ParallelBlur.gaussian(evidence, evidence, Math.sqrt(pieceArea) / 14);
             Mat smoothDifference = scope.add(new Mat());
-            Imgproc.GaussianBlur(difference, smoothDifference, new Size(), Math.sqrt(pieceArea) / 10);
+            ParallelBlur.gaussian(difference, smoothDifference, Math.sqrt(pieceArea) / 10);
 
             Mat mask;
             try (MatScope temporary = new MatScope()) {
@@ -399,13 +399,8 @@ public final class BoardForegroundRefiner {
             Core.merge(List.of(weight, weight, weight), weights);
             Mat values = scope.add(new Mat());
             Core.multiply(image, weights, values);
-            CompletableFuture<Void> valuesBlur = CompletableFuture.runAsync(
-                    () -> Imgproc.GaussianBlur(values, values, new Size(), sigma));
-            try {
-                Imgproc.GaussianBlur(weights, weights, new Size(), sigma);
-            } finally {
-                valuesBlur.join();
-            }
+            ParallelBlur.gaussian(values, values, sigma);
+            ParallelBlur.gaussian(weights, weights, sigma);
             Core.add(weights, new Scalar(1e-6, 1e-6, 1e-6), weights);
             Core.divide(values, weights, values);
             return values;
