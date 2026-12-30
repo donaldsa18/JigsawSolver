@@ -19,6 +19,9 @@ import org.opencv.imgproc.Imgproc;
 import java.io.IOException;
 import java.nio.file.Files;
 import java.nio.file.Path;
+import java.util.ArrayList;
+import java.util.HashSet;
+import java.util.List;
 
 import static org.junit.jupiter.api.Assertions.assertEquals;
 import static org.junit.jupiter.api.Assertions.assertFalse;
@@ -74,6 +77,8 @@ class SyntheticPuzzleTest {
         Path secondRun = artifactDirectory(second);
         assertTrue(java.util.Arrays.equals(Files.readAllBytes(firstRun.resolve("scene.png")),
                 Files.readAllBytes(secondRun.resolve("scene.png"))));
+        assertTrue(java.util.Arrays.equals(Files.readAllBytes(firstRun.resolve("scene-ground-truth.json")),
+                Files.readAllBytes(secondRun.resolve("scene-ground-truth.json"))));
         var truth = new ObjectMapper().readTree(firstRun.resolve("scene-ground-truth.json").toFile());
         assertEquals(4, truth.path("board").size());
         assertEquals(4, truth.path("reference").size());
@@ -121,6 +126,67 @@ class SyntheticPuzzleTest {
         }
         assertTrue(Files.exists(firstRun.resolve("ground-truth.json")));
         assertTrue(Files.exists(first.resolve("annotations.json")));
+    }
+
+    @Test
+    void sceneShowsPaperAroundImageAndSeamsInsideBoard(@TempDir Path directory) throws Exception {
+        Path artwork = directory.resolve("art.png");
+        Mat solid = new Mat(128, 128, CvType.CV_8UC3, new Scalar(80, 140, 200));
+        try {
+            assertTrue(Imgcodecs.imwrite(artwork.toString(), solid));
+        } finally {
+            solid.release();
+        }
+        Path puzzle = directory.resolve("puzzle");
+        SyntheticPuzzle.generate(puzzle, new SyntheticPuzzle.Options(2, 2, 42, artwork, 100, true,
+                SyntheticPuzzle.CutStyle.CLASSIC));
+        Path run = artifactDirectory(puzzle);
+        var truth = new ObjectMapper().readTree(run.resolve("scene-ground-truth.json").toFile());
+        var paper = truth.path("paperPlane");
+        var reference = truth.path("referencePlane");
+        var board = truth.path("boardPlane");
+        assertProjected(paper, truth.path("paper"), truth.path("planeToPhoto"));
+        assertTrue(paper.get(0).path("x").asInt() < reference.get(0).path("x").asInt());
+        assertTrue(paper.get(0).path("y").asInt() < reference.get(0).path("y").asInt());
+        assertTrue(paper.get(2).path("x").asInt() > reference.get(2).path("x").asInt());
+        assertTrue(paper.get(2).path("y").asInt() > reference.get(2).path("y").asInt());
+        assertTrue(paper.get(2).path("y").asInt() < board.get(0).path("y").asInt());
+        for (var point : truth.path("paper")) {
+            assertTrue(point.path("x").asInt() >= 0 && point.path("x").asInt() < truth.path("width").asInt());
+            assertTrue(point.path("y").asInt() >= 0 && point.path("y").asInt() < truth.path("height").asInt());
+        }
+
+        Mat photo = Imgcodecs.imread(run.resolve("scene.png").toString());
+        Mat transform = new Mat(3, 3, CvType.CV_64F);
+        Mat plane = new Mat();
+        try {
+            for (int row = 0; row < 3; row++) {
+                for (int col = 0; col < 3; col++) {
+                    transform.put(row, col, truth.path("planeToPhoto").get(row).get(col).asDouble());
+                }
+            }
+            Imgproc.warpPerspective(photo, plane, transform, photo.size(),
+                    Imgproc.INTER_LINEAR | Imgproc.WARP_INVERSE_MAP);
+            int px = (paper.get(0).path("x").asInt() + reference.get(0).path("x").asInt()) / 2;
+            int py = (reference.get(0).path("y").asInt() + reference.get(2).path("y").asInt()) / 2;
+            assertTrue(plane.get(py, px)[0] > 220, "off-white paper border");
+            int bx = board.get(0).path("x").asInt();
+            int by = board.get(0).path("y").asInt();
+            int darkPixels = 0;
+            for (int y = by + 8; y < by + 120; y++) {
+                for (int x = bx + 8; x < bx + 120; x++) {
+                    if (plane.get(y, x)[0] < 72) {
+                        darkPixels++;
+                    }
+                }
+            }
+            assertTrue(darkPixels > 50 && darkPixels < 1500, "thin visible seams");
+            assertTrue(plane.get(by + 24, bx + 24)[0] > 75, "unaffected piece face");
+        } finally {
+            photo.release();
+            transform.release();
+            plane.release();
+        }
     }
 
     private static double projectX(com.fasterxml.jackson.databind.JsonNode matrix, double x, double y) {
@@ -228,6 +294,119 @@ class SyntheticPuzzleTest {
                 assertNull(result.recall());
             }
         }
+    }
+
+    @Test
+    void sceneLayoutKeepsEveryFaceSeparateAndTruthAligned(@TempDir Path directory) throws Exception {
+        int[][] cases = {{2, 0}, {2, 100}, {8, 60}, {12, 0}};
+        for (int[] test : cases) {
+            int size = test[0];
+            int completion = test[1];
+            Path puzzle = directory.resolve(size + "-" + completion);
+            SyntheticPuzzle.generate(puzzle, new SyntheticPuzzle.Options(size, size, 42, null, completion, true,
+                    SyntheticPuzzle.CutStyle.CLASSIC));
+            Path run = artifactDirectory(puzzle);
+            var truth = new ObjectMapper().readTree(run.resolve("scene-ground-truth.json").toFile());
+            var pieces = truth.path("loosePieces");
+            assertEquals(size * size - (int) Math.round(size * size * completion / 100.0), pieces.size());
+            Rect board = polygonBounds(truth.path("boardPlane"));
+            Rect reference = polygonBounds(truth.path("referencePlane"));
+            Rect region = polygonBounds(truth.path("loosePieceRegionPlane"));
+            List<Rect> faces = new ArrayList<>();
+            var ids = new HashSet<String>();
+            var xs = new HashSet<Integer>();
+            var ys = new HashSet<Integer>();
+            for (var item : pieces) {
+                assertTrue(ids.add(item.path("id").asText()));
+                var plane = item.path("planePolygon");
+                assertProjected(plane, item.path("polygon"), truth.path("planeToPhoto"));
+                Rect face = polygonBounds(plane);
+                assertTrue(contains(region, face));
+                assertFalse(overlaps(face, board));
+                assertFalse(overlaps(face, reference));
+                for (Rect other : faces) {
+                    assertFalse(overlaps(face, other));
+                }
+                faces.add(face);
+                xs.add(face.x);
+                ys.add(face.y);
+                for (var point : item.path("polygon")) {
+                    assertTrue(point.path("x").asInt() >= 0 && point.path("x").asInt() < truth.path("width").asInt());
+                    assertTrue(point.path("y").asInt() >= 0 && point.path("y").asInt() < truth.path("height").asInt());
+                }
+                Mat image = Imgcodecs.imread(run.resolve("pieces").resolve(item.path("id").asText() + ".png").toString(),
+                        Imgcodecs.IMREAD_UNCHANGED);
+                Mat alpha = new Mat();
+                Mat hierarchy = new Mat();
+                List<MatOfPoint> contours = new ArrayList<>();
+                try {
+                    Core.extractChannel(image, alpha, 3);
+                    Imgproc.findContours(alpha, contours, hierarchy, Imgproc.RETR_EXTERNAL, Imgproc.CHAIN_APPROX_SIMPLE);
+                    assertEquals(1, contours.size());
+                    Point[] contour = contours.get(0).toArray();
+                    assertEquals(contour.length, plane.size());
+                    int dx = plane.get(0).path("x").asInt() - (int) contour[0].x;
+                    int dy = plane.get(0).path("y").asInt() - (int) contour[0].y;
+                    for (int i = 0; i < contour.length; i++) {
+                        assertEquals((int) contour[i].x + dx, plane.get(i).path("x").asInt());
+                        assertEquals((int) contour[i].y + dy, plane.get(i).path("y").asInt());
+                    }
+                } finally {
+                    image.release();
+                    alpha.release();
+                    hierarchy.release();
+                    contours.forEach(MatOfPoint::release);
+                }
+            }
+            if (size == 8) {
+                assertTrue(xs.size() > 6 && ys.size() > 6);
+                assertTrue(truth.path("height").asInt() < truth.path("width").asInt() * 1.5);
+            }
+        }
+    }
+
+    @Test
+    void sceneDoesNotChangeSolveReadyArtifacts(@TempDir Path directory) throws Exception {
+        Path plain = directory.resolve("plain");
+        Path scene = directory.resolve("scene");
+        SyntheticPuzzle.generate(plain, new SyntheticPuzzle.Options(3, 3, 42, null, 50, false));
+        SyntheticPuzzle.generate(scene, new SyntheticPuzzle.Options(3, 3, 42, null, 50, true));
+        Path first = artifactDirectory(plain);
+        Path second = artifactDirectory(scene);
+        for (String file : List.of("ground-truth.json", "workspace.png", "board.png", "reference.png",
+                "loose-pieces-rectified.jpg")) {
+            assertTrue(java.util.Arrays.equals(Files.readAllBytes(first.resolve(file)),
+                    Files.readAllBytes(second.resolve(file))), file);
+        }
+        try (var files = Files.list(first.resolve("pieces"))) {
+            for (Path piece : files.toList()) {
+                assertTrue(java.util.Arrays.equals(Files.readAllBytes(piece),
+                        Files.readAllBytes(second.resolve("pieces").resolve(piece.getFileName()))));
+            }
+        }
+    }
+
+    private static Rect polygonBounds(com.fasterxml.jackson.databind.JsonNode polygon) {
+        int minX = Integer.MAX_VALUE, minY = Integer.MAX_VALUE, maxX = Integer.MIN_VALUE, maxY = Integer.MIN_VALUE;
+        for (var point : polygon) {
+            int x = point.path("x").asInt(), y = point.path("y").asInt();
+            minX = Math.min(minX, x);
+            minY = Math.min(minY, y);
+            maxX = Math.max(maxX, x);
+            maxY = Math.max(maxY, y);
+        }
+        return new Rect(minX, minY, maxX - minX + 1, maxY - minY + 1);
+    }
+
+    private static boolean overlaps(Rect a, Rect b) {
+        return a.x < b.x + b.width && b.x < a.x + a.width
+                && a.y < b.y + b.height && b.y < a.y + a.height;
+    }
+
+    private static boolean contains(Rect outer, Rect inner) {
+        return inner.x >= outer.x && inner.y >= outer.y
+                && inner.x + inner.width <= outer.x + outer.width
+                && inner.y + inner.height <= outer.y + outer.height;
     }
 
     @Test

@@ -30,13 +30,26 @@ import java.util.Set;
 final class SyntheticScene {
     private static final int MINIMUM_MARGIN = 48;
     private static final int BOARD_GAP = 12;
+    private static final int PIECE_CANVAS = 160;
+    private static final int SLOT_STEP = PIECE_CANVAS + BOARD_GAP;
     private static final ObjectMapper JSON = new ObjectMapper().enable(SerializationFeature.INDENT_OUTPUT);
 
     private SyntheticScene() {
     }
 
     static void write(Path output, Mat reference, Mat labels, Set<Integer> missing,
-            List<Placement> placements, int workspaceWidth, int workspaceHeight, long seed) throws IOException {
+            List<Placement> placements, long seed) throws IOException {
+        int columns = placements.isEmpty() ? 0 : (int) Math.ceil(Math.sqrt(placements.size()) * 1.15);
+        long rows = columns == 0 ? 0 : ((long) placements.size() + columns - 1) / columns;
+        long workspaceWidthLong = (long) reference.cols() + 2L * BOARD_GAP
+                + (columns == 0 ? 0 : (long) columns * SLOT_STEP - BOARD_GAP);
+        long workspaceHeightLong = Math.max((long) reference.rows() + 2L * BOARD_GAP,
+                2L * BOARD_GAP + rows * SLOT_STEP);
+        if (workspaceWidthLong > Integer.MAX_VALUE || workspaceHeightLong > Integer.MAX_VALUE) {
+            throw new IOException("Synthetic scene workspace dimensions exceed the supported integer range.");
+        }
+        int workspaceWidth = (int) workspaceWidthLong;
+        int workspaceHeight = (int) workspaceHeightLong;
         int margin = (int) Math.max(MINIMUM_MARGIN,
                 Math.ceil(Math.max((long) workspaceWidth, (long) workspaceHeight + reference.rows()) * 0.20));
         long widthLong = (long) workspaceWidth + 2L * margin;
@@ -50,8 +63,12 @@ final class SyntheticScene {
         int workspaceY = reference.rows() + 2 * margin;
         Rect board = new Rect(workspaceX + BOARD_GAP, workspaceY + BOARD_GAP,
                 reference.cols(), reference.rows());
-        Rect paper = new Rect(margin, margin, reference.cols(), reference.rows());
+        int border = Math.max(2, (int) Math.round(Math.min(reference.cols(), reference.rows()) * 0.03));
+        Rect image = new Rect(margin, margin, reference.cols(), reference.rows());
+        Rect paper = new Rect(image.x - border, image.y - border,
+                image.width + 2 * border, image.height + 2 * border);
         Rect workspace = new Rect(workspaceX, workspaceY, workspaceWidth, workspaceHeight);
+        List<ScenePlacement> scenePlacements = layoutPieces(output, placements, workspace, board, columns, seed);
         Mat scene = new Mat(height, width, CvType.CV_8UC3, new Scalar(80, 120, 155));
         Mat silhouettes = Mat.zeros(height, width, CvType.CV_8UC1);
         Mat transform = null;
@@ -72,12 +89,10 @@ final class SyntheticScene {
                 boardSilhouettes.release();
                 mask.release();
             }
-            for (Placement placement : placements) {
-                Mat piece = readPiece(output, placement);
+            for (ScenePlacement placement : scenePlacements) {
+                Mat piece = readPiece(output, placement.source());
                 Mat alpha = new Mat();
-                Point offset = pieceOffset(placement, seed);
-                Mat destination = silhouettes.submat(new Rect(workspaceX + placement.workspaceX() + (int) offset.x,
-                        workspaceY + placement.workspaceY() + (int) offset.y, piece.cols(), piece.rows()));
+                Mat destination = silhouettes.submat(new Rect(placement.x(), placement.y(), piece.cols(), piece.rows()));
                 try {
                     Core.extractChannel(piece, alpha, 3);
                     Core.bitwise_or(destination, alpha, destination);
@@ -89,15 +104,15 @@ final class SyntheticScene {
             }
             drawShadow(scene, silhouettes);
             drawCardboardEdges(scene, silhouettes);
-            Mat paperArea = scene.submat(paper);
+            Imgproc.rectangle(scene, paper, new Scalar(238, 241, 243), Imgproc.FILLED);
+            Mat paperArea = scene.submat(image);
             try {
                 reference.copyTo(paperArea);
-                Imgproc.rectangle(scene, paper, new Scalar(225, 228, 230), 2);
             } finally {
                 paperArea.release();
             }
             List<PieceOutline> placed = drawBoard(scene, reference, labels, missing, board);
-            List<PieceOutline> loose = drawLoosePieces(scene, output, placements, workspaceX, workspaceY, seed);
+            List<PieceOutline> loose = drawLoosePieces(scene, output, scenePlacements);
 
             MatOfPoint2f source = corners(new Rect(0, 0, width - 1, height - 1));
             MatOfPoint2f destination = new MatOfPoint2f(
@@ -113,13 +128,15 @@ final class SyntheticScene {
             }
             Imgproc.warpPerspective(scene, photo, transform, new Size(width, height),
                     Imgproc.INTER_LINEAR, Core.BORDER_REPLICATE, Scalar.all(0));
+            applyIllumination(photo, seed);
             Path photoPath = output.resolve("scene.png");
             OpenCvImages.writeImage(photoPath, photo);
             SceneTruth truth = new SceneTruth(1, width, height, RunCache.fileFingerprint(photoPath),
                     project(rectangle(board), transform),
-                    project(rectangle(paper), transform), project(rectangle(workspace), transform),
+                    project(rectangle(image), transform), project(rectangle(workspace), transform),
                     projectOutlines(loose, transform), projectOutlines(placed, transform),
-                    rectangle(board), rectangle(paper), rectangle(workspace), matrix(transform));
+                    rectangle(board), rectangle(image), rectangle(workspace), matrix(transform),
+                    project(rectangle(paper), transform), rectangle(paper));
             JSON.writeValue(output.resolve("scene-ground-truth.json").toFile(), truth);
         } finally {
             scene.release();
@@ -129,6 +146,35 @@ final class SyntheticScene {
                 transform.release();
             }
         }
+    }
+
+    static void applyIllumination(Mat photo, long seed) {
+        Random light = new Random(seed ^ 0x4c49474854494e47L);
+        double directionX = light.nextDouble() * 2 - 1;
+        double directionY = light.nextDouble() * 2 - 1;
+        double temperature = 0.012 + light.nextDouble() * 0.012;
+        byte[] row = new byte[photo.cols() * 3];
+        for (int y = 0; y < photo.rows(); y++) {
+            double ny = (y + 0.5) / photo.rows() - 0.5;
+            photo.get(y, 0, row);
+            for (int x = 0; x < photo.cols(); x++) {
+                double nx = (x + 0.5) / photo.cols() - 0.5;
+                double exposure = 1.16 + 0.20 * (directionX * nx + directionY * ny)
+                        - 0.10 * (nx * nx + ny * ny);
+                double warmth = temperature + 0.012 * (directionX * nx + directionY * ny);
+                int offset = x * 3;
+                row[offset] = scaleChannel(row[offset], exposure * (1 - warmth));
+                row[offset + 1] = scaleChannel(row[offset + 1], exposure);
+                row[offset + 2] = scaleChannel(row[offset + 2], exposure * (1 + warmth));
+            }
+            photo.put(y, 0, row);
+        }
+    }
+
+    private static byte scaleChannel(byte value, double factor) {
+        double input = value & 0xff;
+        double headroom = 1 - input / 255.0;
+        return (byte) Math.round(input + input * headroom * (factor - 1 + 0.14 * headroom));
     }
 
     private static void drawTable(Mat image) throws IOException {
@@ -207,6 +253,8 @@ final class SyntheticScene {
         Mat mask = new Mat();
         Mat foreground = Mat.zeros(board.height, board.width, CvType.CV_8UC1);
         Mat seams = Mat.zeros(board.height, board.width, CvType.CV_8UC1);
+        Mat interior = new Mat();
+        Mat kernel = Mat.ones(3, 3, CvType.CV_8UC1);
         Mat darkened = new Mat();
         try {
             int total = labels.rows() / 64 * (labels.cols() / 64);
@@ -228,7 +276,10 @@ final class SyntheticScene {
                         translated(points, board.x, board.y), null));
             }
             reference.copyTo(destination, foreground);
-            destination.convertTo(darkened, -1, 0.65);
+            Imgproc.erode(foreground, interior, kernel, new Point(-1, -1), 1,
+                    Core.BORDER_CONSTANT, Scalar.all(0));
+            Core.bitwise_and(seams, interior, seams);
+            destination.convertTo(darkened, -1, 0.78);
             darkened.copyTo(destination, seams);
             return outlines;
         } finally {
@@ -236,22 +287,23 @@ final class SyntheticScene {
             mask.release();
             foreground.release();
             seams.release();
+            interior.release();
+            kernel.release();
             darkened.release();
         }
     }
 
-    private static List<PieceOutline> drawLoosePieces(Mat scene, Path output, List<Placement> placements,
-            int workspaceX, int workspaceY, long seed) throws IOException {
+    private static List<PieceOutline> drawLoosePieces(Mat scene, Path output, List<ScenePlacement> placements)
+            throws IOException {
         List<PieceOutline> outlines = new ArrayList<>();
-        for (Placement placement : placements) {
-            Mat piece = readPiece(output, placement);
+        for (ScenePlacement placement : placements) {
+            Mat piece = readPiece(output, placement.source());
             Mat alpha = new Mat();
             Mat color = new Mat();
             Mat darkened = new Mat();
             Mat edgeMask = Mat.zeros(piece.rows(), piece.cols(), CvType.CV_8UC1);
-            Point offset = pieceOffset(placement, seed);
-            int x = workspaceX + placement.workspaceX() + (int) offset.x;
-            int y = workspaceY + placement.workspaceY() + (int) offset.y;
+            int x = placement.x();
+            int y = placement.y();
             Mat destination = scene.submat(new Rect(x, y, piece.cols(), piece.rows()));
             try {
                 Core.extractChannel(piece, alpha, 3);
@@ -267,7 +319,7 @@ final class SyntheticScene {
                 }
                 destination.convertTo(darkened, -1, 0.7);
                 darkened.copyTo(destination, edgeMask);
-                outlines.add(new PieceOutline(placement.pieceId(), translated(points, x, y), null));
+                outlines.add(new PieceOutline(placement.source().pieceId(), translated(points, x, y), null));
             } finally {
                 piece.release();
                 alpha.release();
@@ -280,9 +332,88 @@ final class SyntheticScene {
         return outlines;
     }
 
-    private static Point pieceOffset(Placement placement, long seed) {
-        Random random = new Random(seed ^ placement.pieceId().hashCode());
-        return new Point(random.nextInt(25) - 12, random.nextInt(25) - 12);
+    private static List<ScenePlacement> layoutPieces(Path output, List<Placement> placements,
+            Rect workspace, Rect board, int columns, long seed) throws IOException {
+        List<ScenePlacement> result = new ArrayList<>();
+        for (int i = 0; i < placements.size(); i++) {
+            Placement placement = placements.get(i);
+            Mat piece = readPiece(output, placement);
+            Mat alpha = new Mat();
+            Mat nonzero = new Mat();
+            try {
+                Core.extractChannel(piece, alpha, 3);
+                Core.findNonZero(alpha, nonzero);
+                if (nonzero.empty()) {
+                    throw new IOException("Generated scene piece has an empty silhouette: " + placement.pieceId());
+                }
+                if (piece.cols() != PIECE_CANVAS || piece.rows() != PIECE_CANVAS) {
+                    throw new IOException("Generated scene piece has unexpected dimensions: " + placement.pieceId());
+                }
+                Rect bounds = Imgproc.boundingRect(nonzero);
+                result.add(new ScenePlacement(placement, workspace.x + board.width + 2 * BOARD_GAP
+                        + (i % columns) * SLOT_STEP, workspace.y + BOARD_GAP + (i / columns) * SLOT_STEP,
+                        piece.cols(), piece.rows(), bounds));
+            } finally {
+                piece.release();
+                alpha.release();
+                nonzero.release();
+            }
+        }
+
+        // Keep every unprocessed fallback slot occupied so a failed search can never drop a piece.
+        Random random = new Random(seed ^ 0x7343656e654c6179L);
+        for (int i = 0; i < result.size(); i++) {
+            ScenePlacement original = result.get(i);
+            for (int attempt = 0; attempt < 96; attempt++) {
+                double anchorX;
+                double anchorY;
+                if (i == 0 || random.nextInt(5) == 0) {
+                    anchorX = board.x + board.width;
+                    anchorY = board.y + random.nextDouble() * board.height;
+                } else {
+                    Rect anchor = result.get(random.nextInt(i)).face();
+                    anchorX = anchor.x + anchor.width / 2.0;
+                    anchorY = anchor.y + anchor.height / 2.0;
+                }
+                double angle = random.nextDouble() * 2 * Math.PI;
+                double distance = 80 + random.nextDouble() * 80;
+                int x = (int) Math.round(anchorX + Math.cos(angle) * distance
+                        - original.bounds().x - original.bounds().width / 2.0);
+                int y = (int) Math.round(anchorY + Math.sin(angle) * distance
+                        - original.bounds().y - original.bounds().height / 2.0);
+                ScenePlacement candidate = new ScenePlacement(original.source(), x, y,
+                        original.width(), original.height(), original.bounds());
+                if (x < workspace.x || y < workspace.y
+                        || (long) x + candidate.width() > (long) workspace.x + workspace.width
+                        || (long) y + candidate.height() > (long) workspace.y + workspace.height
+                        || intersects(candidate.face(), board, 6)) {
+                    continue;
+                }
+                boolean clear = true;
+                for (int j = 0; j < result.size(); j++) {
+                    if (j != i && intersects(candidate.face(), result.get(j).face(), 6)) {
+                        clear = false;
+                        break;
+                    }
+                }
+                if (clear) {
+                    result.set(i, candidate);
+                    break;
+                }
+            }
+        }
+        return result;
+    }
+
+    private static boolean intersects(Rect a, Rect b, int gap) {
+        return (long) a.x < (long) b.x + b.width + gap && (long) b.x < (long) a.x + a.width + gap
+                && (long) a.y < (long) b.y + b.height + gap && (long) b.y < (long) a.y + a.height + gap;
+    }
+
+    private record ScenePlacement(Placement source, int x, int y, int width, int height, Rect bounds) {
+        Rect face() {
+            return new Rect(x + bounds.x, y + bounds.y, bounds.width, bounds.height);
+        }
     }
 
     private static Mat readPiece(Path output, Placement placement) throws IOException {
@@ -367,6 +498,6 @@ final class SyntheticScene {
             List<Pixel> reference, List<Pixel> loosePieceRegion,
             List<PieceOutline> loosePieces, List<PieceOutline> placedPieces,
             List<Pixel> boardPlane, List<Pixel> referencePlane, List<Pixel> loosePieceRegionPlane,
-            List<List<Double>> planeToPhoto) {
+            List<List<Double>> planeToPhoto, List<Pixel> paper, List<Pixel> paperPlane) {
     }
 }
