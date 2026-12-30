@@ -1,0 +1,137 @@
+package com.jigsaw.solver.image;
+
+import nu.pattern.OpenCV;
+import org.junit.jupiter.api.BeforeAll;
+import org.junit.jupiter.api.Test;
+import org.opencv.core.CvType;
+import org.opencv.core.Mat;
+import org.opencv.core.Point;
+import org.opencv.core.Rect;
+import org.opencv.core.Scalar;
+import org.opencv.imgproc.Imgproc;
+
+import java.util.Arrays;
+
+import static org.junit.jupiter.api.Assertions.assertEquals;
+import static org.junit.jupiter.api.Assertions.assertTrue;
+
+class PlacedPieceOutlinerTest {
+    private static final int PIECE_WIDTH = 100;
+    private static final int PIECE_HEIGHT = 90;
+
+    @BeforeAll
+    static void loadOpenCv() {
+        OpenCV.loadLocally();
+    }
+
+    @Test
+    void followsTabbedSeamsOnTheEstimatedGridButNotAcrossGaps() {
+        Mat board = puzzle(8, 6);
+        Mat mask = new Mat(board.size(), CvType.CV_8UC1, new Scalar(255));
+        Rect hole = new Rect(3 * PIECE_WIDTH, 2 * PIECE_HEIGHT, 2 * PIECE_WIDTH, 2 * PIECE_HEIGHT);
+        Imgproc.rectangle(mask, hole, new Scalar(0), Imgproc.FILLED);
+        try {
+            PlacedPieceOutliner.Result result = PlacedPieceOutliner.outline(board, mask);
+
+            assertEquals(8, result.columns());
+            assertEquals(6, result.rows());
+            assertEquals(44, result.placedPieces());
+            // Tab tips of the seams under piece (1, 0) and right of piece (6, 1).
+            assertNearSeam(result, new Point(150, PIECE_HEIGHT + 22));
+            assertNearSeam(result, new Point(700 + 22, 135));
+            Point middle = new Point(4 * PIECE_WIDTH, 3 * PIECE_HEIGHT);
+            assertTrue(distanceToSeam(result, middle) > 40, "No seam should be traced inside the opening");
+        } finally {
+            board.release();
+            mask.release();
+        }
+    }
+
+    @Test
+    void leavesEdgesNextToAnEmptyCellToTheGapOutline() {
+        Mat board = puzzle(8, 6);
+        Mat mask = new Mat(board.size(), CvType.CV_8UC1, new Scalar(255));
+        // Slightly inside cell (3, 2), so the grid edges around it still lie on puzzle pixels.
+        Imgproc.rectangle(mask, new Rect(3 * PIECE_WIDTH + 8, 2 * PIECE_HEIGHT + 8,
+                PIECE_WIDTH - 16, PIECE_HEIGHT - 16), new Scalar(0), Imgproc.FILLED);
+        try {
+            PlacedPieceOutliner.Result result = PlacedPieceOutliner.outline(board, mask);
+
+            Point leftEdge = new Point(3 * PIECE_WIDTH, 2.5 * PIECE_HEIGHT);
+            assertTrue(distanceToSeam(result, leftEdge) > 15, "An edge of the empty cell was traced");
+        } finally {
+            board.release();
+            mask.release();
+        }
+    }
+
+    @Test
+    void countsManyMorePiecesWithoutBeingToldHowMany() {
+        Mat board = puzzle(17, 12);
+        Mat mask = new Mat(board.size(), CvType.CV_8UC1, new Scalar(255));
+        try {
+            PlacedPieceOutliner.Result result = PlacedPieceOutliner.outline(board, mask);
+
+            assertEquals(17, result.columns());
+            assertEquals(12, result.rows());
+            assertEquals(204, result.placedPieces());
+        } finally {
+            board.release();
+            mask.release();
+        }
+    }
+
+    @Test
+    void tracesNothingWhenTheBoardHasNoSeams() {
+        Mat board = new Mat(540, 800, CvType.CV_8UC3, new Scalar(150, 130, 110));
+        Mat mask = new Mat(540, 800, CvType.CV_8UC1, new Scalar(255));
+        try {
+            assertTrue(PlacedPieceOutliner.outline(board, mask).seams().isEmpty());
+        } finally {
+            board.release();
+            mask.release();
+        }
+    }
+
+    private static Mat puzzle(int columns, int rows) {
+        Mat board = new Mat(rows * PIECE_HEIGHT, columns * PIECE_WIDTH, CvType.CV_8UC3, new Scalar(190, 180, 170));
+        Scalar seam = new Scalar(30, 30, 30);
+        for (int row = 0; row < rows; row++) {
+            for (int column = 0; column < columns; column++) {
+                int left = column * PIECE_WIDTH;
+                int top = row * PIECE_HEIGHT;
+                int right = left + PIECE_WIDTH;
+                int bottom = top + PIECE_HEIGHT;
+                if (row < rows - 1) {
+                    line(board, seam, left, bottom, left + 38, bottom, left + 34, bottom + 22,
+                            left + 66, bottom + 22, left + 62, bottom, right, bottom);
+                }
+                if (column < columns - 1) {
+                    line(board, seam, right, top, right, top + 33, right + 22, top + 29,
+                            right + 22, top + 61, right, top + 57, right, bottom);
+                }
+            }
+        }
+        return board;
+    }
+
+    private static void line(Mat board, Scalar color, int... coordinates) {
+        for (int i = 2; i < coordinates.length; i += 2) {
+            Imgproc.line(board, new Point(coordinates[i - 2], coordinates[i - 1]),
+                    new Point(coordinates[i], coordinates[i + 1]), color, 3, Imgproc.LINE_AA);
+        }
+    }
+
+    private static void assertNearSeam(PlacedPieceOutliner.Result result, Point expected) {
+        double distance = distanceToSeam(result, expected);
+        assertTrue(distance < 8, "Nearest seam is " + distance + " px from " + expected);
+    }
+
+    private static double distanceToSeam(PlacedPieceOutliner.Result result, Point point) {
+        return result.seams().stream()
+                .flatMap(Arrays::stream)
+                .mapToDouble(candidate -> Math.hypot(candidate.x - point.x, candidate.y - point.y))
+                .min()
+                .orElse(Double.MAX_VALUE);
+    }
+}

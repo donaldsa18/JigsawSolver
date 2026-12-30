@@ -1,0 +1,585 @@
+package com.jigsaw.solver.image;
+
+import javax.swing.JButton;
+import javax.swing.JFrame;
+import javax.swing.JLabel;
+import javax.swing.JPanel;
+import javax.swing.SwingUtilities;
+import java.awt.BasicStroke;
+import java.awt.BorderLayout;
+import java.awt.Color;
+import java.awt.Dimension;
+import java.awt.Graphics;
+import java.awt.Graphics2D;
+import java.awt.GraphicsEnvironment;
+import java.awt.Polygon;
+import java.awt.Rectangle;
+import java.awt.RenderingHints;
+import java.awt.event.MouseAdapter;
+import java.awt.event.MouseEvent;
+import java.awt.event.WindowAdapter;
+import java.awt.event.WindowEvent;
+import java.awt.geom.Rectangle2D;
+import java.awt.image.BufferedImage;
+import java.io.IOException;
+import java.lang.reflect.InvocationTargetException;
+import java.util.ArrayList;
+import java.util.List;
+import java.util.concurrent.CountDownLatch;
+import java.util.concurrent.atomic.AtomicReference;
+import java.util.function.UnaryOperator;
+
+final class ImageAnnotationDialog {
+    private ImageAnnotationDialog() {
+    }
+
+    static Rectangle selectRectangle(BufferedImage image, String title, String instruction)
+            throws IOException {
+        return selectRectangle(image, title, instruction, null);
+    }
+
+    static Rectangle selectRectangle(
+            BufferedImage image, String title, String instruction, Rectangle initialSelection)
+            throws IOException {
+        DialogResult<Rectangle> result = show(title, instruction, image, panel -> {
+            RectangleSelectionPanel selectionPanel =
+                    new RectangleSelectionPanel(image, initialSelection);
+            panel.add(selectionPanel, BorderLayout.CENTER);
+            return selectionPanel;
+        });
+        if (!result.submitted() || result.value() == null
+                || result.value().width < 10 || result.value().height < 10) {
+            throw new IOException("Rectangle selection was cancelled or too small.");
+        }
+        return result.value();
+    }
+
+    static List<java.awt.Point> selectQuadrilateral(
+            BufferedImage image, String title, String instruction) throws IOException {
+        return selectQuadrilateral(image, title, instruction, null);
+    }
+
+    static List<java.awt.Point> selectQuadrilateral(
+            BufferedImage image,
+            String title,
+            String instruction,
+            UnaryOperator<List<java.awt.Point>> autoFix) throws IOException {
+        return selectQuadrilateral(image, title, instruction, autoFix, null);
+    }
+
+    static List<java.awt.Point> selectQuadrilateral(
+            BufferedImage image,
+            String title,
+            String instruction,
+            UnaryOperator<List<java.awt.Point>> autoFix,
+            List<java.awt.Point> initialCorners) throws IOException {
+        DialogResult<List<java.awt.Point>> result = show(title, instruction, image, panel -> {
+            QuadrilateralSelectionPanel selectionPanel = new QuadrilateralSelectionPanel(image, initialCorners);
+            panel.add(selectionPanel, BorderLayout.CENTER);
+            if (autoFix != null) {
+                JPanel controls = new JPanel();
+                JLabel status = new JLabel("Auto-fix suggests nearby image edges; review before submitting.");
+                JButton fixCorners = new JButton("Auto-fix corners");
+                JButton undoFix = new JButton("Undo auto-fix");
+                undoFix.setEnabled(false);
+                AtomicReference<List<java.awt.Point>> previousCorners = new AtomicReference<>();
+                fixCorners.addActionListener(event -> {
+                    List<java.awt.Point> current = selectionPanel.value();
+                    if (current == null || !QuadrilateralSelectionPanel.isValid(current)) {
+                        status.setText("Draw a rough board selection first.");
+                        return;
+                    }
+                    List<java.awt.Point> adjusted = autoFix.apply(current);
+                    if (adjusted == null || !QuadrilateralSelectionPanel.isValid(adjusted)) {
+                        status.setText("No valid edge adjustment found; the current corners are unchanged.");
+                    } else if (current.equals(adjusted)) {
+                        status.setText("No stronger nearby edges found; the current corners are unchanged.");
+                    } else {
+                        previousCorners.set(current);
+                        selectionPanel.setCorners(adjusted);
+                        undoFix.setEnabled(true);
+                        status.setText("Corners adjusted. Review them, drag to correct, or undo.");
+                    }
+                });
+                undoFix.addActionListener(event -> {
+                    List<java.awt.Point> previous = previousCorners.getAndSet(null);
+                    if (previous != null) {
+                        selectionPanel.setCorners(previous);
+                        undoFix.setEnabled(false);
+                        status.setText("Auto-fix undone.");
+                    }
+                });
+                controls.add(fixCorners);
+                controls.add(undoFix);
+                controls.add(status);
+                panel.add(controls, BorderLayout.SOUTH);
+            }
+            return selectionPanel;
+        });
+        if (!result.submitted() || result.value() == null || result.value().size() != 4
+                || !QuadrilateralSelectionPanel.isValid(result.value())) {
+            throw new IOException("Quadrilateral selection was cancelled or is not a valid region.");
+        }
+        return result.value();
+    }
+
+    static List<Rectangle> selectPieceBoxes(
+            BufferedImage image, List<java.awt.Point> boardCorners, String title, String instruction)
+            throws IOException {
+        DialogResult<List<Rectangle>> result = show(title, instruction, image, panel -> {
+            JLabel status = new JLabel("Loose pieces labeled: 0");
+            BoxSelectionPanel selectionPanel = new BoxSelectionPanel(image, boardCorners, status);
+            JPanel controls = new JPanel();
+            JButton undo = new JButton("Undo last box");
+            undo.addActionListener(event -> selectionPanel.undo());
+            controls.add(status);
+            controls.add(undo);
+            panel.add(selectionPanel, BorderLayout.CENTER);
+            panel.add(controls, BorderLayout.SOUTH);
+            return selectionPanel;
+        });
+        if (!result.submitted() || result.value() == null || result.value().isEmpty()) {
+            throw new IOException("Piece annotation was cancelled or contains no labeled pieces.");
+        }
+        return result.value();
+    }
+
+    private static <T, P extends ScalableImagePanel<T>> DialogResult<T> show(
+            String title,
+            String instruction,
+            BufferedImage image,
+            PanelFactory<P> panelFactory) throws IOException {
+        if (GraphicsEnvironment.isHeadless()) {
+            throw new IOException("Image annotation needs a desktop environment.");
+        }
+        AtomicReference<DialogResult<T>> result = new AtomicReference<>(new DialogResult<>(false, null));
+        CountDownLatch windowClosed = new CountDownLatch(1);
+        try {
+            SwingUtilities.invokeAndWait(() -> {
+                JPanel content = new JPanel(new BorderLayout(0, 8));
+                content.add(new JLabel(instruction), BorderLayout.NORTH);
+                P selectionPanel = panelFactory.create(content);
+
+                JFrame window = new JFrame(title);
+                window.setDefaultCloseOperation(JFrame.DISPOSE_ON_CLOSE);
+                window.setLayout(new BorderLayout(8, 8));
+                window.add(content, BorderLayout.CENTER);
+                window.addWindowListener(new WindowAdapter() {
+                    @Override
+                    public void windowClosed(WindowEvent event) {
+                        windowClosed.countDown();
+                    }
+                });
+                JPanel buttons = new JPanel();
+                JButton submit = new JButton("Submit");
+                JButton cancel = new JButton("Cancel");
+                submit.addActionListener(event -> {
+                    result.set(new DialogResult<>(true, selectionPanel.value()));
+                    window.dispose();
+                });
+                cancel.addActionListener(event -> window.dispose());
+                buttons.add(submit);
+                buttons.add(cancel);
+                window.add(buttons, BorderLayout.SOUTH);
+                window.setResizable(true);
+                window.setMinimumSize(new Dimension(640, 480));
+                window.setSize(initialDialogSize(image));
+                window.setLocationRelativeTo(null);
+                window.setVisible(true);
+            });
+        } catch (InterruptedException exception) {
+            Thread.currentThread().interrupt();
+            throw new IOException("Image annotation was interrupted.", exception);
+        } catch (InvocationTargetException exception) {
+            throw new IOException("Could not open the image annotation window.", exception);
+        }
+        try {
+            windowClosed.await();
+        } catch (InterruptedException exception) {
+            Thread.currentThread().interrupt();
+            throw new IOException("Image annotation was interrupted.", exception);
+        }
+        return result.get();
+    }
+
+    private static Dimension initialDialogSize(BufferedImage image) {
+        Rectangle screen = GraphicsEnvironment.getLocalGraphicsEnvironment().getMaximumWindowBounds();
+        double scale = Math.min(1, Math.min(
+                (double) (screen.width * 0.9) / Math.max(720, image.getWidth() + 40),
+                (double) (screen.height * 0.88) / Math.max(520, image.getHeight() + 150)));
+        int width = Math.min(screen.width, Math.max(640, (int) Math.round((image.getWidth() + 40) * scale)));
+        int height = Math.min(screen.height, Math.max(480, (int) Math.round((image.getHeight() + 150) * scale)));
+        return new Dimension(width, height);
+    }
+
+    private record DialogResult<T>(boolean submitted, T value) {
+    }
+
+    @FunctionalInterface
+    private interface PanelFactory<P extends ScalableImagePanel<?>> {
+        P create(JPanel content);
+    }
+
+    private abstract static class ScalableImagePanel<T> extends JPanel {
+        final BufferedImage image;
+
+        private ScalableImagePanel(BufferedImage image) {
+            this.image = image;
+            setPreferredSize(new Dimension(image.getWidth(), image.getHeight()));
+            setBackground(new Color(32, 32, 32));
+            setOpaque(true);
+        }
+
+        final Rectangle2D imageBounds() {
+            double availableWidth = Math.max(1, getWidth());
+            double availableHeight = Math.max(1, getHeight());
+            double scale = Math.min(availableWidth / image.getWidth(), availableHeight / image.getHeight());
+            double width = image.getWidth() * scale;
+            double height = image.getHeight() * scale;
+            return new Rectangle2D.Double(
+                    (availableWidth - width) / 2,
+                    (availableHeight - height) / 2,
+                    width,
+                    height);
+        }
+
+        final java.awt.Point toImage(java.awt.Point point) {
+            Rectangle2D bounds = imageBounds();
+            int x = (int) Math.round((point.x - bounds.getX()) * image.getWidth() / bounds.getWidth());
+            int y = (int) Math.round((point.y - bounds.getY()) * image.getHeight() / bounds.getHeight());
+            return new java.awt.Point(
+                    Math.max(0, Math.min(image.getWidth() - 1, x)),
+                    Math.max(0, Math.min(image.getHeight() - 1, y)));
+        }
+
+        final java.awt.Point toView(java.awt.Point point) {
+            Rectangle2D bounds = imageBounds();
+            return new java.awt.Point(
+                    (int) Math.round(bounds.getX() + point.x * bounds.getWidth() / image.getWidth()),
+                    (int) Math.round(bounds.getY() + point.y * bounds.getHeight() / image.getHeight()));
+        }
+
+        @Override
+        protected final void paintComponent(Graphics graphics) {
+            super.paintComponent(graphics);
+            Graphics2D g = (Graphics2D) graphics.create();
+            try {
+                Rectangle2D bounds = imageBounds();
+                g.setRenderingHint(RenderingHints.KEY_INTERPOLATION, RenderingHints.VALUE_INTERPOLATION_BILINEAR);
+                g.drawImage(image, (int) bounds.getX(), (int) bounds.getY(),
+                        (int) Math.round(bounds.getWidth()), (int) Math.round(bounds.getHeight()), this);
+                paintAnnotations(g);
+            } finally {
+                g.dispose();
+            }
+        }
+
+        abstract T value();
+
+        abstract void paintAnnotations(Graphics2D graphics);
+    }
+
+    static final class RectangleSelectionPanel extends ScalableImagePanel<Rectangle> {
+        private java.awt.Point start;
+        private Rectangle selection;
+
+        RectangleSelectionPanel(BufferedImage image, Rectangle initialSelection) {
+            super(image);
+            selection = initialSelection == null ? null : new Rectangle(initialSelection);
+            addMouseListener(new MouseAdapter() {
+                @Override
+                public void mousePressed(MouseEvent event) {
+                    start = toImage(event.getPoint());
+                    selection = new Rectangle(start);
+                    repaint();
+                }
+
+                @Override
+                public void mouseReleased(MouseEvent event) {
+                    if (start != null) {
+                        selection = rectangle(start, toImage(event.getPoint()));
+                        start = null;
+                        repaint();
+                    }
+                }
+            });
+            addMouseMotionListener(new MouseAdapter() {
+                @Override
+                public void mouseDragged(MouseEvent event) {
+                    if (start != null) {
+                        selection = rectangle(start, toImage(event.getPoint()));
+                        repaint();
+                    }
+                }
+            });
+        }
+
+        @Override
+        Rectangle value() {
+            return selection == null ? null : new Rectangle(selection);
+        }
+
+        @Override
+        void paintAnnotations(Graphics2D graphics) {
+            if (selection != null) {
+                graphics.setColor(Color.GREEN);
+                graphics.setStroke(new BasicStroke(3));
+                graphics.draw(viewRectangle(selection));
+            }
+        }
+
+        private Rectangle2D viewRectangle(Rectangle source) {
+            java.awt.Point first = toView(new java.awt.Point(source.x, source.y));
+            java.awt.Point second = toView(new java.awt.Point(source.x + source.width, source.y + source.height));
+            return new Rectangle2D.Double(first.x, first.y, second.x - first.x, second.y - first.y);
+        }
+    }
+
+    static final class QuadrilateralSelectionPanel
+            extends ScalableImagePanel<List<java.awt.Point>> {
+        private List<java.awt.Point> corners;
+        private java.awt.Point start;
+        private java.awt.Point current;
+        private int activeCorner = -1;
+
+        QuadrilateralSelectionPanel(BufferedImage image, List<java.awt.Point> initialCorners) {
+            super(image);
+            if (initialCorners != null) {
+                setCorners(initialCorners);
+            }
+            addMouseListener(new MouseAdapter() {
+                @Override
+                public void mousePressed(MouseEvent event) {
+                    java.awt.Point point = toImage(event.getPoint());
+                    if (corners == null) {
+                        start = point;
+                        current = point;
+                        return;
+                    }
+                    activeCorner = nearestCorner(event.getPoint());
+                    if (activeCorner >= 0) {
+                        corners.set(activeCorner, point);
+                        repaint();
+                    }
+                }
+
+                @Override
+                public void mouseReleased(MouseEvent event) {
+                    if (corners == null && start != null) {
+                        current = toImage(event.getPoint());
+                        Rectangle initial = rectangle(start, current);
+                        if (initial.width >= 10 && initial.height >= 10) {
+                            corners = new ArrayList<>(List.of(
+                                    new java.awt.Point(initial.x, initial.y),
+                                    new java.awt.Point(initial.x + initial.width, initial.y),
+                                    new java.awt.Point(initial.x + initial.width, initial.y + initial.height),
+                                    new java.awt.Point(initial.x, initial.y + initial.height)));
+                        }
+                        start = null;
+                        current = null;
+                    } else if (activeCorner >= 0) {
+                        corners.set(activeCorner, toImage(event.getPoint()));
+                        activeCorner = -1;
+                    }
+                    repaint();
+                }
+            });
+            addMouseMotionListener(new MouseAdapter() {
+                @Override
+                public void mouseDragged(MouseEvent event) {
+                    java.awt.Point point = toImage(event.getPoint());
+                    if (corners == null && start != null) {
+                        current = point;
+                    } else if (activeCorner >= 0) {
+                        corners.set(activeCorner, point);
+                    }
+                    repaint();
+                }
+            });
+        }
+
+        @Override
+        List<java.awt.Point> value() {
+            return corners == null ? null : corners.stream().map(java.awt.Point::new).toList();
+        }
+
+        private void setCorners(List<java.awt.Point> points) {
+            corners = new ArrayList<>(points.stream().map(java.awt.Point::new).toList());
+            repaint();
+        }
+
+        @Override
+        void paintAnnotations(Graphics2D graphics) {
+            graphics.setStroke(new BasicStroke(3));
+            if (corners == null) {
+                if (start != null && current != null) {
+                    graphics.setColor(Color.ORANGE);
+                    Rectangle selection = rectangle(start, current);
+                    java.awt.Point topLeft = toView(new java.awt.Point(selection.x, selection.y));
+                    java.awt.Point bottomRight = toView(
+                            new java.awt.Point(selection.x + selection.width, selection.y + selection.height));
+                    graphics.drawRect(topLeft.x, topLeft.y,
+                            bottomRight.x - topLeft.x, bottomRight.y - topLeft.y);
+                }
+                return;
+            }
+            Polygon polygon = viewPolygon(corners.stream().map(this::toView).toList());
+            graphics.setColor(Color.ORANGE);
+            graphics.drawPolygon(polygon);
+            for (int index = 0; index < corners.size(); index++) {
+                java.awt.Point handle = toView(corners.get(index));
+                graphics.fillOval(handle.x - 9, handle.y - 9, 18, 18);
+                graphics.setColor(Color.BLACK);
+                graphics.drawString(Integer.toString(index + 1), handle.x - 4, handle.y + 5);
+                graphics.setColor(Color.ORANGE);
+            }
+        }
+
+        private int nearestCorner(java.awt.Point viewPoint) {
+            int selected = -1;
+            double nearestDistance = 18 * 18;
+            for (int index = 0; index < corners.size(); index++) {
+                java.awt.Point handle = toView(corners.get(index));
+                double dx = handle.x - viewPoint.x;
+                double dy = handle.y - viewPoint.y;
+                double distance = dx * dx + dy * dy;
+                if (distance <= nearestDistance) {
+                    nearestDistance = distance;
+                    selected = index;
+                }
+            }
+            return selected;
+        }
+
+        private static Polygon viewPolygon(List<java.awt.Point> points) {
+            Polygon polygon = new Polygon();
+            for (java.awt.Point point : points) {
+                polygon.addPoint(point.x, point.y);
+            }
+            return polygon;
+        }
+
+        private static boolean isValid(List<java.awt.Point> points) {
+            double area = 0;
+            int direction = 0;
+            for (int index = 0; index < points.size(); index++) {
+                java.awt.Point first = points.get(index);
+                java.awt.Point second = points.get((index + 1) % points.size());
+                java.awt.Point third = points.get((index + 2) % points.size());
+                area += (double) first.x * second.y - (double) second.x * first.y;
+                long cross = (long) (second.x - first.x) * (third.y - second.y)
+                        - (long) (second.y - first.y) * (third.x - second.x);
+                if (cross == 0) {
+                    return false;
+                }
+                int currentDirection = Long.signum(cross);
+                if (direction != 0 && direction != currentDirection) {
+                    return false;
+                }
+                direction = currentDirection;
+            }
+            return Math.abs(area) >= 200;
+        }
+    }
+
+    static final class BoxSelectionPanel extends ScalableImagePanel<List<Rectangle>> {
+        private final List<java.awt.Point> boardCorners;
+        private final JLabel status;
+        private final List<Rectangle> boxes = new ArrayList<>();
+        private java.awt.Point start;
+        private Rectangle activeBox;
+
+        BoxSelectionPanel(BufferedImage image, List<java.awt.Point> boardCorners, JLabel status) {
+            super(image);
+            this.boardCorners = boardCorners.stream().map(java.awt.Point::new).toList();
+            this.status = status;
+            addMouseListener(new MouseAdapter() {
+                @Override
+                public void mousePressed(MouseEvent event) {
+                    start = toImage(event.getPoint());
+                    activeBox = new Rectangle(start);
+                    repaint();
+                }
+
+                @Override
+                public void mouseReleased(MouseEvent event) {
+                    if (start == null) {
+                        return;
+                    }
+                    Rectangle box = rectangle(start, toImage(event.getPoint()));
+                    start = null;
+                    activeBox = null;
+                    Rectangle2D viewBox = viewRectangle(box);
+                    if (box.width < 6 || box.height < 6) {
+                        repaint();
+                        return;
+                    }
+                    Polygon board = boardInView();
+                    if (board.intersects(viewBox.getX(), viewBox.getY(),
+                            viewBox.getWidth(), viewBox.getHeight())
+                            || board.contains(viewBox.getCenterX(), viewBox.getCenterY())) {
+                        status.setText("Box overlaps the board; skipped.");
+                        repaint();
+                        return;
+                    }
+                    boxes.add(box);
+                    status.setText("Loose pieces labeled: " + boxes.size());
+                    repaint();
+                }
+            });
+            addMouseMotionListener(new MouseAdapter() {
+                @Override
+                public void mouseDragged(MouseEvent event) {
+                    if (start != null) {
+                        activeBox = rectangle(start, toImage(event.getPoint()));
+                        repaint();
+                    }
+                }
+            });
+        }
+
+        @Override
+        List<Rectangle> value() {
+            return boxes.stream().map(Rectangle::new).toList();
+        }
+
+        @Override
+        void paintAnnotations(Graphics2D graphics) {
+            graphics.setColor(Color.ORANGE);
+            graphics.setStroke(new BasicStroke(3));
+            graphics.drawPolygon(boardInView());
+            graphics.setColor(Color.GREEN);
+            graphics.setStroke(new BasicStroke(2));
+            for (Rectangle box : boxes) {
+                graphics.draw(viewRectangle(box));
+            }
+            if (activeBox != null) {
+                graphics.draw(viewRectangle(activeBox));
+            }
+        }
+
+        void undo() {
+            if (!boxes.isEmpty()) {
+                boxes.remove(boxes.size() - 1);
+                status.setText("Loose pieces labeled: " + boxes.size());
+                repaint();
+            }
+        }
+
+        private Rectangle2D viewRectangle(Rectangle source) {
+            java.awt.Point first = toView(new java.awt.Point(source.x, source.y));
+            java.awt.Point second = toView(new java.awt.Point(source.x + source.width, source.y + source.height));
+            return new Rectangle2D.Double(first.x, first.y, second.x - first.x, second.y - first.y);
+        }
+
+        private Polygon boardInView() {
+            return QuadrilateralSelectionPanel.viewPolygon(boardCorners.stream().map(this::toView).toList());
+        }
+    }
+
+    private static Rectangle rectangle(java.awt.Point first, java.awt.Point second) {
+        int x = Math.min(first.x, second.x);
+        int y = Math.min(first.y, second.y);
+        return new Rectangle(x, y, Math.abs(first.x - second.x), Math.abs(first.y - second.y));
+    }
+}

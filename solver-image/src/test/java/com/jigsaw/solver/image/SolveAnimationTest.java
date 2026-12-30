@@ -1,0 +1,667 @@
+package com.jigsaw.solver.image;
+
+import com.jigsaw.solver.core.NormalizedBounds;
+import com.jigsaw.solver.core.PuzzlePiece;
+import nu.pattern.OpenCV;
+import org.junit.jupiter.api.BeforeAll;
+import org.junit.jupiter.api.Test;
+import org.junit.jupiter.api.io.TempDir;
+import org.opencv.core.Core;
+import org.opencv.core.CvType;
+import org.opencv.core.Mat;
+import org.opencv.core.MatOfPoint;
+import org.opencv.core.Point;
+import org.opencv.core.Rect;
+import org.opencv.core.Scalar;
+import org.opencv.videoio.VideoCapture;
+import org.opencv.videoio.Videoio;
+
+import javax.imageio.ImageIO;
+import java.awt.Color;
+import java.awt.Font;
+import java.awt.image.BufferedImage;
+import java.nio.file.Path;
+import java.util.List;
+import java.util.Map;
+
+import static org.junit.jupiter.api.Assertions.assertEquals;
+import static org.junit.jupiter.api.Assertions.assertThrows;
+import static org.junit.jupiter.api.Assertions.assertTrue;
+
+class SolveAnimationTest {
+    @BeforeAll
+    static void loadOpenCv() {
+        OpenCV.loadLocally();
+    }
+
+    @Test
+    void showsTheCurrentMatchScoreInGifAndVideo(@TempDir Path directory) throws Exception {
+        Mat workspace = new Mat(100, 400, CvType.CV_8UC3, new Scalar(80, 80, 80));
+        Mat board = new Mat(100, 200, CvType.CV_8UC3, new Scalar(80, 80, 80));
+        Mat canonical = new Mat(20, 20, CvType.CV_8UC4, new Scalar(0, 0, 240, 255));
+        Point[] firstPoints = {new Point(10, 10), new Point(29, 10), new Point(29, 29), new Point(10, 29)};
+        Point[] secondPoints = {new Point(40, 10), new Point(59, 10), new Point(59, 29), new Point(40, 29)};
+        PieceCandidate first = new PieceCandidate(
+                new PuzzlePiece("first", new NormalizedBounds(0.025, 0.1, 0.05, 0.2), 4, 1),
+                new MatOfPoint(firstPoints), new Rect(10, 10, 20, 20));
+        PieceCandidate second = new PieceCandidate(
+                new PuzzlePiece("second", new NormalizedBounds(0.1, 0.1, 0.05, 0.2), 4, 1),
+                new MatOfPoint(secondPoints), new Rect(40, 10, 20, 20));
+        var firstBounds = new DatasetAnnotationTool.PixelBounds(10, 10, 20, 20);
+        var secondBounds = new DatasetAnnotationTool.PixelBounds(40, 10, 20, 20);
+        var annotations = List.of(
+                new DatasetAnnotationTool.PieceCandidateAnnotation(
+                        "first", firstBounds, List.of(), firstBounds, List.of(), 1, 4, "first.png", 0),
+                new DatasetAnnotationTool.PieceCandidateAnnotation(
+                        "second", secondBounds, List.of(), secondBounds, List.of(), 1, 4, "second.png", 0));
+        var gaps = List.of(
+                new BoardPieceTracer.BoundaryTrace(firstPoints, new Rect(10, 10, 20, 20), 1),
+                new BoardPieceTracer.BoundaryTrace(secondPoints, new Rect(40, 10, 20, 20), 1));
+        var matches = List.of(
+                new BoardSlotMatcher.BoardSlotMatch("slot-0001", "first", 0, 1, 0, 1.0, 0.27, 1, 1, true),
+                new BoardSlotMatcher.BoardSlotMatch("slot-0002", "second", 0, 1, 0, 1.0, 0.83, 1, 1, true));
+        var mapping = new PerspectiveCropper.WorkspaceMapping(150, 0, 1);
+        var size = new DatasetAnnotationTool.EstimatedPieceSize(20, 20);
+        try {
+            Path gif = directory.resolve("scores.gif");
+            SolveAnimation.write(gif, workspace, board, gaps, mapping, size, size,
+                    List.of(first, second), annotations, Map.of("first", canonical, "second", canonical), matches);
+            try (var stream = ImageIO.createImageInputStream(gif.toFile())) {
+                var reader = ImageIO.getImageReaders(stream).next();
+                try {
+                    reader.setInput(stream);
+                    assertScoreLabel(reader.read(0), "Match score: 0.27");
+                    assertScoreLabel(reader.read(9), "Match score: 0.83");
+                    assertScoreLabel(reader.read(17), "Match score: 0.83");
+                } finally {
+                    reader.dispose();
+                }
+            }
+            Path video = directory.resolve("scores.mp4");
+            SolveAnimation.write(video, workspace, board, gaps, mapping, size, size,
+                    List.of(first, second), annotations, Map.of("first", canonical, "second", canonical),
+                    matches, SolveAnimation.Format.MP4);
+            VideoCapture capture = new VideoCapture(video.toString());
+            Mat frame = new Mat();
+            Mat firstLabel = null;
+            try {
+                assertTrue(capture.isOpened());
+                for (int index = 0; index <= 54; index++) {
+                    assertTrue(capture.read(frame), "Missing video frame " + index);
+                    if (index == 0) {
+                        Mat region = frame.submat(new Rect(24, 46, 250, 32));
+                        firstLabel = region.clone();
+                        region.release();
+                    }
+                }
+                Mat secondLabel = frame.submat(new Rect(24, 46, 250, 32));
+                try {
+                    assertTrue(Core.norm(firstLabel, secondLabel, Core.NORM_L1) > 1000,
+                            "The video score should change for the second piece");
+                } finally {
+                    secondLabel.release();
+                }
+            } finally {
+                if (firstLabel != null) {
+                    firstLabel.release();
+                }
+                frame.release();
+                capture.release();
+            }
+        } finally {
+            first.close();
+            second.close();
+            canonical.release();
+            board.release();
+            workspace.release();
+        }
+    }
+
+    private static void assertScoreLabel(BufferedImage actual, String label) {
+        BufferedImage expected = new BufferedImage(actual.getWidth(), 42, BufferedImage.TYPE_INT_RGB);
+        var graphics = expected.createGraphics();
+        try {
+            graphics.setColor(Color.WHITE);
+            graphics.setFont(new Font(Font.SANS_SERIF, Font.PLAIN, 11));
+            graphics.drawString(label, 12, 35);
+        } finally {
+            graphics.dispose();
+        }
+        for (int y = 24; y < 40; y++) {
+            for (int x = 12; x < 160; x++) {
+                boolean expectedText = (expected.getRGB(x, y) & 0xff) > 200;
+                boolean actualText = (actual.getRGB(x, y) & 0xff) > 200;
+                assertEquals(expectedText, actualText, "Score label pixel at " + x + "," + y);
+            }
+        }
+    }
+
+    @Test
+    void movesSuggestedPieceFromWorkspaceToBoard(@TempDir Path directory) throws Exception {
+        Mat workspace = new Mat(80, 230, CvType.CV_8UC3, new Scalar(80, 80, 80));
+        Mat board = new Mat(80, 60, CvType.CV_8UC3, new Scalar(20, 100, 20));
+        Mat canonical = new Mat(20, 20, CvType.CV_8UC4, new Scalar(0, 0, 240, 255));
+        Point[] points = {new Point(10, 10), new Point(29, 10), new Point(29, 29), new Point(10, 29)};
+        PieceCandidate candidate = new PieceCandidate(
+                new PuzzlePiece("piece-1", new NormalizedBounds(0.1, 0.125, 0.2, 0.25), 4, 1),
+                new MatOfPoint(points), new Rect(10, 10, 20, 20));
+        var bounds = new DatasetAnnotationTool.PixelBounds(10, 10, 20, 20);
+        var annotation = new DatasetAnnotationTool.PieceCandidateAnnotation(
+                "piece-1", bounds, List.of(), bounds, List.of(), 1, 4, "piece.png", 0);
+        var gap = new BoardPieceTracer.BoundaryTrace(points, new Rect(10, 10, 20, 20), 1);
+        var match = new BoardSlotMatcher.BoardSlotMatch("slot-0001", "piece-1", 0, 1, 0, 1.0, 1, 1, 1, true);
+        Path output = directory.resolve("animation.gif");
+        try {
+            SolveAnimation.write(output, workspace, board, List.of(gap),
+                    new PerspectiveCropper.WorkspaceMapping(112, 0, 1),
+                    new DatasetAnnotationTool.EstimatedPieceSize(20, 20),
+                    new DatasetAnnotationTool.EstimatedPieceSize(20, 20), List.of(candidate),
+                    List.of(annotation), Map.of("piece-1", canonical), List.of(match));
+            try (var stream = ImageIO.createImageInputStream(output.toFile())) {
+                var reader = ImageIO.getImageReaders(stream).next();
+                try {
+                    reader.setInput(stream);
+                    assertEquals(10, reader.getNumImages(true));
+                    var first = reader.read(0);
+                    var middle = reader.read(4);
+                    var last = reader.read(9);
+                    assertEquals(254, first.getWidth());
+                    assertTrue(new Color(first.getRGB(32, 62)).getRed() > 200);
+                    assertTrue(new Color(last.getRGB(144, 62)).getRed() > 200);
+                    assertTrue(new Color(last.getRGB(32, 65)).getRed() < 150);
+                    assertTrue(new Color(middle.getRGB(88, 62)).getRed() > 200);
+                } finally {
+                    reader.dispose();
+                }
+            }
+            Path video = directory.resolve("animation.mp4");
+            SolveAnimation.write(video, workspace, board, List.of(gap),
+                    new PerspectiveCropper.WorkspaceMapping(112, 0, 1),
+                    new DatasetAnnotationTool.EstimatedPieceSize(20, 20),
+                    new DatasetAnnotationTool.EstimatedPieceSize(20, 20), List.of(candidate),
+                    List.of(annotation), Map.of("piece-1", canonical), List.of(match), SolveAnimation.Format.MP4);
+            VideoCapture capture = new VideoCapture(video.toString());
+            Mat decoded = new Mat();
+            try {
+                assertTrue(capture.isOpened());
+                assertEquals(278, (int) capture.get(Videoio.CAP_PROP_FRAME_WIDTH));
+                assertEquals(188, (int) capture.get(Videoio.CAP_PROP_FRAME_HEIGHT));
+                assertEquals(30, capture.get(Videoio.CAP_PROP_FPS), 0.01);
+                assertEquals(114, (int) capture.get(Videoio.CAP_PROP_FRAME_COUNT));
+                for (int index = 0; index < 114; index++) {
+                    assertTrue(capture.read(decoded), "Missing video frame " + index);
+                    if (index == 0 || index == 41 || index == 113) {
+                        int x = index == 0 ? 44 : index == 41 ? 100 : 156;
+                        double[] color = decoded.get(107, x);
+                        assertTrue(color[2] > 170 && color[1] < 100,
+                                "Piece is not at the expected position in frame " + index
+                                        + ": " + java.util.Arrays.toString(color));
+                    }
+                    if (index == 41 || index == 113) {
+                        double[] trail = decoded.get(104, index == 41 ? 65 : 100);
+                        assertTrue(trail[2] > trail[1] + 60, "Missing placement trail in frame " + index);
+                    }
+                    if (index == 41) {
+                        double[] ahead = decoded.get(104, 130);
+                        assertTrue(Math.abs(ahead[2] - ahead[1]) < 40, "Trail extends beyond the moving piece");
+                    }
+                }
+                assertTrue(decoded.get(107, 44)[2] < 150);
+            } finally {
+                decoded.release();
+                capture.release();
+            }
+            Path legacyOutput = directory.resolve("legacy.gif");
+            SolveAnimation.write(legacyOutput, workspace, board, List.of(gap),
+                    new PerspectiveCropper.WorkspaceMapping(112, 0, 1),
+                    new DatasetAnnotationTool.EstimatedPieceSize(20, 20), null, List.of(candidate),
+                    List.of(annotation), Map.of(), List.of(match));
+            try (var stream = ImageIO.createImageInputStream(legacyOutput.toFile())) {
+                var reader = ImageIO.getImageReaders(stream).next();
+                try {
+                    reader.setInput(stream);
+                    assertTrue(new Color(reader.read(9).getRGB(144, 62)).getRed() > 60);
+                } finally {
+                    reader.dispose();
+                }
+            }
+            var error = assertThrows(java.io.IOException.class, () -> SolveAnimation.write(
+                    directory.resolve("outside.gif"), workspace, board, List.of(gap),
+                    new PerspectiveCropper.WorkspaceMapping(220, 10, 1),
+                    new DatasetAnnotationTool.EstimatedPieceSize(40, 40),
+                    new DatasetAnnotationTool.EstimatedPieceSize(20, 20), List.of(candidate),
+                    List.of(annotation), Map.of("piece-1", canonical), List.of(match)));
+            assertTrue(error.getMessage().contains("outside the saved workspace"));
+        } finally {
+            workspace.release();
+            board.release();
+            canonical.release();
+            candidate.close();
+        }
+    }
+
+    @Test
+    void flipsTheDisplayedBackWhileMovingToTheSuggestedPosition(@TempDir Path directory) throws Exception {
+        Mat workspace = new Mat(80, 230, CvType.CV_8UC3, new Scalar(80, 80, 80));
+        Mat board = new Mat(80, 60, CvType.CV_8UC3, new Scalar(80, 80, 80));
+        Mat canonical = new Mat(20, 20, CvType.CV_8UC4, new Scalar(0, 0, 240, 255));
+        Mat right = canonical.submat(new Rect(10, 0, 10, 20));
+        right.setTo(new Scalar(0, 220, 0, 255));
+        right.release();
+        Point[] points = {new Point(10, 10), new Point(29, 10), new Point(29, 29), new Point(10, 29)};
+        PieceCandidate candidate = new PieceCandidate(
+                new PuzzlePiece("piece-1", new NormalizedBounds(0.1, 0.125, 0.2, 0.25), 4, 1),
+                new MatOfPoint(points), new Rect(10, 10, 20, 20));
+        var bounds = new DatasetAnnotationTool.PixelBounds(10, 10, 20, 20);
+        var annotation = new DatasetAnnotationTool.PieceCandidateAnnotation(
+                "piece-1", bounds, List.of(), bounds, List.of(), 1, 4, "piece.png", 0);
+        var gap = new BoardPieceTracer.BoundaryTrace(points, new Rect(10, 10, 20, 20), 1);
+        var match = new BoardSlotMatcher.BoardSlotMatch(
+                "slot-0001", "piece-1", 0, 1, 0, null, 1, 1, 1, true, true);
+        try {
+            Path output = directory.resolve("flip.gif");
+            var size = new DatasetAnnotationTool.EstimatedPieceSize(20, 20);
+            SolveAnimation.write(output, workspace, board, List.of(gap),
+                    new PerspectiveCropper.WorkspaceMapping(112, 0, 1), size, size,
+                    List.of(candidate), List.of(annotation), Map.of("piece-1", canonical), List.of(match));
+            try (var stream = ImageIO.createImageInputStream(output.toFile())) {
+                var reader = ImageIO.getImageReaders(stream).next();
+                try {
+                    reader.setInput(stream);
+                    var first = reader.read(0);
+                    var last = reader.read(reader.getNumImages(true) - 1);
+                    assertTrue(new Color(first.getRGB(27, 62)).getRed() > 200);
+                    assertTrue(new Color(last.getRGB(149, 62)).getRed() > 200);
+                    assertTrue(new Color(last.getRGB(139, 62)).getGreen() > 150);
+                } finally {
+                    reader.dispose();
+                }
+            }
+        } finally {
+            candidate.close();
+            canonical.release();
+            workspace.release();
+            board.release();
+        }
+    }
+
+    @Test
+    void noSuggestionsVideoKeepsHighResolutionWithin1080p(@TempDir Path directory) throws Exception {
+        Mat workspace = new Mat(1800, 3000, CvType.CV_8UC3, new Scalar(80, 120, 160));
+        Path output = directory.resolve("empty.mp4");
+        try {
+            SolveAnimation.write(output, workspace, null, List.of(), null, null, null,
+                    List.of(), List.of(), Map.of(), List.of(), SolveAnimation.Format.MP4);
+            VideoCapture capture = new VideoCapture(output.toString());
+            Mat decoded = new Mat();
+            try {
+                assertTrue(capture.isOpened());
+                assertTrue(capture.read(decoded));
+                assertEquals(1668, decoded.cols());
+                assertEquals(1080, decoded.rows());
+                assertEquals(30, capture.get(Videoio.CAP_PROP_FPS), 0.01);
+                assertEquals(30, (int) capture.get(Videoio.CAP_PROP_FRAME_COUNT));
+            } finally {
+                decoded.release();
+                capture.release();
+            }
+        } finally {
+            workspace.release();
+        }
+    }
+
+    @Test
+    void failedVideoReplacementKeepsExistingOutput(@TempDir Path directory) throws Exception {
+        Path output = java.nio.file.Files.createDirectory(directory.resolve("existing.mp4"));
+        Path existing = java.nio.file.Files.writeString(output.resolve("keep.txt"), "keep");
+        Mat workspace = new Mat(60, 100, CvType.CV_8UC3, new Scalar(80, 80, 80));
+        try {
+            assertThrows(java.io.IOException.class, () -> SolveAnimation.write(
+                    output, workspace, null, List.of(), null, null, null,
+                    List.of(), List.of(), Map.of(), List.of(), SolveAnimation.Format.MP4));
+            assertEquals("keep", java.nio.file.Files.readString(existing));
+            try (var files = java.nio.file.Files.list(directory)) {
+                assertEquals(List.of(output), files.toList());
+            }
+        } finally {
+            workspace.release();
+        }
+    }
+
+    @Test
+    void mapsScaledBoardAndNativeResolutionCutoutIntoWorkspace(@TempDir Path directory) throws Exception {
+        Mat workspace = new Mat(100, 230, CvType.CV_8UC3, new Scalar(80, 80, 80));
+        Mat board = new Mat(120, 160, CvType.CV_8UC3, new Scalar(80, 80, 80));
+        Mat canonical = new Mat(40, 40, CvType.CV_8UC4, new Scalar(0, 0, 240, 255));
+        Point[] source = {new Point(10, 10), new Point(29, 10), new Point(29, 29), new Point(10, 29)};
+        Point[] target = {new Point(20, 20), new Point(59, 20), new Point(59, 59), new Point(20, 59)};
+        PieceCandidate candidate = new PieceCandidate(
+                new PuzzlePiece("piece-1", new NormalizedBounds(0.1, 0.1, 0.2, 0.2), 4, 1),
+                new MatOfPoint(source), new Rect(10, 10, 20, 20));
+        var bounds = new DatasetAnnotationTool.PixelBounds(10, 10, 20, 20);
+        var annotation = new DatasetAnnotationTool.PieceCandidateAnnotation(
+                "piece-1", bounds, List.of(), bounds, List.of(), 1, 4, "piece.png", 0);
+        var gap = new BoardPieceTracer.BoundaryTrace(target, new Rect(20, 20, 40, 40), 1);
+        var match = new BoardSlotMatcher.BoardSlotMatch("slot-0001", "piece-1", 0, 1, 0, 1.0, 1, 1, 1, true);
+        Path output = directory.resolve("scaled.gif");
+        try {
+            SolveAnimation.write(output, workspace, board, List.of(gap),
+                    new PerspectiveCropper.WorkspaceMapping(90, 10, 0.5),
+                    new DatasetAnnotationTool.EstimatedPieceSize(40, 40),
+                    new DatasetAnnotationTool.EstimatedPieceSize(20, 20), List.of(candidate),
+                    List.of(annotation), Map.of("piece-1", canonical), List.of(match));
+            try (var stream = ImageIO.createImageInputStream(output.toFile())) {
+                var reader = ImageIO.getImageReaders(stream).next();
+                try {
+                    reader.setInput(stream);
+                    var first = reader.read(0);
+                    var last = reader.read(9);
+                    assertEquals(254, first.getWidth());
+                    assertTrue(new Color(first.getRGB(39, 64)).getRed() > 200);
+                    assertTrue(new Color(first.getRGB(45, 64)).getRed() < 150);
+                    assertTrue(new Color(last.getRGB(126, 75)).getRed() > 200);
+                    assertTrue(new Color(last.getRGB(138, 76)).getRed() < 150);
+                } finally {
+                    reader.dispose();
+                }
+            }
+        } finally {
+            candidate.close();
+            canonical.release();
+            board.release();
+            workspace.release();
+        }
+    }
+
+    @Test
+    void preservesSourceSizeForRotatedCanonicalCutout(@TempDir Path directory) throws Exception {
+        Mat workspace = new Mat(80, 230, CvType.CV_8UC3, new Scalar(80, 80, 80));
+        Mat board = new Mat(80, 60, CvType.CV_8UC3, new Scalar(80, 80, 80));
+        Mat canonical = Mat.zeros(28, 28, CvType.CV_8UC4);
+        MatOfPoint diamond = new MatOfPoint(new Point(14, 0), new Point(27, 14),
+                new Point(14, 27), new Point(0, 14));
+        org.opencv.imgproc.Imgproc.fillPoly(canonical, List.of(diamond), new Scalar(0, 0, 240, 255));
+        Point[] points = {new Point(10, 10), new Point(29, 10), new Point(29, 29), new Point(10, 29)};
+        PieceCandidate candidate = new PieceCandidate(
+                new PuzzlePiece("piece-1", new NormalizedBounds(0.1, 0.125, 0.2, 0.25), 4, 1),
+                new MatOfPoint(points), new Rect(10, 10, 20, 20));
+        var bounds = new DatasetAnnotationTool.PixelBounds(10, 10, 20, 20);
+        var annotation = new DatasetAnnotationTool.PieceCandidateAnnotation(
+                "piece-1", bounds, List.of(), bounds, List.of(), 1, 4, "piece.png", 45);
+        var gap = new BoardPieceTracer.BoundaryTrace(points, new Rect(10, 10, 20, 20), 1);
+        var match = new BoardSlotMatcher.BoardSlotMatch("slot-0001", "piece-1", 0, 1, 0, 1.0, 1, 1, 1, true);
+        try {
+            Path output = directory.resolve("rotated-source.gif");
+            var size = new DatasetAnnotationTool.EstimatedPieceSize(20, 20);
+            SolveAnimation.write(output, workspace, board, List.of(gap),
+                    new PerspectiveCropper.WorkspaceMapping(112, 0, 1), size, size,
+                    List.of(candidate), List.of(annotation), Map.of("piece-1", canonical), List.of(match));
+            try (var stream = ImageIO.createImageInputStream(output.toFile())) {
+                var reader = ImageIO.getImageReaders(stream).next();
+                try {
+                    reader.setInput(stream);
+                    assertTrue(new Color(reader.read(0).getRGB(39, 62)).getRed() > 200);
+                } finally {
+                    reader.dispose();
+                }
+            }
+        } finally {
+            candidate.close();
+            diamond.release();
+            canonical.release();
+            board.release();
+            workspace.release();
+        }
+    }
+
+    @Test
+    void restoresSourceRotationAndAppliesSuggestedRotation(@TempDir Path directory) throws Exception {
+        Mat workspace = new Mat(80, 230, CvType.CV_8UC3, new Scalar(80, 80, 80));
+        Mat board = new Mat(80, 60, CvType.CV_8UC3, new Scalar(20, 100, 20));
+        Mat canonical = new Mat(20, 10, CvType.CV_8UC4, new Scalar(240, 0, 0, 255));
+        Mat upper = canonical.submat(new Rect(0, 0, 10, 10));
+        upper.setTo(new Scalar(0, 0, 240, 255));
+        upper.release();
+        Point[] points = {new Point(10, 10), new Point(29, 10), new Point(29, 19), new Point(10, 19)};
+        PieceCandidate candidate = new PieceCandidate(
+                new PuzzlePiece("piece-1", new NormalizedBounds(0.1, 0.125, 0.2, 0.125), 4, 1),
+                new MatOfPoint(points), new Rect(10, 10, 20, 10));
+        var bounds = new DatasetAnnotationTool.PixelBounds(10, 10, 20, 10);
+        var annotation = new DatasetAnnotationTool.PieceCandidateAnnotation(
+                "piece-1", bounds, List.of(), bounds, List.of(), 1, 4, "piece.png", 90);
+        var gap = new BoardPieceTracer.BoundaryTrace(points, new Rect(10, 10, 20, 10), 1);
+        var match = new BoardSlotMatcher.BoardSlotMatch("slot-0001", "piece-1", 90, 1, 0, 1.0, 1, 1, 1, true);
+        Path output = directory.resolve("rotation.gif");
+        try {
+            SolveAnimation.write(output, workspace, board, List.of(gap),
+                    new PerspectiveCropper.WorkspaceMapping(112, 0, 1),
+                    new DatasetAnnotationTool.EstimatedPieceSize(20, 20),
+                    new DatasetAnnotationTool.EstimatedPieceSize(20, 20), List.of(candidate),
+                    List.of(annotation), Map.of("piece-1", canonical), List.of(match));
+            try (var stream = ImageIO.createImageInputStream(output.toFile())) {
+                var reader = ImageIO.getImageReaders(stream).next();
+                try {
+                    reader.setInput(stream);
+                    var first = reader.read(0);
+                    var last = reader.read(9);
+                    assertTrue(new Color(first.getRGB(37, 57)).getRed() > 200);
+                    assertTrue(new Color(first.getRGB(27, 57)).getBlue() > 200);
+                    assertTrue(new Color(last.getRGB(139, 57)).getRed() > 200);
+                    assertTrue(new Color(last.getRGB(149, 57)).getBlue() > 200);
+                } finally {
+                    reader.dispose();
+                }
+            }
+        } finally {
+            workspace.release();
+            board.release();
+            canonical.release();
+            candidate.close();
+        }
+    }
+
+    @Test
+    void oversizedGapsDoNotEnlargePiecesBeyondBoardSize(@TempDir Path directory) throws Exception {
+        Mat workspace = new Mat(100, 230, CvType.CV_8UC3, new Scalar(80, 80, 80));
+        Mat board = new Mat(100, 100, CvType.CV_8UC3, new Scalar(20, 100, 20));
+        Point[] gapPoints = {new Point(10, 10), new Point(89, 10), new Point(89, 89), new Point(10, 89)};
+        var gap = new BoardPieceTracer.BoundaryTrace(gapPoints, new Rect(10, 10, 80, 80), 1);
+        try {
+            for (int size : List.of(10, 20, 40)) {
+                Mat canonical = new Mat(size, size, CvType.CV_8UC4, new Scalar(0, 0, 240, 255));
+                Point[] sourcePoints = {new Point(10, 10), new Point(10 + size - 1, 10),
+                        new Point(10 + size - 1, 10 + size - 1), new Point(10, 10 + size - 1)};
+                PieceCandidate candidate = new PieceCandidate(
+                        new PuzzlePiece("piece-1", new NormalizedBounds(0.1, 0.1, size / 100.0, size / 100.0),
+                                4, 1), new MatOfPoint(sourcePoints), new Rect(10, 10, size, size));
+                var bounds = new DatasetAnnotationTool.PixelBounds(10, 10, size, size);
+                var annotation = new DatasetAnnotationTool.PieceCandidateAnnotation(
+                        "piece-1", bounds, List.of(), bounds, List.of(), 1, 4, "piece.png", 0);
+                var match = new BoardSlotMatcher.BoardSlotMatch(
+                        "slot-0001", "piece-1", size == 40 ? 45 : 0, 1, 0, 1.0, 1, 1, 1, true);
+                Path output = directory.resolve("oversized-" + size + ".gif");
+                try {
+                    SolveAnimation.write(output, workspace, board, List.of(gap),
+                            new PerspectiveCropper.WorkspaceMapping(112, 0, 1),
+                            new DatasetAnnotationTool.EstimatedPieceSize(20, 20),
+                            new DatasetAnnotationTool.EstimatedPieceSize(size == 10 ? 10 : 20,
+                                    size == 10 ? 10 : 20), List.of(candidate),
+                            List.of(annotation), Map.of("piece-1", canonical), List.of(match));
+                    try (var stream = ImageIO.createImageInputStream(output.toFile())) {
+                        var reader = ImageIO.getImageReaders(stream).next();
+                        try {
+                            reader.setInput(stream);
+                            var last = reader.read(9);
+                            assertTrue(new Color(last.getRGB(182, 92)).getRed() > 200);
+                            assertTrue(new Color(last.getRGB(188, 92)).getRed() < 150);
+                            if (size <= 20) {
+                                assertTrue(new Color(last.getRGB(185, 92)).getRed() < 150);
+                            }
+                        } finally {
+                            reader.dispose();
+                        }
+                    }
+                } finally {
+                    canonical.release();
+                    candidate.close();
+                }
+            }
+        } finally {
+            workspace.release();
+            board.release();
+        }
+    }
+
+    @Test
+    void connectsAndOutlinesEachMatchInDistinctColors(@TempDir Path directory) throws Exception {
+        Mat workspace = new Mat(100, 230, CvType.CV_8UC3, new Scalar(80, 80, 80));
+        Mat board = new Mat(100, 100, CvType.CV_8UC3, new Scalar(80, 80, 80));
+        Mat canonical = new Mat(20, 20, CvType.CV_8UC4, new Scalar(80, 80, 80, 255));
+        List<PieceCandidate> candidates = new java.util.ArrayList<>();
+        List<DatasetAnnotationTool.PieceCandidateAnnotation> annotations = new java.util.ArrayList<>();
+        List<BoardPieceTracer.BoundaryTrace> gaps = new java.util.ArrayList<>();
+        List<BoardSlotMatcher.BoardSlotMatch> matches = new java.util.ArrayList<>();
+        try {
+            for (int index = 0; index < 2; index++) {
+                int x = 10 + index * 50;
+                String id = "piece-" + index;
+                Point[] source = {new Point(x, 10), new Point(x + 19, 10),
+                        new Point(x + 19, 29), new Point(x, 29)};
+                Point[] target = {new Point(x, 55), new Point(x + 19, 55),
+                        new Point(x + 19, 74), new Point(x, 74)};
+                candidates.add(new PieceCandidate(
+                        new PuzzlePiece(id, new NormalizedBounds(x / 100.0, 0.1, 0.2, 0.2), 4, 1),
+                        new MatOfPoint(source), new Rect(x, 10, 20, 20)));
+                var bounds = new DatasetAnnotationTool.PixelBounds(x, 10, 20, 20);
+                annotations.add(new DatasetAnnotationTool.PieceCandidateAnnotation(
+                        id, bounds, List.of(), bounds, List.of(), 1, 4, id + ".png", 0));
+                gaps.add(new BoardPieceTracer.BoundaryTrace(target, new Rect(x, 55, 20, 20), 1));
+                matches.add(new BoardSlotMatcher.BoardSlotMatch(String.format("slot-%04d", index + 1),
+                        id, 0, 1, 0, 1.0, 1, 1, 1, true));
+            }
+            Path output = directory.resolve("outlines.gif");
+            var size = new DatasetAnnotationTool.EstimatedPieceSize(20, 20);
+            SolveAnimation.write(output, workspace, board, gaps,
+                    new PerspectiveCropper.WorkspaceMapping(112, 0, 1), size, size, candidates, annotations,
+                    Map.of("piece-0", canonical, "piece-1", canonical), matches);
+            try (var stream = ImageIO.createImageInputStream(output.toFile())) {
+                var reader = ImageIO.getImageReaders(stream).next();
+                try {
+                    reader.setInput(stream);
+                    for (int frameIndex : List.of(0, 4, 9, 13, 17)) {
+                        var frame = reader.read(frameIndex);
+                        int first = frame.getRGB(31, 52);
+                        int second = frame.getRGB(81, 52);
+                        assertEquals(first, frame.getRGB(143, 97));
+                        assertEquals(second, frame.getRGB(193, 97));
+                        assertTrue(first != second);
+                        assertTrue(first != new Color(80, 80, 80).getRGB());
+                        if (frameIndex == 0) {
+                            assertTrue(first != frame.getRGB(88, 84) && first != frame.getRGB(88, 85));
+                            assertTrue(second != frame.getRGB(138, 84) && second != frame.getRGB(138, 85));
+                        } else if (frameIndex == 4) {
+                            assertTrue(first == frame.getRGB(60, 73) || first == frame.getRGB(60, 74));
+                            assertTrue(first != frame.getRGB(116, 95) && first != frame.getRGB(116, 96));
+                            assertTrue(second != frame.getRGB(138, 84) && second != frame.getRGB(138, 85));
+                        } else {
+                            assertTrue(first == frame.getRGB(88, 84) || first == frame.getRGB(88, 85));
+                            if (frameIndex == 9) {
+                                assertTrue(second != frame.getRGB(138, 84) && second != frame.getRGB(138, 85));
+                            } else {
+                                assertTrue(second == frame.getRGB(138, 84) || second == frame.getRGB(138, 85));
+                            }
+                        }
+                    }
+                } finally {
+                    reader.dispose();
+                }
+            }
+        } finally {
+            candidates.forEach(PieceCandidate::close);
+            canonical.release();
+            workspace.release();
+            board.release();
+        }
+    }
+
+    @Test
+    void keepsOutlineColorsDistinctForMultipleMatches(@TempDir Path directory) throws Exception {
+        Mat workspace = new Mat(105, 400, CvType.CV_8UC3, new Scalar(80, 80, 80));
+        Mat board = new Mat(105, 190, CvType.CV_8UC3, new Scalar(80, 80, 80));
+        Mat canonical = new Mat(12, 12, CvType.CV_8UC4, new Scalar(80, 80, 80, 255));
+        List<PieceCandidate> candidates = new java.util.ArrayList<>();
+        List<DatasetAnnotationTool.PieceCandidateAnnotation> annotations = new java.util.ArrayList<>();
+        List<BoardPieceTracer.BoundaryTrace> gaps = new java.util.ArrayList<>();
+        List<BoardSlotMatcher.BoardSlotMatch> matches = new java.util.ArrayList<>();
+        Map<String, Mat> canonicalPieces = new java.util.HashMap<>();
+        try {
+            for (int index = 0; index < 26; index++) {
+                int x = 5 + (index % 8) * 23;
+                int y = 5 + (index / 8) * 23;
+                String id = "piece-" + index;
+                Point[] polygon = {new Point(x, y), new Point(x + 11, y),
+                        new Point(x + 11, y + 11), new Point(x, y + 11)};
+                candidates.add(new PieceCandidate(
+                        new PuzzlePiece(id, new NormalizedBounds(x / 190.0, y / 105.0,
+                                12 / 190.0, 12 / 105.0), 4, 1),
+                        new MatOfPoint(polygon), new Rect(x, y, 12, 12)));
+                var bounds = new DatasetAnnotationTool.PixelBounds(x, y, 12, 12);
+                annotations.add(new DatasetAnnotationTool.PieceCandidateAnnotation(
+                        id, bounds, List.of(), bounds, List.of(), 1, 4, id + ".png", 0));
+                gaps.add(new BoardPieceTracer.BoundaryTrace(polygon, new Rect(x, y, 12, 12), 1));
+                matches.add(new BoardSlotMatcher.BoardSlotMatch(String.format("slot-%04d", index + 1),
+                        id, 0, 1, 0, 1.0, 1, 1, 1, true));
+                canonicalPieces.put(id, canonical);
+            }
+            Path output = directory.resolve("many-outlines.gif");
+            var size = new DatasetAnnotationTool.EstimatedPieceSize(12, 12);
+            SolveAnimation.write(output, workspace, board, gaps,
+                    new PerspectiveCropper.WorkspaceMapping(202, 0, 1), size, size, candidates, annotations,
+                    canonicalPieces, matches);
+            try (var stream = ImageIO.createImageInputStream(output.toFile())) {
+                var reader = ImageIO.getImageReaders(stream).next();
+                try {
+                    reader.setInput(stream);
+                    var frame = reader.read(0);
+                    var colors = new java.util.HashSet<Integer>();
+                    for (int index = 0; index < 26; index++) {
+                        int x = 5 + (index % 8) * 23;
+                        int y = 5 + (index / 8) * 23;
+                        int color = frame.getRGB(12 + x + 5, 42 + y);
+                        assertEquals(color, frame.getRGB(24 + 190 + x + 5, 42 + y));
+                        colors.add(color);
+                    }
+                    assertEquals(26, colors.size());
+                } finally {
+                    reader.dispose();
+                }
+            }
+        } finally {
+            candidates.forEach(PieceCandidate::close);
+            canonical.release();
+            workspace.release();
+            board.release();
+        }
+    }
+
+    @Test
+    void writesStillGifWhenNoSuggestionsOrBoardExist(@TempDir Path directory) throws Exception {
+        Mat workspace = new Mat(40, 50, CvType.CV_8UC3, new Scalar(80, 80, 80));
+        Path output = directory.resolve("animation.gif");
+        try {
+            SolveAnimation.write(output, workspace, null, List.of(), null, null, null,
+                    List.of(), List.of(), Map.of(), List.of());
+            try (var stream = ImageIO.createImageInputStream(output.toFile())) {
+                var reader = ImageIO.getImageReaders(stream).next();
+                try {
+                    reader.setInput(stream);
+                    assertEquals(1, reader.getNumImages(true));
+                } finally {
+                    reader.dispose();
+                }
+            }
+        } finally {
+            workspace.release();
+        }
+    }
+}
