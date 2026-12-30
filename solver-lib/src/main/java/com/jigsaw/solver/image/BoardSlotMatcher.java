@@ -97,6 +97,21 @@ final class BoardSlotMatcher {
             boolean allowFlipped,
             AcceptanceThresholds acceptanceThresholds,
             boolean referenceAlreadyAligned) {
+        return match(board, workspace, reference, gaps, candidates, canonicalPieces, allowFlipped,
+                acceptanceThresholds, referenceAlreadyAligned, false);
+    }
+
+    Result match(
+            Mat board,
+            Mat workspace,
+            Mat reference,
+            List<BoardPieceTracer.BoundaryTrace> gaps,
+            List<PieceCandidate> candidates,
+            Map<String, Mat> canonicalPieces,
+            boolean allowFlipped,
+            AcceptanceThresholds acceptanceThresholds,
+            boolean referenceAlreadyAligned,
+            boolean ignoreArtwork) {
         validateInputs(board, workspace, reference, gaps, candidates, canonicalPieces);
         java.util.Objects.requireNonNull(acceptanceThresholds, "acceptanceThresholds");
         if (referenceAlreadyAligned && (board.cols() != reference.cols() || board.rows() != reference.rows())) {
@@ -114,7 +129,9 @@ final class BoardSlotMatcher {
                             : "No loose-piece candidates were available for slot matching.")
                             + flipNote + " " + acceptanceThresholds.note());
         }
-        Registration registration = referenceAlreadyAligned
+        Registration registration = ignoreArtwork
+                ? new Registration(reference.clone(), false, "Artwork scoring is disabled for this benchmark.")
+                : referenceAlreadyAligned
                 ? new Registration(reference.clone(), true, "Using the previously aligned reference image.")
                 : registerReference(board, reference);
         List<Slot> slots = new ArrayList<>();

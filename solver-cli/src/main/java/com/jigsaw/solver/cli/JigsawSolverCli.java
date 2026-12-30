@@ -1,6 +1,7 @@
 package com.jigsaw.solver.cli;
 
 import com.jigsaw.solver.image.JigsawImageService;
+import com.jigsaw.solver.image.SyntheticPuzzle;
 import com.jigsaw.solver.image.JigsawImageService.AnnotationResult;
 import com.jigsaw.solver.image.JigsawImageService.PieceSize;
 import com.jigsaw.solver.image.JigsawImageService.SolveOptions;
@@ -9,6 +10,9 @@ import com.jigsaw.solver.image.JigsawImageService.SolveResult;
 
 import java.io.IOException;
 import java.nio.file.Path;
+import java.util.HashSet;
+import java.util.Set;
+import java.util.concurrent.ThreadLocalRandom;
 
 public final class JigsawSolverCli {
     private JigsawSolverCli() {
@@ -48,9 +52,60 @@ public final class JigsawSolverCli {
             }
             case "solve" -> solve(args);
             case "evaluate" -> SolveEvaluation.run(args);
+            case "generate" -> generatePuzzle(args);
             case "annotate" -> annotate(args);
             default -> throw new IllegalArgumentException("Unknown command: " + args[0]);
         };
+    }
+
+    private static int generatePuzzle(String[] args) throws IOException {
+        if (args.length < 3) {
+            throw new IllegalArgumentException("generate expects an output directory and -white or -image <path>");
+        }
+        int pieces = 1000;
+        long seed = ThreadLocalRandom.current().nextLong();
+        Integer completion = null;
+        boolean white = false;
+        Path image = null;
+        Set<String> seen = new HashSet<>();
+        for (int index = 2; index < args.length; index++) {
+            String option = args[index];
+            if (!Set.of("-white", "-image", "-pieces", "-seed", "-completion").contains(option)) {
+                throw new IllegalArgumentException("Unknown generate option: " + option);
+            }
+            if (!seen.add(option)) {
+                throw new IllegalArgumentException("generate accepts " + option + " only once");
+            }
+            if (option.equals("-white")) {
+                white = true;
+                continue;
+            }
+            if (++index >= args.length) {
+                throw new IllegalArgumentException(option + " requires a value");
+            }
+            String value = args[index];
+            try {
+                switch (option) {
+                    case "-image" -> image = Path.of(value);
+                    case "-pieces" -> pieces = Integer.parseInt(value);
+                    case "-seed" -> seed = Long.parseLong(value);
+                    case "-completion" -> completion = Integer.parseInt(value);
+                    default -> throw new IllegalArgumentException("Unknown generate option: " + option);
+                }
+            } catch (NumberFormatException exception) {
+                throw new IllegalArgumentException(option + " requires an integer", exception);
+            }
+        }
+        if (white == (image != null)) {
+            throw new IllegalArgumentException("Choose exactly one of -white or -image <path>");
+        }
+        var dataset = SyntheticPuzzle.generate(
+                Path.of(args[1]), SyntheticPuzzle.Options.forPieceCount(pieces, seed, image, completion));
+        int total = dataset.rows() * dataset.columns();
+        System.out.printf("Generated %s %dx%d puzzle with seed %d: %s (%d/%d placed, %d loose pieces)%n",
+                dataset.mode(), dataset.rows(), dataset.columns(), dataset.seed(), args[1],
+                total - dataset.placements().size(), total, dataset.placements().size());
+        return 0;
     }
 
     private static int annotate(String[] args) throws IOException {
@@ -227,6 +282,11 @@ public final class JigsawSolverCli {
                   java -jar jigsaw-solver.jar evaluate <annotation-folder> <reviewed-placements.json> [reference-image]
                     [-no-flip] [-min-score 0..1] [-min-margin 0..1]
                     Compare both algorithms against reviewed piece/slot placements without publishing a solve.
+                  java -jar jigsaw-solver.jar generate <output-directory> (-white | -image <path>)
+                    [-pieces <count>] [-seed <integer>] [-completion 0..100]
+                    Generate a seeded, solve-ready partial puzzle with transparent pieces and ground truth.
+                    -pieces requests an approximate piece count (default: 1000); the near-square grid rounds up.
+                    -completion sets the percent of placed pieces; 0 starts with an empty board.
                   Annotate and solve reuse unchanged results unless -force is specified.
 
                 Workflow:

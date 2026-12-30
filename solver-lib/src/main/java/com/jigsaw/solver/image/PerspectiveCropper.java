@@ -9,7 +9,7 @@ import org.opencv.core.Size;
 import org.opencv.imgproc.Imgproc;
 
 final class PerspectiveCropper {
-    private static final int MAXIMUM_RECTIFIED_DIMENSION = 3200;
+    static final int MAXIMUM_RECTIFIED_DIMENSION = 3200;
     private static final int REGION_PADDING = 2;
 
     private PerspectiveCropper() {
