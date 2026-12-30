@@ -46,6 +46,7 @@ public final class BoardForegroundRefiner {
             Imgproc.threshold(original, original, 199, 255, Imgproc.THRESH_BINARY);
 
             Mat mask = original;
+            ClassificationContext classification = null;
             BoardReferenceCalibration.Result calibration = null;
             for (int iteration = 0; iteration < ITERATIONS; iteration++) {
                 BoardReferenceCalibration.Result next;
@@ -66,8 +67,10 @@ public final class BoardForegroundRefiner {
                     scope.release(calibration.correctedReference());
                 }
                 calibration = next;
-                Mat nextMask = scope.add(classify(
-                        board, original, calibration.correctedReference(), pieceCount));
+                if (classification == null) {
+                    classification = classificationContext(scope, board, original, pieceCount);
+                }
+                Mat nextMask = scope.add(classify(classification, calibration.correctedReference()));
                 if (mask != original) {
                     scope.release(mask);
                 }
@@ -94,30 +97,49 @@ public final class BoardForegroundRefiner {
         return (int) Math.round(board.size().area() / ((double) size.width() * size.height()));
     }
 
+    private record ClassificationContext(Size work, Mat original, Mat background,
+            Mat boardLab, Mat tableDistance, double pieceArea) {
+    }
+
+    private static ClassificationContext classificationContext(
+            MatScope scope, Mat fullBoard, Mat fullOriginal, int pieceCount) {
+        double workScale = Math.min(1, (double) WORK_WIDTH / fullBoard.cols());
+        Size work = new Size(
+                Math.round(fullBoard.cols() * workScale), Math.round(fullBoard.rows() * workScale));
+        Mat board = resize(scope, fullBoard, work, Imgproc.INTER_AREA);
+        Mat original = resize(scope, fullOriginal, work, Imgproc.INTER_NEAREST);
+        Mat background = scope.add(new Mat());
+        Core.bitwise_not(original, background);
+        Mat boardLab = blurredLab(scope, board);
+        Mat tableDistance;
+        try (MatScope temporary = new MatScope()) {
+            Mat tableSamples = temporary.add(new Mat());
+            Imgproc.erode(background, tableSamples, disk(temporary, 9));
+            Mat table = normalizedBlur(temporary, boardLab, tableSamples, board.cols() / 20.0);
+            tableDistance = distance(scope, boardLab, table);
+        }
+        scope.release(board);
+        return new ClassificationContext(work, original, background, boardLab, tableDistance,
+                work.area() / pieceCount);
+    }
+
     /** Returns the cleaned mask at the working resolution. */
     static Mat classify(Mat fullBoard, Mat fullOriginal, Mat correctedReference, int pieceCount) {
         try (MatScope scope = new MatScope()) {
-            double workScale = Math.min(1, (double) WORK_WIDTH / fullBoard.cols());
-            Size work = new Size(
-                    Math.round(fullBoard.cols() * workScale), Math.round(fullBoard.rows() * workScale));
-            Mat board = resize(scope, fullBoard, work, Imgproc.INTER_AREA);
-            Mat original = resize(scope, fullOriginal, work, Imgproc.INTER_NEAREST);
-            double pieceArea = work.area() / pieceCount;
-            Mat reference = resize(scope, correctedReference, work, Imgproc.INTER_AREA);
-            Mat difference = referenceDifference(scope, board, reference);
+            return classify(classificationContext(scope, fullBoard, fullOriginal, pieceCount), correctedReference);
+        }
+    }
+
+    private static Mat classify(ClassificationContext context, Mat correctedReference) {
+        try (MatScope scope = new MatScope()) {
+            Mat original = context.original();
+            Mat background = context.background();
+            Mat boardLab = context.boardLab();
+            Mat tableDistance = context.tableDistance();
+            double pieceArea = context.pieceArea();
+            Mat reference = resize(scope, correctedReference, context.work(), Imgproc.INTER_AREA);
+            Mat difference = referenceDifference(scope, boardLab, reference);
             scope.release(reference);
-
-            Mat background = scope.add(new Mat());
-            Core.bitwise_not(original, background);
-
-            // Local table color: the lit wood varies across the photo, so average the known background nearby.
-            Mat tableSamples = scope.add(new Mat());
-            Imgproc.erode(background, tableSamples, disk(scope, 9));
-            Mat boardLab = blurredLab(scope, board);
-            Mat table = normalizedBlur(scope, boardLab, tableSamples, board.cols() / 20.0);
-            Mat tableDistance = distance(scope, boardLab, table);
-            scope.release(table);
-            scope.release(tableSamples);
 
             // Positive where a pixel looks more like the table than like the artwork expected there.
             Mat evidence = scope.add(new Mat());
@@ -149,11 +171,8 @@ public final class BoardForegroundRefiner {
                 scope.release(mask);
                 mask = next;
             }
-            scope.release(background);
             scope.release(evidence);
             scope.release(smoothDifference);
-            scope.release(original);
-            scope.release(board);
             // Floating pieces are at most joined to the puzzle by narrow bridges; assembled islands span several pieces.
             double pieceSize = Math.sqrt(pieceArea);
             try (MatScope temporary = new MatScope()) {
@@ -180,7 +199,6 @@ public final class BoardForegroundRefiner {
                 scope.release(mask);
                 mask = next;
             }
-            scope.release(tableDistance);
             scope.release(difference);
             return scope.keep(growGaps(scope, boardLab, mask, pieceArea));
         }
@@ -253,9 +271,8 @@ public final class BoardForegroundRefiner {
     }
 
     /** Blurred Lab distance to the reference, tolerating a few pixels of remaining misalignment. */
-    private static Mat referenceDifference(MatScope scope, Mat board, Mat reference) {
+    private static Mat referenceDifference(MatScope scope, Mat boardLab, Mat reference) {
         try (MatScope temporary = new MatScope()) {
-            Mat boardLab = blurredLab(temporary, board);
             Mat referenceLab = blurredLab(temporary, reference);
             Mat best = null;
             for (int dy = -3; dy <= 3; dy += 3) {
