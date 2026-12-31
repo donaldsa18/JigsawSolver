@@ -8,6 +8,7 @@ import com.jigsaw.solver.image.JigsawImageService.AnnotationAlgorithm;
 import com.jigsaw.solver.image.JigsawImageService.SolveAlgorithm;
 
 import static org.junit.jupiter.api.Assertions.assertEquals;
+import static org.junit.jupiter.api.Assertions.assertFalse;
 import static org.junit.jupiter.api.Assertions.assertNull;
 import static org.junit.jupiter.api.Assertions.assertThrows;
 import static org.junit.jupiter.api.Assertions.assertTrue;
@@ -51,6 +52,15 @@ class EvaluateCommandTest {
         });
         assertEquals(24, annotation.generate().options().sceneMegapixels());
         expect("Unknown evaluate option: -megapixels", "puzzle", "-megapixels", "24");
+    }
+
+    @Test
+    void placesPiecesOnTheBoardOnlyWhenAskedForAScene() {
+        assertFalse(EvaluateCommand.parse(new String[]{"evaluate", "scene", "-white"})
+                .generate().options().boardPieces());
+        assertTrue(EvaluateCommand.parse(new String[]{"evaluate", "scene", "-board-pieces", "-white"})
+                .generate().options().boardPieces());
+        expect("Unknown evaluate option: -board-pieces", "puzzle", "-board-pieces");
     }
 
     @Test

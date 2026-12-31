@@ -54,11 +54,11 @@ final class SyntheticScene {
 
     static void write(Path output, Mat reference, Mat labels, Set<Integer> missing,
             List<Placement> placements, long seed, Path artwork, double megapixels,
-            SceneArrangement arrangement) throws IOException {
+            SceneArrangement arrangement, boolean boardPieces) throws IOException {
         if (arrangement == SceneArrangement.TOUCHING && placements.size() < 2) {
             throw new IOException("Touching scene arrangement requires at least two loose pieces.");
         }
-        Desk layout = arrangeDesk(output, labels, missing, placements, seed);
+        Desk layout = arrangeDesk(output, labels, missing, placements, seed, boardPieces);
         int photoWidth = SceneDimensions.photoWidth(megapixels);
         int photoHeight = photoWidth / 4 * 3;
         int scale = Math.max(1, (int) Math.ceil((double) photoWidth / layout.table().width));
@@ -219,7 +219,7 @@ final class SyntheticScene {
     }
 
     private static Desk arrangeDesk(Path output, Mat labels, Set<Integer> missing, List<Placement> placements,
-            long seed)
+            long seed, boolean boardPieces)
             throws IOException {
         int columns = labels.cols();
         int rows = labels.rows();
@@ -267,7 +267,9 @@ final class SyntheticScene {
                     workspace.x + beside - columns)), table.y + (table.height - rows) / 2, columns, rows);
             PackingGrid grid = packingGrid(table, workspace, board, paper, box.height() * ppc, ppc);
             int gap = (int) Math.max(1, Math.round(SceneDimensions.PIECE_GAP * ppc / PACKING_CELL));
-            BoardLayout boardLayout = layoutBoardPieces(board, labels, missing, placements, shapes, gap, seed);
+            BoardLayout boardLayout = boardPieces
+                    ? layoutBoardPieces(board, labels, missing, placements, shapes, gap, seed)
+                    : new BoardLayout(List.of(), placements, shapes);
             // Spread the pieces over all free space. Failing that, take the widest even spacing that fits
             // before resorting to a bigger desk.
             List<ScenePlacement> pieces = layoutPieces(

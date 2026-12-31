@@ -242,7 +242,8 @@ public final class SyntheticPuzzleGenerator {
                 JSON.writeValue(output.resolve("ground-truth.json").toFile(), dataset);
                 if (options.scene()) {
                     SyntheticScene.write(output, reference, labels, missingIds, placements, options.seed(),
-                            options.image(), options.sceneMegapixels(), options.sceneArrangement());
+                            options.image(), options.sceneMegapixels(), options.sceneArrangement(),
+                            options.boardPieces());
                 }
                 if (source != null) {
                     Files.copy(options.image(), output.resolve("source-artwork.jpg"));
