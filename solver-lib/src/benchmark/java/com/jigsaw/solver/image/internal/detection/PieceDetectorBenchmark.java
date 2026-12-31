@@ -4,15 +4,15 @@ import java.util.List;
 
 import org.opencv.core.CvType;
 import org.opencv.core.Mat;
-import org.opencv.core.Point;
 import org.opencv.core.Scalar;
-import org.opencv.imgproc.Imgproc;
 import org.openjdk.jmh.annotations.Benchmark;
 import org.openjdk.jmh.annotations.Level;
 import org.openjdk.jmh.annotations.Scope;
 import org.openjdk.jmh.annotations.Setup;
 import org.openjdk.jmh.annotations.State;
 import org.openjdk.jmh.annotations.TearDown;
+
+import com.jigsaw.solver.image.internal.benchmark.BenchmarkFixtures;
 
 import nu.pattern.OpenCV;
 
@@ -60,21 +60,7 @@ public class PieceDetectorBenchmark {
 
     private static Mat createFixture(int width, int height, int pieceCount) {
         Mat image = Mat.zeros(height, width, CvType.CV_8UC3);
-        int columns = pieceCount == 80 ? 10 : 30;
-        int rows = pieceCount / columns;
-        double spacing = Math.min((double) width / (columns + 1), (double) height / (rows + 1));
-        int radius = (int) Math.round(spacing * 0.28);
-        for (int row = 1; row <= rows; row++) {
-            for (int column = 1; column <= columns; column++) {
-                Imgproc.circle(
-                        image,
-                        new Point(column * width / (double) (columns + 1),
-                                row * height / (double) (rows + 1)),
-                        radius,
-                        new Scalar(255, 255, 255),
-                        Imgproc.FILLED);
-            }
-        }
+        BenchmarkFixtures.drawPieceCircles(image, pieceCount, new Scalar(255, 255, 255));
         return image;
     }
 }

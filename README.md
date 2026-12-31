@@ -489,15 +489,16 @@ The image-library coverage report is written to `solver-lib\target\site\jacoco\i
 The optional JMH benchmarks use deterministic synthetic workspaces with 80 and 900 piece-shaped contours. Their setup checks candidate counts before timing:
 
 ```powershell
-mvn -pl solver-lib -am -Pbenchmarks install
-mvn -f solver-lib\pom.xml -Pbenchmarks exec:exec "-Dexec.executable=java" "-Dexec.args=-classpath %classpath org.openjdk.jmh.Main PieceDetectorBenchmark -wi 3 -i 5 -f 2"
-mvn -f solver-lib\pom.xml -Pbenchmarks exec:exec "-Dexec.executable=java" "-Dexec.args=-classpath %classpath org.openjdk.jmh.Main LoosePieceDetectionBenchmark -wi 3 -i 5 -f 2"
+mvn -Pbenchmarks '-DskipTests' package
+$jar = "solver-cli\target\solver-cli-0.1.0-SNAPSHOT.jar"
+java -cp $jar org.openjdk.jmh.Main PieceDetectorBenchmark -wi 3 -i 5 -f 2
+java -cp $jar org.openjdk.jmh.Main LoosePieceDetectionBenchmark -wi 3 -i 5 -f 2
 ```
 
 `BoardRefinementBenchmark`, `BoardSlotMatcherBenchmark`, and `FillHolesBenchmark` cover image-library operations and run the same way.
 `FillHolesBenchmark` compares the original and optimized contour drawing on synthetic masks with 100 and 900 holes.
 
-`EndToEndBenchmark` times `annotate -silent` and `solve` on a real photo with saved selections, and records a hash of every output file and each console line. For MP4 output it hashes only the decoded last frame. Pass an earlier manifest as the last argument to fail if the output changed:
+`EndToEndBenchmark` times `annotate -silent` and `solve` on a photo with saved selections, and records a hash of every output file and each console line. Use `-` instead of the photo path for solve-only trials on a saved generated puzzle; the harness copies the referenced annotation-history reports and artifact run into its disposable output, leaving the input puzzle untouched. For MP4 output it hashes only the decoded last frame. It normalizes only run paths and cache fingerprints in JSON; report fields and non-JSON artifacts remain part of the comparison. Pass an earlier manifest as the last argument to fail if the output changed:
 
 The saved annotations must use the current format. The consolidated JSON and run folders intentionally differ from the old output format, so create a new baseline after upgrading.
 
@@ -507,7 +508,48 @@ java -cp solver-cli\target\solver-cli-0.1.0-SNAPSHOT.jar com.jigsaw.solver.cli.E
 java -cp solver-cli\target\solver-cli-0.1.0-SNAPSHOT.jar com.jigsaw.solver.cli.EndToEndBenchmark photo.jpg puzzle-data\annotations.json work after.txt before.txt
 ```
 
+The default OpenCV thread count is unchanged unless `-Dbenchmark.opencv.threads=N` is explicitly passed; an override is restored after the trial. Use a separate JVM to compare settings serially. `-XX:ActiveProcessorCount=N` is a JVM-level control for Java worker pools that size themselves from `Runtime.availableProcessors()`; it is independent of the benchmark-only OpenCV override:
+
+```powershell
+$jar = "solver-cli\target\solver-cli-0.1.0-SNAPSHOT.jar"
+$small = "data-9\annotations.json"
+$annotations = "data-500\annotations.json"
+$work = "thread-bench"
+java -jar $jar generate puzzle data-9 -white -pieces 9 -seed 42 -completion 50
+java -cp $jar com.jigsaw.solver.cli.EndToEndBenchmark - $small $work $work\small-default-a.txt
+java -cp $jar com.jigsaw.solver.cli.EndToEndBenchmark - $small $work $work\small-default-b.txt $work\small-default-a.txt
+java -jar $jar generate puzzle data-500 -white -pieces 500 -seed 42 -completion 50
+java -cp $jar com.jigsaw.solver.cli.EndToEndBenchmark - $annotations $work $work\default.txt
+java -Dbenchmark.opencv.threads=1 -cp $jar com.jigsaw.solver.cli.EndToEndBenchmark - $annotations $work $work\native-1.txt $work\default.txt
+java -Dbenchmark.opencv.threads=4 -cp $jar com.jigsaw.solver.cli.EndToEndBenchmark - $annotations $work $work\native-4.txt $work\default.txt
+java -XX:ActiveProcessorCount=4 -Dbenchmark.opencv.threads=4 -cp $jar com.jigsaw.solver.cli.EndToEndBenchmark - $annotations $work $work\java-workers-4.txt $work\default.txt
+```
+
+The 9-piece case is a quick full-output identity preflight. The 500-piece generated puzzle has 506 pieces and about 253 loose pieces at 50% completion; use it for the serialized larger-scale stage/timing trial, with an explicit stop budget. Do not run 1023-piece solves unbounded. Run one case at a time on the same machine/JDK. A thread-count comparison that changes numerical image-processing results is an output difference, not something to normalize away.
+
 Use the same JDK, benchmark parameters, and machine when comparing revisions; performance on synthetic images may not predict end-to-end photo-processing time. Add `-prof gc` to either JMH command to report allocation rates alongside throughput.
+
+For the issue #6 stage comparisons, put an unchanged baseline **library** first on
+the classpath, followed by the candidate benchmark-profile CLI JAR. This runs identical
+benchmark code against different production code. Use a baseline with the current
+`solve.search` package (the recorded baseline is `9e55e9c`), not an older package layout:
+
+```powershell
+$baselineLib = "C:\bench\baseline\solver-lib\target\solver-lib-0.1.0-SNAPSHOT.jar"
+$jar = "solver-cli\target\solver-cli-0.1.0-SNAPSHOT.jar"
+java -Xmx4g -cp "$baselineLib;$jar" org.openjdk.jmh.Main BestBuddyFrontierBenchmark.select -p side=32 -wi 0 -i 2 -f 1
+java -Xmx4g -cp $jar org.openjdk.jmh.Main BestBuddyFrontierBenchmark.select -p side=32 -wi 0 -i 2 -f 1
+java -Xmx4g -cp "$baselineLib;$jar" org.openjdk.jmh.Main BoardCutoutBenchmark.evidenceAndCutout -p size=7723x4900 -p refinedMask=false -wi 1 -w 1s -i 3 -r 1s -f 1
+java -Xmx4g -cp $jar org.openjdk.jmh.Main BoardCutoutBenchmark.evidenceAndCutout -p size=7723x4900 -p refinedMask=false -wi 1 -w 1s -i 3 -r 1s -f 1
+```
+
+Run serially, with short work/temp paths on Windows. The frontier excludes fixture
+construction; neither stage percentage is a whole-operation gain. See the
+[issue #6 results and limitations](REQUIREMENTS.md#issue-6-bounded-distance-cache-and-png-reuse),
+including the bounded large solve, unchanged-output checks and the current saved-photo
+baseline failure. Use normal `clean verify` for production quality gates and
+`-Pbenchmarks package` for the optional executable; full benchmark-profile `verify`
+still reports SpotBugs findings in generated/framework benchmark code.
 
 Optimizations tried and not adopted (measured with `EndToEndBenchmark` on one real photo, 14-core/28-thread machine):
 
