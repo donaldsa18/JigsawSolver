@@ -342,6 +342,31 @@ Run `java -jar solver-cli\target\solver-cli-0.1.0-SNAPSHOT.jar help` to see all 
 
 The [Alya0 Jigsaw Puzzle Solver](https://github.com/Alya0/Jigsaw-Puzzle-Solver) is useful inspiration for a later stage: it separates the preprocessing/contour-finding problem from edge and image-feature matching. Its Python implementation is not used as a dependency here; this Java prototype starts with user-guided regions and its own OpenCV contour pipeline.
 
+## Experimental packaged forest detector
+
+The internal library API `RefinedForestDetector.detectUnrefined` returns the forest's
+photo-space outlines; `detectRefined` applies selective image-only boundary refinement
+to the same candidates. Both take an 8-bit BGR `Mat` and optional inclusion, board
+exclusion, and reference exclusion polygons. The caller must release every returned
+`MatOfPoint`. They do not select a detector or implement fallback policy. Invalid
+arguments throw `IllegalArgumentException`; model loading and native inference errors
+are reported as `IOException`.
+
+Both methods use the same packaged checkpoint (SHA-256
+`24b286f3566cdf414616a029d68eec5d850c59662380161ecb7fdd29bb26ed16`).
+OpenCV requires a filename to load it, so loading needs write access to
+`user.home\.jigsaw-solver\model-cache`; the staged file is deleted after loading.
+The model was trained on three separate synthetic scenes, not benchmark or user
+photos, with CC0 tabletop texture and generated artwork. See
+`META-INF\NOTICE-refined-forest-model.txt` and the adjacent provenance JSON for
+training seeds, fingerprints, licensing and configuration. To reproduce it on Windows
+with OpenCV 4.9.0 and the renderer at commit `46172cc`, build with
+`mvn -DskipTests package` and run `solver-lib\experiments\train-annotation-rtrees.ps1`
+with a fresh output directory. Exact bytes can depend on platform and renderer.
+This synthetic-trained classifier can miss pieces or merge tabletop with similarly
+colored pieces; selective refinement can also be unsuitable, so callers should assess
+results and retain their own fallback policy.
+
 ## Tests, coverage, and performance benchmarks
 
 Run the full test suite and generate JaCoCo line/branch coverage reports with:

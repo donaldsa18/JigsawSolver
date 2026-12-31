@@ -1,0 +1,19 @@
+Refined forest pixel-classifier checkpoint
+
+The RTrees XML is generated locally by this project from three 0.3-megapixel,
+36-piece synthetic training scenes, with distinct seeds 830101, 830102, and
+830103. The first two use white artwork; the third uses locally drawn geometric
+shapes. The generated images include the Oak Wood Planks texture by Poly Haven,
+licensed CC0 1.0; see NOTICE-wood-table.txt and https://polyhaven.com/license.
+The Bezier cutting code incorporates CC0 geometry; see
+META-INF/licenses/draradech-jigsaw.txt. No Met artwork, user photographs,
+or benchmark scenes were used in training.
+
+OpenCV 4.9.0, RNG seed 712367, 40 trees, depth 12, minimum sample count 10,
+and up to 3,000 pixels per class per scene. Features are BGR and 5x5 Gaussian
+mean BGR. The checkpoint's SHA-256 is
+24b286f3566cdf414616a029d68eec5d850c59662380161ecb7fdd29bb26ed16.
+The adjacent forest-model.provenance.json records training-image and truth
+fingerprints. The training scripts in solver-lib/experiments reproduce the
+checkpoint; a full independent regeneration reproduced the exact bytes with
+OpenCV 4.9.0 on Windows and the renderer at Git commit 46172cc.
