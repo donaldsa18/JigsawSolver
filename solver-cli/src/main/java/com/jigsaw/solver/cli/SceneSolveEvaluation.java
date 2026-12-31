@@ -70,6 +70,7 @@ final class SceneSolveEvaluation {
     record Report(long seed, String mode, int expectedRows, int expectedColumns,
             int expectedLoosePieces, String sceneImage, String annotationDirectory,
             String regionSelection, String annotationAlgorithm, String annotationMethod,
+            String boardAnnotationAlgorithm,
             boolean groundTruthUsedForSolving,
             Integer detectedPieceCount, GridInference gridInference, Segmentation segmentation,
             GroundTruthAgreement groundTruthAgreement, double annotationSeconds, List<SolverResult> solvers,
@@ -101,7 +102,8 @@ final class SceneSolveEvaluation {
         boolean annotated = false;
         String annotationMethod = null;
         try {
-            SyntheticPuzzle.annotateScene(groundTruth, annotationDirectory, settings.annotationAlgorithm());
+            SyntheticPuzzle.annotateScene(groundTruth, annotationDirectory, settings.annotationAlgorithm(),
+                    settings.boardAlgorithm());
             annotationMethod = JSON.readTree(annotationsPath.toFile()).path("annotationMethod").asText(null);
             annotated = true;
         } catch (IOException | RuntimeException exception) {
@@ -166,6 +168,7 @@ final class SceneSolveEvaluation {
                 context.generated().dataset().placements().size(),
                 context.sceneImage().toString(), annotationDirectory.toString(),
                 "known-scene-regions", settings.annotationAlgorithm().cliName(), annotationMethod,
+                settings.boardAlgorithm().cliName(),
                 false, detectedPieceCount, grid, segmentation, groundTruthAgreement, annotationSeconds,
                 List.copyOf(solverResults), List.copyOf(errors), List.of(
                         "The generator uses one bundled table texture, fixed shadows and seeded uneven illumination.",

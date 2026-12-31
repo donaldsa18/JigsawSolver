@@ -36,7 +36,7 @@ Internal types are not a supported client API. Cross-package collaborators have 
 
 Library clients can call `annotate(photo, output, selector)` with a `RegionSelector` that returns the board, loose-piece, and reference quadrilaterals in original-photo pixel coordinates, ordered top-left, top-right, bottom-right, bottom-left. The selector receives a scaled PNG preview, the original dimensions, and any saved regions; it owns the selection UI. Call `annotateSaved(photo, output)` to reuse saved selections without a selector. The former boolean-based `annotate` overload has been replaced by these methods.
 
-The overloads `annotate(photo, output, selector, force, algorithm)` and `annotateSaved(photo, output, force, algorithm)` accept `JigsawImageService.AnnotationAlgorithm`. Existing overloads use `AUTO`. `SyntheticPuzzle.annotateScene(truth, output, algorithm)` provides the same choice for generated scenes.
+The overloads `annotate(photo, output, selector, force, algorithm, boardAlgorithm)` and `annotateSaved(photo, output, force, algorithm, boardAlgorithm)` select outside-board and on-board detectors independently. Existing overloads default to `GRABCUT` and `NONE`. `SyntheticPuzzle.annotateScene(truth, output, algorithm, boardAlgorithm)` provides the same choices for generated scenes.
 
 Library clients can also supply a `ProcessingStage` listener alongside the existing progress-message listener. Each event starts a stage; it ends when the next stage starts or the operation returns or fails.
 
@@ -78,9 +78,11 @@ java -jar solver-cli\target\solver-cli-0.1.0-SNAPSHOT.jar annotate path\to\progr
 
 Silent mode requires an existing `annotations.json` for the same photo and dimensions. It reuses the saved reference choice, board, and loose-piece regions, then regenerates the detection results and previews.
 
-Use `-annotation-algorithm threshold` with `annotate` (including `-silent` and `-force`), `generate scene`, `evaluate annotation`, or `evaluate scene` to select the threshold detector explicitly. The default `auto` retains the existing warm-table slicer when suitable and threshold fallback otherwise. This option is separate from the solver's `-algorithm`; it does not apply to `generate puzzle` or `evaluate puzzle`. Unknown, missing, or repeated selections are errors.
+`-annotation-algorithm grabcut|auto|threshold` selects the outside-board detector for `annotate`, `generate scene`, `evaluate annotation`, `evaluate annotation-suite`, and `evaluate scene`. The default `grabcut` tries region-seeded GrabCut, then refined forest, plain forest, warm-table, local-table and threshold, in that order, when a method reports unsuitability or a forest model or inference failure. The reason and the method actually used are reported; an empty successful result is not treated as failure or proof of accuracy. `auto` uses the warm-table slicer and threshold fallback, and `threshold` selects the threshold detector. Independently, `-board-annotation-algorithm threshold|shadow|reference|none` selects an on-board loose-piece detector for any outside-board algorithm. The default `none` disables this pass because the experimental detectors can produce many false positives. Explicit `threshold` combines threshold candidates with suitable warm-table candidates, suppressing substantially overlapping duplicates. `shadow` and `reference` both require an image-derived piece size, and `reference` also requires a selected and successfully registered artwork reference. They report unavailable inputs or registration failures instead of silently skipping the board. All board detections require manual review. These options are separate from the solver's `-algorithm`.
 
-New photo annotations record `annotationAlgorithm` (the selection) and `annotationMethod` (`warm-table` or `threshold`, the method actually used). Scene evaluation JSON reports both as well. Older JSON without these optional fields remains readable; old annotation caches are recomputed. The selected algorithm is part of the annotation cache fingerprint. The internal `AnnotationStrategy` maps a typed selection to photo-space outlines or the shared threshold pipeline; implement a new strategy and register a new enum value and dispatch case to add a variant. Strategies transfer ownership of returned native contours to the annotation tool, which releases them.
+GrabCut estimates table color from the selected region boundary; when reliable seeds are unavailable, annotation reports the reason and falls back to another detector. Segmentation is limited to one million pixels. Similar-colored pieces, shadows, textured backgrounds, touching pieces and pieces near exclusions can still be missed or merged; review the output.
+
+New photo annotations record `annotationAlgorithm`, `annotationMethod`, and `boardAnnotationAlgorithm`; scene evaluation JSON also identifies the selected methods. Older JSON without these fields remains readable. Both selections are included in annotation cache fingerprints. Strategies transfer ownership of returned native contours to the annotation tool.
 
 Annotation publishes `annotations.json`; solving publishes `matches.json`. Board traces are in `annotations.json` under `boardTrace`, and assembly results are in `matches.json` under `boardSlotReport`. Each report names its current run's files under `runs`. Complete per-run report snapshots are stored under `history\annotations` or `history\matches`; `report` points to the current snapshot and `previousRuns` is a compact index whose entries have their own `report` paths. Consumers that previously read full results from `previousRuns` must follow those paths. Existing embedded history is migrated when the next run is published; its contents and existing run artifacts are preserved. A solve report also records the annotation run it used.
 
@@ -400,9 +402,36 @@ The held-out seed's six grids were correct after tuning in each mode. Cumulative
 improved (white: 0.8633 → 0.8828; artwork: 0.8859 → 0.9048), while detection precision/recall and board
 mask IoU were unchanged. An additional 18 white scenes with 36 pieces, 75% completion, 0.6 MP and
 seeds 100–102 produced 18 correct oracle grids; these are a generalization check, not another
-before/after comparison. Low-resolution white-board segmentation remains weak, and reference refinement
+before/after comparison. In that run, low-resolution white-board segmentation was weak, and reference refinement
 was unavailable throughout the 36 compared scenes. This is an initial tuning pass, not an optimum
 for every stage or evidence of real-photo accuracy.
+
+For low-resolution board crops, GrabCut now upscales the context when its shortest dimension is below
+100 pixels, by at most 3x and without exceeding 1600 pixels on the longest side. It uses linear
+interpolation for upsampling and maps the mask back to board coordinates. This compensates for
+GrabCut's tendency to absorb small table gaps into foreground; it does not restore lost image detail.
+
+An evaluation against the seeded-table renderer used 16 pieces and 50% completion, with loose pieces
+on the board enabled (now `-board-pieces`). It predates the selectable annotation detectors, so
+cumulative results describe the earlier pipeline. Each row contains 18 paired, byte-identical
+scene/truth inputs over three cuts and both arrangements. The last seed in each row is held out:
+
+| Scene | Seeds | Oracle board IoU, all | Oracle board IoU, held out | Cumulative board IoU, all |
+| --- | --- | --- | --- | --- |
+| White, 0.3 MP | 42–44 | 0.7871 → 0.9031 | 0.9257 → 0.9683 | 0.7538 → 0.8585 |
+| Generated artwork, 0.3 MP | 100–102 | 0.6439 → 0.8395 | 0.6689 → 0.8587 | 0.5801 → 0.8147 |
+| Same artwork, 1 MP | 42–44 | 0.8830 → 0.8830 | 0.9285 → 0.9285 | 0.8507 → 0.8507 |
+
+Both low-resolution groups improved in 17/18 cases; the other cases regressed by 0.0023 and 0.0024
+IoU respectively. Artwork 0.3 MP mean oracle recall fell from 0.9468 to 0.9137 even as precision rose
+from 0.6792 to 0.9223. Average isolated segmentation time increased from about 0.12–0.14 s to
+0.95–0.96 s on this machine, under concurrent benchmark load; these are indicative, not a controlled
+performance benchmark. White seed 44 still detected no loose pieces, and touching, textured and
+real-photo failure modes remain. GrabCut's random initialization also affects results: a full test
+run scored the white seed 42 classic fixture at 0.571 IoU despite upsampling. The regression test
+fixes the OpenCV random seed to check one reproducible initialization; these aggregate results do not
+measure variation across random initializations. The local artwork is a generated 1024×1024 colored-ellipse image
+(SHA-256 `f101122b30b15e44e49d787d254dfc0d6e18a9aea091937cc8651d68df4e2fba`).
 
 ```powershell
 java -jar solver-cli\target\solver-cli-0.1.0-SNAPSHOT.jar evaluate annotation annotation-eval -white -pieces 16 -seed 42 -completion 50
@@ -447,6 +476,35 @@ Run `java -jar solver-cli\target\solver-cli-0.1.0-SNAPSHOT.jar help` to see all 
 
 The [Alya0 Jigsaw Puzzle Solver](https://github.com/Alya0/Jigsaw-Puzzle-Solver) is useful inspiration for a later stage: it separates the preprocessing/contour-finding problem from edge and image-feature matching. Its Python implementation is not used as a dependency here; this Java prototype starts with user-guided regions and its own OpenCV contour pipeline.
 
+## Experimental packaged forest detector
+
+The internal library API `RefinedForestDetector.detectUnrefined` returns the forest's
+photo-space outlines; `detectRefined` applies selective image-only boundary refinement
+to the same candidates. Both take an 8-bit BGR `Mat` and optional inclusion, board
+exclusion, and reference exclusion polygons. The caller must release every returned
+`MatOfPoint`. They do not select a detector or implement fallback policy. Invalid
+arguments throw `IllegalArgumentException`; model loading and native inference errors
+are reported as `IOException`. If more than 1,500 components pass the candidate
+filters, either method throws `CandidateLimitExceededException` instead of returning
+a truncated result.
+
+Both methods use the same packaged checkpoint (SHA-256
+`24b286f3566cdf414616a029d68eec5d850c59662380161ecb7fdd29bb26ed16`).
+Git stores the original CRLF checkpoint without newline conversion; Maven copies
+it unfiltered.
+OpenCV requires a filename to load it, so loading needs write access to
+`user.home\.jigsaw-solver\model-cache`; the staged file is deleted after loading.
+The model was trained on three separate synthetic scenes, not benchmark or user
+photos, with CC0 tabletop texture and generated artwork. See
+`META-INF\NOTICE-refined-forest-model.txt` and the adjacent provenance JSON for
+training seeds, fingerprints, licensing and configuration. To reproduce it on Windows
+with OpenCV 4.9.0 and the renderer at commit `46172cc`, build with
+`mvn -DskipTests package` and run `solver-lib\experiments\train-annotation-rtrees.ps1`
+with a fresh output directory. Exact bytes can depend on platform and renderer.
+This synthetic-trained classifier can miss pieces or merge tabletop with similarly
+colored pieces; selective refinement can also be unsuitable, so callers should assess
+results and retain their own fallback policy.
+
 ## Tests, coverage, and performance benchmarks
 
 Run the full test suite and generate JaCoCo line/branch coverage reports with:
@@ -461,6 +519,20 @@ MP4 rendering; the bundled Linux OpenCV runtime lacks the required video backend
 run the CLI tests. CI uploads test/coverage reports and the Windows CLI JAR as workflow artifacts.
 The Maven quality gates include Spotless, PMD/CPD and Error Prone; JaCoCo reports coverage but does
 not currently enforce a minimum. CI also compiles the optional benchmark sources in each job's scope.
+
+On pushes to `main` and same-repository pull requests, CI first runs `spotless:apply` and
+`spotless:check`, committing and pushing Java formatting fixes only when needed. Fork PRs remain
+check-only, without write credentials. Other analyzer findings require manual
+fixes; the formatter does not suppress them. Pushes are never forced: a newer branch commit or a
+branch rule blocking the bot's push fails the job explicitly.
+
+The built-in GitHub token does not automatically run another workflow for its formatting commit
+(a follow-up PR run may require approval). This run
+therefore verifies the formatted SHA itself (merged with the PR base for PRs) and publishes
+`CI / formatted commit` on that SHA. Use that status as the required check for auto-formatted branches,
+and allow the Actions bot to push if repository branch rules would otherwise block it. No additional
+token is required. The formatting script's regression tests run with
+`node --test .github/scripts/format-and-push.test.cjs`.
 
 The image-library coverage report is written to `solver-lib\target\site\jacoco\index.html`; the CLI report is in `solver-cli\target\site\jacoco\index.html`. Swing selection behavior is tested through its panels; dialog-launch tests are skipped when running without a desktop.
 

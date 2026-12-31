@@ -16,6 +16,20 @@ import static org.junit.jupiter.api.Assertions.assertThrows;
 import static org.junit.jupiter.api.Assertions.assertTrue;
 
 class PackagedJarVerifierTest {
+    public static final class LoudOutput {
+        public static void main(String[] args) {
+            System.out.print("x".repeat(65536));
+        }
+    }
+
+    @Test
+    void consumesOutputLargerThanTheProcessPipe() throws Exception {
+        Path java = Path.of(System.getProperty("java.home"), "bin",
+                System.getProperty("os.name").startsWith("Windows") ? "java.exe" : "java");
+        String classpath = System.getProperty("surefire.test.class.path", System.getProperty("java.class.path"));
+        PackagedJarVerifier.smoke(java.toString(), "-cp", classpath, LoudOutput.class.getName());
+    }
+
     @Test
     void drainsExpandedCliHelpBeforeWaitingForExit() throws IOException, InterruptedException {
         Path java = Path.of(System.getProperty("java.home"), "bin",
