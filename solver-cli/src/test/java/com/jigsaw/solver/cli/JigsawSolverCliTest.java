@@ -26,6 +26,7 @@ import com.jigsaw.solver.image.PuzzleReadiness.IssueCode;
 import com.jigsaw.solver.image.SyntheticPuzzle;
 
 import static java.nio.charset.StandardCharsets.UTF_8;
+import static org.junit.jupiter.api.Assertions.assertArrayEquals;
 import static org.junit.jupiter.api.Assertions.assertEquals;
 import static org.junit.jupiter.api.Assertions.assertFalse;
 import static org.junit.jupiter.api.Assertions.assertNotEquals;
@@ -49,6 +50,20 @@ class JigsawSolverCliTest {
             assertThrows(IllegalArgumentException.class, () -> JigsawSolverCli.parseGenerateOptions(command,
                     new String[]{"-arrangement", "clustered"}, 16, 50, false));
         }
+    }
+
+    @Test
+    void referenceSheetIsOptInAndRequiresAScene() {
+        var defaults = JigsawSolverCli.parseGenerateOptions("generate",
+                new String[]{"-white"}, 16, 50, true);
+        var sheet = JigsawSolverCli.parseGenerateOptions("generate",
+                new String[]{"-white", "-reference-sheet"}, 16, 50, true);
+        assertFalse(defaults.options().referenceSheet());
+        assertTrue(sheet.options().referenceSheet());
+        assertThrows(IllegalArgumentException.class, () -> JigsawSolverCli.parseGenerateOptions("generate",
+                new String[]{"-white", "-reference-sheet"}, 16, 50, false));
+        assertThrows(IllegalArgumentException.class, () -> JigsawSolverCli.parseGenerateOptions("generate",
+                new String[]{"-white", "-reference-sheet", "-reference-sheet"}, 16, 50, true));
     }
 
     @Test
@@ -131,6 +146,30 @@ class JigsawSolverCliTest {
                 "generate", "scene", puzzle.toString(), "-white", "-pieces", "4"
         }));
         assertFalse(Files.exists(puzzle.resolve("synthetic")));
+    }
+
+    @Test
+    void referenceSheetUsesTheTableProjectionWithoutChangingPuzzleGeometry(@TempDir Path directory)
+            throws IOException {
+        Path box = directory.resolve("box");
+        Path sheet = directory.resolve("sheet");
+        String[] common = {"-white", "-pieces", "4", "-seed", "42", "-completion", "50",
+                "-megapixels", "0.3", "-annotation-algorithm", "threshold"};
+        assertEquals(0, JigsawSolverCli.run(append(new String[]{"generate", "scene", box.toString()}, common)));
+        assertEquals(0, JigsawSolverCli.run(append(new String[]{"generate", "scene", sheet.toString()}, common,
+                "-reference-sheet")));
+
+        Path boxArtifacts = artifactDirectory(box.resolve("synthetic"));
+        Path sheetArtifacts = artifactDirectory(sheet.resolve("synthetic"));
+        var json = new com.fasterxml.jackson.databind.ObjectMapper();
+        var boxTruth = json.readTree(boxArtifacts.resolve("scene-ground-truth.json").toFile());
+        var sheetTruth = json.readTree(sheetArtifacts.resolve("scene-ground-truth.json").toFile());
+        assertTrue(boxTruth.path("boxHeight").asInt() > 0);
+        assertEquals(0, sheetTruth.path("boxHeight").asInt());
+        assertEquals(sheetTruth.path("planeToPhoto"), sheetTruth.path("boxTopToPhoto"));
+        assertEquals(boxTruth.path("planeToPhoto"), sheetTruth.path("planeToPhoto"));
+        assertArrayEquals(Files.readAllBytes(boxArtifacts.resolve("board.png")),
+                Files.readAllBytes(sheetArtifacts.resolve("board.png")));
     }
 
     @Test
@@ -541,6 +580,16 @@ class JigsawSolverCliTest {
         var annotations = new com.fasterxml.jackson.databind.ObjectMapper()
                 .readTree(puzzle.resolve("annotations.json").toFile());
         return puzzle.resolve(annotations.path("artifactDirectory").asText());
+    }
+
+    private static String[] append(String[] prefix, String... suffix) {
+        String[] result = java.util.Arrays.copyOf(prefix, prefix.length + suffix.length);
+        System.arraycopy(suffix, 0, result, prefix.length, suffix.length);
+        return result;
+    }
+
+    private static String[] append(String[] prefix, String[] middle, String suffix) {
+        return append(append(prefix, middle), suffix);
     }
 
     @Test

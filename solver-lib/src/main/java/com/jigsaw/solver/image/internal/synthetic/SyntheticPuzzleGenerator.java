@@ -243,7 +243,7 @@ public final class SyntheticPuzzleGenerator {
                 if (options.scene()) {
                     SyntheticScene.write(output, reference, labels, missingIds, placements, options.seed(),
                             options.image(), options.sceneMegapixels(), options.sceneArrangement(),
-                            options.boardPieces());
+                            options.boardPieces(), options.referenceSheet());
                 }
                 if (source != null) {
                     Files.copy(options.image(), output.resolve("source-artwork.jpg"));

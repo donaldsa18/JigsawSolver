@@ -53,7 +53,7 @@ final class SyntheticScene {
 
     static void write(Path output, Mat reference, Mat labels, Set<Integer> missing,
             List<Placement> placements, long seed, Path artwork, double megapixels,
-            SceneArrangement arrangement, boolean boardPieces) throws IOException {
+            SceneArrangement arrangement, boolean boardPieces, boolean referenceSheet) throws IOException {
         if (arrangement != SceneArrangement.SPACED && placements.size() < 2) {
             throw new IOException(arrangement.cliName() + " scene arrangement requires at least two loose pieces.");
         }
@@ -80,7 +80,7 @@ final class SyntheticScene {
         Rect workspace = desk.workspace();
         List<ScenePlacement> scenePlacements = desk.pieces();
         double ppc = desk.pixelsPerCm();
-        int boxHeight = Math.max(4, (int) Math.round(desk.boxHeightCm() * ppc));
+        int boxHeight = referenceSheet ? 0 : Math.max(4, (int) Math.round(desk.boxHeightCm() * ppc));
         int width = table.width + 2 * PIECE_CANVAS * scale;
         int height = table.height + 2 * PIECE_CANVAS * scale;
         Mat scene = new Mat(height, width, CvType.CV_8UC3);
@@ -96,7 +96,11 @@ final class SyntheticScene {
             sceneReference = sceneReference(artwork, reference.cols() * scale, reference.rows() * scale);
             PointLight light = pointLight(width, height, seed);
             drawTable(scene, table, ppc, seed, SceneTextureCache::texture);
-            drawBoxShadow(scene, paper, boxHeight, light);
+            if (referenceSheet) {
+                drawBoxShadow(scene, paper, Math.max(1, (int) Math.round(0.05 * ppc)), light);
+            } else {
+                drawBoxShadow(scene, paper, boxHeight, light);
+            }
             Mat boardSilhouettes = silhouettes.submat(board);
             Mat mask = new Mat();
             try {
@@ -153,8 +157,13 @@ final class SyntheticScene {
             drawLegs(render, large, legs, ppc, light);
             drawDeskEdge(render, scene, large, outline, thickness, ppc, light, seed);
             drawDeskTop(render, scene, outline, ppc, light, renderTransform);
-            drawBox(render, sceneReference, image, paper, scene.size(), renderTransform, renderTop, boxHeight, light,
-                    labels.rows() / 64 * (labels.cols() / 64));
+            if (referenceSheet) {
+                SceneReferenceSheet.draw(render, sceneReference, image, paper, scene.size(), renderTransform, light,
+                        seed);
+            } else {
+                drawBox(render, sceneReference, image, paper, scene.size(), renderTransform, renderTop, boxHeight,
+                        light, labels.rows() / 64 * (labels.cols() / 64));
+            }
             Imgproc.resize(render, photo, new Size(photoWidth, photoHeight), 0, 0, Imgproc.INTER_AREA);
             applyCameraResponse(photo, light);
             applyCameraPipeline(photo, seed);
