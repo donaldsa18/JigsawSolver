@@ -12,6 +12,7 @@ import java.util.logging.Logger;
 import org.opencv.core.Core;
 import org.opencv.core.CvType;
 import org.opencv.core.Mat;
+import org.opencv.core.MatOfByte;
 import org.opencv.core.MatOfInt;
 import org.opencv.core.MatOfPoint;
 import org.opencv.core.MatOfPoint2f;
@@ -148,6 +149,7 @@ final class SyntheticScene {
             drawBox(render, sceneReference, image, paper, scene.size(), renderTransform, renderTop, boxHeight, light,
                     labels.rows() / 64 * (labels.cols() / 64));
             Imgproc.resize(render, photo, new Size(photoWidth, photoHeight), 0, 0, Imgproc.INTER_AREA);
+            applyCameraPipeline(photo, seed);
             Path photoPath = output.resolve("scene.png");
             OpenCvImages.writeImage(photoPath, photo);
             SceneTruth truth = new SceneTruth(2, photoWidth, photoHeight, RunCache.fileFingerprint(photoPath),
@@ -172,6 +174,45 @@ final class SyntheticScene {
                 if (matrix != null) {
                     matrix.release();
                 }
+            }
+        }
+    }
+
+    @SuppressFBWarnings(value = "DMI_RANDOM_USED_ONLY_ONCE", justification = "The seeded generator is sampled for every color channel of every pixel.")
+    static void applyCameraPipeline(Mat photo, long seed) throws IOException {
+        Random random = new Random(seed ^ 0x43414d455241L);
+        byte[] row = new byte[photo.cols() * 3];
+        for (int y = 0; y < photo.rows(); y++) {
+            double dy = photo.rows() == 1 ? 0 : 2.0 * y / (photo.rows() - 1) - 1;
+            photo.get(y, 0, row);
+            for (int x = 0; x < photo.cols(); x++) {
+                double dx = photo.cols() == 1 ? 0 : 2.0 * x / (photo.cols() - 1) - 1;
+                double exposure = 1 - 0.05 * (dx * dx + dy * dy);
+                for (int channel = 0; channel < 3; channel++) {
+                    int index = x * 3 + channel;
+                    int value = (int) Math.round((row[index] & 0xff) * exposure) + random.nextInt(7) - 3;
+                    row[index] = (byte) Math.max(0, Math.min(255, value));
+                }
+            }
+            photo.put(y, 0, row);
+        }
+        MatOfByte encoded = new MatOfByte();
+        MatOfInt parameters = new MatOfInt(Imgcodecs.IMWRITE_JPEG_QUALITY, 96);
+        Mat decoded = null;
+        try {
+            if (!Imgcodecs.imencode(".jpg", photo, encoded, parameters)) {
+                throw new IOException("Failed to encode simulated camera photo.");
+            }
+            decoded = Imgcodecs.imdecode(encoded, Imgcodecs.IMREAD_COLOR);
+            if (decoded.empty()) {
+                throw new IOException("Failed to decode simulated camera photo.");
+            }
+            decoded.copyTo(photo);
+        } finally {
+            encoded.release();
+            parameters.release();
+            if (decoded != null) {
+                decoded.release();
             }
         }
     }
