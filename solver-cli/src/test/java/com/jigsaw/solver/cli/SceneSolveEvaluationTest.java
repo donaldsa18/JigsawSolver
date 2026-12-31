@@ -45,6 +45,7 @@ class SceneSolveEvaluationTest {
         assertEquals(2, report.path("expectedColumns").asInt());
         assertEquals(2, report.path("expectedLoosePieces").asInt());
         assertEquals("known-scene-regions", report.path("regionSelection").asText());
+        assertEquals("auto", report.path("annotationAlgorithm").asText());
         assertFalse(report.path("groundTruthUsedForSolving").asBoolean());
         assertTrue(report.path("annotationSeconds").asDouble() >= 0);
         assertTrue(report.path("totalSeconds").asDouble() >= report.path("annotationSeconds").asDouble());
@@ -83,12 +84,16 @@ class SceneSolveEvaluationTest {
             System.setOut(new PrintStream(output, true));
             JigsawSolverCli.run(new String[] {
                     "evaluate", "scene", annotationDirectory.toString(), "-white", "-pieces", "4",
-                    "-seed", "42", "-completion", "50", "-algorithm", "zolver", "-json"
+                    "-seed", "42", "-completion", "50", "-algorithm", "zolver", "-json",
+                    "-annotation-algorithm", "threshold"
             });
         } finally {
             System.setOut(original);
         }
-        var unsupported = new ObjectMapper().readTree(output.toByteArray()).path("solvers").get(0);
+        var thresholdReport = new ObjectMapper().readTree(output.toByteArray());
+        assertEquals("threshold", thresholdReport.path("annotationAlgorithm").asText());
+        assertEquals("threshold", thresholdReport.path("annotationMethod").asText());
+        var unsupported = thresholdReport.path("solvers").get(0);
         assertEquals("unsupported", unsupported.path("status").asText());
         assertTrue(unsupported.path("error").asText().contains("unstarted"));
 

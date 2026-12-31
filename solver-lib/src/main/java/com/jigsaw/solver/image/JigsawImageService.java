@@ -85,6 +85,31 @@ public final class JigsawImageService {
         PUBLISH_SOLVE
     }
 
+    /** Selects the loose-piece annotation strategy, independently of the solver. */
+    public enum AnnotationAlgorithm {
+        AUTO("auto"), THRESHOLD("threshold");
+
+        private final String cliName;
+
+        AnnotationAlgorithm(String cliName) {
+            this.cliName = cliName;
+        }
+
+        public String cliName() {
+            return cliName;
+        }
+
+        public static AnnotationAlgorithm fromCliName(String name) {
+            for (AnnotationAlgorithm algorithm : values()) {
+                if (algorithm.cliName.equals(name)) {
+                    return algorithm;
+                }
+            }
+            throw new IllegalArgumentException("Unknown annotation algorithm: " + name
+                    + " (expected auto or threshold)");
+        }
+    }
+
     public AnnotationResult annotate(Path photoPath, Path outputDirectory, RegionSelector selector)
             throws IOException {
         return annotate(photoPath, outputDirectory, selector, false);
@@ -93,7 +118,13 @@ public final class JigsawImageService {
     public AnnotationResult annotate(Path photoPath, Path outputDirectory, RegionSelector selector, boolean force)
             throws IOException {
         Objects.requireNonNull(selector, "selector");
-        return annotate(photoPath, outputDirectory, selector, false, force);
+        return annotate(photoPath, outputDirectory, selector, force, AnnotationAlgorithm.AUTO);
+    }
+
+    public AnnotationResult annotate(Path photoPath, Path outputDirectory, RegionSelector selector, boolean force,
+            AnnotationAlgorithm algorithm) throws IOException {
+        Objects.requireNonNull(selector, "selector");
+        return annotate(photoPath, outputDirectory, selector, false, force, algorithm);
     }
 
     public AnnotationResult annotateSaved(Path photoPath, Path outputDirectory) throws IOException {
@@ -101,14 +132,21 @@ public final class JigsawImageService {
     }
 
     public AnnotationResult annotateSaved(Path photoPath, Path outputDirectory, boolean force) throws IOException {
-        return annotate(photoPath, outputDirectory, null, true, force);
+        return annotateSaved(photoPath, outputDirectory, force, AnnotationAlgorithm.AUTO);
+    }
+
+    public AnnotationResult annotateSaved(Path photoPath, Path outputDirectory, boolean force,
+            AnnotationAlgorithm algorithm) throws IOException {
+        return annotate(photoPath, outputDirectory, null, true, force, algorithm);
     }
 
     private AnnotationResult annotate(
-            Path photoPath, Path outputDirectory, RegionSelector selector, boolean reuseSavedRegions, boolean force)
+            Path photoPath, Path outputDirectory, RegionSelector selector, boolean reuseSavedRegions, boolean force,
+            AnnotationAlgorithm algorithm)
             throws IOException {
         Objects.requireNonNull(photoPath, "photoPath");
         Objects.requireNonNull(outputDirectory, "outputDirectory");
+        Objects.requireNonNull(algorithm, "algorithm");
         stages.accept(ProcessingStage.ANNOTATION_INPUT);
         outputDirectory = outputDirectory.toAbsolutePath().normalize();
         String photoFingerprint = RunCache.fileFingerprint(photoPath);
@@ -124,7 +162,7 @@ public final class JigsawImageService {
                     ? "Using saved selections; checking for reusable results..."
                     : "Selections submitted; checking for reusable results...");
             RunCache.verifyFileUnchanged(photoPath, photoFingerprint);
-            String input = annotationInput(photoPath, outputDirectory, photoFingerprint, selection);
+            String input = annotationInput(photoPath, outputDirectory, photoFingerprint, selection, algorithm);
             if (!force) {
                 var cached = RunCache.find(outputDirectory, "annotations.json", input, true);
                 if (cached.isPresent()) {
@@ -135,7 +173,7 @@ public final class JigsawImageService {
                             && existing.pieceCandidates() != null && existing.coordinateMetadata() != null
                             && Files.isRegularFile(preview)) {
                         RunCache.verifyFileUnchanged(photoPath, photoFingerprint);
-                        if (!input.equals(annotationInput(photoPath, outputDirectory, photoFingerprint, selection))) {
+                        if (!input.equals(annotationInput(photoPath, outputDirectory, photoFingerprint, selection, algorithm))) {
                             throw new IOException("Annotation inputs changed while checking cached results.");
                         }
                         progress.accept("Reusing cached annotation results; inputs and outputs are unchanged.");
@@ -147,7 +185,7 @@ public final class JigsawImageService {
             }
             progress.accept("Detecting pieces and preparing annotation images...");
             try (RunPublication run = new RunPublication(outputDirectory, "annotation")) {
-                AnnotationData.Annotations processed = tool.process(photo, selection, run.temporaryDirectory());
+                AnnotationData.Annotations processed = tool.process(photo, selection, run.temporaryDirectory(), algorithm);
                 Path correctedReference = run.temporaryDirectory().resolve("reference-image-board-corrected.jpg");
                 AnnotationData.ReferenceAlignment alignment = Files.isRegularFile(correctedReference)
                         ? new AnnotationData.ReferenceAlignment(
@@ -160,10 +198,10 @@ public final class JigsawImageService {
                         processed.referenceCorners(), processed.estimatedPieceSize(), processed.pieceCandidates(),
                         1, run.relativeDirectory(), processed.boardTrace(), alignment, null,
                         processed.referenceImage() != null || processed.referenceCorners() != null,
-                        null, processed.coordinateMetadata());
+                        null, processed.coordinateMetadata(), algorithm.cliName(), processed.annotationMethod());
                 stages.accept(ProcessingStage.PUBLISH_ANNOTATION);
                 RunCache.verifyFileUnchanged(photoPath, photoFingerprint);
-                if (!input.equals(annotationInput(photoPath, outputDirectory, photoFingerprint, selection))) {
+                if (!input.equals(annotationInput(photoPath, outputDirectory, photoFingerprint, selection, algorithm))) {
                     throw new IOException("Annotation inputs changed during processing.");
                 }
                 ObjectNode report = run.withHistory("annotations.json", annotations, JSON);
@@ -484,12 +522,13 @@ public final class JigsawImageService {
 
     private static String annotationInput(
             Path photoPath, Path outputDirectory, String photoFingerprint,
-            AnnotationData.Annotations selection) throws IOException {
+            AnnotationData.Annotations selection, AnnotationAlgorithm algorithm) throws IOException {
         RunCache.Fingerprint input = RunCache.inputs("annotation");
         input.add(photoPath.toAbsolutePath().normalize().toString());
         input.add(outputDirectory.toAbsolutePath().normalize().toString());
         input.add(photoFingerprint);
         input.addJson(selection);
+        input.add(algorithm.cliName());
         return input.finish();
     }
 

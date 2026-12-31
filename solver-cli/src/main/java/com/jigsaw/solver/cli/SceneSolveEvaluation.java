@@ -68,7 +68,7 @@ final class SceneSolveEvaluation {
 
     record Report(long seed, String mode, int expectedRows, int expectedColumns,
             int expectedLoosePieces, String sceneImage, String annotationDirectory,
-            String regionSelection, boolean groundTruthUsedForSolving,
+            String regionSelection, String annotationAlgorithm, String annotationMethod, boolean groundTruthUsedForSolving,
             Integer detectedPieceCount, GridInference gridInference, Segmentation segmentation,
             GroundTruthAgreement groundTruthAgreement, double annotationSeconds, List<SolverResult> solvers,
             List<StageError> errors, List<String> generatorCoverageLimitations, double totalSeconds) {
@@ -97,8 +97,10 @@ final class SceneSolveEvaluation {
         long totalStart = System.nanoTime();
         long annotationStart = System.nanoTime();
         boolean annotated = false;
+        String annotationMethod = null;
         try {
-            SyntheticPuzzle.annotateScene(groundTruth, annotationDirectory);
+            SyntheticPuzzle.annotateScene(groundTruth, annotationDirectory, settings.annotationAlgorithm());
+            annotationMethod = JSON.readTree(annotationsPath.toFile()).path("annotationMethod").asText(null);
             annotated = true;
         } catch (IOException | RuntimeException exception) {
             errors.add(new StageError("annotation", exception.toString()));
@@ -158,7 +160,7 @@ final class SceneSolveEvaluation {
                 context.generated().dataset().rows(), context.generated().dataset().columns(),
                 context.generated().dataset().placements().size(),
                 context.sceneImage().toString(), annotationDirectory.toString(),
-                "known-scene-regions",
+                "known-scene-regions", settings.annotationAlgorithm().cliName(), annotationMethod,
                 false, detectedPieceCount, grid, segmentation, groundTruthAgreement, annotationSeconds,
                 List.copyOf(solverResults), List.copyOf(errors), List.of(
                         "The generator uses one bundled table texture, fixed shadows and seeded uneven illumination.",

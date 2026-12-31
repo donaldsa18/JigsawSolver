@@ -1,6 +1,8 @@
 package com.jigsaw.solver.cli;
 
 import org.junit.jupiter.api.Test;
+import com.jigsaw.solver.image.JigsawImageService.AnnotationAlgorithm;
+import com.jigsaw.solver.image.JigsawImageService.SolveAlgorithm;
 
 import java.nio.file.Path;
 
@@ -64,6 +66,25 @@ class EvaluateCommandTest {
         expect("-repeat applies only to solver evaluation", "annotation", "-repeat", "2");
         assertThrows(IllegalArgumentException.class,
                 () -> JigsawSolverCli.run(new String[] {"annotate-scene", "truth.json", "out"}));
+    }
+
+    @Test
+    void separatesAnnotationAndSolverAlgorithmOptions() {
+        var scene = EvaluateCommand.parse(new String[] {"evaluate", "scene", "-algorithm", "genetic",
+                "-annotation-algorithm", "threshold"});
+        assertEquals(SolveAlgorithm.GENETIC, scene.settings().only());
+        assertEquals(AnnotationAlgorithm.THRESHOLD, scene.settings().annotationAlgorithm());
+        var annotation = EvaluateCommand.parse(new String[] {"evaluate", "annotation",
+                "-annotation-algorithm", "threshold"});
+        assertEquals(AnnotationAlgorithm.THRESHOLD, annotation.settings().annotationAlgorithm());
+        assertEquals(AnnotationAlgorithm.AUTO, EvaluateCommand.parse(new String[] {"evaluate", "scene"})
+                .settings().annotationAlgorithm());
+        expect("Unknown evaluate option: -annotation-algorithm", "puzzle", "-annotation-algorithm", "auto");
+        expect("Unknown annotation algorithm: wrong (expected auto or threshold)",
+                "scene", "-annotation-algorithm", "wrong");
+        expect("-annotation-algorithm requires a value", "annotation", "-annotation-algorithm");
+        expect("evaluate accepts -annotation-algorithm only once", "scene",
+                "-annotation-algorithm", "auto", "-annotation-algorithm", "threshold");
     }
 
     @Test

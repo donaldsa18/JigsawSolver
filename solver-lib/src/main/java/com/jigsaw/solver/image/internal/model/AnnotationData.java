@@ -34,7 +34,9 @@ public final class AnnotationData {
             @JsonInclude(JsonInclude.Include.NON_NULL) Boolean artworkAvailable,
             @JsonInclude(JsonInclude.Include.NON_NULL) Boolean referenceAvailable,
             @JsonInclude(JsonInclude.Include.NON_NULL) CutStyle cutStyle,
-            @JsonInclude(JsonInclude.Include.NON_NULL) CoordinateMetadata coordinateMetadata) {
+            @JsonInclude(JsonInclude.Include.NON_NULL) CoordinateMetadata coordinateMetadata,
+            @JsonInclude(JsonInclude.Include.NON_NULL) String annotationAlgorithm,
+            @JsonInclude(JsonInclude.Include.NON_NULL) String annotationMethod) {
         public Annotations {
             board = board == null ? null : List.copyOf(board);
             loosePieceRegion = loosePieceRegion == null ? null : List.copyOf(loosePieceRegion);
@@ -66,6 +68,17 @@ public final class AnnotationData {
                             + "the saved photo, board, workspace, or cutouts.");
                 }
             }
+        }
+
+        public Annotations(String photo, int imageWidth, int imageHeight, List<PixelPoint> board,
+                List<PixelPoint> loosePieceRegion, PixelBounds referenceImage, List<PixelPoint> referenceCorners,
+                EstimatedPieceSize estimatedPieceSize, List<PieceCandidateAnnotation> pieceCandidates,
+                int formatVersion, String artifactDirectory, BoardPieceTraceReport boardTrace,
+                ReferenceAlignment referenceAlignment, Boolean artworkAvailable, Boolean referenceAvailable,
+                CutStyle cutStyle, CoordinateMetadata coordinateMetadata) {
+            this(photo, imageWidth, imageHeight, board, loosePieceRegion, referenceImage, referenceCorners,
+                    estimatedPieceSize, pieceCandidates, formatVersion, artifactDirectory, boardTrace,
+                    referenceAlignment, artworkAvailable, referenceAvailable, cutStyle, coordinateMetadata, null, null);
         }
 
         public Annotations(String photo, int imageWidth, int imageHeight, List<PixelPoint> board,

@@ -239,6 +239,11 @@ public final class SyntheticPuzzle {
     /** Runs annotation using the scene's known regions rather than interactive selection. */
     public static JigsawImageService.AnnotationResult annotateScene(Path groundTruth, Path output)
             throws IOException {
-        return SceneAnnotationEvaluation.annotate(groundTruth, output);
+        return annotateScene(groundTruth, output, JigsawImageService.AnnotationAlgorithm.AUTO);
+    }
+
+    public static JigsawImageService.AnnotationResult annotateScene(Path groundTruth, Path output,
+            JigsawImageService.AnnotationAlgorithm algorithm) throws IOException {
+        return SceneAnnotationEvaluation.annotate(groundTruth, output, algorithm);
     }
 }

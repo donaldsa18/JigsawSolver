@@ -118,6 +118,31 @@ class JigsawImageServiceTest {
     }
 
     @Test
+    void separatesAnnotationAlgorithmCachesAndRecordsTheActualMethod(@TempDir Path directory) throws Exception {
+        Path photo = directory.resolve("photo.png");
+        Path output = directory.resolve("annotations");
+        writeAnnotationPhoto(photo);
+        var selection = new JigsawImageService.AnnotationRegions(boardRegion(), looseRegion(), null);
+        var service = new JigsawImageService();
+        var auto = service.annotate(photo, output, (preview, previous) -> selection);
+        var annotations = JSON.readTree(output.resolve("annotations.json").toFile());
+        assertEquals("auto", annotations.path("annotationAlgorithm").asText());
+        assertTrue(List.of("warm-table", "threshold").contains(annotations.path("annotationMethod").asText()));
+        var threshold = service.annotateSaved(photo, output, false, JigsawImageService.AnnotationAlgorithm.THRESHOLD);
+        assertFalse(auto.previewPath().equals(threshold.previewPath()));
+        annotations = JSON.readTree(output.resolve("annotations.json").toFile());
+        assertEquals("threshold", annotations.path("annotationAlgorithm").asText());
+        assertEquals("threshold", annotations.path("annotationMethod").asText());
+        assertEquals(threshold.previewPath(),
+                service.annotateSaved(photo, output, false, JigsawImageService.AnnotationAlgorithm.THRESHOLD)
+                        .previewPath());
+        var autoAgain = service.annotateSaved(photo, output);
+        assertFalse(threshold.previewPath().equals(autoAgain.previewPath()));
+        assertEquals("auto", JSON.readTree(output.resolve("annotations.json").toFile())
+                .path("annotationAlgorithm").asText());
+    }
+
+    @Test
     void annotatesAndSolvesWithoutAReferenceAndReusesTheSavedChoice(@TempDir Path directory) throws Exception {
         Path photoPath = directory.resolve("photo.png");
         Path outputDirectory = directory.resolve("annotations");

@@ -6,7 +6,6 @@ import com.fasterxml.jackson.databind.SerializationFeature;
 import com.jigsaw.solver.core.NormalizedBounds;
 import com.jigsaw.solver.core.PuzzlePiece;
 import com.jigsaw.solver.image.JigsawImageService;
-import com.jigsaw.solver.image.internal.detection.GrabCutPieceSlicer;
 import com.jigsaw.solver.image.internal.detection.LoosePieceDetectionPipeline;
 import com.jigsaw.solver.image.internal.detection.PieceCandidate;
 import com.jigsaw.solver.image.internal.detection.PieceCandidateSplitter;
@@ -128,6 +127,12 @@ public final class DatasetAnnotationTool {
     }
 
     public Annotations process(Mat photo, Annotations selection, Path outputDirectory) throws IOException {
+        return process(photo, selection, outputDirectory, JigsawImageService.AnnotationAlgorithm.AUTO);
+    }
+
+    public Annotations process(Mat photo, Annotations selection, Path outputDirectory,
+            JigsawImageService.AnnotationAlgorithm algorithm) throws IOException {
+        AnnotationStrategy strategy = AnnotationStrategy.forAlgorithm(Objects.requireNonNull(algorithm, "algorithm"));
         stages.accept(JigsawImageService.ProcessingStage.RECTIFY_WORKSPACE);
         Point[] boardCorners = toOpenCvPoints(selection.board());
         Point[] looseCorners = toOpenCvPoints(selection.loosePieceRegion());
@@ -152,15 +157,18 @@ public final class DatasetAnnotationTool {
                         size == null ? null : new EstimatedPieceSize(size.width(), size.height());
                 try (DatasetAnnotationImageStages.PendingBoardCut boardCut = DatasetAnnotationImageStages
                         .startBoardCut(photo, selection.board(), rectified, estimatedSize)) {
-                    Optional<List<MatOfPoint>> outlines = GrabCutPieceSlicer.slice(
+                    AnnotationStrategy.Result detection = strategy.detect(
                             photo, looseCorners, boardCorners, photoPieceSize(size, rectified), referenceExclusion);
-                    progressListener.accept(outlines.isPresent()
-                            ? "A warm background appears dominant; using the warm-table slicer. "
-                                    + "Review the piece outlines."
-                            : "Warm-table slicing was unsuitable or piece size was unavailable; using the "
-                                    + "threshold detector instead. Review the piece outlines.");
+                    Optional<List<MatOfPoint>> outlines = detection.outlines();
                     List<PieceCandidate> candidates = new ArrayList<>();
                     try {
+                        progressListener.accept(algorithm == JigsawImageService.AnnotationAlgorithm.THRESHOLD
+                                ? "Using the threshold detector. Review the piece outlines."
+                                : outlines.isPresent()
+                                ? "A warm background appears dominant; using the warm-table slicer. "
+                                        + "Review the piece outlines."
+                                : "Warm-table slicing was unsuitable or piece size was unavailable; using the "
+                                        + "threshold detector instead. Review the piece outlines.");
                         deletePieceImages(outputDirectory.resolve("pieces"));
                         List<PieceCandidateAnnotation> pieces = outlines.isPresent()
                                 ? exportSlicedPieces(photo, rectified, outlines.get(), candidates, outputDirectory)
@@ -188,7 +196,7 @@ public final class DatasetAnnotationTool {
                                     processed.board(), processed.loosePieceRegion(), processed.referenceImage(),
                                     processed.referenceCorners(), processed.estimatedPieceSize(),
                                     processed.pieceCandidates(), 0, null, boardTrace, null, null, null,
-                                    null, processed.coordinateMetadata());
+                                    null, processed.coordinateMetadata(), algorithm.cliName(), detection.method());
                         } finally {
                             foregroundMask.release();
                         }

@@ -23,7 +23,8 @@ class AnnotationEvaluationTest {
         try {
             System.setOut(new PrintStream(output, true));
             exit = JigsawSolverCli.run(new String[] {"evaluate", "annotation", outputDirectory.toString(),
-                    "-white", "-pieces", "16", "-seed", "42", "-completion", "50", "-megapixels", "1", "-json"});
+                    "-white", "-pieces", "16", "-seed", "42", "-completion", "50", "-megapixels", "1", "-json",
+                    "-annotation-algorithm", "threshold"});
         } finally {
             System.setOut(original);
         }
@@ -33,6 +34,9 @@ class AnnotationEvaluationTest {
         assertEquals(report, mapper.readTree(outputDirectory.resolve("annotation-evaluation.json").toFile()));
         assertEquals(42, report.path("seed").asInt());
         var annotations = mapper.readTree(outputDirectory.resolve("annotations.json").toFile());
+        assertEquals("threshold", report.path("annotationAlgorithm").asText());
+        assertEquals("threshold", report.path("annotationMethod").asText());
+        assertEquals(report.path("annotationMethod"), annotations.path("annotationMethod"));
         int width = report.path("sceneWidth").asInt();
         int height = report.path("sceneHeight").asInt();
         assertEquals(annotations.path("imageWidth").asInt(), width);

@@ -1,6 +1,7 @@
 package com.jigsaw.solver.cli;
 
 import com.jigsaw.solver.image.JigsawImageService.SolveAlgorithm;
+import com.jigsaw.solver.image.JigsawImageService.AnnotationAlgorithm;
 
 import java.io.IOException;
 import java.io.PrintStream;
@@ -14,7 +15,10 @@ final class EvaluateCommand {
     static final int DEFAULT_PIECES = 300;
     static final int DEFAULT_COMPLETION = 80;
 
-    record Settings(int repetitions, boolean json, SolveAlgorithm only) {
+    record Settings(int repetitions, boolean json, SolveAlgorithm only, AnnotationAlgorithm annotationAlgorithm) {
+        Settings(int repetitions, boolean json, SolveAlgorithm only) {
+            this(repetitions, json, only, AnnotationAlgorithm.AUTO);
+        }
     }
 
     record Arguments(boolean scene, boolean annotation, Path folder, Settings settings,
@@ -52,7 +56,8 @@ final class EvaluateCommand {
             }
             JigsawSolverCli.generateDataset(synthetic, arguments.generate(), downloader, log);
             if (arguments.annotation()) {
-                return AnnotationEvaluation.run(synthetic, folder, arguments.settings().json(), keep);
+                return AnnotationEvaluation.run(synthetic, folder, arguments.settings().json(), keep,
+                        arguments.settings().annotationAlgorithm());
             }
             return SceneSolveEvaluation.run(synthetic, folder, arguments.settings());
         } finally {
@@ -112,7 +117,8 @@ final class EvaluateCommand {
         if (generate.options().completionPercentage() == 100) {
             throw new IllegalArgumentException("evaluate needs loose pieces; use a -completion below 100");
         }
-        return new Arguments(scene, annotation, folder, new Settings(Math.max(1, repetitions), json, only), generate);
+        return new Arguments(scene, annotation, folder,
+                new Settings(Math.max(1, repetitions), json, only, generate.annotationAlgorithm()), generate);
     }
 
     private static int parseRepetitions(String value) {

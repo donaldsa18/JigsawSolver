@@ -2,6 +2,7 @@ package com.jigsaw.solver.cli;
 
 import com.fasterxml.jackson.databind.ObjectMapper;
 import com.jigsaw.solver.image.SyntheticPuzzle;
+import com.jigsaw.solver.image.JigsawImageService.AnnotationAlgorithm;
 
 import java.io.IOException;
 import java.nio.file.Path;
@@ -15,7 +16,8 @@ final class AnnotationEvaluation {
     record Report(long seed, String mode, SyntheticPuzzle.CutStyle cutStyle, int rows, int columns,
             int sceneWidth, int sceneHeight,
             int completionPercentage, boolean artifactsRetained, String sceneImage, String annotationDirectory,
-            String groundTruth, String regionSelection, SceneSolveEvaluation.GridInference gridInference,
+            String groundTruth, String regionSelection, String annotationAlgorithm, String annotationMethod,
+            SceneSolveEvaluation.GridInference gridInference,
             SyntheticPuzzle.DetectionEvaluation detection, double annotationSeconds, double evaluationSeconds,
             List<String> limitations) {
     }
@@ -23,13 +25,14 @@ final class AnnotationEvaluation {
     private AnnotationEvaluation() {
     }
 
-    static int run(Path puzzleDirectory, Path annotationDirectory, boolean json, boolean retainArtifacts)
+    static int run(Path puzzleDirectory, Path annotationDirectory, boolean json, boolean retainArtifacts,
+            AnnotationAlgorithm algorithm)
             throws IOException {
         SyntheticPuzzle.Generated generated = SyntheticPuzzle.readGenerated(puzzleDirectory);
         Path artifacts = puzzleDirectory.resolve(generated.annotationArtifacts()).toAbsolutePath().normalize();
         Path truth = artifacts.resolve("scene-ground-truth.json");
         long start = System.nanoTime();
-        SyntheticPuzzle.annotateScene(truth, annotationDirectory);
+        SyntheticPuzzle.annotateScene(truth, annotationDirectory, algorithm);
         double annotationSeconds = seconds(System.nanoTime() - start);
         start = System.nanoTime();
         Path annotations = annotationDirectory.resolve("annotations.json");
@@ -44,7 +47,8 @@ final class AnnotationEvaluation {
                 annotation.path("imageHeight").asInt(), dataset.completionPercentage(), retainArtifacts,
                 retainArtifacts ? artifacts.resolve("scene.png").toString() : null,
                 retainArtifacts ? annotationDirectory.toAbsolutePath().normalize().toString() : null,
-                retainArtifacts ? truth.toString() : null, "known-scene-regions", grid, detection,
+                retainArtifacts ? truth.toString() : null, "known-scene-regions", algorithm.cliName(),
+                annotation.path("annotationMethod").asText(null), grid, detection,
                 annotationSeconds, evaluationSeconds, List.of(
                         "Generated regions are supplied to the annotator; region selection is not evaluated.",
                         "Overlap and boundaries compare source-photo polygons, not exported PNG alpha masks.",

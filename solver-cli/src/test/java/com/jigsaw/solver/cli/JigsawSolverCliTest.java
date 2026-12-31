@@ -85,8 +85,12 @@ class JigsawSolverCliTest {
         Path synthetic = scene.resolve("synthetic");
         assertEquals(0, JigsawSolverCli.run(new String[] {
                 "generate", "scene", scene.toString(), "-white", "-pieces", "4", "-seed", "42",
-                "-megapixels", "0.3"
+                "-megapixels", "0.3", "-annotation-algorithm", "threshold"
         }));
+        var sceneAnnotation = new com.fasterxml.jackson.databind.ObjectMapper()
+                .readTree(scene.resolve("annotations.json").toFile());
+        assertEquals("threshold", sceneAnnotation.path("annotationAlgorithm").asText());
+        assertEquals("threshold", sceneAnnotation.path("annotationMethod").asText());
         Path truth = artifactDirectory(synthetic).resolve("scene-ground-truth.json");
         assertTrue(Files.isRegularFile(truth));
         var dimensions = new com.fasterxml.jackson.databind.ObjectMapper().readTree(truth.toFile());
@@ -638,7 +642,8 @@ class JigsawSolverCliTest {
             assertFalse(console.toString().contains("[stage] Detect loose pieces"));
             console.reset();
             assertEquals(0, JigsawSolverCli.run(new String[] {
-                    "annotate", photo.toString(), output.toString(), "-silent", "-force"
+                    "annotate", photo.toString(), output.toString(), "-silent", "-force",
+                    "-annotation-algorithm", "threshold"
             }));
             assertTrue(console.toString().contains("[done] Detect loose pieces"));
             assertTrue(console.toString().contains("[done] Verify and publish annotation"));
@@ -646,6 +651,8 @@ class JigsawSolverCliTest {
             System.setOut(original);
         }
         var json = new com.fasterxml.jackson.databind.ObjectMapper();
+        assertEquals("threshold", json.readTree(output.resolve("annotations.json").toFile())
+                .path("annotationAlgorithm").asText());
         String current = json.readTree(output.resolve("annotations.json").toFile())
                 .path("artifactDirectory").asText();
         assertNotEquals(result.previewPath().getParent(), output.resolve(current));
@@ -673,6 +680,12 @@ class JigsawSolverCliTest {
                 () -> JigsawSolverCli.run(new String[] {"solve", "annotations", "-no-flip", "-no-flip"}));
         assertThrows(IllegalArgumentException.class,
                 () -> JigsawSolverCli.run(new String[] {"annotate", "photo.png", "-force", "-force"}));
+        for (String[] options : new String[][] {{"-annotation-algorithm"}, {"-annotation-algorithm", "wrong"},
+                {"-annotation-algorithm", "auto", "-annotation-algorithm", "threshold"}}) {
+            var args = new java.util.ArrayList<>(List.of("annotate", "photo.png"));
+            args.addAll(List.of(options));
+            assertThrows(IllegalArgumentException.class, () -> JigsawSolverCli.run(args.toArray(String[]::new)));
+        }
         assertThrows(IllegalArgumentException.class,
                 () -> JigsawSolverCli.run(new String[] {"solve", "annotations", "-force", "-force"}));
         assertThrows(IllegalArgumentException.class,

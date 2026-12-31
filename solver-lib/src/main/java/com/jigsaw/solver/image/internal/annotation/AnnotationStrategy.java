@@ -1,0 +1,41 @@
+package com.jigsaw.solver.image.internal.annotation;
+
+import com.jigsaw.solver.image.JigsawImageService.AnnotationAlgorithm;
+import com.jigsaw.solver.image.internal.detection.GrabCutPieceSlicer;
+import com.jigsaw.solver.image.internal.detection.LoosePieceDetectionPipeline;
+import org.opencv.core.Mat;
+import org.opencv.core.MatOfPoint;
+import org.opencv.core.Point;
+
+import java.util.List;
+import java.util.Objects;
+import java.util.Optional;
+
+/**
+ * Selects photo-space outlines; an empty result requests the shared threshold pipeline.
+ * Returned contours belong to the caller, which must release them.
+ */
+@FunctionalInterface
+interface AnnotationStrategy {
+    Result detect(Mat photo, Point[] loose, Point[] board,
+            LoosePieceDetectionPipeline.PieceSizeEstimate size, Point[] reference);
+
+    record Result(String method, Optional<List<MatOfPoint>> outlines) {
+        public Result {
+            if (method == null || method.isBlank()) {
+                throw new IllegalArgumentException("Annotation method must be named.");
+            }
+            Objects.requireNonNull(outlines, "outlines");
+        }
+    }
+
+    static AnnotationStrategy forAlgorithm(AnnotationAlgorithm algorithm) {
+        return switch (algorithm) {
+            case AUTO -> (photo, loose, board, size, reference) -> {
+                var outlines = GrabCutPieceSlicer.slice(photo, loose, board, size, reference);
+                return new Result(outlines.isPresent() ? "warm-table" : "threshold", outlines);
+            };
+            case THRESHOLD -> (photo, loose, board, size, reference) -> new Result("threshold", Optional.empty());
+        };
+    }
+}

@@ -35,6 +35,11 @@ public final class SceneAnnotationEvaluation {
     }
 
     public static JigsawImageService.AnnotationResult annotate(Path groundTruth, Path output) throws IOException {
+        return annotate(groundTruth, output, JigsawImageService.AnnotationAlgorithm.AUTO);
+    }
+
+    public static JigsawImageService.AnnotationResult annotate(Path groundTruth, Path output,
+            JigsawImageService.AnnotationAlgorithm algorithm) throws IOException {
         JsonNode truth = JSON.readTree(groundTruth.toFile());
         if (truth == null || !supportedVersion(truth)
                 || !truth.path("photoFingerprint").isTextual()) {
@@ -50,7 +55,7 @@ public final class SceneAnnotationEvaluation {
                 annotationPoints(polygon(truth.path("board"), width, height)),
                 annotationPoints(polygon(truth.path("loosePieceRegion"), width, height)),
                 annotationPoints(polygon(truth.path("reference"), width, height)));
-        return new JigsawImageService().annotate(photo, output, (preview, previous) -> regions);
+        return new JigsawImageService().annotate(photo, output, (preview, previous) -> regions, false, algorithm);
     }
 
     private static List<JigsawImageService.AnnotationPoint> annotationPoints(List<Point> points) {
