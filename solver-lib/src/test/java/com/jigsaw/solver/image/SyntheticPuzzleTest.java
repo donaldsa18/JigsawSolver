@@ -5,6 +5,7 @@ import com.jigsaw.solver.image.internal.geometry.PerspectiveCropper;
 import nu.pattern.OpenCV;
 import org.junit.jupiter.api.BeforeAll;
 import org.junit.jupiter.api.Test;
+import org.junit.jupiter.api.condition.EnabledIfSystemProperty;
 import org.junit.jupiter.api.io.TempDir;
 import org.opencv.core.Core;
 import org.opencv.core.CvType;
@@ -14,6 +15,7 @@ import org.opencv.core.MatOfPoint2f;
 import org.opencv.core.Point;
 import org.opencv.core.Rect;
 import org.opencv.core.Scalar;
+import org.opencv.core.Size;
 import org.opencv.imgcodecs.Imgcodecs;
 import org.opencv.imgproc.Imgproc;
 
@@ -35,6 +37,28 @@ class SyntheticPuzzleTest {
     @BeforeAll
     static void loadOpenCv() {
         OpenCV.loadLocally();
+    }
+
+    @Test
+    @EnabledIfSystemProperty(named = "jigsaw.test.highResolution", matches = "true")
+    void generatesMaximumResolutionScene(@TempDir Path directory) throws Exception {
+        Path output = directory.resolve("large");
+        SyntheticPuzzle.generate(output, new SyntheticPuzzle.Options(2, 2, 42, null, 50, true,
+                SyntheticPuzzle.CutStyle.CLASSIC, 48));
+        Path artifacts = artifactDirectory(output);
+        var truth = new ObjectMapper().readTree(artifacts.resolve("scene-ground-truth.json").toFile());
+        assertEquals(8000, truth.path("width").asInt());
+        assertEquals(6000, truth.path("height").asInt());
+        try (var stream = javax.imageio.ImageIO.createImageInputStream(artifacts.resolve("scene.png").toFile())) {
+            var reader = javax.imageio.ImageIO.getImageReaders(stream).next();
+            try {
+                reader.setInput(stream);
+                assertEquals(8000, reader.getWidth(0));
+                assertEquals(6000, reader.getHeight(0));
+            } finally {
+                reader.dispose();
+            }
+        }
     }
 
     @Test
@@ -115,6 +139,8 @@ class SyntheticPuzzleTest {
         assertTrue(java.util.Arrays.equals(Files.readAllBytes(firstRun.resolve("scene-ground-truth.json")),
                 Files.readAllBytes(secondRun.resolve("scene-ground-truth.json"))));
         var truth = new ObjectMapper().readTree(firstRun.resolve("scene-ground-truth.json").toFile());
+        assertEquals(4000, truth.path("width").asInt());
+        assertEquals(3000, truth.path("height").asInt());
         assertEquals(4, truth.path("board").size());
         assertEquals(4, truth.path("reference").size());
         assertEquals(4, truth.path("loosePieceRegion").size());
@@ -340,7 +366,9 @@ class SyntheticPuzzleTest {
                     transform.put(row, col, truth.path("boxTopToPhoto").get(row).get(col).asDouble());
                 }
             }
-            Imgproc.warpPerspective(photo, plane, transform, photo.size(),
+            Rect tableBounds = polygonBounds(truth.path("tablePlane"));
+            Size planeSize = new Size(tableBounds.x + tableBounds.width, tableBounds.y + tableBounds.height);
+            Imgproc.warpPerspective(photo, plane, transform, planeSize,
                     Imgproc.INTER_LINEAR | Imgproc.WARP_INVERSE_MAP);
             int px = (paper.get(0).path("x").asInt() + reference.get(0).path("x").asInt()) / 2;
             int py = (reference.get(0).path("y").asInt() + reference.get(2).path("y").asInt()) / 2;
@@ -368,20 +396,22 @@ class SyntheticPuzzleTest {
                     transform.put(row, col, truth.path("planeToPhoto").get(row).get(col).asDouble());
                 }
             }
-            Imgproc.warpPerspective(photo, plane, transform, photo.size(),
+            Imgproc.warpPerspective(photo, plane, transform, planeSize,
                     Imgproc.INTER_LINEAR | Imgproc.WARP_INVERSE_MAP);
             int bx = board.get(0).path("x").asInt();
             int by = board.get(0).path("y").asInt();
+            int scale = (board.get(1).path("x").asInt() - bx) / 128;
             int darkPixels = 0;
-            for (int y = by + 8; y < by + 120; y++) {
-                for (int x = bx + 8; x < bx + 120; x++) {
+            for (int y = by + 8 * scale; y < by + 120 * scale; y++) {
+                for (int x = bx + 8 * scale; x < bx + 120 * scale; x++) {
                     if (plane.get(y, x)[0] < 82) {
                         darkPixels++;
                     }
                 }
             }
-            assertTrue(darkPixels > 50 && darkPixels < 1500, "thin visible seams: " + darkPixels);
-            assertTrue(plane.get(by + 24, bx + 24)[0] > 75, "unaffected piece face");
+            assertTrue(darkPixels > 50 * scale * scale && darkPixels < 1500 * scale * scale,
+                    "thin visible seams: " + darkPixels);
+            assertTrue(plane.get(by + 24 * scale, bx + 24 * scale)[0] > 75, "unaffected piece face");
         } finally {
             photo.release();
             transform.release();
@@ -597,11 +627,17 @@ class SyntheticPuzzleTest {
                 Mat image = Imgcodecs.imread(run.resolve("pieces").resolve(item.path("id").asText() + ".png").toString(),
                         Imgcodecs.IMREAD_UNCHANGED);
                 Mat alpha = new Mat();
+                Mat scaledAlpha = new Mat();
                 Mat hierarchy = new Mat();
                 List<MatOfPoint> contours = new ArrayList<>();
                 try {
                     Core.extractChannel(image, alpha, 3);
-                    Imgproc.findContours(alpha, contours, hierarchy, Imgproc.RETR_EXTERNAL, Imgproc.CHAIN_APPROX_SIMPLE);
+                    int scale = board.width / (size * 64);
+                    Imgproc.resize(alpha, scaledAlpha, new Size(alpha.cols() * scale, alpha.rows() * scale),
+                            0, 0, Imgproc.INTER_LINEAR);
+                    Imgproc.threshold(scaledAlpha, scaledAlpha, 127, 255, Imgproc.THRESH_BINARY);
+                    Imgproc.findContours(scaledAlpha, contours, hierarchy,
+                            Imgproc.RETR_EXTERNAL, Imgproc.CHAIN_APPROX_SIMPLE);
                     assertEquals(1, contours.size());
                     Point[] contour = contours.get(0).toArray();
                     assertEquals(contour.length, plane.size());
@@ -614,6 +650,7 @@ class SyntheticPuzzleTest {
                 } finally {
                     image.release();
                     alpha.release();
+                    scaledAlpha.release();
                     hierarchy.release();
                     contours.forEach(MatOfPoint::release);
                 }

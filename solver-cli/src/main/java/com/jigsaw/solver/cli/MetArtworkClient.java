@@ -42,6 +42,10 @@ final class MetArtworkClient {
     }
 
     Downloaded download(long seed, int rows, int columns) throws IOException {
+        return download(seed, rows, columns, 1);
+    }
+
+    Downloaded download(long seed, int rows, int columns, int artworkScale) throws IOException {
         JsonNode first = json(URI.create(SEARCH + "0"));
         JsonNode totalNode = first.path("total");
         if (!totalNode.canConvertToInt() || !totalNode.isIntegralNumber() || totalNode.asInt() <= 0) {
@@ -81,7 +85,7 @@ final class MetArtworkClient {
                 System.out.println("Met artwork " + id + " is unavailable: " + exception.getMessage());
                 continue;
             }
-            if (!suitableImage(image, rows, columns)) {
+            if (!suitableImage(image, rows, columns, artworkScale)) {
                 System.out.println("Met artwork " + id + " is not a suitable high-resolution JPEG; trying another.");
                 continue;
             }
@@ -110,7 +114,7 @@ final class MetArtworkClient {
         return result;
     }
 
-    private static boolean suitableImage(byte[] bytes, int rows, int columns) throws IOException {
+    private static boolean suitableImage(byte[] bytes, int rows, int columns, int artworkScale) throws IOException {
         try (ImageInputStream input = ImageIO.createImageInputStream(new ByteArrayInputStream(bytes))) {
             if (input == null) {
                 return false;
@@ -130,8 +134,8 @@ final class MetArtworkClient {
                 if (width <= 0 || height <= 0 || (long) width * height > MAX_IMAGE_PIXELS) {
                     return false;
                 }
-                long targetWidth = (long) columns * 64;
-                long targetHeight = (long) rows * 64;
+                long targetWidth = (long) columns * 64 * artworkScale;
+                long targetHeight = (long) rows * 64 * artworkScale;
                 double aspect = (double) targetWidth / targetHeight;
                 int cropWidth = width;
                 int cropHeight = height;

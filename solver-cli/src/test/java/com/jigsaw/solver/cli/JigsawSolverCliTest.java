@@ -5,6 +5,7 @@ import com.jigsaw.solver.image.JigsawImageService.ProcessingStage;
 import com.jigsaw.solver.image.PuzzleNotReadyException;
 import com.jigsaw.solver.image.PuzzleReadiness.IssueCode;
 import org.junit.jupiter.api.Test;
+import org.junit.jupiter.api.condition.EnabledIfSystemProperty;
 import org.junit.jupiter.api.io.TempDir;
 import org.junit.jupiter.params.ParameterizedTest;
 import org.junit.jupiter.params.provider.ValueSource;
@@ -29,6 +30,17 @@ import static org.junit.jupiter.api.Assertions.assertThrows;
 import static org.junit.jupiter.api.Assertions.assertTrue;
 
 class JigsawSolverCliTest {
+    @Test
+    @EnabledIfSystemProperty(named = "jigsaw.test.highResolution", matches = "true")
+    void generatesAndAnnotatesMaximumResolutionScene(@TempDir Path directory) throws IOException {
+        Path scene = directory.resolve("scene");
+        assertEquals(0, JigsawSolverCli.run(new String[] {
+                "generate", "scene", scene.toString(), "-white", "-pieces", "4", "-seed", "42",
+                "-megapixels", "48"
+        }));
+        assertTrue(Files.isRegularFile(scene.resolve("annotations.json")));
+    }
+
     @Test
     void generatesSeededSyntheticPuzzleFromCli(@TempDir Path directory) throws IOException {
         Path puzzle = directory.resolve("synthetic");
@@ -72,10 +84,19 @@ class JigsawSolverCliTest {
         assertFalse(Files.exists(artifactDirectory(puzzle).resolve("scene.png")));
         Path synthetic = scene.resolve("synthetic");
         assertEquals(0, JigsawSolverCli.run(new String[] {
-                "generate", "scene", scene.toString(), "-white", "-pieces", "4", "-seed", "42"
+                "generate", "scene", scene.toString(), "-white", "-pieces", "4", "-seed", "42",
+                "-megapixels", "0.3"
         }));
         Path truth = artifactDirectory(synthetic).resolve("scene-ground-truth.json");
         assertTrue(Files.isRegularFile(truth));
+        var dimensions = new com.fasterxml.jackson.databind.ObjectMapper().readTree(truth.toFile());
+        int width = dimensions.path("width").asInt();
+        int height = dimensions.path("height").asInt();
+        assertEquals(width * 3, height * 4);
+        assertTrue(Math.abs((long) width * height - 300_000) < 3_000);
+        BufferedImage photo = ImageIO.read(truth.getParent().resolve("scene.png").toFile());
+        assertEquals(width, photo.getWidth());
+        assertEquals(height, photo.getHeight());
         assertTrue(Files.isRegularFile(artifactDirectory(scene).resolve("annotations-preview.jpg")));
         assertFalse(Files.exists(artifactDirectory(scene).resolve("ground-truth.json")));
         assertEquals(0, JigsawSolverCli.run(new String[] {
@@ -85,6 +106,23 @@ class JigsawSolverCliTest {
                 "generate", "scene", puzzle.toString(), "-white", "-pieces", "4"
         }));
         assertFalse(Files.exists(puzzle.resolve("synthetic")));
+    }
+
+    @Test
+    void rejectsInvalidSceneMegapixels(@TempDir Path directory) {
+        String output = directory.resolve("invalid").toString();
+        for (String value : new String[] {"0", "0.09", "48.1", "NaN", "Infinity", "invalid"}) {
+            assertThrows(IllegalArgumentException.class, () -> JigsawSolverCli.run(new String[] {
+                    "generate", "scene", output, "-white", "-megapixels", value
+            }));
+        }
+        assertThrows(IllegalArgumentException.class, () -> JigsawSolverCli.run(new String[] {
+                "generate", "puzzle", output, "-white", "-megapixels", "12"
+        }));
+        assertThrows(IllegalArgumentException.class, () -> JigsawSolverCli.run(new String[] {
+                "generate", "scene", output, "-white", "-megapixels", "1", "-megapixels", "2"
+        }));
+        assertFalse(Files.exists(directory.resolve("invalid")));
     }
 
     @Test

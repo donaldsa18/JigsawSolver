@@ -38,6 +38,15 @@ class EvaluateCommandTest {
     }
 
     @Test
+    void acceptsMegapixelsOnlyForSceneEvaluation() {
+        var arguments = EvaluateCommand.parse(new String[] {
+                "evaluate", "scene", "-white", "-megapixels", "24"
+        });
+        assertEquals(24, arguments.generate().options().sceneMegapixels());
+        expect("Unknown evaluate option: -megapixels", "puzzle", "-megapixels", "24");
+    }
+
+    @Test
     void rejectsInvalidArgumentsAndRemovedCommands() {
         expect("evaluate expects puzzle or scene");
         for (String removed : new String[] {"solve", "scene-solve", "scene-suite"}) {

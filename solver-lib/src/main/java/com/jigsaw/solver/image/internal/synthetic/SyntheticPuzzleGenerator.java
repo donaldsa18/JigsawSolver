@@ -114,11 +114,21 @@ public final class SyntheticPuzzleGenerator {
         }
     }
 
+    public static int sceneArtworkScale(Options options) {
+        int pieces = options.rows() * options.columns();
+        double ppc = (double) TILE / SceneDimensions.piecePitch(pieces);
+        int depth = (int) Math.round(SceneDimensions.DESKS.get(0).depth() * ppc);
+        int tableWidth = (int) Math.round(depth * SceneDimensions.DESKS.get(0).width()
+                / SceneDimensions.DESKS.get(0).depth());
+        int photoWidth = SceneDimensions.photoWidth(options.sceneMegapixels());
+        return Math.max(1, (int) Math.ceil((double) photoWidth / tableWidth));
+    }
+
     private static Dataset generateInto(
             Path output, Options options, ArtworkSource source, RunPublication run) throws IOException {
         int width = options.columns() * TILE;
         int height = options.rows() * TILE;
-        Mat reference = createReference(options.image(), width, height);
+        Mat reference = createReference(options.image(), width, height, options.scene());
         Random random = new Random(options.seed());
         CutStyle cutStyle = options.cutStyle().resolve(options.seed());
         Mat labels = null;
@@ -225,7 +235,8 @@ public final class SyntheticPuzzleGenerator {
                 OpenCvImages.writeImage(output.resolve("workspace.png"), workspace);
                 JSON.writeValue(output.resolve("ground-truth.json").toFile(), dataset);
                 if (options.scene()) {
-                    SyntheticScene.write(output, reference, labels, missingIds, placements, options.seed());
+                    SyntheticScene.write(output, reference, labels, missingIds, placements, options.seed(),
+                            options.image(), options.sceneMegapixels());
                 }
                 if (source != null) {
                     Files.copy(options.image(), output.resolve("source-artwork.jpg"));
@@ -500,27 +511,19 @@ public final class SyntheticPuzzleGenerator {
         return pixels.stream().map(point -> new Point(point.x(), point.y())).toArray(Point[]::new);
     }
 
-    private static Mat createReference(Path image, int width, int height) throws IOException {
+    private static Mat createReference(Path image, int width, int height, boolean allowUpscale) throws IOException {
         if (image == null) {
             return new Mat(height, width, CvType.CV_8UC3, new Scalar(255, 255, 255));
         }
         Mat source = OpenCvImages.readColor(image);
         Mat result = new Mat();
         try {
-            double aspect = (double) width / height;
-            int cropWidth = source.cols();
-            int cropHeight = source.rows();
-            if ((double) cropWidth / cropHeight > aspect) {
-                cropWidth = (int) Math.floor(cropHeight * aspect);
-            } else {
-                cropHeight = (int) Math.floor(cropWidth / aspect);
-            }
-            if (cropWidth < width || cropHeight < height) {
+            Rect bounds = centerCrop(source.cols(), source.rows(), width, height);
+            if (!allowUpscale && (bounds.width < width || bounds.height < height)) {
                 throw new IOException("Source image must be large enough for a " + width + "x" + height
                         + " center crop: " + image);
             }
-            Mat crop = source.submat(new Rect((source.cols() - cropWidth) / 2,
-                    (source.rows() - cropHeight) / 2, cropWidth, cropHeight));
+            Mat crop = source.submat(bounds);
             try {
                 Imgproc.resize(crop, result, new Size(width, height), 0, 0, Imgproc.INTER_AREA);
             } finally {
@@ -533,6 +536,18 @@ public final class SyntheticPuzzleGenerator {
         } finally {
             source.release();
         }
+    }
+
+    static Rect centerCrop(int sourceWidth, int sourceHeight, int width, int height) {
+        double aspect = (double) width / height;
+        int cropWidth = sourceWidth;
+        int cropHeight = sourceHeight;
+        if ((double) cropWidth / cropHeight > aspect) {
+            cropWidth = Math.max(1, (int) Math.floor(cropHeight * aspect));
+        } else {
+            cropHeight = Math.max(1, (int) Math.floor(cropWidth / aspect));
+        }
+        return new Rect((sourceWidth - cropWidth) / 2, (sourceHeight - cropHeight) / 2, cropWidth, cropHeight);
     }
 
     private static Mat makePiece(Mat reference, Mat mask, Rect bounds, int angle) {
