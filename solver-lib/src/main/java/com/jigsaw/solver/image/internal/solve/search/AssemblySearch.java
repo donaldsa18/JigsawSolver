@@ -1,4 +1,4 @@
-package com.jigsaw.solver.image.internal.solve.contour;
+package com.jigsaw.solver.image.internal.solve.search;
 
 import java.io.IOException;
 import java.util.ArrayList;
@@ -9,13 +9,15 @@ import java.util.Map;
 import java.util.function.Consumer;
 
 import com.jigsaw.solver.core.AssemblySummary;
+import com.jigsaw.solver.image.internal.solve.contour.ContourAssembly;
+import com.jigsaw.solver.image.internal.solve.contour.ContourEdge;
 
 /** Shared grid constraints and contour comparisons for experimental assemblers. */
-final class AssemblySearch {
+public final class AssemblySearch {
     private static final int[] DR = {0, 1, 0, -1};
     private static final int[] DC = {-1, 0, 1, 0};
 
-    record Move(int piece, int row, int column, int rotation, double cost, int neighbors) {
+    public record Move(int piece, int row, int column, int rotation, double cost, int neighbors) {
     }
 
     private final List<ContourAssembly.Piece> pieces;
@@ -29,7 +31,7 @@ final class AssemblySearch {
     private final double[] nearestCosts;
     private int occupied;
 
-    AssemblySearch(List<ContourAssembly.Piece> pieces, int rows, int columns) throws IOException {
+    public AssemblySearch(List<ContourAssembly.Piece> pieces, int rows, int columns) throws IOException {
         if (pieces == null || pieces.isEmpty() || rows < 2 || columns < 2
                 || pieces.stream().anyMatch(java.util.Objects::isNull)
                 || pieces.stream().map(ContourAssembly.Piece::id).distinct().count() != pieces.size()
@@ -93,27 +95,27 @@ final class AssemblySearch {
         occupied = source.occupied;
     }
 
-    AssemblySearch copy() {
+    public AssemblySearch copy() {
         return new AssemblySearch(this);
     }
 
-    int rows() {
+    public int rows() {
         return rows;
     }
 
-    int columns() {
+    public int columns() {
         return columns;
     }
 
-    List<ContourAssembly.Piece> pieces() {
+    public List<ContourAssembly.Piece> pieces() {
         return pieces;
     }
 
-    int pieceAt(int row, int column) {
+    public int pieceAt(int row, int column) {
         return board[row][column];
     }
 
-    int rotationAt(int row, int column) {
+    public int rotationAt(int row, int column) {
         int piece = board[row][column];
         if (piece < 0) {
             throw new IllegalArgumentException("The board cell is empty.");
@@ -121,11 +123,11 @@ final class AssemblySearch {
         return rotations[piece];
     }
 
-    int remaining() {
+    public int remaining() {
         return pieces.size() - occupied;
     }
 
-    List<Move> moves() {
+    public List<Move> moves() {
         List<Move> result = new ArrayList<>();
         for (int row = 0; row < rows; row++) {
             for (int column = 0; column < columns; column++) {
@@ -192,7 +194,7 @@ final class AssemblySearch {
         return best;
     }
 
-    void place(Move move) {
+    public void place(Move move) {
         if (move.piece() < 0 || move.piece() >= pieces.size() || used[move.piece()]
                 || move.row() < 0 || move.row() >= rows || move.column() < 0 || move.column() >= columns
                 || move.rotation() < 0 || move.rotation() >= 4
@@ -274,7 +276,7 @@ final class AssemblySearch {
         return new Move(piece, row, column, rotation, neighbors == 0 ? Double.NaN : cost / neighbors, neighbors);
     }
 
-    double edgeCost(int firstPiece, int firstSide, int secondPiece, int secondSide) {
+    public double edgeCost(int firstPiece, int firstSide, int secondPiece, int secondSide) {
         if (firstPiece == secondPiece || !pieces.get(firstPiece).knownEdges()[firstSide]
                 || !pieces.get(secondPiece).knownEdges()[secondSide]) {
             return Double.POSITIVE_INFINITY;
@@ -292,7 +294,7 @@ final class AssemblySearch {
         });
     }
 
-    boolean bestBuddies(int firstPiece, int firstSide, int secondPiece, int secondSide) {
+    public boolean bestBuddies(int firstPiece, int firstSide, int secondPiece, int secondSide) {
         double cost = edgeCost(firstPiece, firstSide, secondPiece, secondSide);
         if (!Double.isFinite(cost)) {
             return false;
@@ -316,7 +318,7 @@ final class AssemblySearch {
         return best;
     }
 
-    ContourAssembly.Result result(String label, Consumer<String> progress) throws IOException {
+    public ContourAssembly.Result result(String label, Consumer<String> progress) throws IOException {
         if (occupied == 0) {
             throw new IOException(label + " could not place any piece on the board.");
         }

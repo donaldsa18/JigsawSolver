@@ -22,8 +22,6 @@ import org.opencv.core.Scalar;
 import org.opencv.core.Size;
 import org.opencv.imgproc.Imgproc;
 
-import com.jigsaw.solver.image.internal.BoundedPieceWork;
-
 /**
  * Cuts loose pieces out of a full-resolution photo of a warm-coloured (wooden) table: a table-colour first pass,
  * splitting of touching pieces, then GrabCut, edge snapping and contour smoothing for each piece.
