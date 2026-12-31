@@ -29,5 +29,4 @@ Desktop.ini
 /solver-cli/target*
 /scripts
 /puzzles-example
-/.*
 /PuzzleSolver

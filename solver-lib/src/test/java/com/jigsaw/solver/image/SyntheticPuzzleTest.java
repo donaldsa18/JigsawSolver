@@ -242,7 +242,7 @@ class SyntheticPuzzleTest {
 
         var top = truth.path("paper");
         var base = truth.path("boxBase");
-        List<MatOfPoint2f> covered = new ArrayList<>(List.of(polygon(truth.path("board")), polygon(top)));
+        List<MatOfPoint2f> covered = new ArrayList<>(List.of(polygon(top)));
         for (int i = 0; i < 4; i++) {
             int j = (i + 1) % 4;
             covered.add(new MatOfPoint2f(point(top.get(i)), point(top.get(j)), point(base.get(j)),
@@ -253,7 +253,7 @@ class SyntheticPuzzleTest {
                 for (var vertex : piece.path("polygon")) {
                     for (MatOfPoint2f area : covered) {
                         assertTrue(Imgproc.pointPolygonTest(area, point(vertex), false) < 0,
-                                "loose piece clear of the puzzle and box");
+                                "loose piece clear of the box");
                     }
                 }
             }
@@ -606,6 +606,61 @@ class SyntheticPuzzleTest {
     }
 
     @Test
+    void scenePlacesLoosePiecesInEmptyBoardSpace(@TempDir Path directory) throws Exception {
+        for (int completion : new int[]{0, 60, 98, 100}) {
+            Path puzzle = directory.resolve("board-" + completion);
+            SyntheticPuzzle.generate(puzzle, new SyntheticPuzzle.Options(8, 8, 42, null, completion, true,
+                    SyntheticPuzzle.CutStyle.CLASSIC, 0.1));
+            var truth = new ObjectMapper().readTree(
+                    artifactDirectory(puzzle).resolve("scene-ground-truth.json").toFile());
+            Rect board = polygonBounds(truth.path("boardPlane"));
+            Rect table = polygonBounds(truth.path("tablePlane"));
+            Mat occupied = Mat.zeros(table.y + table.height, table.x + table.width, CvType.CV_8UC1);
+            int onBoard = 0;
+            try {
+                for (String group : List.of("placedPieces", "loosePieces")) {
+                    for (var piece : truth.path(group)) {
+                        var polygon = piece.path("planePolygon");
+                        Rect bounds = polygonBounds(polygon);
+                        if (group.equals("loosePieces")) {
+                            assertTrue(contains(board, bounds) || !overlaps(board, bounds),
+                                    "loose piece must be wholly on or off the board");
+                            if (contains(board, bounds)) {
+                                onBoard++;
+                            }
+                        }
+                        Mat silhouette = Mat.zeros(occupied.size(), CvType.CV_8UC1);
+                        Mat shared = new Mat();
+                        List<Point> vertices = new ArrayList<>();
+                        polygon.forEach(vertex -> vertices.add(point(vertex)));
+                        MatOfPoint outline = new MatOfPoint(vertices.toArray(Point[]::new));
+                        try {
+                            Imgproc.fillPoly(silhouette, List.of(outline), new Scalar(255));
+                            if (group.equals("loosePieces")) {
+                                Core.bitwise_and(occupied, silhouette, shared);
+                                assertEquals(0, Core.countNonZero(shared), "piece faces must not overlap");
+                            }
+                            Core.bitwise_or(occupied, silhouette, occupied);
+                        } finally {
+                            silhouette.release();
+                            shared.release();
+                            outline.release();
+                        }
+                    }
+                }
+            } finally {
+                occupied.release();
+            }
+            if (completion >= 98) {
+                assertEquals(0, onBoard);
+            } else {
+                assertTrue(onBoard > 0, "an available board gap should contain loose pieces");
+                assertTrue(onBoard < truth.path("loosePieces").size(), "some loose pieces remain on the desk");
+            }
+        }
+    }
+
+    @Test
     void sceneLayoutKeepsEveryFaceSeparateAndTruthAligned(@TempDir Path directory) throws Exception {
         int[][] cases = {{2, 0, 42}, {2, 100, 42}, {8, 60, 42}, {12, 0, 42}, {5, 0, 1}, {5, 0, 123}};
         for (int[] test : cases) {
@@ -644,7 +699,7 @@ class SyntheticPuzzleTest {
                 assertProjected(plane, item.path("polygon"), truth.path("planeToPhoto"));
                 Rect face = polygonBounds(plane);
                 assertTrue(contains(region, face));
-                assertFalse(overlaps(face, board));
+                assertTrue(contains(board, face) || !overlaps(face, board));
                 assertFalse(overlaps(face, reference));
                 // Tabs may nest, so bounding boxes can overlap while the pieces themselves do not.
                 Mat silhouette = Mat.zeros(occupied.size(), CvType.CV_8UC1);

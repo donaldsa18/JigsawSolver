@@ -5,6 +5,7 @@ import java.io.IOException;
 import java.nio.file.Files;
 import java.nio.file.Path;
 import java.security.MessageDigest;
+import java.util.HashSet;
 import java.util.HexFormat;
 import java.util.concurrent.atomic.AtomicInteger;
 
@@ -18,6 +19,17 @@ import static org.junit.jupiter.api.Assertions.assertTrue;
 
 class SceneTextureCacheTest {
     private static final byte[] TEXTURE = {1, 2, 3, 4};
+
+    @Test
+    void selectionIsSeededAndCoversAllTextures() {
+        var selected = new HashSet<String>();
+        for (long seed = 0; seed < 128; seed++) {
+            var texture = SceneTextureCache.select(seed);
+            assertEquals(texture, SceneTextureCache.select(seed));
+            selected.add(texture.name());
+        }
+        assertEquals(java.util.Set.of("american_walnut_veneer", "coated_pine", "oak_wood_planks"), selected);
+    }
 
     @Test
     void downloadsOnceAndRepairsCorruptedCache(@TempDir Path root) throws Exception {
