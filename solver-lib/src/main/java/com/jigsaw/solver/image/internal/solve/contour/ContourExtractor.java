@@ -108,7 +108,8 @@ public final class ContourExtractor {
                     throw new IOException("PuzzleSolver found a degenerate contour edge: " + id);
                 }
                 List<ContourEdge.Sample> points = new ArrayList<>();
-                for (int offset = 0; offset < count; offset++) {
+                // Both snapped corners define the normalization chord; adjacent edges share the endpoint.
+                for (int offset = 0; offset <= count; offset++) {
                     Point point = contour.get((start + offset) % contour.size());
                     points.add(new ContourEdge.Sample(point.x, point.y));
                 }

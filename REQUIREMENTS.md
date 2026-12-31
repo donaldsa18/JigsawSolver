@@ -192,6 +192,8 @@ The CLI and library MUST default to the experimental `genetic` contour assembler
 
 ### FR-6: Global solve and ranked suggestions
 
+Contour edges MUST include both snapped corner endpoints when calculating their normalization chord. Adjacent edges share the corner sample; the directional scoring formula and greedy rotating-cluster assembly remain unchanged.
+
 - Enforce one piece per slot and one slot per piece in a proposed complete assignment.
 - Treat confirmed placements as constraints and reject assignments that collide with the board or contradict confirmed neighbors.
 - When choosing a set of suggestions, use a global one-piece-per-slot assignment so a locally lower-ranked candidate may be selected when it improves the complete assignment.
