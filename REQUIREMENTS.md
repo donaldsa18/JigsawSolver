@@ -559,7 +559,6 @@ $classpath = 'solver-lib\target\classes;' + (Get-Content $classpathFile -Raw).Tr
 
 The 900-piece result is a measured synthetic win; the 80-piece result is inconclusive. Ordered whole-pixel contours and rasterized output-mask bytes matched for both benchmark fixtures. A separate two-piece regression test freezes exact source-coordinate contour ordering and output-mask bytes. No alternative code variant was tested in this pass. No additional parallel work was introduced: OpenCV's [parallel-backend documentation](https://docs.opencv.org/5.1.0/de/d55/group__core__parallel__backend.html) warns about oversubscription when OpenCV and application thread pools are combined; existing bounded worker behavior remains unchanged. Previously rejected parallel and image-round-trip experiments remain recorded in `README.md`. These synthetic measurements do not establish real-photo or end-to-end annotation gains.
 
- 
 ## Threshold annotation performance experiment (2026-12-31)
 
 `LoosePieceDetectionPipeline.findContours` passes its mask directly to OpenCV rather than cloning it first. OpenCV documents that `findContours` has not modified its source since version 3.2; the bundled OpenCV 4.9 runtime was also checked by a test that compares the source mask before and after the call. This removes one full-size native mask copy for each contour extraction without changing the segmentation or contour operations.

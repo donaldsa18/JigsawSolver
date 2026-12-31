@@ -1,9 +1,14 @@
-package com.jigsaw.solver.image.internal.solve.contour;
+package com.jigsaw.solver.image.internal.solve.search;
 
 import java.util.ArrayList;
 import java.util.List;
 
 import org.junit.jupiter.api.Test;
+
+import com.jigsaw.solver.image.internal.solve.bestbuddy.BestBuddyAssembly;
+import com.jigsaw.solver.image.internal.solve.contour.ContourAssembly;
+import com.jigsaw.solver.image.internal.solve.contour.ContourEdge;
+import com.jigsaw.solver.image.internal.solve.contour.ContourEdgeTest;
 
 import static org.junit.jupiter.api.Assertions.assertEquals;
 import static org.junit.jupiter.api.Assertions.assertTrue;
