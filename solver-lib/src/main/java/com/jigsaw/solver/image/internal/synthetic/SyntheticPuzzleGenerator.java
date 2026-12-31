@@ -547,7 +547,7 @@ public final class SyntheticPuzzleGenerator {
             throw exception;
         } finally {
             source.release();
-            if (trimmed != null && trimmed != source) {
+            if (trimmed != null && allowUpscale) {
                 trimmed.release();
             }
         }

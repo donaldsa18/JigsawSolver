@@ -1,5 +1,6 @@
 package com.jigsaw.solver.image.internal.synthetic;
 
+import java.util.logging.Level;
 import java.util.logging.Logger;
 
 import org.opencv.core.Mat;
@@ -23,7 +24,9 @@ final class SceneArtworkMargins {
         Rect bounds = new Rect(left, top, source.cols() - left - right, source.rows() - top - bottom);
         Mat view = source.submat(bounds);
         try {
-            LOG.info("Trimmed narrow black artwork scan margins: " + bounds);
+            if (LOG.isLoggable(Level.INFO)) {
+                LOG.info("Trimmed narrow black artwork scan margins: " + bounds);
+            }
             return view.clone();
         } finally {
             view.release();
