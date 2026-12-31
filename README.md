@@ -375,9 +375,32 @@ The held-out seed's six grids were correct after tuning in each mode. Cumulative
 improved (white: 0.8633 → 0.8828; artwork: 0.8859 → 0.9048), while detection precision/recall and board
 mask IoU were unchanged. An additional 18 white scenes with 36 pieces, 75% completion, 0.6 MP and
 seeds 100–102 produced 18 correct oracle grids; these are a generalization check, not another
-before/after comparison. Low-resolution white-board segmentation remains weak, and reference refinement
+before/after comparison. In that run, low-resolution white-board segmentation was weak, and reference refinement
 was unavailable throughout the 36 compared scenes. This is an initial tuning pass, not an optimum
 for every stage or evidence of real-photo accuracy.
+
+For low-resolution board crops, GrabCut now upscales the context when its shortest dimension is below
+100 pixels, by at most 3x and without exceeding 1600 pixels on the longest side. It uses linear
+interpolation for upsampling and maps the mask back to board coordinates. This compensates for
+GrabCut's tendency to absorb small table gaps into foreground; it does not restore lost image detail.
+
+An evaluation against the current seeded-table renderer used 16 pieces and 50% completion. Each row
+contains 18 paired, byte-identical scene/truth inputs over three cuts and both arrangements. The last
+seed in each row is held out:
+
+| Scene | Seeds | Oracle board IoU, all | Oracle board IoU, held out | Cumulative board IoU, all |
+| --- | --- | --- | --- | --- |
+| White, 0.3 MP | 42–44 | 0.7871 → 0.9031 | 0.9257 → 0.9683 | 0.7538 → 0.8585 |
+| Generated artwork, 0.3 MP | 100–102 | 0.6439 → 0.8395 | 0.6689 → 0.8587 | 0.5801 → 0.8147 |
+| Same artwork, 1 MP | 42–44 | 0.8830 → 0.8830 | 0.9285 → 0.9285 | 0.8507 → 0.8507 |
+
+Both low-resolution groups improved in 17/18 cases; the other cases regressed by 0.0023 and 0.0024
+IoU respectively. Artwork 0.3 MP mean oracle recall fell from 0.9468 to 0.9137 even as precision rose
+from 0.6792 to 0.9223. Average isolated segmentation time increased from about 0.12–0.14 s to
+0.95–0.96 s on this machine, under concurrent benchmark load; these are indicative, not a controlled
+performance benchmark. White seed 44 still detected no loose pieces, and touching, textured and
+real-photo failure modes remain. The local artwork is a generated 1024×1024 colored-ellipse image
+(SHA-256 `f101122b30b15e44e49d787d254dfc0d6e18a9aea091937cc8651d68df4e2fba`).
 
 ```powershell
 java -jar solver-cli\target\solver-cli-0.1.0-SNAPSHOT.jar evaluate annotation annotation-eval -white -pieces 16 -seed 42 -completion 50
