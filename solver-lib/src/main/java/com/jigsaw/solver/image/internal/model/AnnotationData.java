@@ -36,7 +36,8 @@ public final class AnnotationData {
             @JsonInclude(JsonInclude.Include.NON_NULL) CutStyle cutStyle,
             @JsonInclude(JsonInclude.Include.NON_NULL) CoordinateMetadata coordinateMetadata,
             @JsonInclude(JsonInclude.Include.NON_NULL) String annotationAlgorithm,
-            @JsonInclude(JsonInclude.Include.NON_NULL) String annotationMethod) {
+            @JsonInclude(JsonInclude.Include.NON_NULL) String annotationMethod,
+            @JsonInclude(JsonInclude.Include.NON_NULL) String boardAnnotationAlgorithm) {
         public Annotations {
             board = board == null ? null : List.copyOf(board);
             loosePieceRegion = loosePieceRegion == null ? null : List.copyOf(loosePieceRegion);
@@ -77,7 +78,8 @@ public final class AnnotationData {
                 CutStyle cutStyle, CoordinateMetadata coordinateMetadata) {
             this(photo, imageWidth, imageHeight, board, loosePieceRegion, referenceImage, referenceCorners,
                     estimatedPieceSize, pieceCandidates, formatVersion, artifactDirectory, boardTrace,
-                    referenceAlignment, artworkAvailable, referenceAvailable, cutStyle, coordinateMetadata, null, null);
+                    referenceAlignment, artworkAvailable, referenceAvailable, cutStyle, coordinateMetadata,
+                    null, null, null);
         }
 
         public Annotations(String photo, int imageWidth, int imageHeight, List<PixelPoint> board,

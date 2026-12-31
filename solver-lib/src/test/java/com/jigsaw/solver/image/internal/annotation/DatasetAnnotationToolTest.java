@@ -1,5 +1,6 @@
 package com.jigsaw.solver.image.internal.annotation;
 
+import java.io.IOException;
 import java.nio.file.Files;
 import java.nio.file.Path;
 import java.util.ArrayList;
@@ -128,6 +129,100 @@ class DatasetAnnotationToolTest {
                 boardWithoutBackground.release();
                 boardGapOutline.release();
             }
+        } finally {
+            photo.release();
+        }
+    }
+
+    @Test
+    void regionGrabCutExportsAndReportsFallback(@TempDir Path outputDirectory) throws Exception {
+        Mat photo = new Mat(300, 400, CvType.CV_8UC3, new Scalar(20, 30, 40));
+        Imgproc.circle(photo, new Point(320, 90), 20, new Scalar(255, 255, 255), Imgproc.FILLED);
+        AnnotationData.Annotations selection = new AnnotationData.Annotations(
+                "photo.jpg", 400, 300,
+                List.of(new AnnotationData.PixelPoint(150, 100), new AnnotationData.PixelPoint(250, 100),
+                        new AnnotationData.PixelPoint(250, 180), new AnnotationData.PixelPoint(150, 180)),
+                List.of(new AnnotationData.PixelPoint(20, 20), new AnnotationData.PixelPoint(380, 20),
+                        new AnnotationData.PixelPoint(380, 280), new AnnotationData.PixelPoint(20, 280)),
+                null, null, null, List.of());
+        List<String> messages = new ArrayList<>();
+        DatasetAnnotationTool tool = new DatasetAnnotationTool(messages::add);
+        try {
+            AnnotationData.Annotations result = tool.process(photo, selection, outputDirectory);
+            assertEquals(1, result.pieceCandidates().size());
+            assertTrue(Files.isRegularFile(outputDirectory.resolve(result.pieceCandidates().get(0).imageFile())));
+            assertTrue(messages.stream().anyMatch(message -> message.contains("region-seeded GrabCut")));
+            photo.setTo(new Scalar(20, 30, 40));
+            Path marker = outputDirectory.resolve("pieces").resolve("keep.txt");
+            Files.writeString(marker, "keep");
+            AnnotationData.Annotations fallback = tool.process(photo, selection, outputDirectory);
+            assertTrue(messages.stream().anyMatch(message -> message.contains("Falling back")));
+            assertTrue(List.of("warm-table", "threshold").contains(fallback.annotationMethod()));
+            assertTrue(Files.exists(marker));
+        } finally {
+            photo.release();
+        }
+    }
+
+    @Test
+    void everyAlgorithmCanIncludeOrDisableBoardDetection(@TempDir Path outputDirectory) throws Exception {
+        Mat photo = new Mat(300, 400, CvType.CV_8UC3, new Scalar(20, 30, 40));
+        Imgproc.circle(photo, new Point(320, 90), 20, new Scalar(255, 255, 255), Imgproc.FILLED);
+        Imgproc.circle(photo, new Point(200, 140), 20, new Scalar(255, 255, 255), Imgproc.FILLED);
+        AnnotationData.Annotations selection = new AnnotationData.Annotations("photo.jpg", 400, 300,
+                List.of(new AnnotationData.PixelPoint(150, 100), new AnnotationData.PixelPoint(250, 100),
+                        new AnnotationData.PixelPoint(250, 180), new AnnotationData.PixelPoint(150, 180)),
+                List.of(new AnnotationData.PixelPoint(20, 20), new AnnotationData.PixelPoint(380, 20),
+                        new AnnotationData.PixelPoint(380, 280), new AnnotationData.PixelPoint(20, 280)),
+                null, null, null, List.of());
+        DatasetAnnotationTool tool = new DatasetAnnotationTool();
+        try {
+            for (var algorithm : JigsawImageService.AnnotationAlgorithm.values()) {
+                Path algorithmDirectory = outputDirectory.resolve(algorithm.name());
+                var withoutBoard = tool.process(photo, selection, algorithmDirectory.resolve("none"),
+                        algorithm, JigsawImageService.BoardAnnotationAlgorithm.NONE);
+                var withBoard = tool.process(photo, selection, algorithmDirectory.resolve("threshold"),
+                        algorithm, JigsawImageService.BoardAnnotationAlgorithm.THRESHOLD);
+                assertTrue(
+                        withoutBoard.pieceCandidates().stream()
+                                .noneMatch(candidate -> candidate.bounds().x() >= 170 && candidate.bounds().x() < 220),
+                        algorithm.name());
+                assertTrue(
+                        withBoard.pieceCandidates().stream()
+                                .anyMatch(candidate -> candidate.bounds().x() >= 170 && candidate.bounds().x() < 220),
+                        algorithm.name());
+                assertEquals("threshold", withBoard.boardAnnotationAlgorithm());
+            }
+        } finally {
+            photo.release();
+        }
+    }
+
+    @Test
+    void experimentalBoardMethodsReportSelectionAndUnavailableReference(@TempDir Path outputDirectory)
+            throws Exception {
+        Mat photo = new Mat(300, 400, CvType.CV_8UC3, new Scalar(20, 30, 40));
+        Imgproc.circle(photo, new Point(320, 90), 20, new Scalar(255, 255, 255), Imgproc.FILLED);
+        AnnotationData.Annotations selection = new AnnotationData.Annotations("photo.jpg", 400, 300,
+                List.of(new AnnotationData.PixelPoint(150, 100), new AnnotationData.PixelPoint(250, 100),
+                        new AnnotationData.PixelPoint(250, 180), new AnnotationData.PixelPoint(150, 180)),
+                List.of(new AnnotationData.PixelPoint(20, 20), new AnnotationData.PixelPoint(380, 20),
+                        new AnnotationData.PixelPoint(380, 280), new AnnotationData.PixelPoint(20, 280)),
+                null, null, null, List.of());
+        DatasetAnnotationTool tool = new DatasetAnnotationTool();
+        try {
+            var shadow = tool.process(photo, selection, outputDirectory.resolve("shadow"),
+                    JigsawImageService.AnnotationAlgorithm.AUTO, JigsawImageService.BoardAnnotationAlgorithm.SHADOW);
+            assertEquals("shadow", shadow.boardAnnotationAlgorithm());
+            Path output = outputDirectory.resolve("reference");
+            Files.createDirectories(output.resolve("pieces"));
+            Path existing = output.resolve("pieces").resolve("piece-0001.png");
+            Files.writeString(existing, "existing");
+            IOException failure = assertThrows(IOException.class, () -> tool.process(photo, selection, output,
+                    JigsawImageService.AnnotationAlgorithm.AUTO,
+                    JigsawImageService.BoardAnnotationAlgorithm.REFERENCE));
+            assertTrue(failure.getMessage().contains("Reference artwork selection is required"));
+            assertEquals("existing", Files.readString(existing));
         } finally {
             photo.release();
         }

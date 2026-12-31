@@ -27,6 +27,7 @@ import com.jigsaw.solver.core.NormalizedBounds;
 import com.jigsaw.solver.core.PuzzlePiece;
 import com.jigsaw.solver.image.CoordinateTransform;
 import com.jigsaw.solver.image.JigsawImageService;
+import com.jigsaw.solver.image.internal.detection.BoardReferenceLoosePieceAdapter;
 import com.jigsaw.solver.image.internal.detection.LoosePieceDetectionPipeline;
 import com.jigsaw.solver.image.internal.detection.PieceCandidate;
 import com.jigsaw.solver.image.internal.detection.PieceCandidateSplitter;
@@ -133,12 +134,21 @@ public final class DatasetAnnotationTool {
     }
 
     public Annotations process(Mat photo, Annotations selection, Path outputDirectory) throws IOException {
-        return process(photo, selection, outputDirectory, JigsawImageService.AnnotationAlgorithm.AUTO);
+        return process(photo, selection, outputDirectory, JigsawImageService.AnnotationAlgorithm.GRABCUT);
     }
 
     public Annotations process(Mat photo, Annotations selection, Path outputDirectory,
             JigsawImageService.AnnotationAlgorithm algorithm) throws IOException {
+        return process(photo, selection, outputDirectory, algorithm,
+                JigsawImageService.BoardAnnotationAlgorithm.THRESHOLD);
+    }
+
+    public Annotations process(Mat photo, Annotations selection, Path outputDirectory,
+            JigsawImageService.AnnotationAlgorithm algorithm,
+            JigsawImageService.BoardAnnotationAlgorithm boardAlgorithm)
+            throws IOException {
         AnnotationStrategy strategy = AnnotationStrategy.forAlgorithm(Objects.requireNonNull(algorithm, "algorithm"));
+        Objects.requireNonNull(boardAlgorithm, "boardAlgorithm");
         stages.accept(JigsawImageService.ProcessingStage.RECTIFY_WORKSPACE);
         Point[] boardCorners = toOpenCvPoints(selection.board());
         Point[] looseCorners = toOpenCvPoints(selection.loosePieceRegion());
@@ -167,20 +177,35 @@ public final class DatasetAnnotationTool {
                             photo, looseCorners, boardCorners, photoPieceSize(size, rectified), referenceExclusion);
                     Optional<List<MatOfPoint>> outlines = detection.outlines();
                     List<PieceCandidate> candidates = new ArrayList<>();
+                    List<MatOfPoint> boardOutlines = List.of();
                     try {
-                        progressListener.accept(algorithm == JigsawImageService.AnnotationAlgorithm.THRESHOLD
-                                ? "Using the threshold detector. Review the piece outlines."
-                                : outlines.isPresent()
-                                        ? "A warm background appears dominant; using the warm-table slicer. "
-                                                + "Review the piece outlines."
-                                        : "Warm-table slicing was unsuitable or piece size was unavailable; using the "
-                                                + "threshold detector instead. Review the piece outlines.");
+                        boardOutlines = prepareBoardOutlines(photo, selection, rectified, size, boardAlgorithm);
+                        if (detection.fallbackReason() != null) {
+                            progressListener.accept(detection.fallbackReason() + " Falling back to "
+                                    + detection.method() + "; review the piece outlines.");
+                        } else {
+                            progressListener.accept(algorithm == JigsawImageService.AnnotationAlgorithm.GRABCUT
+                                    ? "Using region-seeded GrabCut. Review the piece outlines."
+                                    : algorithm == JigsawImageService.AnnotationAlgorithm.THRESHOLD
+                                            ? "Using the threshold detector. Review the piece outlines."
+                                            : outlines.isPresent()
+                                                    ? "A warm background appears dominant; using the warm-table slicer. "
+                                                            + "Review the piece outlines."
+                                                    : "Warm-table slicing was unsuitable or piece size was unavailable; using the "
+                                                            + "threshold detector instead. Review the piece outlines.");
+                        }
                         deletePieceImages(outputDirectory.resolve("pieces"));
                         List<PieceCandidateAnnotation> pieces = outlines.isPresent()
                                 ? exportSlicedPieces(photo, rectified, outlines.get(), candidates, outputDirectory)
                                 : exportDetectedPieces(
-                                        photo, rectified, looseDetection, candidates, outputDirectory,
-                                        workspaceReference);
+                                        photo, rectified, looseDetection, candidates, outputDirectory);
+                        if (boardAlgorithm == JigsawImageService.BoardAnnotationAlgorithm.THRESHOLD) {
+                            pieces.addAll(exportBoardPieces(photo, rectified, looseDetection.pieceSize(), candidates,
+                                    outputDirectory, workspaceReference));
+                        } else if (boardAlgorithm != JigsawImageService.BoardAnnotationAlgorithm.NONE) {
+                            pieces.addAll(exportSlicedPieces(photo, rectified, boardOutlines, candidates,
+                                    outputDirectory));
+                        }
                         Annotations processed = new Annotations(
                                 selection.photo(),
                                 selection.imageWidth(),
@@ -203,7 +228,8 @@ public final class DatasetAnnotationTool {
                                     processed.board(), processed.loosePieceRegion(), processed.referenceImage(),
                                     processed.referenceCorners(), processed.estimatedPieceSize(),
                                     processed.pieceCandidates(), 0, null, boardTrace, null, null, null,
-                                    null, processed.coordinateMetadata(), algorithm.cliName(), detection.method());
+                                    null, processed.coordinateMetadata(), algorithm.cliName(), detection.method(),
+                                    boardAlgorithm.cliName());
                         } finally {
                             foregroundMask.release();
                         }
@@ -211,6 +237,7 @@ public final class DatasetAnnotationTool {
                     } finally {
                         candidates.forEach(PieceCandidate::close);
                         outlines.ifPresent(list -> list.forEach(MatOfPoint::release));
+                        boardOutlines.forEach(MatOfPoint::release);
                     }
                 }
             }
@@ -222,6 +249,7 @@ public final class DatasetAnnotationTool {
         if (corners == null) {
             return null;
         }
+
         Point[] points = toOpenCvPoints(corners);
         double centerX = 0;
         double centerY = 0;
@@ -234,6 +262,47 @@ public final class DatasetAnnotationTool {
             point.y = centerY + (point.y - centerY) * 1.1;
         }
         return points;
+    }
+
+    private List<MatOfPoint> prepareBoardOutlines(Mat photo, Annotations selection,
+            PerspectiveCropper.RectifiedRegion workspace, LoosePieceDetectionPipeline.PieceSizeEstimate size,
+            JigsawImageService.BoardAnnotationAlgorithm algorithm) throws IOException {
+        Point[] board = toOpenCvPoints(selection.board());
+        if (algorithm == JigsawImageService.BoardAnnotationAlgorithm.SHADOW) {
+            progressListener.accept("Checking the board for shadowed loose pieces...");
+            try (var result = new BoardShadowAnnotationAdapter().detect(photo, board, workspace, size,
+                    BoardShadowAnnotationAdapter.OutputSpace.PHOTO)) {
+                if (result.status() != BoardShadowAnnotationAdapter.Status.READY) {
+                    throw new IOException("Board shadow detector requires an image-derived piece size.");
+                }
+                return result.takeContours();
+            }
+        }
+        if (algorithm == JigsawImageService.BoardAnnotationAlgorithm.REFERENCE) {
+            progressListener.accept("Checking the board against the reference artwork...");
+            List<PixelPoint> corners = selection.referenceCorners();
+            if (corners == null && selection.referenceImage() != null) {
+                corners = cornersOf(selection.referenceImage());
+            }
+            try (var result = BoardReferenceLoosePieceAdapter.detect(photo, board,
+                    corners == null ? null : toOpenCvPoints(corners), workspace, size)) {
+                if (!result.available()) {
+                    throw new IOException("Board reference detector unavailable: " + result.note());
+                }
+                progressListener.accept(result.note());
+                List<MatOfPoint> copies = new ArrayList<>();
+                try {
+                    for (MatOfPoint contour : result.contours()) {
+                        copies.add(new MatOfPoint(contour.toArray()));
+                    }
+                    return copies;
+                } catch (RuntimeException | Error failure) {
+                    copies.forEach(MatOfPoint::release);
+                    throw failure;
+                }
+            }
+        }
+        return List.of();
     }
 
     private static Point[] transformPoints(Point[] points, CoordinateTransform transform) {
@@ -254,34 +323,47 @@ public final class DatasetAnnotationTool {
             PerspectiveCropper.RectifiedRegion rectified,
             LoosePieceDetectionPipeline.DetectionResult looseDetection,
             List<PieceCandidate> candidates,
-            Path outputDirectory, Point[] workspaceReference) throws IOException {
+            Path outputDirectory) throws IOException {
+        reportDiscardedCandidates("outside the board", looseDetection);
+        return exportWorkspaceCandidates(photo, rectified, looseDetection.candidates(), looseDetection.pieceSize(),
+                candidates, outputDirectory);
+    }
+
+    private List<PieceCandidateAnnotation> exportBoardPieces(Mat photo,
+            PerspectiveCropper.RectifiedRegion rectified, LoosePieceDetectionPipeline.PieceSizeEstimate size,
+            List<PieceCandidate> candidates, Path outputDirectory, Point[] workspaceReference) throws IOException {
         progressListener.accept("Checking the board area for loose pieces...");
         try (LoosePieceDetectionPipeline.DetectionResult boardDetection = new LoosePieceDetectionPipeline()
-                .detect(rectified.image(), null, rectified.excludedPolygon(), looseDetection.pieceSize(),
-                        workspaceReference)) {
-            reportDiscardedCandidates("outside the board", looseDetection);
+                .detect(rectified.image(), null, rectified.excludedPolygon(), size, workspaceReference)) {
             reportDiscardedCandidates("on the board", boardDetection);
-            List<PieceCandidate> detected = new ArrayList<>(looseDetection.candidates());
-            detected.addAll(boardDetection.candidates());
-            PieceCandidateSplitter splitter = new PieceCandidateSplitter();
-            for (int index = 0; index < detected.size(); index++) {
-                candidates.addAll(splitter.split(rectified.image(), detected.get(index),
-                        looseDetection.pieceSize(), String.format("piece-%04d", index + 1)));
-            }
-            List<PieceCandidateAnnotation> pieces = new ArrayList<>();
-            for (PieceCandidate candidate : candidates) {
-                String id = candidate.piece().id();
-                PieceImageExporter.Metadata image = PieceImageExporter.write(
-                        rectified.image(), candidate, id, outputDirectory.resolve("pieces"));
-                pieces.add(toAnnotation(
-                        candidate, id, rectified.inverseTransform(), photo.cols(), photo.rows(), image,
-                        image.canonicalToSource() == null
-                                ? null
-                                : image.canonicalToSource().withSpaces(
-                                        "canonical-cutout", "rectified-workspace")));
-            }
-            return pieces;
+            return exportWorkspaceCandidates(photo, rectified, boardDetection.candidates(), size, candidates,
+                    outputDirectory);
         }
+    }
+
+    private static List<PieceCandidateAnnotation> exportWorkspaceCandidates(Mat photo,
+            PerspectiveCropper.RectifiedRegion rectified, List<PieceCandidate> detected,
+            LoosePieceDetectionPipeline.PieceSizeEstimate size, List<PieceCandidate> candidates, Path outputDirectory)
+            throws IOException {
+        PieceCandidateSplitter splitter = new PieceCandidateSplitter();
+        int first = candidates.size();
+        for (PieceCandidate candidate : detected) {
+            candidates.addAll(splitter.split(rectified.image(), candidate, size,
+                    String.format("piece-%04d", candidates.size() + 1)));
+        }
+        List<PieceCandidateAnnotation> pieces = new ArrayList<>();
+        for (int i = first; i < candidates.size(); i++) {
+            PieceCandidate candidate = candidates.get(i);
+            String id = candidate.piece().id();
+            PieceImageExporter.Metadata image = PieceImageExporter.write(
+                    rectified.image(), candidate, id, outputDirectory.resolve("pieces"));
+            pieces.add(toAnnotation(candidate, id, rectified.inverseTransform(), photo.cols(), photo.rows(), image,
+                    image.canonicalToSource() == null
+                            ? null
+                            : image.canonicalToSource().withSpaces(
+                                    "canonical-cutout", "rectified-workspace")));
+        }
+        return pieces;
     }
 
     private void reportDiscardedCandidates(

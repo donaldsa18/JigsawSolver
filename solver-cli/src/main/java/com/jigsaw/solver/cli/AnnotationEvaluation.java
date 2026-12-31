@@ -7,6 +7,7 @@ import java.util.Locale;
 
 import com.fasterxml.jackson.databind.ObjectMapper;
 import com.jigsaw.solver.image.JigsawImageService.AnnotationAlgorithm;
+import com.jigsaw.solver.image.JigsawImageService.BoardAnnotationAlgorithm;
 import com.jigsaw.solver.image.SyntheticPuzzle;
 
 /** Evaluates photo annotation independently of the solvers. */
@@ -17,6 +18,7 @@ final class AnnotationEvaluation {
             int sceneWidth, int sceneHeight,
             int completionPercentage, boolean artifactsRetained, String sceneImage, String annotationDirectory,
             String groundTruth, String regionSelection, String annotationAlgorithm, String annotationMethod,
+            String boardAnnotationAlgorithm,
             SceneSolveEvaluation.GridInference gridInference,
             SyntheticPuzzle.DetectionEvaluation detection, double annotationSeconds, double evaluationSeconds,
             List<String> limitations) {
@@ -26,13 +28,13 @@ final class AnnotationEvaluation {
     }
 
     static int run(Path puzzleDirectory, Path annotationDirectory, boolean json, boolean retainArtifacts,
-            AnnotationAlgorithm algorithm)
+            AnnotationAlgorithm algorithm, BoardAnnotationAlgorithm boardAlgorithm)
             throws IOException {
         SyntheticPuzzle.Generated generated = SyntheticPuzzle.readGenerated(puzzleDirectory);
         Path artifacts = puzzleDirectory.resolve(generated.annotationArtifacts()).toAbsolutePath().normalize();
         Path truth = artifacts.resolve("scene-ground-truth.json");
         long start = System.nanoTime();
-        SyntheticPuzzle.annotateScene(truth, annotationDirectory, algorithm);
+        SyntheticPuzzle.annotateScene(truth, annotationDirectory, algorithm, boardAlgorithm);
         double annotationSeconds = seconds(System.nanoTime() - start);
         start = System.nanoTime();
         Path annotations = annotationDirectory.resolve("annotations.json");
@@ -48,7 +50,7 @@ final class AnnotationEvaluation {
                 retainArtifacts ? artifacts.resolve("scene.png").toString() : null,
                 retainArtifacts ? annotationDirectory.toAbsolutePath().normalize().toString() : null,
                 retainArtifacts ? truth.toString() : null, "known-scene-regions", algorithm.cliName(),
-                annotation.path("annotationMethod").asText(null), grid, detection,
+                annotation.path("annotationMethod").asText(null), boardAlgorithm.cliName(), grid, detection,
                 annotationSeconds, evaluationSeconds, List.of(
                         "Generated regions are supplied to the annotator; region selection is not evaluated.",
                         "Overlap and boundaries compare source-photo polygons, not exported PNG alpha masks.",

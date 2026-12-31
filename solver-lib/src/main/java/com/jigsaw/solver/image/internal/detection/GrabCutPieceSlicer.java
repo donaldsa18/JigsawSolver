@@ -74,11 +74,23 @@ public final class GrabCutPieceSlicer {
     public static Optional<List<MatOfPoint>> slice(
             Mat photo, Point[] region, Point[] board, LoosePieceDetectionPipeline.PieceSizeEstimate size,
             Point[] referenceExclusion) {
+        return slice(photo, region, board, size, referenceExclusion, true);
+    }
+
+    public static Optional<List<MatOfPoint>> sliceOutsideBoard(
+            Mat photo, Point[] region, Point[] board, LoosePieceDetectionPipeline.PieceSizeEstimate size,
+            Point[] referenceExclusion) {
+        return slice(photo, region, board, size, referenceExclusion, false);
+    }
+
+    private static Optional<List<MatOfPoint>> slice(
+            Mat photo, Point[] region, Point[] board, LoosePieceDetectionPipeline.PieceSizeEstimate size,
+            Point[] referenceExclusion, boolean includeBoard) {
         if (size == null || Math.min(size.width(), size.height()) <= 0) {
             return Optional.empty();
         }
         if (Math.min(size.width(), size.height()) >= MINIMUM_PIECE_SIZE) {
-            return new GrabCutPieceSlicer(photo, size).slice(region, board, referenceExclusion);
+            return new GrabCutPieceSlicer(photo, size).slice(region, board, referenceExclusion, includeBoard);
         }
 
         MatOfPoint regionContour = new MatOfPoint(region);
@@ -110,7 +122,7 @@ public final class GrabCutPieceSlicer {
             Optional<List<MatOfPoint>> result = new GrabCutPieceSlicer(enlarged, scaledSize)
                     .slice(scaledRegion, scaledBoard, referenceExclusion == null
                             ? null
-                            : scalePoints(referenceExclusion, bounds, sx, sy));
+                            : scalePoints(referenceExclusion, bounds, sx, sy), includeBoard);
             if (result.isEmpty()) {
                 return Optional.empty();
             }
@@ -143,7 +155,8 @@ public final class GrabCutPieceSlicer {
                 .toArray(Point[]::new);
     }
 
-    private Optional<List<MatOfPoint>> slice(Point[] region, Point[] board, Point[] referenceExclusion) {
+    private Optional<List<MatOfPoint>> slice(
+            Point[] region, Point[] board, Point[] referenceExclusion, boolean includeBoard) {
         MatOfPoint regionContour = new MatOfPoint(region);
         Rect area = Imgproc.boundingRect(regionContour);
         regionContour.release();
@@ -185,10 +198,12 @@ public final class GrabCutPieceSlicer {
             Perspective perspective = new Perspective(board, new Point(area.x, area.y));
             try {
                 outlines.addAll(outlinesOf(image, warmth, outside, ridges, perspective, Double.MAX_VALUE));
-                Mat inside = new Mat();
-                passes.add(inside);
-                Core.bitwise_and(foreground, boardMask, inside);
-                outlines.addAll(outlinesOf(image, warmth, inside, ridges, perspective, 4));
+                if (includeBoard) {
+                    Mat inside = new Mat();
+                    passes.add(inside);
+                    Core.bitwise_and(foreground, boardMask, inside);
+                    outlines.addAll(outlinesOf(image, warmth, inside, ridges, perspective, 4));
+                }
             } finally {
                 perspective.release();
             }
