@@ -289,7 +289,25 @@ public final class EndToEndBenchmark {
     static String normalizeJson(String text, Path output) throws IOException {
         JsonNode document = JSON.readTree(text);
         normalizeJson(document, output);
-        return JSON.writeValueAsString(document);
+        return JSON.writeValueAsString(sortedObjectKeys(document));
+    }
+
+    private static JsonNode sortedObjectKeys(JsonNode value) {
+        if (value.isObject()) {
+            ObjectNode sorted = JSON.createObjectNode();
+            Set<String> names = new TreeSet<>();
+            value.fieldNames().forEachRemaining(names::add);
+            for (String name : names) {
+                sorted.set(name, sortedObjectKeys(value.get(name)));
+            }
+            return sorted;
+        }
+        if (value.isArray()) {
+            var sorted = JSON.createArrayNode();
+            value.forEach(child -> sorted.add(sortedObjectKeys(child)));
+            return sorted;
+        }
+        return value;
     }
 
     private static void normalizeJson(JsonNode value, Path output) {

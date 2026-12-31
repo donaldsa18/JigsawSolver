@@ -111,6 +111,21 @@ class EndToEndBenchmarkHarnessTest {
     }
 
     @Test
+    void comparesObjectKeysWithoutReorderingArraysOrChangingValues() throws Exception {
+        Class<?> benchmark = benchmarkClass();
+        Path output = testDirectory("key-order");
+        Class<?>[] signature = {String.class, Path.class};
+        String first = "{\"limits\":{\"b\":2,\"a\":1},\"values\":[2,1]}";
+        String reordered = "{\"values\":[2,1],\"limits\":{\"a\":1,\"b\":2}}";
+        Object normalized = invoke(benchmark, "normalizeJson", signature, first, output);
+        assertEquals(normalized, invoke(benchmark, "normalizeJson", signature, reordered, output));
+        assertNotEquals(normalized, invoke(benchmark, "normalizeJson", signature,
+                reordered.replace("[2,1]", "[1,2]"), output));
+        assertNotEquals(normalized, invoke(benchmark, "normalizeJson", signature,
+                reordered.replace("\"b\":2", "\"b\":3"), output));
+    }
+
+    @Test
     void artifactManifestStillIncludesImageContent() throws Exception {
         Class<?> benchmark = benchmarkClass();
         Path output = testDirectory("manifest-output");

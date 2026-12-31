@@ -32,11 +32,7 @@ def main():
     if not baseline.is_file() or not candidate.is_file():
         parser.error("Both JARs must be files")
     work = args.work_dir.resolve()
-    try:
-        work.relative_to(ROOT)
-    except ValueError:
-        parser.error("--work-dir must be inside the worktree")
-    if work == ROOT or work.exists():
+    if work.exists():
         parser.error("--work-dir must not already exist")
     work.mkdir(parents=True)
     deadline = time.monotonic() + args.timeout

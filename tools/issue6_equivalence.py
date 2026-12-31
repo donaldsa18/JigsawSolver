@@ -71,18 +71,14 @@ def main():
     parser.add_argument("--timeout", type=int, default=600,
                         help="Shared wall-clock budget in seconds for generation and both JVM solves")
     parser.add_argument("--work-dir", type=Path, default=ROOT / "target" / "issue6-equivalence",
-                        help="New output directory inside the worktree")
+                        help="New output directory; use a short path on Windows")
     args = parser.parse_args()
     if not 1 <= args.timeout <= 3600:
         parser.error("--timeout must be between 1 and 3600 seconds")
     baseline = args.baseline.resolve(strict=True)
     candidate = args.candidate.resolve(strict=True)
     work = args.work_dir.resolve()
-    try:
-        work.relative_to(ROOT)
-    except ValueError:
-        parser.error("--work-dir must be inside the worktree")
-    if work == ROOT or work.exists():
+    if work.exists():
         parser.error("--work-dir must not already exist")
     if not baseline.is_file() or not candidate.is_file():
         parser.error("Both JARs must be files")
