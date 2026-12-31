@@ -118,6 +118,13 @@ You can provide a reference path at solve time without changing the saved annota
 
 For an entirely unstarted rectangular puzzle, `solve puzzle-data -algorithm zolver` uses an experimental Java adaptation of [Zolver](https://github.com/Kawaboongawa/Zolver): classify four edges per piece, assemble the border first, and prefer empty cells with more placed neighbors using edge shape, length, and available edge colors. This is an adaptation, not a line-for-line port: it uses the saved grid and cutouts, a different corner detector and edge scoring, and reports an error instead of Zolver's fallback when no compatible placement is found. Zolver is MIT-licensed; its license is included in the library.
 
+For puzzles of at most 64 pieces, Zolver also retains up to 256 border-first partial assemblies,
+scores their accumulated edge distances, and selects a completed assembly only when it improves
+on the greedy/backtracking result (or that result failed). Pairwise edge scores are cached for
+this bounded search. Larger puzzles retain the original greedy/backtracking path. This reduces
+premature acceptance of compatible but incorrect layouts, especially for white pieces, but costs
+additional computation and does not guarantee a globally optimal or ground-truth-correct solution.
+
 This algorithm requires a saved grid, an empty board foreground mask, and every piece as a transparent cutout. It does not support partially assembled boards or face-down pieces. The assembly's global orientation is arbitrary. It ignores `-min-score`, `-min-margin`, and flip options; its scores are uncalibrated edge similarities, not probabilities. Only selected placements are reported; the anchor's unmeasured score and unmeasured shape-overlap, outside-slot and margin fields are `null` in JSON and `NaN` in the Java API. Corner detection, greedy placement, and symmetric or similar edges can produce errors or prevent a solution; real-photo accuracy has not been established. Large puzzles with blank or repetitive artwork may produce mostly incorrect placements even when assembly completes. The default MP4 animation can be very long for large puzzles.
 
 For **unstarted or partially assembled** rectangular puzzles, use the Java port of Joe Zeimen's C++ **PuzzleSolver**:

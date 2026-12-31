@@ -114,6 +114,58 @@ class ZolverAssemblyTest {
     }
 
     @Test
+    void minimizesWholeAssemblyCostInsteadOfAcceptingTheFirstCompatibleLayout(@TempDir Path directory)
+            throws Exception {
+        for (int[] fixture : new int[][] {{2, 42, 0}, {3, 137, 0}, {4, 137, 1}}) {
+            int size = fixture[0];
+            var style = fixture[2] == 0 ? SyntheticPuzzle.CutStyle.CLASSIC : SyntheticPuzzle.CutStyle.ROUNDED;
+            Path root = directory.resolve(size + "-" + fixture[1]);
+            var puzzle = SyntheticPuzzle.generate(root, new SyntheticPuzzle.Options(
+                    size, size, fixture[1], null, 0, false, style));
+            var annotations = new ObjectMapper().readTree(root.resolve("annotations.json").toFile());
+            Path piecesDirectory = root.resolve(annotations.path("artifactDirectory").asText()).resolve("pieces");
+            List<ZolverAssembly.Piece> pieces = new ArrayList<>();
+            Map<String, Double> angles = new HashMap<>();
+            for (var placement : puzzle.placements()) {
+                Mat image = Imgcodecs.imread(piecesDirectory.resolve(placement.pieceId() + ".png").toString(),
+                        Imgcodecs.IMREAD_UNCHANGED);
+                try {
+                    var extracted = ZolverPieceExtractor.extract(placement.pieceId(), image, false);
+                    pieces.add(extracted.piece());
+                    angles.put(placement.pieceId(), extracted.firstEdgeAngle());
+                } finally {
+                    image.release();
+                }
+            }
+            var assembled = ZolverAssembly.solve(pieces, size, size);
+            List<ZolverAssembly.Piece> reversed = new ArrayList<>(pieces);
+            java.util.Collections.reverse(reversed);
+            assertEquals(assembled, ZolverAssembly.solve(reversed, size, size));
+            boolean solved = false;
+            for (int turn = 0; turn < 4; turn++) {
+                boolean matches = true;
+                for (var placement : assembled) {
+                    var expected = puzzle.placements().stream()
+                            .filter(piece -> piece.pieceId().equals(placement.pieceId())).findFirst().orElseThrow();
+                    int row = placement.row();
+                    int column = placement.column();
+                    for (int rotation = 0; rotation < turn; rotation++) {
+                        int previousRow = row;
+                        row = column;
+                        column = size - 1 - previousRow;
+                    }
+                    int[] target = originalCell(expected);
+                    double poseError = Math.abs(Math.IEEEremainder(expected.rotationDegrees()
+                            + angles.get(placement.pieceId()) - placement.rotation() * 90 - turn * 90, 360));
+                    matches &= row == target[0] && column == target[1] && poseError <= 10;
+                }
+                solved |= matches;
+            }
+            assertTrue(solved, size + "x" + size + " seed " + fixture[1] + " " + style);
+        }
+    }
+
+    @Test
     void usesEdgeArtworkToDistinguishSimilarShapes() {
         double[][] red = {{100, 160, 180}, {100, 160, 180}, {100, 160, 180}};
         double[][] blue = {{100, 80, 60}, {100, 80, 60}, {100, 80, 60}};

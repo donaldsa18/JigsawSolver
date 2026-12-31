@@ -4,9 +4,12 @@ import java.io.IOException;
 import java.util.ArrayList;
 import java.util.Comparator;
 import java.util.HashSet;
+import java.util.IdentityHashMap;
 import java.util.List;
+import java.util.Map;
 import java.util.Objects;
 import java.util.Set;
+import java.util.function.ToDoubleBiFunction;
 
 /**
  * Border-first assembly using complementary edge shapes and edge artwork.
@@ -14,6 +17,8 @@ import java.util.Set;
  */
 final class ZolverAssembly {
     private static final int MAX_BACKTRACKS = 2048;
+    private static final int BEAM_WIDTH = 256;
+    private static final int MAX_BEAM_PIECES = 64;
     private static final Comparator<Piece> PIECE_ORDER = Comparator.comparing(Piece::id);
 
     enum EdgeType {
@@ -73,6 +78,9 @@ final class ZolverAssembly {
     private record Choice(Piece piece, int row, int column, int rotation, int neighbors, double distance) {
     }
 
+    private record State(Choice[][] board, List<Piece> remaining, List<Placement> placements, double cost) {
+    }
+
     private ZolverAssembly() {
     }
 
@@ -83,6 +91,115 @@ final class ZolverAssembly {
                 || pieces.stream().map(Piece::id).distinct().count() != pieces.size()) {
             throw new IOException("A complete rectangular puzzle needs one uniquely identified piece per cell.");
         }
+        List<Placement> greedy = null;
+        IOException failure = null;
+        try {
+            greedy = solveGreedy(pieces, rows, columns);
+        } catch (IOException exception) {
+            failure = exception;
+        }
+        if (pieces.size() <= MAX_BEAM_PIECES) {
+            List<Placement> searched = search(pieces, rows, columns);
+            if (searched != null && (greedy == null || totalDistance(searched) < totalDistance(greedy))) {
+                return searched;
+            }
+        }
+        if (greedy != null) {
+            return greedy;
+        }
+        throw failure;
+    }
+
+    private static double totalDistance(List<Placement> placements) {
+        return placements.stream().mapToDouble(Placement::distance).sum();
+    }
+
+    private static List<Placement> search(List<Piece> pieces, int rows, int columns) {
+        List<Piece> ordered = pieces.stream().sorted(PIECE_ORDER).toList();
+        Piece anchor = rows == columns ? firstCorner(ordered) : null;
+        Map<Edge, Integer> indexes = new IdentityHashMap<>();
+        List<Edge> edges = new ArrayList<>();
+        for (Piece piece : ordered) {
+            for (Edge edge : piece.edges()) {
+                if (!indexes.containsKey(edge)) {
+                    indexes.put(edge, edges.size());
+                    edges.add(edge);
+                }
+            }
+        }
+        double[][] distances = new double[edges.size()][edges.size()];
+        for (int a = 0; a < edges.size(); a++) {
+            for (int b = 0; b < edges.size(); b++) {
+                distances[a][b] = edgeDistance(edges.get(a), edges.get(b));
+            }
+        }
+        List<State> states = List.of(new State(new Choice[rows][columns], ordered, List.of(), 0));
+        for (int step = 0; step < pieces.size(); step++) {
+            int[] cell = nextCell(states.get(0).board(), step);
+            List<State> next = new ArrayList<>();
+            for (State state : states) {
+                for (Piece piece : state.remaining()) {
+                    // A square puzzle can always rotate its lowest-id corner into the initial cell.
+                    if (step == 0 && anchor != null && !piece.equals(anchor)) {
+                        continue;
+                    }
+                    for (int rotation = 0; rotation < 4; rotation++) {
+                        double distance = distance(state.board(), piece, cell[0], cell[1], rotation,
+                                (first, second) -> distances[indexes.get(first)][indexes.get(second)]);
+                        if (!Double.isFinite(distance)) {
+                            continue;
+                        }
+                        Choice[][] board = new Choice[rows][];
+                        for (int row = 0; row < rows; row++) {
+                            board[row] = state.board()[row].clone();
+                        }
+                        int neighbors = neighbors(board, cell[0], cell[1]);
+                        board[cell[0]][cell[1]] = new Choice(
+                                piece, cell[0], cell[1], rotation, neighbors, distance);
+                        List<Piece> remaining = new ArrayList<>(state.remaining());
+                        remaining.remove(piece);
+                        List<Placement> placements = new ArrayList<>(state.placements());
+                        placements.add(new Placement(piece.id(), cell[0], cell[1], rotation, neighbors, distance));
+                        next.add(new State(board, remaining, placements, state.cost() + distance));
+                    }
+                }
+            }
+            if (next.isEmpty()) {
+                return null;
+            }
+            // Stable sorting keeps equal-cost assemblies deterministic.
+            next.sort(Comparator.comparingDouble(State::cost));
+            states = List.copyOf(next.subList(0, Math.min(BEAM_WIDTH, next.size())));
+        }
+        return List.copyOf(states.get(0).placements());
+    }
+
+    private static Piece firstCorner(List<Piece> ordered) {
+        return ordered.stream().filter(piece ->
+                piece.edges().stream().filter(edge -> edge.type() == EdgeType.FLAT).count() == 2)
+                .findFirst().orElse(null);
+    }
+
+    private static int[] nextCell(Choice[][] board, int step) {
+        int[] best = null;
+        int mostNeighbors = -1;
+        boolean borderPhase = step < 2 * board.length + 2 * board[0].length - 4;
+        for (int row = 0; row < board.length; row++) {
+            for (int column = 0; column < board[0].length; column++) {
+                if (board[row][column] == null
+                        && borderPhase == border(row, column, board.length, board[0].length)) {
+                    int count = neighbors(board, row, column);
+                    if (count > mostNeighbors) {
+                        mostNeighbors = count;
+                        best = new int[] {row, column};
+                    }
+                }
+            }
+        }
+        return best;
+    }
+
+    private static List<Placement> solveGreedy(List<Piece> pieces, int rows, int columns) throws IOException {
         List<Piece> remaining = new ArrayList<>(pieces);
         remaining.sort(PIECE_ORDER);
         Choice[][] board = new Choice[rows][columns];
@@ -230,6 +347,11 @@ final class ZolverAssembly {
     }
 
     private static double distance(Choice[][] board, Piece piece, int row, int column, int rotation) {
+        return distance(board, piece, row, column, rotation, ZolverAssembly::edgeDistance);
+    }
+
+    private static double distance(Choice[][] board, Piece piece, int row, int column, int rotation,
+            ToDoubleBiFunction<Edge, Edge> edgeDistance) {
         int[] dr = {-1, 0, 1, 0};
         int[] dc = {0, 1, 0, -1};
         double result = 0;
@@ -245,7 +367,8 @@ final class ZolverAssembly {
                 return Double.POSITIVE_INFINITY;
             } else if (board[r][c] != null) {
                 Choice other = board[r][c];
-                double value = edgeDistance(edge, other.piece().edge((direction + 2) % 4, other.rotation()));
+                double value = edgeDistance.applyAsDouble(
+                        edge, other.piece().edge((direction + 2) % 4, other.rotation()));
                 if (!Double.isFinite(value)) {
                     return value;
                 }
