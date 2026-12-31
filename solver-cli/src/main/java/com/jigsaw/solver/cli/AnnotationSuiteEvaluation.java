@@ -57,7 +57,8 @@ final class AnnotationSuiteEvaluation {
                     Path directory = output.resolve(seedIndex + "-" + cut.cliName() + "-" + arrangement.cliName());
                     Files.createDirectories(directory);
                     var options = new SyntheticPuzzle.Options(base.rows(), base.columns(), seed, base.image(),
-                            base.completionPercentage(), true, cut, base.sceneMegapixels(), arrangement);
+                            base.completionPercentage(), true, cut, base.sceneMegapixels(), arrangement,
+                            base.boardPieces());
                     var generate = new JigsawSolverCli.GenerateArguments(options, arguments.generate().white(),
                             arguments.settings().annotationAlgorithm());
                     AnnotationEvaluation.Report report = null;

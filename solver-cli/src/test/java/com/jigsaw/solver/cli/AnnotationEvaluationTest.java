@@ -33,7 +33,8 @@ class AnnotationEvaluationTest {
         try {
             System.setOut(new PrintStream(output, true));
             assertEquals(0, JigsawSolverCli.run(new String[]{"evaluate", "annotation", outputDirectory.toString(),
-                    "-white", "-pieces", "64", "-seed", "42", "-completion", "60", "-megapixels", "1", "-json"}));
+                    "-white", "-pieces", "64", "-seed", "42", "-completion", "60", "-megapixels", "1", "-board-pieces",
+                    "-json"}));
         } finally {
             System.setOut(original);
         }
