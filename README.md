@@ -350,6 +350,11 @@ Run the full test suite and generate JaCoCo line/branch coverage reports with:
 mvn clean verify
 ```
 
+GitHub Actions runs the same headless verification on Linux with Java 17 and Windows with Java 21
+for pushes and pull requests. It uploads test/coverage reports and the packaged CLI as workflow
+artifacts. The Maven quality gates include Spotless, PMD/CPD and Error Prone; JaCoCo reports coverage
+but does not currently enforce a minimum.
+
 The image-library coverage report is written to `solver-lib\target\site\jacoco\index.html`; the CLI report is in `solver-cli\target\site\jacoco\index.html`. Swing selection behavior is tested through its panels; dialog-launch tests are skipped when running without a desktop.
 
 `mvn clean verify` also runs PMD and its duplicate detector (CPD) and fails on violations of [config/pmd/ruleset.xml](config/pmd/ruleset.xml); see [REQUIREMENTS.md §0.3](REQUIREMENTS.md#03-quality-gates-linting-and-coverage). To run only those checks, use `mvn test-compile pmd:check@pmd-check pmd:cpd-check@cpd-check`.

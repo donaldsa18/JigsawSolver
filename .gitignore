@@ -30,4 +30,7 @@ Desktop.ini
 /scripts
 /puzzles-example
 /.*
+!/.github/
+/.github/*
+!/.github/workflows/
 /PuzzleSolver
