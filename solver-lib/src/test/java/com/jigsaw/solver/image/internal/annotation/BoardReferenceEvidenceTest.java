@@ -1,13 +1,16 @@
 package com.jigsaw.solver.image.internal.annotation;
 
+import java.io.IOException;
 import java.nio.file.Files;
 import java.nio.file.Path;
 import java.util.Map;
 
 import org.junit.jupiter.api.BeforeAll;
 import org.junit.jupiter.api.Test;
+import org.opencv.core.Core;
 import org.opencv.core.CvType;
 import org.opencv.core.Mat;
+import org.opencv.core.MatOfByte;
 import org.opencv.core.Scalar;
 import org.opencv.imgcodecs.Imgcodecs;
 
@@ -17,12 +20,71 @@ import com.jigsaw.solver.image.internal.board.BoardForegroundRefiner;
 
 import nu.pattern.OpenCV;
 
+import static org.junit.jupiter.api.Assertions.assertArrayEquals;
 import static org.junit.jupiter.api.Assertions.assertEquals;
 
 class BoardReferenceEvidenceTest {
     @BeforeAll
     static void loadOpenCv() {
         OpenCV.loadLocally();
+    }
+
+    @Test
+    void reusedCutoutFilesMatchDirectEncodingWithAndWithoutRefinedMask() throws Exception {
+        Path directory = Path.of("target", "board-cutout-reuse-test");
+        Files.createDirectories(directory);
+        Mat original = new Mat(31, 47, CvType.CV_8UC4);
+        Mat reference = new Mat(31, 47, CvType.CV_8UC3);
+        Mat mask = new Mat(31, 47, CvType.CV_8U);
+        Core.randu(original, 0, 256);
+        Core.randu(reference, 0, 256);
+        Core.randu(mask, 0, 256);
+        try {
+            // A refined mask first, so the unrefined case must overwrite its stale files.
+            for (Mat refinedMask : new Mat[]{mask, null}) {
+                Mat cutout = original.clone();
+                try {
+                    DatasetAnnotationImageStages.writeRefinementEvidence(cutout,
+                            new BoardForegroundRefiner.Result(refinedMask, reference, "note", Map.of()), directory);
+                    if (refinedMask != null) {
+                        Core.insertChannel(refinedMask, cutout, 3);
+                    }
+                    DatasetAnnotationImageStages.writeBoardCutout(cutout, true, directory);
+                    assertEncodes(original, directory.resolve("board-reference-original.png"));
+                    assertEncodes(cutout, directory.resolve("board-reference-refined.png"));
+                    assertEncodes(cutout, directory.resolve("board-region-background-removed.png"));
+                } finally {
+                    cutout.release();
+                }
+            }
+            // Without a reference there is no evidence to reuse, even if stale files exist.
+            DatasetAnnotationImageStages.writeBoardCutout(reference, false, directory);
+            assertEncodes(reference, directory.resolve("board-region-background-removed.png"));
+        } finally {
+            original.release();
+            reference.release();
+            mask.release();
+            deleteDirectory(directory);
+        }
+    }
+
+    private static void assertEncodes(Mat expected, Path file) throws IOException {
+        MatOfByte encoded = new MatOfByte();
+        try {
+            Imgcodecs.imencode(".png", expected, encoded);
+            assertArrayEquals(encoded.toArray(), Files.readAllBytes(file), file.toString());
+        } finally {
+            encoded.release();
+        }
+    }
+
+    private static void deleteDirectory(Path directory) throws IOException {
+        try (var files = Files.list(directory)) {
+            for (Path file : files.toList()) {
+                Files.delete(file);
+            }
+        }
+        Files.delete(directory);
     }
 
     @Test
@@ -77,11 +139,7 @@ class BoardReferenceEvidenceTest {
             mask.release();
             reference.release();
             original.release();
-            try (var files = Files.list(directory)) {
-                for (Path file : files.toList())
-                    Files.delete(file);
-            }
-            Files.delete(directory);
+            deleteDirectory(directory);
         }
     }
 }
