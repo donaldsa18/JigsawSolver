@@ -573,22 +573,15 @@ final class SyntheticScene {
     @SuppressFBWarnings(value = "RV_RETURN_VALUE_IGNORED_INFERRED", justification = "OpenCV Mat.setTo mutates the receiver; its returned Mat is the same object.")
     private static void drawFloor(Mat photo, Camera camera, List<Point> outline, List<Point> legs, double ppc,
             PointLight light, long seed) {
-        Random random = new Random(seed ^ 0x464c4f4f52L);
-        Mat noise = new Mat(photo.rows() / 4 + 1, photo.cols() / 4 + 1, CvType.CV_8UC3);
-        byte[] row = new byte[noise.cols() * 3];
-        for (int y = 0; y < noise.rows(); y++) {
-            for (int x = 0; x < noise.cols(); x++) {
-                int grain = (int) Math.round(random.nextGaussian() * 2);
-                row[3 * x] = (byte) (150 + grain);
-                row[3 * x + 1] = (byte) (160 + grain);
-                row[3 * x + 2] = (byte) (170 + grain);
-            }
-            noise.put(y, 0, row);
-        }
         Mat mask = Mat.zeros(photo.size(), CvType.CV_8UC1);
         Mat floor = camera.transform(-SceneDimensions.DESK_HEIGHT * ppc);
+        Mat baseboard = camera.transform((-SceneDimensions.DESK_HEIGHT + 8) * ppc);
         try {
-            Imgproc.resize(noise, photo, photo.size(), 0, 0, Imgproc.INTER_LINEAR);
+            double wallY = outline.stream().mapToDouble(p -> p.y).min().orElse(0) - 45 * ppc;
+            Point wall = new Point(camera.eyeX(), wallY);
+            double wallBottom = projectPoints(List.of(wall), floor)[0].y;
+            double baseboardTop = projectPoints(List.of(wall), baseboard)[0].y;
+            SceneRoom.render(photo, floor, ppc, seed, wallBottom, baseboardTop);
             shadeFloor(photo, floor, SceneDimensions.DESK_HEIGHT * ppc, light);
             double drop = SceneDimensions.DESK_HEIGHT * ppc;
             double factor = (light.height() + drop) / light.height();
@@ -609,9 +602,9 @@ final class SyntheticScene {
             }
             darkenShadow(photo, mask, photo.cols() * 0.003, 0.2);
         } finally {
-            noise.release();
             mask.release();
             floor.release();
+            baseboard.release();
         }
     }
 
@@ -934,34 +927,24 @@ final class SyntheticScene {
                 double nx = i == 1 ? 1 : i == 3 ? -1 : 0;
                 double ny = i == 2 ? 1 : i == 0 ? -1 : 0;
                 double shade = light.sideBrightness(faceX, faceY, height / 2.0, nx, ny);
-                fillFace(photo, List.of(a, b, bottomCorners.get(j), base),
-                        new Scalar(225 * shade, 232 * shade, 236 * shade));
+                Pixel end = bottomCorners.get(j);
+                SceneBoxPrint.side(photo, new Point[]{new Point(a.x(), a.y()), new Point(b.x(), b.y()),
+                        new Point(end.x(), end.y()), new Point(base.x(), base.y())},
+                        i % 2 == 0 ? box.width : box.height, height, pieces, shade);
             }
         }
         Mat face = new Mat(planeSize, CvType.CV_8UC3, Scalar.all(0));
         Mat mask = Mat.zeros(planeSize, CvType.CV_8UC1);
         Mat warped = new Mat();
         Mat warpedMask = new Mat();
-        Mat resized = new Mat();
         try {
-            Imgproc.rectangle(face, box, new Scalar(225, 232, 236), Imgproc.FILLED);
             Imgproc.rectangle(mask, box, new Scalar(255), Imgproc.FILLED);
-            Imgproc.resize(reference, resized, new Size(image.width, image.height), 0, 0, Imgproc.INTER_AREA);
-            Mat area = face.submat(image);
+            Mat area = face.submat(box);
             try {
-                resized.copyTo(area);
+                SceneBoxPrint.lid(area, reference,
+                        new Rect(image.x - box.x, image.y - box.y, image.width, image.height), pieces);
             } finally {
                 area.release();
-            }
-            int sideMargin = box.x + box.width - image.x - image.width;
-            if (pieces >= 100) {
-                String label = Integer.toString(pieces);
-                double fontScale = sideMargin * 0.7
-                        / Imgproc.getTextSize(label, Imgproc.FONT_HERSHEY_DUPLEX, 1, 1, null).width;
-                Imgproc.putText(face, label,
-                        new Point(image.x + image.width + sideMargin * 0.15, image.y + image.height),
-                        Imgproc.FONT_HERSHEY_DUPLEX, fontScale, new Scalar(90, 60, 40),
-                        Math.max(1, (int) fontScale), Imgproc.LINE_AA);
             }
             Mat topArea = face.submat(box);
             try {
@@ -978,7 +961,6 @@ final class SyntheticScene {
             mask.release();
             warped.release();
             warpedMask.release();
-            resized.release();
         }
     }
 
@@ -1006,15 +988,6 @@ final class SyntheticScene {
                 }
             }
             lid.put(y, 0, row);
-        }
-    }
-
-    private static void fillFace(Mat photo, List<Pixel> points, Scalar color) {
-        MatOfPoint polygon = new MatOfPoint(points.stream().map(p -> new Point(p.x(), p.y())).toArray(Point[]::new));
-        try {
-            Imgproc.fillConvexPoly(photo, polygon, color, Imgproc.LINE_AA, 0);
-        } finally {
-            polygon.release();
         }
     }
 
