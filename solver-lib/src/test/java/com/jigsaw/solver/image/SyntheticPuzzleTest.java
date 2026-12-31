@@ -245,6 +245,29 @@ class SyntheticPuzzleTest {
     }
 
     @Test
+    void rotatedLoosePiecesStayInOnePart(@TempDir Path directory) throws IOException {
+        Path puzzle = directory.resolve("puzzle");
+        // Without the cleanup, this seed leaves stray pixels on several rotated pieces.
+        SyntheticPuzzle.generate(puzzle, new SyntheticPuzzle.Options(31, 33, 2, null, null, false,
+                SyntheticPuzzle.CutStyle.JITTERED_GRID));
+        try (var files = Files.list(artifactDirectory(puzzle).resolve("pieces"))) {
+            for (Path file : files.toList()) {
+                Mat piece = Imgcodecs.imread(file.toString(), Imgcodecs.IMREAD_UNCHANGED);
+                Mat alpha = new Mat();
+                Mat labels = new Mat();
+                try {
+                    Core.extractChannel(piece, alpha, 3);
+                    assertEquals(2, Imgproc.connectedComponents(alpha, labels), file.toString());
+                } finally {
+                    piece.release();
+                    alpha.release();
+                    labels.release();
+                }
+            }
+        }
+    }
+
+    @Test
     void rectangularScenesKeepBoxAndTableInOneCamera(@TempDir Path directory) throws Exception {
         for (int[] shape : new int[][] {{2, 8}, {8, 2}}) {
             for (int completion : new int[] {0, 100}) {

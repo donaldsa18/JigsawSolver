@@ -551,6 +551,7 @@ public final class SyntheticPuzzleGenerator {
             color.copyTo(destination);
             Imgproc.warpAffine(canvas, rotated, transform, new Size(PIECE_CANVAS, PIECE_CANVAS),
                     Imgproc.INTER_NEAREST, Core.BORDER_CONSTANT, Scalar.all(0));
+            keepLargestPart(rotated);
             return rotated;
         } catch (RuntimeException | Error exception) {
             rotated.release();
@@ -562,6 +563,37 @@ public final class SyntheticPuzzleGenerator {
             cropMask.release();
             color.release();
             destination.release();
+        }
+    }
+
+    /** Nearest-neighbour rotation can cut stray pixels off a thin tip. */
+    private static void keepLargestPart(Mat piece) {
+        Mat alpha = new Mat();
+        Mat labels = new Mat();
+        Mat stats = new Mat();
+        Mat centroids = new Mat();
+        Mat part = new Mat();
+        try {
+            Core.extractChannel(piece, alpha, 3);
+            int count = Imgproc.connectedComponentsWithStats(alpha, labels, stats, centroids, 8, CvType.CV_32S);
+            int largest = 1;
+            for (int label = 2; label < count; label++) {
+                if (stats.get(label, Imgproc.CC_STAT_AREA)[0] > stats.get(largest, Imgproc.CC_STAT_AREA)[0]) {
+                    largest = label;
+                }
+            }
+            for (int label = 1; label < count; label++) {
+                if (label != largest) {
+                    Core.compare(labels, new Scalar(label), part, Core.CMP_EQ);
+                    piece.setTo(Scalar.all(0), part);
+                }
+            }
+        } finally {
+            alpha.release();
+            labels.release();
+            stats.release();
+            centroids.release();
+            part.release();
         }
     }
 
