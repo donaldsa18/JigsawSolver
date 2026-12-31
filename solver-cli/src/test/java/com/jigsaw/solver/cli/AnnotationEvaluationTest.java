@@ -4,6 +4,7 @@ import java.io.ByteArrayOutputStream;
 import java.io.PrintStream;
 import java.nio.file.Files;
 import java.nio.file.Path;
+import java.util.HashSet;
 
 import org.junit.jupiter.api.Test;
 import org.junit.jupiter.api.io.TempDir;
@@ -15,6 +16,55 @@ import static org.junit.jupiter.api.Assertions.assertFalse;
 import static org.junit.jupiter.api.Assertions.assertTrue;
 
 class AnnotationEvaluationTest {
+    @Test
+    void scoresLoosePiecesOnTheBoard(@TempDir Path directory) throws Exception {
+        Path outputDirectory = directory.resolve("evaluation");
+        var output = new ByteArrayOutputStream();
+        PrintStream original = System.out;
+        try {
+            System.setOut(new PrintStream(output, true));
+            assertEquals(0, JigsawSolverCli.run(new String[]{"evaluate", "annotation", outputDirectory.toString(),
+                    "-white", "-pieces", "64", "-seed", "42", "-completion", "60", "-megapixels", "1", "-json"}));
+        } finally {
+            System.setOut(original);
+        }
+        var mapper = new ObjectMapper();
+        var report = mapper.readTree(output.toByteArray());
+        Path scene = Path.of(report.path("sceneImage").asText());
+        var truth = mapper.readTree(scene.resolveSibling("scene-ground-truth.json").toFile());
+        var board = truth.path("boardPlane");
+        int left = board.get(0).path("x").asInt();
+        int top = board.get(0).path("y").asInt();
+        int right = board.get(2).path("x").asInt();
+        int bottom = board.get(2).path("y").asInt();
+        var accounted = new HashSet<String>();
+        report.path("detection").path("missedPieceIds").forEach(id -> accounted.add(id.asText()));
+        report.path("detection").path("matches").forEach(match -> accounted.add(match.path("expectedId").asText()));
+        int onBoard = 0;
+        int matchedOnBoard = 0;
+        for (var piece : truth.path("loosePieces")) {
+            boolean inside = true;
+            for (var point : piece.path("planePolygon")) {
+                int x = point.path("x").asInt();
+                int y = point.path("y").asInt();
+                inside &= x >= left && x <= right && y >= top && y <= bottom;
+            }
+            if (inside) {
+                onBoard++;
+                assertTrue(accounted.contains(piece.path("id").asText()));
+                for (var match : report.path("detection").path("matches")) {
+                    if (match.path("expectedId").asText().equals(piece.path("id").asText())) {
+                        matchedOnBoard++;
+                    }
+                }
+            }
+        }
+        assertTrue(onBoard > 0);
+        assertTrue(matchedOnBoard > 0, "the default detector should recognize a board piece in this scene");
+        assertEquals(truth.path("loosePieces").size(), report.path("detection").path("metrics")
+                .path("expectedPieces").asInt());
+    }
+
     @Test
     void evaluatesSceneAnnotationWithoutRunningSolvers(@TempDir Path directory) throws Exception {
         Path outputDirectory = directory.resolve("evaluation");

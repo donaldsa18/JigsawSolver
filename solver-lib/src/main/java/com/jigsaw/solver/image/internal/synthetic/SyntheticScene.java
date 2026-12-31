@@ -49,7 +49,7 @@ final class SyntheticScene {
 
     static void write(Path output, Mat reference, Mat labels, Set<Integer> missing,
             List<Placement> placements, long seed, Path artwork, double megapixels) throws IOException {
-        Desk layout = arrangeDesk(output, reference.cols(), reference.rows(), placements, seed);
+        Desk layout = arrangeDesk(output, labels, missing, placements, seed);
         int photoWidth = SceneDimensions.photoWidth(megapixels);
         int photoHeight = photoWidth / 4 * 3;
         int scale = Math.max(1, (int) Math.ceil((double) photoWidth / layout.table().width));
@@ -161,8 +161,11 @@ final class SyntheticScene {
         }
     }
 
-    private static Desk arrangeDesk(Path output, int columns, int rows, List<Placement> placements, long seed)
+    private static Desk arrangeDesk(Path output, Mat labels, Set<Integer> missing, List<Placement> placements,
+            long seed)
             throws IOException {
+        int columns = labels.cols();
+        int rows = labels.rows();
         List<PieceShape> shapes = new ArrayList<>(placements.size());
         for (Placement placement : placements) {
             shapes.add(pieceShape(output, placement));
@@ -207,13 +210,17 @@ final class SyntheticScene {
                     workspace.x + beside - columns)), table.y + (table.height - rows) / 2, columns, rows);
             PackingGrid grid = packingGrid(table, workspace, board, paper, box.height() * ppc, ppc);
             int gap = (int) Math.max(1, Math.round(SceneDimensions.PIECE_GAP * ppc / PACKING_CELL));
+            BoardLayout boardLayout = layoutBoardPieces(board, labels, missing, placements, shapes, gap, seed);
             // Spread the pieces over all free space. Failing that, take the widest even spacing that fits
             // before resorting to a bigger desk.
-            List<ScenePlacement> pieces = layoutPieces(placements, shapes, grid, gap, seed, true);
+            List<ScenePlacement> pieces = layoutPieces(
+                    boardLayout.remaining(), boardLayout.remainingShapes(), grid, gap, seed, true);
             for (int spacing = gap + 3; pieces == null && spacing >= gap; spacing--) {
-                pieces = layoutPieces(placements, shapes, grid, spacing, seed, false);
+                pieces = layoutPieces(boardLayout.remaining(), boardLayout.remainingShapes(), grid, spacing, seed,
+                        false);
             }
             if (pieces != null) {
+                pieces.addAll(boardLayout.pieces());
                 return new Desk(ppc, table, board, image, paper, workspace, pieces, box.height());
             }
         }
@@ -1061,6 +1068,10 @@ final class SyntheticScene {
         }
     }
 
+    private record BoardLayout(List<ScenePlacement> pieces, List<Placement> remaining,
+            List<PieceShape> remainingShapes) {
+    }
+
     private static PieceShape pieceShape(Path output, Placement placement) throws IOException {
         Rect bounds = pieceBounds(output, placement);
         Mat piece = readPiece(output, placement);
@@ -1114,6 +1125,85 @@ final class SyntheticScene {
                 }
             }
         }
+    }
+
+    private static BoardLayout layoutBoardPieces(Rect board, Mat labels, Set<Integer> missing,
+            List<Placement> placements, List<PieceShape> shapes, int gap, long seed) {
+        if (placements.size() < 2) {
+            return new BoardLayout(new ArrayList<>(), placements, shapes);
+        }
+        PackingGrid grid = boardPackingGrid(board, labels, missing);
+        List<Integer> order = new ArrayList<>(java.util.stream.IntStream.range(0, placements.size()).boxed().toList());
+        java.util.Collections.shuffle(order, new Random(seed ^ 0x426f6172644c6179L));
+        int target = Math.min(8, Math.max(1, placements.size() / 10));
+        boolean[] selected = new boolean[placements.size()];
+        List<ScenePlacement> pieces = new ArrayList<>();
+        for (int index : order) {
+            if (pieces.size() == target) {
+                break;
+            }
+            PieceShape shape = shapes.get(index);
+            Point position = nearestBoardPosition(grid, shape, gap);
+            if (position != null) {
+                int x = (int) position.x + gap;
+                int y = (int) position.y + gap;
+                grid.occupy(shape.rows(), x, y);
+                pieces.add(new ScenePlacement(placements.get(index), board.x + x * PACKING_CELL - shape.bounds().x,
+                        board.y + y * PACKING_CELL - shape.bounds().y));
+                selected[index] = true;
+            }
+        }
+        List<Placement> remaining = new ArrayList<>();
+        List<PieceShape> remainingShapes = new ArrayList<>();
+        for (int index = 0; index < placements.size(); index++) {
+            if (!selected[index]) {
+                remaining.add(placements.get(index));
+                remainingShapes.add(shapes.get(index));
+            }
+        }
+        return new BoardLayout(pieces, remaining, remainingShapes);
+    }
+
+    private static PackingGrid boardPackingGrid(Rect board, Mat labels, Set<Integer> missing) {
+        int columns = board.width / PACKING_CELL;
+        int rows = board.height / PACKING_CELL;
+        long[][] occupied = new long[rows][(columns + 63) / 64 + 1];
+        boolean[] empty = new boolean[labels.rows() / CELL_PIXELS * (labels.cols() / CELL_PIXELS) + 1];
+        for (int id : missing) {
+            empty[id] = true;
+        }
+        int[] line = new int[labels.cols()];
+        for (int y = 0; y < rows * PACKING_CELL; y++) {
+            labels.get(y, 0, line);
+            for (int x = 0; x < columns * PACKING_CELL; x++) {
+                if (!empty[line[x]]) {
+                    int cell = x / PACKING_CELL;
+                    occupied[y / PACKING_CELL][cell >> 6] |= 1L << (cell & 63);
+                }
+            }
+        }
+        return new PackingGrid(board, columns, rows, occupied);
+    }
+
+    private static Point nearestBoardPosition(PackingGrid grid, PieceShape shape, int gap) {
+        long[] mask = shape.widened(gap);
+        int width = shape.columns() + 2 * gap;
+        int maxX = grid.columns() - width;
+        int maxY = grid.rows() - mask.length;
+        double bestDistance = Double.POSITIVE_INFINITY;
+        Point best = null;
+        for (int y = 0; y <= maxY; y++) {
+            double dy = y + mask.length / 2.0 - grid.rows() / 2.0;
+            for (int x = 0; x <= maxX; x++) {
+                double dx = x + width / 2.0 - grid.columns() / 2.0;
+                double distance = dx * dx + dy * dy;
+                if (distance < bestDistance && grid.fits(mask, x, y)) {
+                    bestDistance = distance;
+                    best = new Point(x, y);
+                }
+            }
+        }
+        return best;
     }
 
     /** Blocks the puzzle and the box, including the tabletop hidden behind the box, with some clearance. */
