@@ -1,20 +1,16 @@
 package com.jigsaw.solver.cli.render;
 
-import com.fasterxml.jackson.databind.ObjectMapper;
-import com.fasterxml.jackson.databind.node.ObjectNode;
-import com.jigsaw.solver.core.NormalizedBounds;
-import com.jigsaw.solver.core.AssemblySummary;
-import com.jigsaw.solver.core.PuzzlePiece;
-import com.jigsaw.solver.image.JigsawImageService;
-import com.jigsaw.solver.image.SolveRenderer;
-import com.jigsaw.solver.image.SyntheticPuzzle;
-import com.jigsaw.solver.image.internal.board.BoardPieceTracer;
-import com.jigsaw.solver.image.internal.detection.PieceCandidate;
-import com.jigsaw.solver.image.internal.geometry.PerspectiveCropper;
-import com.jigsaw.solver.image.internal.model.AnnotationData;
-import com.jigsaw.solver.image.internal.opencv.OpenCvImages;
-import com.jigsaw.solver.image.internal.solve.BoardSlotMatch;
-import nu.pattern.OpenCV;
+import java.awt.Color;
+import java.awt.Font;
+import java.awt.Graphics2D;
+import java.awt.image.BufferedImage;
+import java.awt.image.DataBufferByte;
+import java.nio.file.Path;
+import java.util.List;
+import java.util.Map;
+
+import javax.imageio.ImageIO;
+
 import org.junit.jupiter.api.BeforeAll;
 import org.junit.jupiter.api.Test;
 import org.junit.jupiter.api.io.TempDir;
@@ -28,22 +24,31 @@ import org.opencv.core.Scalar;
 import org.opencv.videoio.VideoCapture;
 import org.opencv.videoio.Videoio;
 
-import java.awt.Color;
-import java.awt.Font;
-import java.awt.Graphics2D;
-import java.awt.image.BufferedImage;
-import java.awt.image.DataBufferByte;
-import java.nio.file.Path;
-import java.util.List;
-import java.util.Map;
-import javax.imageio.ImageIO;
+import com.fasterxml.jackson.databind.ObjectMapper;
+import com.fasterxml.jackson.databind.node.ObjectNode;
+import com.jigsaw.solver.core.AssemblySummary;
+import com.jigsaw.solver.core.NormalizedBounds;
+import com.jigsaw.solver.core.PuzzlePiece;
+import com.jigsaw.solver.image.JigsawImageService;
+import com.jigsaw.solver.image.SolveRenderer;
+import com.jigsaw.solver.image.SyntheticPuzzle;
+import com.jigsaw.solver.image.internal.board.BoardPieceTracer;
+import com.jigsaw.solver.image.internal.detection.PieceCandidate;
+import com.jigsaw.solver.image.internal.geometry.PerspectiveCropper;
+import com.jigsaw.solver.image.internal.model.AnnotationData;
+import com.jigsaw.solver.image.internal.opencv.OpenCvImages;
+import com.jigsaw.solver.image.internal.solve.BoardSlotMatch;
+
+import nu.pattern.OpenCV;
 
 import static org.junit.jupiter.api.Assertions.assertEquals;
 import static org.junit.jupiter.api.Assertions.assertThrows;
 import static org.junit.jupiter.api.Assertions.assertTrue;
 
 class SolveAnimationTest {
-    private enum Format { GIF, MP4 }
+    private enum Format {
+        GIF, MP4
+    }
 
     @BeforeAll
     static void loadOpenCv() {
@@ -76,7 +81,8 @@ class SolveAnimationTest {
             for (Format format : Format.values()) {
                 Path output = directory.resolve(format == Format.GIF ? "partial.gif" : "partial.mp4");
                 new DesktopSolveRenderer().render(new SolveRenderer.Request(output, data,
-                        JigsawImageService.SolveAlgorithm.PUZZLESOLVER, format == Format.GIF, geometry, message -> {}));
+                        JigsawImageService.SolveAlgorithm.PUZZLESOLVER, format == Format.GIF, geometry, message -> {
+                        }));
                 if (format == Format.GIF) {
                     BufferedImage first = ImageIO.read(output.toFile());
                     assertPartialTitle(first, 1);
@@ -86,7 +92,8 @@ class SolveAnimationTest {
                     Mat first = new Mat();
                     try {
                         assertTrue(capture.read(first));
-                        BufferedImage image = new BufferedImage(first.cols(), first.rows(), BufferedImage.TYPE_3BYTE_BGR);
+                        BufferedImage image = new BufferedImage(first.cols(), first.rows(),
+                                BufferedImage.TYPE_3BYTE_BGR);
                         first.get(0, 0, ((DataBufferByte) image.getRaster().getDataBuffer()).getData());
                         assertPartialTitle(image, 2);
                         assertVideoLabel(first, first.cols(),
@@ -165,7 +172,9 @@ class SolveAnimationTest {
         }
         assertWorkspaceColorsMatch(workspace, sourceSprite, placement, 0, 0);
 
-        var service = new JigsawImageService(message -> { }, stage -> { }, request -> {
+        var service = new JigsawImageService(message -> {
+        }, stage -> {
+        }, request -> {
             assertEquals(0, request.geometry().pieces().get(0).canonicalRotationDegrees());
             assertTrue(request.geometry().synthetic());
             // Use ground truth so this renderer test does not depend on heuristic solver accuracy.
@@ -510,8 +519,9 @@ class SolveAnimationTest {
                     }
                     {
                         double[] center = decoded.get(124, 280 + 139);
-                        assertTrue(index == 0 ? center[1] > 160 && center[2] < 100
-                                        : center[2] > 170 && center[1] < 100,
+                        assertTrue(index == 0
+                                ? center[1] > 160 && center[2] < 100
+                                : center[2] > 170 && center[1] < 100,
                                 "Close-up should stay beside the overview at frame " + index);
                     }
                     if (index == 1) {
@@ -817,7 +827,8 @@ class SolveAnimationTest {
                         new Point(10 + size - 1, 10 + size - 1), new Point(10, 10 + size - 1)};
                 PieceCandidate candidate = new PieceCandidate(
                         new PuzzlePiece("piece-1", new NormalizedBounds(0.1, 0.1, size / 100.0, size / 100.0),
-                                4, 1), new MatOfPoint(sourcePoints), new Rect(10, 10, size, size));
+                                4, 1),
+                        new MatOfPoint(sourcePoints), new Rect(10, 10, size, size));
                 var bounds = new AnnotationData.PixelBounds(10, 10, size, size);
                 var annotation = new AnnotationData.PieceCandidateAnnotation(
                         "piece-1", bounds, List.of(), bounds, List.of(), 1, 4, "piece.png", 0);
@@ -829,7 +840,8 @@ class SolveAnimationTest {
                             new PerspectiveCropper.WorkspaceMapping(112, 0, 1),
                             new AnnotationData.EstimatedPieceSize(20, 20),
                             new AnnotationData.EstimatedPieceSize(size == 10 ? 10 : 20,
-                                    size == 10 ? 10 : 20), List.of(candidate),
+                                    size == 10 ? 10 : 20),
+                            List.of(candidate),
                             List.of(annotation), Map.of("piece-1", canonical), List.of(match));
                     try (var stream = ImageIO.createImageInputStream(output.toFile())) {
                         var reader = ImageIO.getImageReaders(stream).next();
@@ -1066,10 +1078,14 @@ class SolveAnimationTest {
                         new SolveRenderer.Bounds(b.x, b.y, b.width, b.height), renderPoints(gap.polygon()),
                         gap.confidence()));
             }
-            var boardGeometry = board == null ? java.util.Optional.<SolveRenderer.BoardGeometry>empty()
+            var boardGeometry = board == null
+                    ? java.util.Optional.<SolveRenderer.BoardGeometry>empty()
                     : java.util.Optional.of(new SolveRenderer.BoardGeometry(output, board.cols(), board.rows(),
-                            size(boardSize), mapping == null ? java.util.Optional.empty() : java.util.Optional.of(
-                                    new SolveRenderer.BoardToWorkspace(mapping.x(), mapping.y(), mapping.scale())),
+                            size(boardSize), mapping == null
+                                    ? java.util.Optional.empty()
+                                    : java.util.Optional.of(
+                                            new SolveRenderer.BoardToWorkspace(mapping.x(), mapping.y(),
+                                                    mapping.scale())),
                             slots));
             var geometry = new SolveRenderer.Geometry(output.getParent(), size(workspaceSize), pieces, boardGeometry);
             var suggestions = matches.stream().map(m -> new JigsawImageService.SlotMatch(
@@ -1080,7 +1096,8 @@ class SolveAnimationTest {
                     workspace.cols(), workspace.rows(), 0, 0, List.of(), slots.size(), false, "",
                     suggestions, suggestions);
             new DesktopSolveRenderer().render(new SolveRenderer.Request(output, data, algorithm, format == Format.GIF,
-                    geometry, message -> { }));
+                    geometry, message -> {
+                    }));
         } finally {
             java.nio.file.Files.deleteIfExists(workspacePath);
             for (Path path : canonicalPaths.values()) {
@@ -1091,7 +1108,8 @@ class SolveAnimationTest {
 
     private static java.util.Optional<JigsawImageService.PieceSize> size(
             AnnotationData.EstimatedPieceSize value) {
-        return value == null ? java.util.Optional.empty()
+        return value == null
+                ? java.util.Optional.empty()
                 : java.util.Optional.of(new JigsawImageService.PieceSize(value.width(), value.height()));
     }
 

@@ -1,9 +1,9 @@
 package com.jigsaw.solver.image.internal.detection;
 
-import static com.jigsaw.solver.image.internal.geometry.RectangleOverlap.intersectionOverUnion;
+import java.util.ArrayList;
+import java.util.Comparator;
+import java.util.List;
 
-import com.jigsaw.solver.core.NormalizedBounds;
-import com.jigsaw.solver.core.PuzzlePiece;
 import org.opencv.core.Core;
 import org.opencv.core.Mat;
 import org.opencv.core.MatOfPoint;
@@ -14,9 +14,10 @@ import org.opencv.core.Scalar;
 import org.opencv.core.Size;
 import org.opencv.imgproc.Imgproc;
 
-import java.util.ArrayList;
-import java.util.Comparator;
-import java.util.List;
+import com.jigsaw.solver.core.NormalizedBounds;
+import com.jigsaw.solver.core.PuzzlePiece;
+
+import static com.jigsaw.solver.image.internal.geometry.RectangleOverlap.intersectionOverUnion;
 
 final class PieceDetector {
     private static final int MINIMUM_BOUND_SIZE = 24;
@@ -61,9 +62,11 @@ final class PieceDetector {
                 new Scalar(255));
         Mat hierarchy = new Mat();
         MatOfPoint2f excludedPolygon2f = excludedPolygon == null
-                ? null : new MatOfPoint2f(excludedPolygon.toArray());
+                ? null
+                : new MatOfPoint2f(excludedPolygon.toArray());
         MatOfPoint2f includedPolygon2f = includedPolygon == null
-                ? null : new MatOfPoint2f(includedPolygon.toArray());
+                ? null
+                : new MatOfPoint2f(includedPolygon.toArray());
         Point[] excludedPolygonPoints = excludedPolygon == null ? null : excludedPolygon.toArray();
         List<MatOfPoint> contours = new ArrayList<>();
         List<PieceCandidate> accepted = new ArrayList<>();
@@ -96,7 +99,7 @@ final class PieceDetector {
                 if (bounds.width < MINIMUM_BOUND_SIZE || bounds.height < MINIMUM_BOUND_SIZE
                         || (excludedRegion != null && intersects(bounds, excludedRegion))
                         || (excludedPolygon2f != null
-                        && intersects(bounds, contourPoints, excludedPolygonPoints, excludedPolygon2f))
+                                && intersects(bounds, contourPoints, excludedPolygonPoints, excludedPolygon2f))
                         || (includedPolygon2f != null && !isFullyWithin(contourPoints, includedPolygon2f))
                         || area < Math.max(800, imageArea * 0.00008)
                         || area > imageArea * 0.008) {
@@ -130,8 +133,8 @@ final class PieceDetector {
                     .thenComparingInt(candidate -> candidate.bounds().x));
             List<ContourCandidate> unique = new ArrayList<>();
             for (ContourCandidate candidate : candidates) {
-                boolean overlaps = unique.stream().anyMatch(existing ->
-                        intersectionOverUnion(candidate.bounds(), existing.bounds()) > 0.6);
+                boolean overlaps = unique.stream()
+                        .anyMatch(existing -> intersectionOverUnion(candidate.bounds(), existing.bounds()) > 0.6);
                 if (!overlaps) {
                     unique.add(candidate);
                 }

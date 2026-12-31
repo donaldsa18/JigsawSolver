@@ -1,15 +1,5 @@
 package com.jigsaw.solver.image.internal.board;
 
-import com.jigsaw.solver.image.internal.opencv.ParallelBlur;
-import org.opencv.core.Core;
-import org.opencv.core.CvType;
-import org.opencv.core.Mat;
-import org.opencv.core.Point;
-import org.opencv.core.Rect;
-import org.opencv.core.Scalar;
-import org.opencv.core.Size;
-import org.opencv.imgproc.Imgproc;
-
 import java.util.ArrayList;
 import java.util.Arrays;
 import java.util.Collections;
@@ -20,6 +10,17 @@ import java.util.PriorityQueue;
 import java.util.Queue;
 import java.util.stream.Collectors;
 import java.util.stream.IntStream;
+
+import org.opencv.core.Core;
+import org.opencv.core.CvType;
+import org.opencv.core.Mat;
+import org.opencv.core.Point;
+import org.opencv.core.Rect;
+import org.opencv.core.Scalar;
+import org.opencv.core.Size;
+import org.opencv.imgproc.Imgproc;
+
+import com.jigsaw.solver.image.internal.opencv.ParallelBlur;
 
 /**
  * Traces the seams between placed pieces on a board cropped to the puzzle's outer edges. The piece grid is
@@ -306,10 +307,10 @@ public final class PlacedPieceOutliner {
     private static final class Tracer {
         /** A tabbed edge as four cubic Beziers: (along, out) in edge-length units. */
         private static final double[][] TAB = {
-            {0, 0}, {0.20, 0}, {0.42, -0.07}, {0.40, 0.05},
-            {0.38, 0.13}, {0.33, 0.24}, {0.50, 0.24},
-            {0.67, 0.24}, {0.62, 0.13}, {0.60, 0.05},
-            {0.58, -0.07}, {0.80, 0}, {1, 0}};
+                {0, 0}, {0.20, 0}, {0.42, -0.07}, {0.40, 0.05},
+                {0.38, 0.13}, {0.33, 0.24}, {0.50, 0.24},
+                {0.67, 0.24}, {0.62, 0.13}, {0.60, 0.05},
+                {0.58, -0.07}, {0.80, 0}, {1, 0}};
         private static final int CURVE_STEPS = 24;
         private static final List<double[][]> TEMPLATES = templates();
 
@@ -334,11 +335,11 @@ public final class PlacedPieceOutliner {
                     // An edge next to an empty cell is a gap edge, which the gap outline already draws.
                     if (column < columns && row > 0 && row < rows
                             && filled(row - 1, column) && filled(row, column)) {
-                        edges.add(new Point[] {corners[row][column], corners[row][column + 1]});
+                        edges.add(new Point[]{corners[row][column], corners[row][column + 1]});
                     }
                     if (row < rows && column > 0 && column < columns
                             && filled(row, column - 1) && filled(row, column)) {
-                        edges.add(new Point[] {corners[row][column], corners[row + 1][column]});
+                        edges.add(new Point[]{corners[row][column], corners[row + 1][column]});
                     }
                 }
             }
@@ -375,8 +376,8 @@ public final class PlacedPieceOutliner {
             Map<Point, List<int[]>> ends = new LinkedHashMap<>();
             for (int i = 0; i < seams.size(); i++) {
                 Point[] seam = seams.get(i);
-                ends.computeIfAbsent(seam[0], key -> new ArrayList<>()).add(new int[] {i, 0});
-                ends.computeIfAbsent(seam[seam.length - 1], key -> new ArrayList<>()).add(new int[] {i, 1});
+                ends.computeIfAbsent(seam[0], key -> new ArrayList<>()).add(new int[]{i, 0});
+                ends.computeIfAbsent(seam[seam.length - 1], key -> new ArrayList<>()).add(new int[]{i, 1});
             }
             for (List<int[]> incident : ends.values()) {
                 List<Point[]> paths = new ArrayList<>();
@@ -467,7 +468,7 @@ public final class PlacedPieceOutliner {
             // A tabbed edge is about 1.5 times the corner distance; a much longer free path has wandered.
             boolean useFree = shaped.size() < 2
                     || free.size() < 1.6 * Math.hypot(to.x - from.x, to.y - from.y)
-                    && evidence(free) > evidence(shaped) + 0.05;
+                            && evidence(free) > evidence(shaped) + 0.05;
             List<Point> path = useFree ? free : shaped;
             return path.toArray(Point[]::new);
         }
@@ -500,7 +501,7 @@ public final class PlacedPieceOutliner {
             int goal = ((int) to.y - window.y) * width + (int) to.x - window.x;
             cost[start] = 0;
             Queue<double[]> queue = new PriorityQueue<>((a, b) -> Double.compare(a[0], b[0]));
-            queue.add(new double[] {0, start});
+            queue.add(new double[]{0, start});
             while (!queue.isEmpty()) {
                 double[] head = queue.poll();
                 int node = (int) head[1];
@@ -533,7 +534,7 @@ public final class PlacedPieceOutliner {
                         if (total < cost[next]) {
                             cost[next] = total;
                             previous[next] = node;
-                            queue.add(new double[] {total, next});
+                            queue.add(new double[]{total, next});
                         }
                     }
                 }
@@ -602,10 +603,10 @@ public final class PlacedPieceOutliner {
 
         private static List<double[][]> templates() {
             List<double[][]> templates = new ArrayList<>();
-            for (double side : new double[] {-1, 1}) {
-                for (double center : new double[] {0.42, 0.46, 0.50, 0.54, 0.58}) {
-                    for (double tall : new double[] {0.20, 0.24, 0.28}) {
-                        for (double wide : new double[] {0.85, 1.05, 1.25, 1.45}) {
+            for (double side : new double[]{-1, 1}) {
+                for (double center : new double[]{0.42, 0.46, 0.50, 0.54, 0.58}) {
+                    for (double tall : new double[]{0.20, 0.24, 0.28}) {
+                        for (double wide : new double[]{0.85, 1.05, 1.25, 1.45}) {
                             templates.add(curve(center, tall, wide, side));
                         }
                     }
@@ -623,7 +624,7 @@ public final class PlacedPieceOutliner {
                 } else if (i == 1 || i == TAB.length - 2) {
                     along += center - 0.5;
                 }
-                control[i] = new double[] {along, side * TAB[i][1] * tall / 0.24};
+                control[i] = new double[]{along, side * TAB[i][1] * tall / 0.24};
             }
             double[][] points = new double[4 * CURVE_STEPS + 1][];
             int count = 0;
@@ -640,7 +641,7 @@ public final class PlacedPieceOutliner {
                     points[count++] = point;
                 }
             }
-            points[count] = new double[] {1, 0};
+            points[count] = new double[]{1, 0};
             return points;
         }
 
@@ -699,7 +700,7 @@ public final class PlacedPieceOutliner {
                     double score = Math.min(vertical, horizontal) / (2 * arm + 1) - 0.002 * Math.hypot(dx, dy);
                     if (score > best) {
                         best = score;
-                        offset = new double[] {dx, dy};
+                        offset = new double[]{dx, dy};
                     }
                 }
             }

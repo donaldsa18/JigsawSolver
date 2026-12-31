@@ -23,6 +23,7 @@ import java.util.List;
 import java.util.concurrent.CountDownLatch;
 import java.util.concurrent.atomic.AtomicReference;
 import java.util.function.UnaryOperator;
+
 import javax.swing.JButton;
 import javax.swing.JFrame;
 import javax.swing.JLabel;
@@ -42,8 +43,7 @@ final class ImageAnnotationDialog {
             BufferedImage image, String title, String instruction, Rectangle initialSelection)
             throws IOException {
         DialogResult<Rectangle> result = show(title, instruction, image, panel -> {
-            RectangleSelectionPanel selectionPanel =
-                    new RectangleSelectionPanel(image, initialSelection);
+            RectangleSelectionPanel selectionPanel = new RectangleSelectionPanel(image, initialSelection);
             panel.add(selectionPanel, BorderLayout.CENTER);
             return selectionPanel;
         });
@@ -184,8 +184,7 @@ final class ImageAnnotationDialog {
         if (GraphicsEnvironment.isHeadless()) {
             throw new IOException("Image annotation needs a desktop environment.");
         }
-        AtomicReference<DialogResult<T>> result =
-                new AtomicReference<>(new DialogResult<>(DialogAction.CANCEL, null));
+        AtomicReference<DialogResult<T>> result = new AtomicReference<>(new DialogResult<>(DialogAction.CANCEL, null));
         CountDownLatch windowClosed = new CountDownLatch(1);
         try {
             SwingUtilities.invokeAndWait(() -> {
@@ -381,7 +380,8 @@ final class ImageAnnotationDialog {
     }
 
     static final class QuadrilateralSelectionPanel
-            extends ScalableImagePanel<List<java.awt.Point>> {
+            extends
+                ScalableImagePanel<List<java.awt.Point>> {
         private List<java.awt.Point> corners;
         private java.awt.Point start;
         private java.awt.Point current;

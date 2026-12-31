@@ -1,13 +1,13 @@
 package com.jigsaw.solver.image.internal.model;
 
+import java.util.List;
+import java.util.Objects;
+
 import com.fasterxml.jackson.annotation.JsonIgnoreProperties;
 import com.fasterxml.jackson.annotation.JsonInclude;
 import com.jigsaw.solver.image.CoordinateTransform;
 import com.jigsaw.solver.image.PuzzleReadiness.GridProvenance;
 import com.jigsaw.solver.image.SyntheticPuzzle.CutStyle;
-
-import java.util.List;
-import java.util.Objects;
 
 /** Saved annotation data shared by image processing, solvers and run storage. */
 // Namespace for the related annotation records.
@@ -54,16 +54,15 @@ public final class AnnotationData {
                         || photoToWorkspace.targetHeight() != boardToWorkspace.targetHeight()
                         || boardTrace != null && (boardTrace.boardWidth() != photoToBoard.targetWidth()
                                 || boardTrace.boardHeight() != photoToBoard.targetHeight())
-                        || pieceCandidates != null && pieceCandidates.stream().anyMatch(candidate ->
-                                candidate == null || candidate.canonicalToWorkspace() == null
-                                        || !"canonical-cutout".equals(
-                                                candidate.canonicalToWorkspace().sourceSpace())
-                                        || !"rectified-workspace".equals(
-                                                candidate.canonicalToWorkspace().targetSpace())
-                                        || candidate.canonicalToWorkspace().targetWidth()
-                                                != photoToWorkspace.targetWidth()
-                                        || candidate.canonicalToWorkspace().targetHeight()
-                                                != photoToWorkspace.targetHeight())) {
+                        || pieceCandidates != null && pieceCandidates.stream().anyMatch(candidate -> candidate == null
+                                || candidate.canonicalToWorkspace() == null
+                                || !"canonical-cutout".equals(
+                                        candidate.canonicalToWorkspace().sourceSpace())
+                                || !"rectified-workspace".equals(
+                                        candidate.canonicalToWorkspace().targetSpace())
+                                || candidate.canonicalToWorkspace().targetWidth() != photoToWorkspace.targetWidth()
+                                || candidate.canonicalToWorkspace().targetHeight() != photoToWorkspace
+                                        .targetHeight())) {
                     throw new IllegalArgumentException("Annotation coordinate metadata dimensions do not match "
                             + "the saved photo, board, workspace, or cutouts.");
                 }

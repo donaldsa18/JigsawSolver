@@ -1,5 +1,18 @@
 package com.jigsaw.solver.image.internal.solve;
 
+import java.io.IOException;
+import java.nio.file.Files;
+import java.nio.file.Path;
+import java.util.ArrayList;
+import java.util.HashMap;
+import java.util.List;
+import java.util.Map;
+import java.util.function.Consumer;
+
+import org.opencv.core.Core;
+import org.opencv.core.Mat;
+import org.opencv.imgproc.Imgproc;
+
 import com.jigsaw.solver.core.AssemblyValidation;
 import com.jigsaw.solver.image.JigsawImageService;
 import com.jigsaw.solver.image.internal.detection.PieceCandidate;
@@ -8,18 +21,6 @@ import com.jigsaw.solver.image.internal.model.AnnotationData;
 import com.jigsaw.solver.image.internal.opencv.OpenCvImages;
 import com.jigsaw.solver.image.internal.solve.contour.ContourSolveStage;
 import com.jigsaw.solver.image.internal.solve.zolver.ZolverSolveStage;
-import org.opencv.core.Mat;
-import org.opencv.core.Core;
-import org.opencv.imgproc.Imgproc;
-
-import java.io.IOException;
-import java.nio.file.Files;
-import java.nio.file.Path;
-import java.util.List;
-import java.util.ArrayList;
-import java.util.HashMap;
-import java.util.Map;
-import java.util.function.Consumer;
 
 /** Matches and fits pieces against the saved board; input images and piece masks are borrowed. */
 public final class BoardMatchingStage {
@@ -33,7 +34,8 @@ public final class BoardMatchingStage {
                 throw new IOException("Zolver requires the saved board image: " + boardPath);
             }
             String label = input.algorithm() == JigsawImageService.SolveAlgorithm.PUZZLESOLVER
-                    ? "PuzzleSolver" : input.algorithm().cliName();
+                    ? "PuzzleSolver"
+                    : input.algorithm().cliName();
             throw new IOException(label + " requires the saved board image: " + boardPath);
         }
 
@@ -95,9 +97,10 @@ public final class BoardMatchingStage {
         var trace = input.boardTrace();
         var progress = trace == null ? null : trace.progress();
         PreparedPuzzle.Grid grid = progress == null || trace.boardWidth() != board.cols()
-                || trace.boardHeight() != board.rows() ? null
-                : new PreparedPuzzle.Grid(progress.columns(), progress.rows(),
-                        progress.totalPieces(), progress.placedPieces());
+                || trace.boardHeight() != board.rows()
+                        ? null
+                        : new PreparedPuzzle.Grid(progress.columns(), progress.rows(),
+                                progress.totalPieces(), progress.placedPieces());
         var size = trace == null ? null : trace.estimatedPieceSize();
         if (size == null && grid != null && grid.columns() > 0 && grid.rows() > 0) {
             size = new AnnotationData.EstimatedPieceSize(board.cols() / grid.columns(), board.rows() / grid.rows());
@@ -106,9 +109,11 @@ public final class BoardMatchingStage {
         List<PreparedPuzzle.Piece> pieces = new ArrayList<>();
         for (int index = 0; index < input.pieces().size(); index++) {
             PieceCandidate candidate = input.pieces().get(index);
-            String id = candidateIds != null ? candidateIds.get(index)
+            String id = candidateIds != null
+                    ? candidateIds.get(index)
                     : candidate == null ? null : candidate.piece().id();
-            Mat cutout = cutouts != null ? cutouts.get(index)
+            Mat cutout = cutouts != null
+                    ? cutouts.get(index)
                     : id == null ? null : input.canonicalPieces().get(id);
             if (candidate == null) {
                 pieces.add(new PreparedPuzzle.Piece(id, cutout, Double.NaN, "Invalid candidate geometry"));
@@ -127,7 +132,8 @@ public final class BoardMatchingStage {
         if (input.coordinateMetadata() != null) {
             scale = Double.NaN;
             var annotation = input.pieceAnnotations() == null || index >= input.pieceAnnotations().size()
-                    ? null : input.pieceAnnotations().get(index);
+                    ? null
+                    : input.pieceAnnotations().get(index);
             try {
                 var transform = input.coordinateMetadata().cutoutToBoard(annotation);
                 if (cutout != null && !cutout.empty() && (transform.sourceWidth() != cutout.cols()

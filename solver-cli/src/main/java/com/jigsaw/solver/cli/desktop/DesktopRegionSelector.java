@@ -1,10 +1,5 @@
 package com.jigsaw.solver.cli.desktop;
 
-import com.jigsaw.solver.image.JigsawImageService.AnnotationPoint;
-import com.jigsaw.solver.image.JigsawImageService.AnnotationPreview;
-import com.jigsaw.solver.image.JigsawImageService.AnnotationRegions;
-import com.jigsaw.solver.image.JigsawImageService.RegionSelector;
-
 import java.awt.Point;
 import java.awt.image.BufferedImage;
 import java.io.ByteArrayInputStream;
@@ -12,17 +7,22 @@ import java.io.IOException;
 import java.util.List;
 import java.util.Optional;
 import java.util.function.UnaryOperator;
+
 import javax.imageio.ImageIO;
+
+import com.jigsaw.solver.image.JigsawImageService.AnnotationPoint;
+import com.jigsaw.solver.image.JigsawImageService.AnnotationPreview;
+import com.jigsaw.solver.image.JigsawImageService.AnnotationRegions;
+import com.jigsaw.solver.image.JigsawImageService.RegionSelector;
 
 public final class DesktopRegionSelector implements RegionSelector {
     private final QuadrilateralSelector selector;
 
     public DesktopRegionSelector() {
-        this((image, title, instruction, autoFix, initialCorners, optional, savedWithoutReference) ->
-                optional
-                        ? ImageAnnotationDialog.selectOptionalQuadrilateral(
-                                image, title, instruction, initialCorners, savedWithoutReference)
-                        : ImageAnnotationDialog.selectQuadrilateral(image, title, instruction, autoFix, initialCorners));
+        this((image, title, instruction, autoFix, initialCorners, optional, savedWithoutReference) -> optional
+                ? ImageAnnotationDialog.selectOptionalQuadrilateral(
+                        image, title, instruction, initialCorners, savedWithoutReference)
+                : ImageAnnotationDialog.selectQuadrilateral(image, title, instruction, autoFix, initialCorners));
     }
 
     DesktopRegionSelector(QuadrilateralSelector selector) {
@@ -37,19 +37,22 @@ public final class DesktopRegionSelector implements RegionSelector {
             throw new IOException("Could not decode the annotation preview.");
         }
         AnnotationRegions saved = previous.orElse(null);
-        List<Point> initialReference = saved == null || saved.referenceCorners() == null ? null
+        List<Point> initialReference = saved == null || saved.referenceCorners() == null
+                ? null
                 : toPreview(saved.referenceCorners(), preview, selectionPreview);
         List<Point> initialBoard = saved == null ? null : toPreview(saved.board(), preview, selectionPreview);
-        List<Point> initialLoose = saved == null ? null : toPreview(saved.loosePieceRegion(), preview, selectionPreview);
+        List<Point> initialLoose = saved == null
+                ? null
+                : toPreview(saved.loosePieceRegion(), preview, selectionPreview);
         boolean savedWithoutReference = saved != null && saved.referenceCorners() == null;
         List<Point> reference = selector.select(
                 preview, "Select reference artwork",
                 savedWithoutReference
                         ? "No reference artwork was saved. Click Submit to keep this, or draw an outline to add one."
                         : initialReference == null
-                        ? "Draw and adjust the reference artwork outline, then click Submit; "
-                                + "or click Skip reference if there is no reference artwork."
-                        : "Adjust the saved reference-artwork corners if needed, then click Submit.",
+                                ? "Draw and adjust the reference artwork outline, then click Submit; "
+                                        + "or click Skip reference if there is no reference artwork."
+                                : "Adjust the saved reference-artwork corners if needed, then click Submit.",
                 null, initialReference, true, savedWithoutReference);
         List<Point> board = selector.select(
                 preview, "Select puzzle board",

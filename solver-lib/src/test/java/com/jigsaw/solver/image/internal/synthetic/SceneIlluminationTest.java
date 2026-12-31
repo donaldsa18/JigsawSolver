@@ -1,6 +1,5 @@
 package com.jigsaw.solver.image.internal.synthetic;
 
-import nu.pattern.OpenCV;
 import org.junit.jupiter.api.BeforeAll;
 import org.junit.jupiter.api.Test;
 import org.opencv.core.Core;
@@ -10,6 +9,8 @@ import org.opencv.core.Point;
 import org.opencv.core.Rect;
 import org.opencv.core.Scalar;
 import org.opencv.imgproc.Imgproc;
+
+import nu.pattern.OpenCV;
 
 import static org.junit.jupiter.api.Assertions.assertEquals;
 import static org.junit.jupiter.api.Assertions.assertNotEquals;
@@ -74,10 +75,8 @@ class SceneIlluminationTest {
         var light = SyntheticScene.pointLight(151, 101, 42);
         assertEquals(light, SyntheticScene.pointLight(151, 101, 42));
         assertNotEquals(light, SyntheticScene.pointLight(151, 101, 43));
-        assertTrue(light.irradiance(light.x(), light.y(), 0, 0, 0, 1)
-                > light.irradiance(150, 100, 0, 0, 0, 1));
-        assertTrue(light.sideBrightness(100, 70, 5, -1, 0)
-                > light.sideBrightness(100, 70, 5, 1, 0));
+        assertTrue(light.irradiance(light.x(), light.y(), 0, 0, 0, 1) > light.irradiance(150, 100, 0, 0, 0, 1));
+        assertTrue(light.sideBrightness(100, 70, 5, -1, 0) > light.sideBrightness(100, 70, 5, 1, 0));
         Mat first = new Mat(101, 151, CvType.CV_8UC3, new Scalar(128, 128, 128));
         Mat repeat = first.clone();
         Mat other = first.clone();

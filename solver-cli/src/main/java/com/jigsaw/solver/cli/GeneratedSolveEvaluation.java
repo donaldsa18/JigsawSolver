@@ -1,14 +1,5 @@
 package com.jigsaw.solver.cli;
 
-import com.fasterxml.jackson.databind.ObjectMapper;
-import com.jigsaw.solver.image.JigsawImageService;
-import com.jigsaw.solver.image.JigsawImageService.AlgorithmMeasurement;
-import com.jigsaw.solver.image.JigsawImageService.SlotMatch;
-import com.jigsaw.solver.image.JigsawImageService.SolveAlgorithm;
-import com.jigsaw.solver.image.JigsawImageService.SolveData;
-import com.jigsaw.solver.image.JigsawImageService.SolveOptions;
-import com.jigsaw.solver.image.SyntheticPuzzle;
-
 import java.io.IOException;
 import java.nio.file.Path;
 import java.util.ArrayList;
@@ -19,6 +10,15 @@ import java.util.List;
 import java.util.Locale;
 import java.util.Map;
 import java.util.Set;
+
+import com.fasterxml.jackson.databind.ObjectMapper;
+import com.jigsaw.solver.image.JigsawImageService;
+import com.jigsaw.solver.image.JigsawImageService.AlgorithmMeasurement;
+import com.jigsaw.solver.image.JigsawImageService.SlotMatch;
+import com.jigsaw.solver.image.JigsawImageService.SolveAlgorithm;
+import com.jigsaw.solver.image.JigsawImageService.SolveData;
+import com.jigsaw.solver.image.JigsawImageService.SolveOptions;
+import com.jigsaw.solver.image.SyntheticPuzzle;
 
 /** Evaluates full solver suggestions against generated puzzle geometry. */
 final class GeneratedSolveEvaluation {
@@ -70,9 +70,12 @@ final class GeneratedSolveEvaluation {
         var defaults = SolveOptions.defaults();
         var options = new SolveOptions(null, false, false, defaults.minimumScore(), defaults.minimumMargin(),
                 SolveAlgorithm.GENETIC);
-        var service = new JigsawImageService(message -> {});
-        List<AlgorithmMeasurement> measurements = selected.isEmpty() ? List.of() : service.measureAlgorithms(
-                directory, options, generated.annotationArtifacts(), selected, repetitions);
+        var service = new JigsawImageService(message -> {
+        });
+        List<AlgorithmMeasurement> measurements = selected.isEmpty()
+                ? List.of()
+                : service.measureAlgorithms(
+                        directory, options, generated.annotationArtifacts(), selected, repetitions);
         if (!generated.equals(SyntheticPuzzle.readGenerated(directory))) {
             throw new IOException("Generated ground truth changed while evaluating solvers.");
         }
@@ -320,9 +323,12 @@ final class GeneratedSolveEvaluation {
 
     private static void print(Report report) {
         System.out.printf(Locale.ROOT, "Generated %dx%d %s puzzle, seed %d: %d fixed, %d loose%n",
-                report.rows(), report.columns(), report.mode(), report.seed(), report.placedPieces(), report.loosePieces());
-        System.out.println("Positions and poses are scored over all loose pieces; pose requires rotation within 10 degrees.");
-        System.out.println("Unstarted solutions may be globally rotated and shifted; neighbor pairs ignore orientation.");
+                report.rows(), report.columns(), report.mode(), report.seed(), report.placedPieces(),
+                report.loosePieces());
+        System.out.println(
+                "Positions and poses are scored over all loose pieces; pose requires rotation within 10 degrees.");
+        System.out
+                .println("Unstarted solutions may be globally rotated and shifted; neighbor pairs ignore orientation.");
         System.out.println("Time is median solve computation after one warmup, without publication or animation.");
         for (Result result : report.algorithms()) {
             if (!result.status().equals("ok")) {
@@ -331,7 +337,7 @@ final class GeneratedSolveEvaluation {
             }
             Metrics m = result.metrics();
             System.out.printf(Locale.ROOT, "%s: positions %d/%d, poses %d/%d, suggested %d/%d, "
-                            + "neighbor pairs %d/%d suggested, %d expected, median %.3fs, solved=%s%s%s%n",
+                    + "neighbor pairs %d/%d suggested, %d expected, median %.3fs, solved=%s%s%s%n",
                     result.algorithm(), m.correctPositions(), m.pieces(), m.correctPoses(), m.pieces(),
                     m.suggested(), m.pieces(), m.correctNeighborPairs(), m.suggestedNeighborPairs(),
                     m.expectedNeighborPairs(), result.medianSeconds(), m.solved(),

@@ -1,15 +1,5 @@
 package com.jigsaw.solver.image.internal.run;
 
-import com.fasterxml.jackson.annotation.JsonIgnoreProperties;
-import com.fasterxml.jackson.core.JsonFactory;
-import com.fasterxml.jackson.core.JsonParser;
-import com.fasterxml.jackson.core.JsonToken;
-import com.fasterxml.jackson.databind.JsonNode;
-import com.fasterxml.jackson.databind.ObjectMapper;
-import com.fasterxml.jackson.databind.node.ObjectNode;
-import com.jigsaw.solver.image.JigsawImageService;
-import org.opencv.core.Core;
-
 import java.io.IOException;
 import java.io.OutputStream;
 import java.net.URISyntaxException;
@@ -27,6 +17,17 @@ import java.util.List;
 import java.util.Optional;
 import java.util.Set;
 import java.util.stream.Stream;
+
+import org.opencv.core.Core;
+
+import com.fasterxml.jackson.annotation.JsonIgnoreProperties;
+import com.fasterxml.jackson.core.JsonFactory;
+import com.fasterxml.jackson.core.JsonParser;
+import com.fasterxml.jackson.core.JsonToken;
+import com.fasterxml.jackson.databind.JsonNode;
+import com.fasterxml.jackson.databind.ObjectMapper;
+import com.fasterxml.jackson.databind.node.ObjectNode;
+import com.jigsaw.solver.image.JigsawImageService;
 
 public final class RunCache {
     private static final ObjectMapper JSON = new ObjectMapper();
@@ -128,7 +129,8 @@ public final class RunCache {
         Fingerprint output = new Fingerprint();
         output.addDirectory(artifact);
         return output.finish().equals(cache.path("artifacts").asText())
-                ? Optional.of(report) : Optional.empty();
+                ? Optional.of(report)
+                : Optional.empty();
     }
 
     private static ObjectNode readCurrentReport(Path path) throws IOException {

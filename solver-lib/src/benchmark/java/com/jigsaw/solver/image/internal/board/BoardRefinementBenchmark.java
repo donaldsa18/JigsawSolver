@@ -1,8 +1,7 @@
 package com.jigsaw.solver.image.internal.board;
 
-import com.jigsaw.solver.image.internal.benchmark.BenchmarkFixtures;
-import com.jigsaw.solver.image.internal.reference.BoardReferenceCalibration;
-import nu.pattern.OpenCV;
+import java.util.concurrent.TimeUnit;
+
 import org.opencv.core.Core;
 import org.opencv.core.CvType;
 import org.opencv.core.Mat;
@@ -19,7 +18,10 @@ import org.openjdk.jmh.annotations.Setup;
 import org.openjdk.jmh.annotations.State;
 import org.openjdk.jmh.annotations.TearDown;
 
-import java.util.concurrent.TimeUnit;
+import com.jigsaw.solver.image.internal.benchmark.BenchmarkFixtures;
+import com.jigsaw.solver.image.internal.reference.BoardReferenceCalibration;
+
+import nu.pattern.OpenCV;
 
 /** The two halves of the reference-based board cutout refinement. */
 @State(Scope.Thread)
@@ -38,7 +40,7 @@ public class BoardRefinementBenchmark {
         board = new Mat();
         reference.convertTo(board, -1, 0.85, 20);
         foreground = new Mat(board.size(), CvType.CV_8UC1, new Scalar(255));
-        for (Rect gap : new Rect[] {new Rect(300, 300, 260, 220), new Rect(1400, 800, 300, 240)}) {
+        for (Rect gap : new Rect[]{new Rect(300, 300, 260, 220), new Rect(1400, 800, 300, 240)}) {
             Imgproc.rectangle(board, gap, new Scalar(60, 90, 140), Imgproc.FILLED);
             Imgproc.rectangle(foreground, gap, new Scalar(0), Imgproc.FILLED);
         }

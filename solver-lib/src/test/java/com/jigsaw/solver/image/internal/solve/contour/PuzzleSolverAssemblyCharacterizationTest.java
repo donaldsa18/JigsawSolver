@@ -1,9 +1,12 @@
 package com.jigsaw.solver.image.internal.solve.contour;
 
-import com.jigsaw.solver.image.internal.solve.puzzlesolver.PuzzleSolverAssembly;
-import org.junit.jupiter.api.Test;
 import java.util.ArrayList;
 import java.util.List;
+
+import org.junit.jupiter.api.Test;
+
+import com.jigsaw.solver.image.internal.solve.puzzlesolver.PuzzleSolverAssembly;
+
 import static org.junit.jupiter.api.Assertions.assertEquals;
 
 class PuzzleSolverAssemblyCharacterizationTest {

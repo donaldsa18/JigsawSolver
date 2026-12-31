@@ -1,6 +1,5 @@
 package com.jigsaw.solver.image.internal.detection;
 
-import nu.pattern.OpenCV;
 import org.junit.jupiter.api.BeforeAll;
 import org.junit.jupiter.api.Test;
 import org.opencv.core.CvType;
@@ -8,6 +7,8 @@ import org.opencv.core.Mat;
 import org.opencv.core.Point;
 import org.opencv.core.Scalar;
 import org.opencv.imgproc.Imgproc;
+
+import nu.pattern.OpenCV;
 
 import static org.junit.jupiter.api.Assertions.assertEquals;
 import static org.junit.jupiter.api.Assertions.assertTrue;
@@ -31,8 +32,8 @@ class LoosePieceDetectionPipelineTest {
                 new Point(390, 290),
                 new Point(10, 290)
         };
-        try (LoosePieceDetectionPipeline.DetectionResult result =
-                     new LoosePieceDetectionPipeline().detect(photo, null, region)) {
+        try (LoosePieceDetectionPipeline.DetectionResult result = new LoosePieceDetectionPipeline().detect(photo, null,
+                region)) {
             assertTrue(result.pieceSize() != null);
             assertTrue(Math.abs(result.pieceSize().width() - 44) <= 4);
             assertEquals(4, result.candidates().size());
@@ -53,12 +54,12 @@ class LoosePieceDetectionPipelineTest {
         Point[] region = {new Point(0, 0), new Point(399, 0), new Point(399, 299), new Point(0, 299)};
         Point[] reference = {new Point(50, 60), new Point(110, 60), new Point(110, 120), new Point(50, 120)};
         Point[] away = {new Point(410, 10), new Point(450, 10), new Point(450, 50), new Point(410, 50)};
-        try (LoosePieceDetectionPipeline.DetectionResult baseline =
-                     new LoosePieceDetectionPipeline().detect(photo, null, region);
-             LoosePieceDetectionPipeline.DetectionResult excluded =
-                     new LoosePieceDetectionPipeline().detect(photo, null, region, null, reference);
-             LoosePieceDetectionPipeline.DetectionResult outside =
-                     new LoosePieceDetectionPipeline().detect(photo, null, region, null, away)) {
+        try (LoosePieceDetectionPipeline.DetectionResult baseline = new LoosePieceDetectionPipeline().detect(photo,
+                null, region);
+                LoosePieceDetectionPipeline.DetectionResult excluded = new LoosePieceDetectionPipeline().detect(photo,
+                        null, region, null, reference);
+                LoosePieceDetectionPipeline.DetectionResult outside = new LoosePieceDetectionPipeline().detect(photo,
+                        null, region, null, away)) {
             assertEquals(2, baseline.candidates().size());
             assertEquals(1, excluded.candidates().size());
             assertEquals(0, excluded.foregroundMask().get(90, 80)[0]);
@@ -78,12 +79,12 @@ class LoosePieceDetectionPipelineTest {
                 new Scalar(0, 0, 255), Imgproc.FILLED);
         Point[] region = {new Point(0, 0), new Point(399, 0), new Point(399, 299), new Point(0, 299)};
         Point[] reference = {new Point(0, 0), new Point(399, 0), new Point(399, 60), new Point(0, 60)};
-        try (LoosePieceDetectionPipeline.DetectionResult clean =
-                     new LoosePieceDetectionPipeline().detect(photo, null, region, null, reference);
-             LoosePieceDetectionPipeline.DetectionResult masked =
-                     new LoosePieceDetectionPipeline().detect(changed, null, region, null, reference);
-             LoosePieceDetectionPipeline.DetectionResult unmasked =
-                     new LoosePieceDetectionPipeline().detect(changed, null, region)) {
+        try (LoosePieceDetectionPipeline.DetectionResult clean = new LoosePieceDetectionPipeline().detect(photo, null,
+                region, null, reference);
+                LoosePieceDetectionPipeline.DetectionResult masked = new LoosePieceDetectionPipeline().detect(changed,
+                        null, region, null, reference);
+                LoosePieceDetectionPipeline.DetectionResult unmasked = new LoosePieceDetectionPipeline().detect(changed,
+                        null, region)) {
             assertEquals(clean.foregroundMask().get(200, 200)[0], masked.foregroundMask().get(200, 200)[0]);
             assertEquals(0, masked.foregroundMask().get(200, 200)[0]);
             assertTrue(unmasked.foregroundMask().get(200, 200)[0] > 0);
@@ -106,9 +107,9 @@ class LoosePieceDetectionPipelineTest {
                             8, new Scalar(245, 245, 245), Imgproc.FILLED);
                 }
             }
-            try (LoosePieceDetectionPipeline.DetectionResult result =
-                         new LoosePieceDetectionPipeline().detect(photo, null, region,
-                                 new LoosePieceDetectionPipeline.PieceSizeEstimate(17, 17))) {
+            try (LoosePieceDetectionPipeline.DetectionResult result = new LoosePieceDetectionPipeline().detect(photo,
+                    null, region,
+                    new LoosePieceDetectionPipeline.PieceSizeEstimate(17, 17))) {
                 assertEquals(1500, result.candidates().size());
                 assertEquals(100, result.discardedCandidates());
             }

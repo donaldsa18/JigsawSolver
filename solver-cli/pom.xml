@@ -13,6 +13,10 @@
 
     <artifactId>solver-cli</artifactId>
 
+    <properties>
+        <spotless.config.file>${project.basedir}/../config/spotless/eclipse-java.xml</spotless.config.file>
+    </properties>
+
     <dependencies>
         <dependency>
             <groupId>com.jigsaw</groupId>

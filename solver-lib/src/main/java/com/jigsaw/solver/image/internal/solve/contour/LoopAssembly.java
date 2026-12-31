@@ -16,12 +16,12 @@ public final class LoopAssembly {
     private static final int BRANCH_LIMIT = 16;
     private static final double LOOP_WEIGHT = 0.5;
 
-    private static final Comparator<AssemblySearch.Move> MOVE_ORDER =
-            Comparator.comparingDouble(AssemblySearch.Move::cost)
-                    .thenComparingInt(AssemblySearch.Move::row)
-                    .thenComparingInt(AssemblySearch.Move::column)
-                    .thenComparingInt(AssemblySearch.Move::piece)
-                    .thenComparingInt(AssemblySearch.Move::rotation);
+    private static final Comparator<AssemblySearch.Move> MOVE_ORDER = Comparator
+            .comparingDouble(AssemblySearch.Move::cost)
+            .thenComparingInt(AssemblySearch.Move::row)
+            .thenComparingInt(AssemblySearch.Move::column)
+            .thenComparingInt(AssemblySearch.Move::piece)
+            .thenComparingInt(AssemblySearch.Move::rotation);
 
     private record Candidate(AssemblySearch state, AssemblySearch.Move first, double score) {
     }
@@ -33,7 +33,7 @@ public final class LoopAssembly {
     }
 
     public static ContourAssembly.Result solve(List<ContourAssembly.Piece> pieces, int rows, int columns,
-                                             Consumer<String> progress) throws IOException {
+            Consumer<String> progress) throws IOException {
         AssemblySearch search = new AssemblySearch(pieces, rows, columns);
         AssemblySearch initial = search.copy();
         progress.accept("Loop-consistency assembly: evaluating candidate cycles.");
@@ -81,7 +81,8 @@ public final class LoopAssembly {
                     child.place(move);
                     LoopEvidence evidence = loopEvidence(child, move.row(), move.column());
                     double cost = Double.isFinite(move.cost()) && move.cost() >= 0
-                            ? move.cost() / (1 + move.cost()) : 1;
+                            ? move.cost() / (1 + move.cost())
+                            : 1;
                     double score = candidate.score() + cost - LOOP_WEIGHT * evidence.quality();
                     children.add(new Candidate(child, candidate.first() == null ? move : candidate.first(),
                             score));

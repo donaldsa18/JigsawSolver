@@ -1,10 +1,11 @@
 package com.jigsaw.solver.cli;
 
+import java.nio.file.Path;
+
 import org.junit.jupiter.api.Test;
+
 import com.jigsaw.solver.image.JigsawImageService.AnnotationAlgorithm;
 import com.jigsaw.solver.image.JigsawImageService.SolveAlgorithm;
-
-import java.nio.file.Path;
 
 import static org.junit.jupiter.api.Assertions.assertEquals;
 import static org.junit.jupiter.api.Assertions.assertNull;
@@ -14,7 +15,7 @@ import static org.junit.jupiter.api.Assertions.assertTrue;
 class EvaluateCommandTest {
     @Test
     void defaultsToAnEightyPercentCompleteThreeHundredPiecePuzzleAndEverySolver() {
-        var arguments = EvaluateCommand.parse(new String[] {"evaluate", "scene"});
+        var arguments = EvaluateCommand.parse(new String[]{"evaluate", "scene"});
 
         var options = arguments.generate().options();
         assertEquals(300, options.rows() * options.columns(), 20);
@@ -26,7 +27,7 @@ class EvaluateCommandTest {
 
     @Test
     void acceptsGenerateOptionsMixedWithEvaluationOptions() {
-        var arguments = EvaluateCommand.parse(new String[] {"evaluate", "puzzle", "out", "-repeat", "3",
+        var arguments = EvaluateCommand.parse(new String[]{"evaluate", "puzzle", "out", "-repeat", "3",
                 "-pieces", "16", "-white", "-json", "-completion", "50", "-seed", "-7"});
 
         var options = arguments.generate().options();
@@ -41,11 +42,11 @@ class EvaluateCommandTest {
 
     @Test
     void acceptsMegapixelsOnlyForSceneEvaluation() {
-        var arguments = EvaluateCommand.parse(new String[] {
+        var arguments = EvaluateCommand.parse(new String[]{
                 "evaluate", "scene", "-white", "-megapixels", "24"
         });
         assertEquals(24, arguments.generate().options().sceneMegapixels());
-        var annotation = EvaluateCommand.parse(new String[] {
+        var annotation = EvaluateCommand.parse(new String[]{
                 "evaluate", "annotation", "-white", "-megapixels", "24"
         });
         assertEquals(24, annotation.generate().options().sceneMegapixels());
@@ -55,7 +56,7 @@ class EvaluateCommandTest {
     @Test
     void rejectsInvalidArgumentsAndRemovedCommands() {
         expect("evaluate expects puzzle, scene, or annotation");
-        for (String removed : new String[] {"solve", "scene-solve", "scene-suite"}) {
+        for (String removed : new String[]{"solve", "scene-solve", "scene-suite"}) {
             expect("evaluate expects puzzle, scene, or annotation", removed);
         }
         expect("-repeat must be an integer from 1 to 10", "puzzle", "-repeat", "0");
@@ -65,19 +66,19 @@ class EvaluateCommandTest {
         expect("-algorithm applies only to solver evaluation", "annotation", "-algorithm", "genetic");
         expect("-repeat applies only to solver evaluation", "annotation", "-repeat", "2");
         assertThrows(IllegalArgumentException.class,
-                () -> JigsawSolverCli.run(new String[] {"annotate-scene", "truth.json", "out"}));
+                () -> JigsawSolverCli.run(new String[]{"annotate-scene", "truth.json", "out"}));
     }
 
     @Test
     void separatesAnnotationAndSolverAlgorithmOptions() {
-        var scene = EvaluateCommand.parse(new String[] {"evaluate", "scene", "-algorithm", "genetic",
+        var scene = EvaluateCommand.parse(new String[]{"evaluate", "scene", "-algorithm", "genetic",
                 "-annotation-algorithm", "threshold"});
         assertEquals(SolveAlgorithm.GENETIC, scene.settings().only());
         assertEquals(AnnotationAlgorithm.THRESHOLD, scene.settings().annotationAlgorithm());
-        var annotation = EvaluateCommand.parse(new String[] {"evaluate", "annotation",
+        var annotation = EvaluateCommand.parse(new String[]{"evaluate", "annotation",
                 "-annotation-algorithm", "threshold"});
         assertEquals(AnnotationAlgorithm.THRESHOLD, annotation.settings().annotationAlgorithm());
-        assertEquals(AnnotationAlgorithm.AUTO, EvaluateCommand.parse(new String[] {"evaluate", "scene"})
+        assertEquals(AnnotationAlgorithm.AUTO, EvaluateCommand.parse(new String[]{"evaluate", "scene"})
                 .settings().annotationAlgorithm());
         expect("Unknown evaluate option: -annotation-algorithm", "puzzle", "-annotation-algorithm", "auto");
         expect("Unknown annotation algorithm: wrong (expected auto or threshold)",
@@ -89,7 +90,7 @@ class EvaluateCommandTest {
 
     @Test
     void annotationModeGeneratesAScene() {
-        var arguments = EvaluateCommand.parse(new String[] {"evaluate", "annotation", "-white", "-seed", "42"});
+        var arguments = EvaluateCommand.parse(new String[]{"evaluate", "annotation", "-white", "-seed", "42"});
         assertTrue(arguments.scene());
         assertTrue(arguments.annotation());
         assertTrue(arguments.generate().options().scene());

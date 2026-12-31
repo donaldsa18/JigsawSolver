@@ -1,8 +1,8 @@
 package com.jigsaw.solver.client;
 
-import com.jigsaw.solver.image.SolveRenderer;
-
 import java.io.IOException;
+
+import com.jigsaw.solver.image.SolveRenderer;
 
 public final class ExternalRendererProbe implements SolveRenderer {
     private Geometry geometry;

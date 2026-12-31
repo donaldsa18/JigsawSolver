@@ -1,5 +1,11 @@
 package com.jigsaw.solver.image.internal.run;
 
+import java.io.IOException;
+import java.nio.file.Path;
+import java.util.List;
+import java.util.ServiceLoader;
+import java.util.function.Consumer;
+
 import com.fasterxml.jackson.databind.ObjectMapper;
 import com.fasterxml.jackson.databind.SerializationFeature;
 import com.fasterxml.jackson.databind.node.ObjectNode;
@@ -13,12 +19,6 @@ import com.jigsaw.solver.image.internal.solve.BoardSlotMatch;
 import com.jigsaw.solver.image.internal.solve.BoardSlotReport;
 import com.jigsaw.solver.image.internal.solve.ComputedSolve;
 import com.jigsaw.solver.image.internal.solve.SolveInputs;
-
-import java.io.IOException;
-import java.nio.file.Path;
-import java.util.List;
-import java.util.ServiceLoader;
-import java.util.function.Consumer;
 
 public final class SolveRunStore {
     private static final ObjectMapper JSON = new ObjectMapper().enable(SerializationFeature.INDENT_OUTPUT);
@@ -39,9 +39,11 @@ public final class SolveRunStore {
 
     public SolveResult solve(Path annotationDirectory, SolveOptions options, boolean force) throws IOException {
         SolveInputs inputs = inputLoader.load(annotationDirectory, options);
-        SolveRenderer activeRenderer = renderer != null ? renderer : ServiceLoader.load(SolveRenderer.class)
-                .findFirst().orElseThrow(() -> new IOException(
-                        "No solve renderer is available. Supply a SolveRenderer or use solveWithoutPublishing."));
+        SolveRenderer activeRenderer = renderer != null
+                ? renderer
+                : ServiceLoader.load(SolveRenderer.class)
+                        .findFirst().orElseThrow(() -> new IOException(
+                                "No solve renderer is available. Supply a SolveRenderer or use solveWithoutPublishing."));
         String input = fingerprint(inputs, options, activeRenderer);
         RunCache.verifyFileUnchanged(inputs.annotationsPath(), inputs.annotationFingerprint());
         if (!force) {
@@ -87,11 +89,13 @@ public final class SolveRunStore {
             RunCache.attach(document, input, run.temporaryDirectory());
             run.publish("matches.json", document, JSON);
             return new SolveResult(data.suggestions().size(),
-                    inputs.annotationDirectory().resolve("matches.json"), run.completedDirectory().resolve(animationFile));
+                    inputs.annotationDirectory().resolve("matches.json"),
+                    run.completedDirectory().resolve(animationFile));
         }
     }
 
-    public static String fingerprint(SolveInputs inputs, SolveOptions options, SolveRenderer renderer) throws IOException {
+    public static String fingerprint(SolveInputs inputs, SolveOptions options, SolveRenderer renderer)
+            throws IOException {
         RunCache.Fingerprint input = RunCache.inputs("solve");
         input.add(renderer.getClass().getName());
         RunCache.addCodeLocation(input, RunCache.codeLocation(renderer.getClass()));

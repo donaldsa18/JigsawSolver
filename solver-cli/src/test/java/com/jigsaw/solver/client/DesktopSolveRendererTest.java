@@ -1,23 +1,26 @@
 package com.jigsaw.solver.client;
 
-import com.jigsaw.solver.cli.render.DesktopSolveRenderer;
-import com.jigsaw.solver.image.CoordinatePoint;
-import com.jigsaw.solver.image.CoordinateTransform;
-import com.jigsaw.solver.image.JigsawImageService;
-import com.jigsaw.solver.image.PieceGeometry;
-import com.jigsaw.solver.image.SolveRenderer;
-import nu.pattern.OpenCV;
-import org.junit.jupiter.api.BeforeAll;
-import org.junit.jupiter.api.Test;
-import org.junit.jupiter.api.io.TempDir;
-
 import java.awt.Color;
 import java.awt.image.BufferedImage;
 import java.nio.file.Path;
 import java.util.ArrayList;
 import java.util.List;
 import java.util.Optional;
+
 import javax.imageio.ImageIO;
+
+import org.junit.jupiter.api.BeforeAll;
+import org.junit.jupiter.api.Test;
+import org.junit.jupiter.api.io.TempDir;
+
+import com.jigsaw.solver.cli.render.DesktopSolveRenderer;
+import com.jigsaw.solver.image.CoordinatePoint;
+import com.jigsaw.solver.image.CoordinateTransform;
+import com.jigsaw.solver.image.JigsawImageService;
+import com.jigsaw.solver.image.PieceGeometry;
+import com.jigsaw.solver.image.SolveRenderer;
+
+import nu.pattern.OpenCV;
 
 import static org.junit.jupiter.api.Assertions.assertEquals;
 import static org.junit.jupiter.api.Assertions.assertThrows;

@@ -175,8 +175,8 @@ final class ZolverAssembly {
     }
 
     private static Piece firstCorner(List<Piece> ordered) {
-        return ordered.stream().filter(piece ->
-                piece.edges().stream().filter(edge -> edge.type() == EdgeType.FLAT).count() == 2)
+        return ordered.stream()
+                .filter(piece -> piece.edges().stream().filter(edge -> edge.type() == EdgeType.FLAT).count() == 2)
                 .findFirst().orElse(null);
     }
 
@@ -191,7 +191,7 @@ final class ZolverAssembly {
                     int count = neighbors(board, row, column);
                     if (count > mostNeighbors) {
                         mostNeighbors = count;
-                        best = new int[] {row, column};
+                        best = new int[]{row, column};
                     }
                 }
             }

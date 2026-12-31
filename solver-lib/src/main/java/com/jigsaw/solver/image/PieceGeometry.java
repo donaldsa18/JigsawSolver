@@ -1,9 +1,9 @@
 package com.jigsaw.solver.image;
 
-import com.jigsaw.solver.image.internal.geometry.PieceGeometrySupport;
-
 import java.io.IOException;
 import java.util.List;
+
+import com.jigsaw.solver.image.internal.geometry.PieceGeometrySupport;
 
 /** Shared piece scaling rules for placement and rendering. */
 public final class PieceGeometry {

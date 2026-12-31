@@ -1,6 +1,8 @@
 package com.jigsaw.solver.image.internal.detection;
 
-import com.jigsaw.solver.image.internal.model.AnnotationData;
+import java.util.ArrayList;
+import java.util.List;
+
 import org.opencv.core.Core;
 import org.opencv.core.CvType;
 import org.opencv.core.Mat;
@@ -12,8 +14,7 @@ import org.opencv.core.Scalar;
 import org.opencv.core.Size;
 import org.opencv.imgproc.Imgproc;
 
-import java.util.ArrayList;
-import java.util.List;
+import com.jigsaw.solver.image.internal.model.AnnotationData;
 
 /**
  * Tells stray pieces lying on the board from placed pieces that the loose-piece detector also picked up: a placed

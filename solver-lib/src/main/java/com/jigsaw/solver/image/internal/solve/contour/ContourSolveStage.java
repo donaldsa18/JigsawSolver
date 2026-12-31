@@ -1,23 +1,5 @@
 package com.jigsaw.solver.image.internal.solve.contour;
 
-import com.jigsaw.solver.core.AssemblySummary;
-
-import com.jigsaw.solver.image.JigsawImageService.SolveAlgorithm;
-import com.jigsaw.solver.image.internal.board.BoardPieceTracer;
-import com.jigsaw.solver.image.internal.board.BoardGridSlots;
-import com.jigsaw.solver.image.internal.board.GridOccupancy;
-import com.jigsaw.solver.image.internal.model.AnnotationData;
-import com.jigsaw.solver.image.internal.solve.BoardMatchingStage;
-import com.jigsaw.solver.image.internal.solve.AssemblyValidator;
-import com.jigsaw.solver.image.internal.solve.BoardSlotMatch;
-import com.jigsaw.solver.image.internal.solve.BoardSlotReport;
-import com.jigsaw.solver.image.internal.solve.BoardTraceStage;
-import com.jigsaw.solver.image.internal.solve.PreparedPuzzle;
-import com.jigsaw.solver.image.internal.solve.puzzlesolver.PuzzleSolverAssembly;
-import org.opencv.core.CvType;
-import org.opencv.core.Mat;
-import org.opencv.core.Rect;
-
 import java.io.IOException;
 import java.util.ArrayList;
 import java.util.Arrays;
@@ -27,6 +9,24 @@ import java.util.Locale;
 import java.util.Map;
 import java.util.Set;
 import java.util.function.Consumer;
+
+import org.opencv.core.CvType;
+import org.opencv.core.Mat;
+import org.opencv.core.Rect;
+
+import com.jigsaw.solver.core.AssemblySummary;
+import com.jigsaw.solver.image.JigsawImageService.SolveAlgorithm;
+import com.jigsaw.solver.image.internal.board.BoardGridSlots;
+import com.jigsaw.solver.image.internal.board.BoardPieceTracer;
+import com.jigsaw.solver.image.internal.board.GridOccupancy;
+import com.jigsaw.solver.image.internal.model.AnnotationData;
+import com.jigsaw.solver.image.internal.solve.AssemblyValidator;
+import com.jigsaw.solver.image.internal.solve.BoardMatchingStage;
+import com.jigsaw.solver.image.internal.solve.BoardSlotMatch;
+import com.jigsaw.solver.image.internal.solve.BoardSlotReport;
+import com.jigsaw.solver.image.internal.solve.BoardTraceStage;
+import com.jigsaw.solver.image.internal.solve.PreparedPuzzle;
+import com.jigsaw.solver.image.internal.solve.puzzlesolver.PuzzleSolverAssembly;
 
 /** Adapts saved cutouts and fixed board silhouettes to the contour assemblers. */
 public final class ContourSolveStage {
@@ -57,7 +57,8 @@ public final class ContourSolveStage {
         var slots = result.slots();
         var matches = result.matches();
         var assembly = result.summary();
-        var pieceSize = trace.estimatedPieceSize() != null ? trace.estimatedPieceSize()
+        var pieceSize = trace.estimatedPieceSize() != null
+                ? trace.estimatedPieceSize()
                 : new AnnotationData.EstimatedPieceSize(board.cols() / columns, board.rows() / rows);
         String note = "Algorithm: puzzlesolver. Experimental PuzzleSolver contour-distance and rotating-cluster "
                 + "assembly; " + grid.savedPlacedPieces() + " existing placements remain fixed. "
@@ -81,11 +82,15 @@ public final class ContourSolveStage {
         }
         if (!assembly.complete()) {
             note = "PARTIAL " + label + " assembly: " + assembly.assembledPieces() + "/" + assembly.totalPieces()
-                    + " pieces in the selected cluster; " + assembly.unresolvedPieceIds().size() + " unresolved pieces; "
+                    + " pieces in the selected cluster; " + assembly.unresolvedPieceIds().size()
+                    + " unresolved pieces; "
                     + (assembly.missingPieces() > 0
-                            ? assembly.missingPieces() + " pieces missing by inventory count; " : "")
+                            ? assembly.missingPieces() + " pieces missing by inventory count; "
+                            : "")
                     + assembly.clustersRemaining() + " clusters remain. "
-                    + (grid.savedPlacedPieces() == 0 ? "The selected unstarted cluster's board pose is provisional. " : "")
+                    + (grid.savedPlacedPieces() == 0
+                            ? "The selected unstarted cluster's board pose is provisional. "
+                            : "")
                     + "Independent clusters were not positioned relative to each other. " + note;
         }
         if (prepared.readiness().expectedLoosePieces() != prepared.readiness().detectedLoosePieces()) {
@@ -140,7 +145,9 @@ public final class ContourSolveStage {
         }
         if (!prepared.pieces().isEmpty() && grid.savedPlacedPieces() > 0) {
             addAnchors(prepared.foreground(), occupied, slots, columns, rows, pieces,
-                    prepared.pieces().stream().map(PreparedPuzzle.Piece::id).collect(java.util.stream.Collectors.toSet()), label);
+                    prepared.pieces().stream().map(PreparedPuzzle.Piece::id)
+                            .collect(java.util.stream.Collectors.toSet()),
+                    label);
         }
         for (PreparedPuzzle.Piece piece : prepared.pieces()) {
             Mat mask = piece.boardMask();

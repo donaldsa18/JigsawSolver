@@ -1,6 +1,13 @@
 package com.jigsaw.solver.image.internal.detection;
 
-import com.jigsaw.solver.image.internal.BoundedPieceWork;
+import java.util.ArrayList;
+import java.util.Arrays;
+import java.util.Comparator;
+import java.util.List;
+import java.util.Optional;
+import java.util.concurrent.atomic.AtomicReferenceArray;
+import java.util.stream.IntStream;
+
 import org.opencv.core.Core;
 import org.opencv.core.CvType;
 import org.opencv.core.Mat;
@@ -15,13 +22,7 @@ import org.opencv.core.Scalar;
 import org.opencv.core.Size;
 import org.opencv.imgproc.Imgproc;
 
-import java.util.ArrayList;
-import java.util.Arrays;
-import java.util.Comparator;
-import java.util.List;
-import java.util.Optional;
-import java.util.concurrent.atomic.AtomicReferenceArray;
-import java.util.stream.IntStream;
+import com.jigsaw.solver.image.internal.BoundedPieceWork;
 
 /**
  * Cuts loose pieces out of a full-resolution photo of a warm-coloured (wooden) table: a table-colour first pass,
@@ -104,11 +105,11 @@ public final class GrabCutPieceSlicer {
             Imgproc.resize(crop, enlarged, new Size(width, height), 0, 0, Imgproc.INTER_LINEAR);
             Point[] scaledRegion = scalePoints(region, bounds, sx, sy);
             Point[] scaledBoard = scalePoints(board, bounds, sx, sy);
-            LoosePieceDetectionPipeline.PieceSizeEstimate scaledSize =
-                    new LoosePieceDetectionPipeline.PieceSizeEstimate(
-                            (int) Math.round(size.width() * sx), (int) Math.round(size.height() * sy));
+            LoosePieceDetectionPipeline.PieceSizeEstimate scaledSize = new LoosePieceDetectionPipeline.PieceSizeEstimate(
+                    (int) Math.round(size.width() * sx), (int) Math.round(size.height() * sy));
             Optional<List<MatOfPoint>> result = new GrabCutPieceSlicer(enlarged, scaledSize)
-                    .slice(scaledRegion, scaledBoard, referenceExclusion == null ? null
+                    .slice(scaledRegion, scaledBoard, referenceExclusion == null
+                            ? null
                             : scalePoints(referenceExclusion, bounds, sx, sy));
             if (result.isEmpty()) {
                 return Optional.empty();
@@ -151,7 +152,8 @@ public final class GrabCutPieceSlicer {
         Point[] localRegion = shift(region, area);
         Mat regionMask = polygonMask(image.size(), localRegion);
         Mat boardMask = polygonMask(image.size(), shift(board, area));
-        Mat referenceMask = referenceExclusion == null ? null
+        Mat referenceMask = referenceExclusion == null
+                ? null
                 : polygonMask(image.size(), shift(referenceExclusion, area));
         Mat tableRegion = new Mat();
         Mat warmth = warmth(image);

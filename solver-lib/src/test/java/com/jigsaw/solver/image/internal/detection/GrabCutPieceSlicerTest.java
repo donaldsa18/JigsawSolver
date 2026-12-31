@@ -1,6 +1,11 @@
 package com.jigsaw.solver.image.internal.detection;
 
-import nu.pattern.OpenCV;
+import java.util.ArrayList;
+import java.util.Comparator;
+import java.util.List;
+import java.util.Optional;
+import java.util.Random;
+
 import org.junit.jupiter.api.BeforeAll;
 import org.junit.jupiter.api.Test;
 import org.opencv.core.Core;
@@ -13,11 +18,7 @@ import org.opencv.core.Rect;
 import org.opencv.core.Scalar;
 import org.opencv.imgproc.Imgproc;
 
-import java.util.ArrayList;
-import java.util.Comparator;
-import java.util.List;
-import java.util.Optional;
-import java.util.Random;
+import nu.pattern.OpenCV;
 
 import static org.junit.jupiter.api.Assertions.assertEquals;
 import static org.junit.jupiter.api.Assertions.assertTrue;
@@ -50,7 +51,7 @@ class GrabCutPieceSlicerTest {
             double boundary = contours.stream()
                     .filter(contour -> Imgproc.boundingRect(contour).contains(new Point(20, 20)))
                     .mapToDouble(Imgproc::contourArea).min().orElseThrow();
-            for (double threshold : new double[] {0, Math.nextDown(boundary), boundary, Math.nextUp(boundary), 1e9}) {
+            for (double threshold : new double[]{0, Math.nextDown(boundary), boundary, Math.nextUp(boundary), 1e9}) {
                 assertMatchesOriginal(mask, threshold);
             }
             Mat exact = mask.clone();
@@ -82,7 +83,7 @@ class GrabCutPieceSlicerTest {
                     Imgproc.circle(mask, center, 1 + random.nextInt(20),
                             new Scalar(random.nextBoolean() ? 255 : 0), Imgproc.FILLED);
                 }
-                for (double threshold : new double[] {0, 40, 200, 1200, 1e9}) {
+                for (double threshold : new double[]{0, 40, 200, 1200, 1e9}) {
                     assertMatchesOriginal(mask, threshold);
                 }
             } finally {
@@ -397,8 +398,8 @@ class GrabCutPieceSlicerTest {
     }
 
     private static Point[] corners(int left, int top, int right, int bottom) {
-        return new Point[] {
-            new Point(left, top), new Point(right, top), new Point(right, bottom), new Point(left, bottom)
+        return new Point[]{
+                new Point(left, top), new Point(right, top), new Point(right, bottom), new Point(left, bottom)
         };
     }
 }

@@ -1,7 +1,7 @@
 package com.jigsaw.solver.image.internal.detection;
 
-import com.jigsaw.solver.image.internal.model.AnnotationData;
-import nu.pattern.OpenCV;
+import java.util.List;
+
 import org.junit.jupiter.api.BeforeAll;
 import org.junit.jupiter.api.Test;
 import org.opencv.core.Core;
@@ -13,13 +13,15 @@ import org.opencv.core.Scalar;
 import org.opencv.core.Size;
 import org.opencv.imgproc.Imgproc;
 
-import java.util.List;
+import com.jigsaw.solver.image.internal.model.AnnotationData;
+
+import nu.pattern.OpenCV;
 
 import static org.junit.jupiter.api.Assertions.assertEquals;
 
 class LooseCandidateFilterTest {
     private static final Point[] CORNERS = {
-        new Point(0, 0), new Point(299, 0), new Point(299, 199), new Point(0, 199)
+            new Point(0, 0), new Point(299, 0), new Point(299, 199), new Point(0, 199)
     };
 
     @BeforeAll

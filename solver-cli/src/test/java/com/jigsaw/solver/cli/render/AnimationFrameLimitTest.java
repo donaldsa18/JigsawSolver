@@ -1,8 +1,16 @@
 package com.jigsaw.solver.cli.render;
 
-import com.jigsaw.solver.image.JigsawImageService;
-import com.jigsaw.solver.image.SolveRenderer;
-import nu.pattern.OpenCV;
+import java.awt.Color;
+import java.nio.file.Path;
+import java.util.ArrayList;
+import java.util.HashMap;
+import java.util.List;
+import java.util.Map;
+import java.util.Optional;
+
+import javax.imageio.ImageIO;
+import javax.imageio.metadata.IIOMetadataNode;
+
 import org.junit.jupiter.api.BeforeAll;
 import org.junit.jupiter.api.Test;
 import org.junit.jupiter.api.io.TempDir;
@@ -12,15 +20,10 @@ import org.opencv.core.Scalar;
 import org.opencv.videoio.VideoCapture;
 import org.opencv.videoio.Videoio;
 
-import java.awt.Color;
-import java.nio.file.Path;
-import java.util.ArrayList;
-import java.util.HashMap;
-import java.util.List;
-import java.util.Map;
-import java.util.Optional;
-import javax.imageio.ImageIO;
-import javax.imageio.metadata.IIOMetadataNode;
+import com.jigsaw.solver.image.JigsawImageService;
+import com.jigsaw.solver.image.SolveRenderer;
+
+import nu.pattern.OpenCV;
 
 import static org.junit.jupiter.api.Assertions.assertEquals;
 import static org.junit.jupiter.api.Assertions.assertTrue;
@@ -50,7 +53,7 @@ class AnimationFrameLimitTest {
         var data = new JigsawImageService.SolveData(directory, workspacePath, null, 230, 80, 0, 0,
                 List.of(), 1, false, "", List.of(match), List.of(match));
         try {
-            for (boolean gif : new boolean[] {false, true}) {
+            for (boolean gif : new boolean[]{false, true}) {
                 Path output = directory.resolve("placements" + (gif ? ".gif" : ".mp4"));
                 List<String> messages = new ArrayList<>();
                 var request = new SolveRenderer.Request(output, data,
@@ -140,7 +143,8 @@ class AnimationFrameLimitTest {
         Path output = directory.resolve("default-limit.mp4");
         try {
             SolveAnimation.write(new SolveRenderer.Request(output, data,
-                    JigsawImageService.SolveAlgorithm.GENETIC, false, geometry, message -> { }),
+                    JigsawImageService.SolveAlgorithm.GENETIC, false, geometry, message -> {
+                    }),
                     workspace, cutouts);
             VideoCapture capture = new VideoCapture(output.toString());
             try {

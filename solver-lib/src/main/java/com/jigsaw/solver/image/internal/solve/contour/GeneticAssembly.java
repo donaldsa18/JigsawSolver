@@ -24,7 +24,7 @@ public final class GeneticAssembly {
     }
 
     public static ContourAssembly.Result solve(List<ContourAssembly.Piece> pieces, int rows, int columns,
-                                             Consumer<String> progress) throws IOException {
+            Consumer<String> progress) throws IOException {
         AssemblySearch initial = new AssemblySearch(pieces, rows, columns);
         Random random = new Random(SEED);
         int size = pieces.size() <= 16 ? 12 : pieces.size() <= 64 ? 8 : pieces.size() <= 256 ? 4 : 2;
@@ -93,7 +93,7 @@ public final class GeneticAssembly {
     }
 
     private static AssemblySearch.Move recombine(AssemblySearch search, List<AssemblySearch.Move> moves,
-                                                   int[] firstLinks, int[] secondLinks, Random random) {
+            int[] firstLinks, int[] secondLinks, Random random) {
         AssemblySearch.Move best = null;
         int bestShared = -1;
         int bestInherited = -1;
@@ -181,7 +181,7 @@ public final class GeneticAssembly {
                 if (piece < 0) {
                     continue;
                 }
-                for (int direction : new int[] {1, 2}) {
+                for (int direction : new int[]{1, 2}) {
                     int nextRow = row + DR[direction];
                     int nextColumn = column + DC[direction];
                     if (nextRow >= search.rows() || nextColumn >= search.columns()) {

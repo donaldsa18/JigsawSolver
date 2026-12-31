@@ -1,10 +1,10 @@
 package com.jigsaw.solver.image.internal.run;
 
+import java.io.IOException;
+
 import com.fasterxml.jackson.core.JsonGenerator;
 import com.fasterxml.jackson.databind.JsonSerializer;
 import com.fasterxml.jackson.databind.SerializerProvider;
-
-import java.io.IOException;
 
 public final class OptionalMetricSerializer extends JsonSerializer<Double> {
     @Override

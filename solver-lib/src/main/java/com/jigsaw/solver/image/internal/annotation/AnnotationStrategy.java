@@ -1,15 +1,16 @@
 package com.jigsaw.solver.image.internal.annotation;
 
-import com.jigsaw.solver.image.JigsawImageService.AnnotationAlgorithm;
-import com.jigsaw.solver.image.internal.detection.GrabCutPieceSlicer;
-import com.jigsaw.solver.image.internal.detection.LoosePieceDetectionPipeline;
+import java.util.List;
+import java.util.Objects;
+import java.util.Optional;
+
 import org.opencv.core.Mat;
 import org.opencv.core.MatOfPoint;
 import org.opencv.core.Point;
 
-import java.util.List;
-import java.util.Objects;
-import java.util.Optional;
+import com.jigsaw.solver.image.JigsawImageService.AnnotationAlgorithm;
+import com.jigsaw.solver.image.internal.detection.GrabCutPieceSlicer;
+import com.jigsaw.solver.image.internal.detection.LoosePieceDetectionPipeline;
 
 /**
  * Selects photo-space outlines; an empty result requests the shared threshold pipeline.

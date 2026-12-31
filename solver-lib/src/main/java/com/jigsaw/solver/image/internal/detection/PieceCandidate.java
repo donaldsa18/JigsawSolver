@@ -1,8 +1,9 @@
 package com.jigsaw.solver.image.internal.detection;
 
-import com.jigsaw.solver.core.PuzzlePiece;
 import org.opencv.core.MatOfPoint;
 import org.opencv.core.Rect;
+
+import com.jigsaw.solver.core.PuzzlePiece;
 
 public final class PieceCandidate implements AutoCloseable {
     private final PuzzlePiece piece;

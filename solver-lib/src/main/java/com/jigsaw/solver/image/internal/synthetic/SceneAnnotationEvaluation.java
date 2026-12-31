@@ -1,13 +1,13 @@
 package com.jigsaw.solver.image.internal.synthetic;
 
-import com.fasterxml.jackson.databind.JsonNode;
-import com.fasterxml.jackson.databind.ObjectMapper;
-import com.jigsaw.solver.image.SyntheticPuzzle.DetectionEvaluation;
-import com.jigsaw.solver.image.SyntheticPuzzle.DetectionMatch;
-import com.jigsaw.solver.image.SyntheticPuzzle.SceneEvaluation;
-import com.jigsaw.solver.image.JigsawImageService;
-import com.jigsaw.solver.image.internal.opencv.OpenCvImages;
-import com.jigsaw.solver.image.internal.run.RunCache;
+import java.io.IOException;
+import java.nio.file.Path;
+import java.util.ArrayList;
+import java.util.Comparator;
+import java.util.HashMap;
+import java.util.List;
+import java.util.Map;
+
 import org.opencv.core.Core;
 import org.opencv.core.CvType;
 import org.opencv.core.Mat;
@@ -17,13 +17,14 @@ import org.opencv.core.Rect;
 import org.opencv.core.Scalar;
 import org.opencv.imgproc.Imgproc;
 
-import java.io.IOException;
-import java.nio.file.Path;
-import java.util.ArrayList;
-import java.util.Comparator;
-import java.util.HashMap;
-import java.util.List;
-import java.util.Map;
+import com.fasterxml.jackson.databind.JsonNode;
+import com.fasterxml.jackson.databind.ObjectMapper;
+import com.jigsaw.solver.image.JigsawImageService;
+import com.jigsaw.solver.image.SyntheticPuzzle.DetectionEvaluation;
+import com.jigsaw.solver.image.SyntheticPuzzle.DetectionMatch;
+import com.jigsaw.solver.image.SyntheticPuzzle.SceneEvaluation;
+import com.jigsaw.solver.image.internal.opencv.OpenCvImages;
+import com.jigsaw.solver.image.internal.run.RunCache;
 
 /** Evaluates source-photo polygons without treating selected regions as automatic detections. */
 public final class SceneAnnotationEvaluation {
@@ -140,9 +141,11 @@ public final class SceneAnnotationEvaluation {
                 detectedBoundaryPixels += boundaries.detectedPixels();
                 expectedBoundaryMatched += boundaries.expectedMatched();
                 detectedBoundaryMatched += boundaries.detectedMatched();
-                Double piecePrecision = boundaries.detectedPixels() == 0 ? null
+                Double piecePrecision = boundaries.detectedPixels() == 0
+                        ? null
                         : (double) boundaries.detectedMatched() / boundaries.detectedPixels();
-                Double pieceRecall = boundaries.expectedPixels() == 0 ? null
+                Double pieceRecall = boundaries.expectedPixels() == 0
+                        ? null
                         : (double) boundaries.expectedMatched() / boundaries.expectedPixels();
                 matchDetails.add(new DetectionMatch(detectedShape.id(), expectedShape.id(), match.iou(),
                         piecePrecision, pieceRecall, boundaryF1(piecePrecision, pieceRecall)));
@@ -162,9 +165,11 @@ public final class SceneAnnotationEvaluation {
                 detected.isEmpty() ? null : (double) count / detected.size(),
                 expected.isEmpty() ? null : (double) count / expected.size(),
                 count == 0 ? null : totalIou / count, boardError / 4);
-        Double boundaryPrecision = detectedBoundaryPixels == 0 ? null
+        Double boundaryPrecision = detectedBoundaryPixels == 0
+                ? null
                 : (double) detectedBoundaryMatched / detectedBoundaryPixels;
-        Double boundaryRecall = expectedBoundaryPixels == 0 ? null
+        Double boundaryRecall = expectedBoundaryPixels == 0
+                ? null
                 : (double) expectedBoundaryMatched / expectedBoundaryPixels;
         Double boundaryF1 = boundaryF1(boundaryPrecision, boundaryRecall);
         matchDetails.sort(Comparator.comparingDouble(DetectionMatch::intersectionOverUnion)

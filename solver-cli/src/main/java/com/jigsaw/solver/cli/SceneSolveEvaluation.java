@@ -1,5 +1,21 @@
 package com.jigsaw.solver.cli;
 
+import java.io.IOException;
+import java.nio.file.Path;
+import java.util.ArrayList;
+import java.util.Comparator;
+import java.util.HashMap;
+import java.util.HashSet;
+import java.util.List;
+import java.util.Locale;
+import java.util.Map;
+
+import org.opencv.core.Core;
+import org.opencv.core.Mat;
+import org.opencv.core.MatOfPoint2f;
+import org.opencv.core.Point;
+import org.opencv.imgproc.Imgproc;
+
 import com.fasterxml.jackson.databind.JsonNode;
 import com.fasterxml.jackson.databind.ObjectMapper;
 import com.jigsaw.solver.core.AssemblySummary;
@@ -13,21 +29,6 @@ import com.jigsaw.solver.image.JigsawImageService.SolveData;
 import com.jigsaw.solver.image.JigsawImageService.SolveOptions;
 import com.jigsaw.solver.image.PuzzleReadiness;
 import com.jigsaw.solver.image.SyntheticPuzzle;
-import org.opencv.core.Core;
-import org.opencv.core.Mat;
-import org.opencv.core.MatOfPoint2f;
-import org.opencv.core.Point;
-import org.opencv.imgproc.Imgproc;
-
-import java.io.IOException;
-import java.nio.file.Path;
-import java.util.ArrayList;
-import java.util.Comparator;
-import java.util.HashMap;
-import java.util.HashSet;
-import java.util.List;
-import java.util.Locale;
-import java.util.Map;
 
 /** End-to-end measurement of photographed synthetic scenes through ordinary annotation and solve inputs. */
 final class SceneSolveEvaluation {
@@ -68,7 +69,8 @@ final class SceneSolveEvaluation {
 
     record Report(long seed, String mode, int expectedRows, int expectedColumns,
             int expectedLoosePieces, String sceneImage, String annotationDirectory,
-            String regionSelection, String annotationAlgorithm, String annotationMethod, boolean groundTruthUsedForSolving,
+            String regionSelection, String annotationAlgorithm, String annotationMethod,
+            boolean groundTruthUsedForSolving,
             Integer detectedPieceCount, GridInference gridInference, Segmentation segmentation,
             GroundTruthAgreement groundTruthAgreement, double annotationSeconds, List<SolverResult> solvers,
             List<StageError> errors, List<String> generatorCoverageLimitations, double totalSeconds) {
@@ -114,7 +116,8 @@ final class SceneSolveEvaluation {
             try {
                 JsonNode annotations = JSON.readTree(annotationsPath.toFile());
                 detectedPieceCount = annotations.path("pieceCandidates").isArray()
-                        ? annotations.path("pieceCandidates").size() : null;
+                        ? annotations.path("pieceCandidates").size()
+                        : null;
                 grid = gridInference(annotations, context.generated().dataset().rows(),
                         context.generated().dataset().columns());
                 var detection = SyntheticPuzzle.evaluateSceneDetailed(groundTruth, annotationsPath);
@@ -140,7 +143,8 @@ final class SceneSolveEvaluation {
                     failures.add("board-grid-not-inferred-correctly");
                 }
                 Boolean referenceAvailable = annotations.path("referenceAvailable").isBoolean()
-                        ? annotations.path("referenceAvailable").asBoolean() : null;
+                        ? annotations.path("referenceAvailable").asBoolean()
+                        : null;
                 groundTruthAgreement = new GroundTruthAgreement(
                         inventoryReady, gridReady, referenceAvailable, List.copyOf(failures));
             } catch (IOException | RuntimeException exception) {
@@ -155,7 +159,8 @@ final class SceneSolveEvaluation {
                 errors.add(new StageError("solver", exception.toString()));
             }
         }
-        boolean failed = !errors.isEmpty() || solverResults.stream().anyMatch(result -> result.status().equals("failed"));
+        boolean failed = !errors.isEmpty()
+                || solverResults.stream().anyMatch(result -> result.status().equals("failed"));
         Report report = new Report(context.generated().dataset().seed(), context.generated().dataset().mode(),
                 context.generated().dataset().rows(), context.generated().dataset().columns(),
                 context.generated().dataset().placements().size(),
@@ -188,7 +193,8 @@ final class SceneSolveEvaluation {
         JsonNode progress = annotations.path("boardTrace").path("progress");
         int expectedLoose = progress.path("totalPieces").asInt(-1) - progress.path("placedPieces").asInt(0);
         int detectedLoose = annotations.path("pieceCandidates").isArray()
-                ? annotations.path("pieceCandidates").size() : -1;
+                ? annotations.path("pieceCandidates").size()
+                : -1;
         List<SolveAlgorithm> supported = new ArrayList<>();
         for (SolveAlgorithm algorithm : SolveAlgorithm.values()) {
             if ((only == null || only == algorithm)
@@ -202,7 +208,8 @@ final class SceneSolveEvaluation {
         Map<SolveAlgorithm, AlgorithmMeasurement> measurements = new HashMap<>();
         Map<SolveAlgorithm, PuzzleReadiness> readinessByAlgorithm = new HashMap<>();
         if (!supported.isEmpty()) {
-            JigsawImageService service = new JigsawImageService(message -> { });
+            JigsawImageService service = new JigsawImageService(message -> {
+            });
             for (SolveAlgorithm algorithm : supported) {
                 var selectedOptions = new SolveOptions(null, false, false, defaults.minimumScore(),
                         defaults.minimumMargin(), algorithm);
@@ -320,7 +327,8 @@ final class SceneSolveEvaluation {
                 .filter(match -> expectedPoseRotations.containsKey(match.pieceId())).count();
         boolean poseAccuracyAvailable = !expected.isEmpty()
                 && expectedPoseRotations.keySet().containsAll(expected.keySet());
-        String unavailableReason = poseAccuracyAvailable ? null
+        String unavailableReason = poseAccuracyAvailable
+                ? null
                 : poseUnavailableReason == null
                         ? "Canonical orientation is unavailable for one or more expected pieces."
                         : poseUnavailableReason;
@@ -335,7 +343,8 @@ final class SceneSolveEvaluation {
     static AssemblyMetrics outputMetrics(GeneratedSolveEvaluation.Metrics metrics, AssemblyScore score) {
         Integer correctPoses = score.poseAccuracyAvailable() ? metrics.correctPoses() : null;
         Double poseAccuracy = score.poseAccuracyAvailable() && metrics.pieces() > 0
-                ? (double) metrics.correctPoses() / metrics.pieces() : null;
+                ? (double) metrics.correctPoses() / metrics.pieces()
+                : null;
         Boolean solved = score.poseAccuracyAvailable() ? metrics.solved() : null;
         return new AssemblyMetrics(metrics.pieces(), metrics.suggested(), metrics.correctPositions(),
                 correctPoses, score.poseScoredSuggestions(), poseAccuracy, metrics.invalidTargets(),
@@ -349,8 +358,7 @@ final class SceneSolveEvaluation {
         if (expected.isEmpty()) {
             return new PoseContext(Map.of(), "No loose pieces are available for pose scoring.");
         }
-        Map<String, Double> metadataCanonicalAngles =
-                metadataCanonicalVisualAngles(annotations, detectedToExpected);
+        Map<String, Double> metadataCanonicalAngles = metadataCanonicalVisualAngles(annotations, detectedToExpected);
         JsonNode truth = JSON.readTree(sceneGroundTruth.toFile());
         JsonNode planeMatrix = truth.path("planeToPhoto");
         List<Point2> boardPlane = points(truth.path("boardPlane"));
@@ -597,8 +605,10 @@ final class SceneSolveEvaluation {
         JsonNode progress = annotations.path("boardTrace").path("progress");
         Integer rows = progress.path("rows").canConvertToInt() ? progress.path("rows").asInt() : null;
         Integer columns = progress.path("columns").canConvertToInt()
-                ? progress.path("columns").asInt() : null;
-        Boolean correct = rows == null || columns == null ? null
+                ? progress.path("columns").asInt()
+                : null;
+        Boolean correct = rows == null || columns == null
+                ? null
                 : rows == expectedRows && columns == expectedColumns;
         return new GridInference(expectedRows, expectedColumns, rows, columns, correct);
     }
@@ -614,7 +624,8 @@ final class SceneSolveEvaluation {
         List<Double> sorted = samples.stream().sorted(Comparator.naturalOrder()).toList();
         int middle = sorted.size() / 2;
         return sorted.size() % 2 == 0
-                ? (sorted.get(middle - 1) + sorted.get(middle)) / 2 : sorted.get(middle);
+                ? (sorted.get(middle - 1) + sorted.get(middle)) / 2
+                : sorted.get(middle);
     }
 
     private static void print(Report report) {
@@ -640,7 +651,7 @@ final class SceneSolveEvaluation {
                 continue;
             }
             System.out.printf(Locale.ROOT, "%s: positions %d/%d, poses %s/%d, suggested %d/%d, "
-                            + "neighbor pairs %d/%d suggested, %d expected, median %.3fs%n",
+                    + "neighbor pairs %d/%d suggested, %d expected, median %.3fs%n",
                     result.algorithm(), m.correctPositions(), m.pieces(),
                     m.correctPoses() == null ? "n/a" : m.correctPoses(), m.pieces(), m.suggested(), m.pieces(),
                     m.correctNeighborPairs(), m.suggestedNeighborPairs(), m.expectedNeighborPairs(),

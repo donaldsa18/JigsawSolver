@@ -1,7 +1,5 @@
 package com.jigsaw.solver.image.internal.solve.contour;
 
-import com.jigsaw.solver.core.AssemblySummary;
-
 import java.io.IOException;
 import java.util.ArrayList;
 import java.util.Arrays;
@@ -9,6 +7,8 @@ import java.util.LinkedHashMap;
 import java.util.List;
 import java.util.Map;
 import java.util.function.Consumer;
+
+import com.jigsaw.solver.core.AssemblySummary;
 
 /** Shared grid constraints and contour comparisons for experimental assemblers. */
 final class AssemblySearch {

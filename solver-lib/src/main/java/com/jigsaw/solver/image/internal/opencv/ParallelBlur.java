@@ -1,6 +1,7 @@
 package com.jigsaw.solver.image.internal.opencv;
 
 import java.util.stream.IntStream;
+
 import org.opencv.core.Mat;
 import org.opencv.core.Size;
 import org.opencv.imgproc.Imgproc;

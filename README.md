@@ -15,6 +15,10 @@ mvn package
 
 The CLI is packaged as `solver-cli\target\solver-cli-0.1.0-SNAPSHOT.jar`.
 
+Java sources, tests, and benchmarks use the checked-in Eclipse formatter and ordered imports. Run
+`mvn spotless:apply` from the repository root to format them, or `mvn spotless:check` to verify them.
+The check also runs during `mvn verify`.
+
 The Maven reactor has two modules: `solver-lib` owns image processing, the public `JigsawImageService` API, and the file-backed run adapter; `solver-cli` owns command parsing, desktop selection and animation adapters, the desktop OpenCV runtime, and the shaded executable. The library uses OpenCV as a provided dependency; clients supply a compatible OpenCV Java binding and native runtime.
 
 The public library entry points remain in `com.jigsaw.solver.image`; Java-only domain types remain in `com.jigsaw.solver.core`. Implementation code lives under `com.jigsaw.solver.image.internal`:

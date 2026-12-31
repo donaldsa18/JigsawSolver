@@ -1,7 +1,11 @@
 package com.jigsaw.solver.image.internal.reference;
 
-import com.jigsaw.solver.image.internal.geometry.PerspectiveCropper;
-import com.jigsaw.solver.image.internal.opencv.OpenCvImages;
+import java.io.IOException;
+import java.nio.file.Path;
+import java.util.ArrayList;
+import java.util.Comparator;
+import java.util.List;
+
 import org.opencv.core.Mat;
 import org.opencv.core.MatOfPoint;
 import org.opencv.core.MatOfPoint2f;
@@ -10,11 +14,8 @@ import org.opencv.core.Scalar;
 import org.opencv.core.Size;
 import org.opencv.imgproc.Imgproc;
 
-import java.io.IOException;
-import java.nio.file.Path;
-import java.util.ArrayList;
-import java.util.Comparator;
-import java.util.List;
+import com.jigsaw.solver.image.internal.geometry.PerspectiveCropper;
+import com.jigsaw.solver.image.internal.opencv.OpenCvImages;
 
 final class ReferenceArtworkExtractor {
     private static final int MAX_CANDIDATES = 8;

@@ -1,16 +1,5 @@
 package com.jigsaw.solver.cli;
 
-import com.jigsaw.solver.cli.desktop.DesktopRegionSelector;
-import com.jigsaw.solver.cli.desktop.ReferenceImageChooser;
-import com.jigsaw.solver.image.JigsawImageService;
-import com.jigsaw.solver.image.JigsawImageService.AnnotationResult;
-import com.jigsaw.solver.image.JigsawImageService.AnnotationAlgorithm;
-import com.jigsaw.solver.image.JigsawImageService.PieceSize;
-import com.jigsaw.solver.image.JigsawImageService.SolveAlgorithm;
-import com.jigsaw.solver.image.JigsawImageService.SolveOptions;
-import com.jigsaw.solver.image.JigsawImageService.SolveResult;
-import com.jigsaw.solver.image.SyntheticPuzzle;
-
 import java.io.IOException;
 import java.io.PrintStream;
 import java.nio.file.Files;
@@ -20,6 +9,17 @@ import java.util.Comparator;
 import java.util.HashSet;
 import java.util.Set;
 import java.util.concurrent.ThreadLocalRandom;
+
+import com.jigsaw.solver.cli.desktop.DesktopRegionSelector;
+import com.jigsaw.solver.cli.desktop.ReferenceImageChooser;
+import com.jigsaw.solver.image.JigsawImageService;
+import com.jigsaw.solver.image.JigsawImageService.AnnotationAlgorithm;
+import com.jigsaw.solver.image.JigsawImageService.AnnotationResult;
+import com.jigsaw.solver.image.JigsawImageService.PieceSize;
+import com.jigsaw.solver.image.JigsawImageService.SolveAlgorithm;
+import com.jigsaw.solver.image.JigsawImageService.SolveOptions;
+import com.jigsaw.solver.image.JigsawImageService.SolveResult;
+import com.jigsaw.solver.image.SyntheticPuzzle;
 
 public final class JigsawSolverCli {
     private JigsawSolverCli() {
@@ -131,7 +131,8 @@ public final class JigsawSolverCli {
                 }
             } catch (NumberFormatException exception) {
                 throw new IllegalArgumentException(option + (option.equals("-megapixels")
-                        ? " requires a number" : " requires an integer"), exception);
+                        ? " requires a number"
+                        : " requires an integer"), exception);
             }
         }
         if (white && image != null) {
@@ -189,7 +190,8 @@ public final class JigsawSolverCli {
             Path truth = synthetic.resolve(SyntheticPuzzle.readGenerated(synthetic).annotationArtifacts())
                     .resolve("scene-ground-truth.json");
             var result = SyntheticPuzzle.annotateScene(truth, output, generate.annotationAlgorithm());
-            System.out.printf("Annotated the scene using known regions; detected %d loose-piece candidates. Review %s%n",
+            System.out.printf(
+                    "Annotated the scene using known regions; detected %d loose-piece candidates. Review %s%n",
                     result.pieceCandidateCount(), result.previewPath());
             System.out.println("Scene ground truth: " + truth);
             success = true;
@@ -380,7 +382,8 @@ public final class JigsawSolverCli {
                     throw new IllegalArgumentException("solve accepts -algorithm only once");
                 }
                 if (++index >= args.length) {
-                    throw new IllegalArgumentException("-algorithm requires a solver name; see help for available algorithms");
+                    throw new IllegalArgumentException(
+                            "-algorithm requires a solver name; see help for available algorithms");
                 }
                 algorithm = SolveAlgorithm.fromCliName(args[index]);
                 algorithmSpecified = true;
@@ -423,56 +426,57 @@ public final class JigsawSolverCli {
     }
 
     private static void printUsage() {
-        System.err.println("""
-                Usage:
-                  java -jar jigsaw-solver.jar help
-                  java -jar jigsaw-solver.jar annotate <photo> [output-folder] [-silent] [-force]
-                    [-annotation-algorithm auto|threshold]
-                    Select image regions, detect pieces, and save polygons, cutouts, and rectified images.
-                    The reference artwork selection can be skipped.
-                    -silent reuses saved regions from annotations.json without opening selection windows.
-                    -annotation-algorithm selects the detector (default: auto).
-                  java -jar jigsaw-solver.jar solve <annotation-folder> [reference-image|choose] [-gif] [-no-flip]
-                    [-min-score 0..1] [-min-margin 0..1] [-algorithm <name>] [-force]
-                    Assemble pieces and create an MP4 of unconfirmed suggestions.
-                    -gif creates a GIF instead of an MP4.
-                    -no-flip, -min-score, and -min-margin are accepted for compatibility but ignored.
-                    -algorithm selects the solver (default: best-buddy); zolver requires an unstarted puzzle.
-                    Names: zolver, puzzlesolver, best-buddy, loop-constraints, genetic.
-                    The contour assemblers support unstarted and partially assembled puzzles; existing pieces remain fixed.
-                  java -jar jigsaw-solver.jar evaluate puzzle|scene|annotation [output-directory]
-                    [-algorithm <name>] [-repeat 1..10] [-json]
-                    [-white | -image <path>] [-pieces <count>] [-seed <integer>] [-completion 0..100] [-cut <style>]
-                    [-megapixels <0.1..48>] (scene or annotation)
-                    [-annotation-algorithm auto|threshold] (scene or annotation)
-                    Generate one input and evaluate its solvers or annotations.
-                    puzzle solves the clean generated board and pieces.
-                    scene renders the photo, annotates it using its known regions, then solves what was detected.
-                    annotation scores scene annotation only; it does not run solvers.
-                    -algorithm and -repeat apply only to puzzle and scene.
-                    Defaults: -pieces 300 and -completion 80; other options are as for generate.
-                    zolver needs an empty board, so it only runs with -completion 0.
-                    The output directory keeps the generated files; without it they are deleted.
-                  java -jar jigsaw-solver.jar generate puzzle|scene <output-directory> [-white | -image <path>]
-                    [-pieces <count>] [-seed <integer>] [-completion 0..100] [-cut <style>]
-                    [-megapixels <0.1..48>]
-                    [-annotation-algorithm auto|threshold] (scene only)
-                    Generate a seeded, solve-ready partial puzzle with transparent pieces and ground truth.
-                    The scene form also draws an angled scene and annotates it using its known regions,
-                    so the output folder can be solved like any annotate output. The exact puzzle and
-                    scene ground truth are kept in <output-directory>/synthetic.
-                    Without -white or -image, download a public-domain painting from The Met.
-                    -pieces requests an approximate piece count (default: 1000); the grid is near-square,
-                      or follows the shape of the -image picture.
-                    -completion sets the percent of placed pieces; 0 starts with an empty board.
-                    -cut selects random (default), classic, jittered-grid, or rounded.
-                    -megapixels sets the scene photo resolution (default: 12; scene only).
-                    Random selection is seeded.
-                  Annotate and solve reuse unchanged results unless -force is specified.
+        System.err.println(
+                """
+                        Usage:
+                          java -jar jigsaw-solver.jar help
+                          java -jar jigsaw-solver.jar annotate <photo> [output-folder] [-silent] [-force]
+                            [-annotation-algorithm auto|threshold]
+                            Select image regions, detect pieces, and save polygons, cutouts, and rectified images.
+                            The reference artwork selection can be skipped.
+                            -silent reuses saved regions from annotations.json without opening selection windows.
+                            -annotation-algorithm selects the detector (default: auto).
+                          java -jar jigsaw-solver.jar solve <annotation-folder> [reference-image|choose] [-gif] [-no-flip]
+                            [-min-score 0..1] [-min-margin 0..1] [-algorithm <name>] [-force]
+                            Assemble pieces and create an MP4 of unconfirmed suggestions.
+                            -gif creates a GIF instead of an MP4.
+                            -no-flip, -min-score, and -min-margin are accepted for compatibility but ignored.
+                            -algorithm selects the solver (default: best-buddy); zolver requires an unstarted puzzle.
+                            Names: zolver, puzzlesolver, best-buddy, loop-constraints, genetic.
+                            The contour assemblers support unstarted and partially assembled puzzles; existing pieces remain fixed.
+                          java -jar jigsaw-solver.jar evaluate puzzle|scene|annotation [output-directory]
+                            [-algorithm <name>] [-repeat 1..10] [-json]
+                            [-white | -image <path>] [-pieces <count>] [-seed <integer>] [-completion 0..100] [-cut <style>]
+                            [-megapixels <0.1..48>] (scene or annotation)
+                            [-annotation-algorithm auto|threshold] (scene or annotation)
+                            Generate one input and evaluate its solvers or annotations.
+                            puzzle solves the clean generated board and pieces.
+                            scene renders the photo, annotates it using its known regions, then solves what was detected.
+                            annotation scores scene annotation only; it does not run solvers.
+                            -algorithm and -repeat apply only to puzzle and scene.
+                            Defaults: -pieces 300 and -completion 80; other options are as for generate.
+                            zolver needs an empty board, so it only runs with -completion 0.
+                            The output directory keeps the generated files; without it they are deleted.
+                          java -jar jigsaw-solver.jar generate puzzle|scene <output-directory> [-white | -image <path>]
+                            [-pieces <count>] [-seed <integer>] [-completion 0..100] [-cut <style>]
+                            [-megapixels <0.1..48>]
+                            [-annotation-algorithm auto|threshold] (scene only)
+                            Generate a seeded, solve-ready partial puzzle with transparent pieces and ground truth.
+                            The scene form also draws an angled scene and annotates it using its known regions,
+                            so the output folder can be solved like any annotate output. The exact puzzle and
+                            scene ground truth are kept in <output-directory>/synthetic.
+                            Without -white or -image, download a public-domain painting from The Met.
+                            -pieces requests an approximate piece count (default: 1000); the grid is near-square,
+                              or follows the shape of the -image picture.
+                            -completion sets the percent of placed pieces; 0 starts with an empty board.
+                            -cut selects random (default), classic, jittered-grid, or rounded.
+                            -megapixels sets the scene photo resolution (default: 12; scene only).
+                            Random selection is seeded.
+                          Annotate and solve reuse unchanged results unless -force is specified.
 
-                Workflow:
-                  annotate photo.jpg puzzle-data
-                  solve puzzle-data
-                """);
+                        Workflow:
+                          annotate photo.jpg puzzle-data
+                          solve puzzle-data
+                        """);
     }
 }

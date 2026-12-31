@@ -1,15 +1,16 @@
 package com.jigsaw.solver.cli;
 
-import com.jigsaw.solver.image.OpenCvRuntime;
-import com.jigsaw.solver.image.SolveRenderer;
-import org.opencv.core.Core;
-
 import java.io.IOException;
 import java.nio.charset.StandardCharsets;
 import java.nio.file.Path;
 import java.util.ServiceLoader;
 import java.util.concurrent.TimeUnit;
 import java.util.jar.JarFile;
+
+import org.opencv.core.Core;
+
+import com.jigsaw.solver.image.OpenCvRuntime;
+import com.jigsaw.solver.image.SolveRenderer;
 
 /** Checks the actual shaded artifact, including Eclipse compiler error stubs. */
 public final class PackagedJarVerifier {

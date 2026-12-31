@@ -11,17 +11,19 @@ public record PuzzleReadiness(Grid grid, List<Cell> cells, int occupied, int emp
     }
 
     public boolean ready() {
-        return issues.stream().noneMatch(issue ->
-                issue.code() != IssueCode.INVENTORY_MISMATCH || !capabilities.partialAssembly());
+        return issues.stream()
+                .noneMatch(issue -> issue.code() != IssueCode.INVENTORY_MISMATCH || !capabilities.partialAssembly());
     }
 
     /** Source of the saved grid, not independent proof that its dimensions are correct. */
-    public enum GridProvenance { INFERRED, EXACT, UNKNOWN }
-    public enum CellState { OCCUPIED, EMPTY, UNCERTAIN }
+    public enum GridProvenance {
+        INFERRED, EXACT, UNKNOWN
+    }
+    public enum CellState {
+        OCCUPIED, EMPTY, UNCERTAIN
+    }
     public enum IssueCode {
-        MISSING_BOARD, MISSING_WORKSPACE, INVALID_GRID, MISSING_FOREGROUND, UNCERTAIN_OCCUPANCY, PLACED_COUNT_CONFLICT,
-        FOREGROUND_WITHOUT_PLACEMENTS, INVENTORY_MISMATCH, DUPLICATE_ID, INVALID_ID, INVALID_CANDIDATE,
-        MISSING_CUTOUT, INVALID_CUTOUT, EMPTY_CUTOUT, INVALID_SCALE, PARTIAL_BOARD_UNSUPPORTED
+        MISSING_BOARD, MISSING_WORKSPACE, INVALID_GRID, MISSING_FOREGROUND, UNCERTAIN_OCCUPANCY, PLACED_COUNT_CONFLICT, FOREGROUND_WITHOUT_PLACEMENTS, INVENTORY_MISMATCH, DUPLICATE_ID, INVALID_ID, INVALID_CANDIDATE, MISSING_CUTOUT, INVALID_CUTOUT, EMPTY_CUTOUT, INVALID_SCALE, PARTIAL_BOARD_UNSUPPORTED
     }
 
     /** Grid may be null if no grid could be interpreted. */

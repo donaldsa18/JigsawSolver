@@ -1,8 +1,10 @@
 package com.jigsaw.solver.image.internal.board;
 
-import static com.jigsaw.solver.image.internal.geometry.RectangleOverlap.intersectionOverUnion;
+import java.util.ArrayList;
+import java.util.Collections;
+import java.util.Comparator;
+import java.util.List;
 
-import com.jigsaw.solver.image.internal.detection.LoosePieceDetectionPipeline;
 import org.opencv.core.Core;
 import org.opencv.core.CvType;
 import org.opencv.core.Mat;
@@ -13,10 +15,9 @@ import org.opencv.core.Scalar;
 import org.opencv.core.Size;
 import org.opencv.imgproc.Imgproc;
 
-import java.util.ArrayList;
-import java.util.Collections;
-import java.util.Comparator;
-import java.util.List;
+import com.jigsaw.solver.image.internal.detection.LoosePieceDetectionPipeline;
+
+import static com.jigsaw.solver.image.internal.geometry.RectangleOverlap.intersectionOverUnion;
 
 public final class BoardPieceTracer {
     private static final int MAXIMUM_ANALYSIS_DIMENSION = 1800;
@@ -31,7 +32,8 @@ public final class BoardPieceTracer {
         if (board.empty() || board.channels() != 3
                 || foregroundMask.empty() || foregroundMask.channels() != 1
                 || foregroundMask.rows() != board.rows() || foregroundMask.cols() != board.cols()) {
-            throw new IllegalArgumentException("Board piece tracing requires a color image and matching foreground mask.");
+            throw new IllegalArgumentException(
+                    "Board piece tracing requires a color image and matching foreground mask.");
         }
         if (pieceSize == null) {
             return new TraceResult(
@@ -496,8 +498,7 @@ public final class BoardPieceTracer {
                         (int) Math.ceil((x + width) / scale) + padding);
                 int bottom = Math.min(sourceForeground.rows(),
                         (int) Math.ceil((y + height) / scale) + padding);
-                org.opencv.core.Rect sourceBounds =
-                        new org.opencv.core.Rect(left, top, right - left, bottom - top);
+                org.opencv.core.Rect sourceBounds = new org.opencv.core.Rect(left, top, right - left, bottom - top);
                 Mat sourceRegion = sourceBackground.submat(sourceBounds);
                 try {
                     Point sourceSeed = findBackgroundSeed(

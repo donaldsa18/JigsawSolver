@@ -1,7 +1,5 @@
 package com.jigsaw.solver.cli.desktop;
 
-import org.junit.jupiter.api.Test;
-
 import java.awt.Component;
 import java.awt.Container;
 import java.awt.GraphicsEnvironment;
@@ -17,10 +15,13 @@ import java.util.concurrent.ExecutionException;
 import java.util.concurrent.FutureTask;
 import java.util.concurrent.TimeUnit;
 import java.util.concurrent.atomic.AtomicReference;
+
 import javax.swing.JButton;
 import javax.swing.JFrame;
 import javax.swing.JLabel;
 import javax.swing.SwingUtilities;
+
+import org.junit.jupiter.api.Test;
 
 import static org.junit.jupiter.api.Assertions.assertEquals;
 import static org.junit.jupiter.api.Assertions.assertNull;
@@ -65,10 +66,9 @@ class ImageAnnotationDialogTest {
     void referenceRectanglePanelStartsFromSavedSelection() throws Exception {
         AtomicReference<Rectangle> result = new AtomicReference<>();
         SwingUtilities.invokeAndWait(() -> {
-            ImageAnnotationDialog.RectangleSelectionPanel panel =
-                    new ImageAnnotationDialog.RectangleSelectionPanel(
-                            new BufferedImage(100, 100, BufferedImage.TYPE_INT_RGB),
-                            new Rectangle(12, 15, 30, 25));
+            ImageAnnotationDialog.RectangleSelectionPanel panel = new ImageAnnotationDialog.RectangleSelectionPanel(
+                    new BufferedImage(100, 100, BufferedImage.TYPE_INT_RGB),
+                    new Rectangle(12, 15, 30, 25));
             result.set(panel.value());
         });
 
@@ -79,10 +79,9 @@ class ImageAnnotationDialogTest {
     void quadrilateralPanelAllowsAdjustingSavedCorners() throws Exception {
         AtomicReference<List<java.awt.Point>> result = new AtomicReference<>();
         SwingUtilities.invokeAndWait(() -> {
-            ImageAnnotationDialog.QuadrilateralSelectionPanel panel =
-                    new ImageAnnotationDialog.QuadrilateralSelectionPanel(
-                            new BufferedImage(100, 100, BufferedImage.TYPE_INT_RGB),
-                            square(10, 10, 90, 90));
+            ImageAnnotationDialog.QuadrilateralSelectionPanel panel = new ImageAnnotationDialog.QuadrilateralSelectionPanel(
+                    new BufferedImage(100, 100, BufferedImage.TYPE_INT_RGB),
+                    square(10, 10, 90, 90));
             panel.setSize(100, 100);
             panel.dispatchEvent(mouseEvent(panel, MouseEvent.MOUSE_PRESSED, 90, 90, 0, MouseEvent.BUTTON1));
             panel.dispatchEvent(mouseEvent(panel, MouseEvent.MOUSE_DRAGGED, 80, 85,
@@ -104,11 +103,10 @@ class ImageAnnotationDialogTest {
         AtomicReference<String> statusText = new AtomicReference<>();
         SwingUtilities.invokeAndWait(() -> {
             JLabel status = new JLabel();
-            ImageAnnotationDialog.BoxSelectionPanel panel =
-                    new ImageAnnotationDialog.BoxSelectionPanel(
-                            new BufferedImage(100, 100, BufferedImage.TYPE_INT_RGB),
-                            square(40, 40, 60, 60),
-                            status);
+            ImageAnnotationDialog.BoxSelectionPanel panel = new ImageAnnotationDialog.BoxSelectionPanel(
+                    new BufferedImage(100, 100, BufferedImage.TYPE_INT_RGB),
+                    square(40, 40, 60, 60),
+                    status);
             panel.setSize(100, 100);
             drag(panel, 10, 10, 30, 30);
             assertEquals(List.of(new Rectangle(10, 10, 20, 20)), panel.value());
@@ -131,14 +129,13 @@ class ImageAnnotationDialogTest {
         assumeTrue(GraphicsEnvironment.isHeadless());
         BufferedImage image = new BufferedImage(100, 100, BufferedImage.TYPE_INT_RGB);
 
-        assertThrows(IOException.class, () ->
-                ImageAnnotationDialog.selectRectangle(image, "rectangle", "instruction"));
-        assertThrows(IOException.class, () ->
-                ImageAnnotationDialog.selectQuadrilateral(image, "quadrilateral", "instruction"));
-        assertThrows(IOException.class, () ->
-                ImageAnnotationDialog.selectOptionalQuadrilateral(image, "reference", "instruction", null, true));
-        assertThrows(IOException.class, () ->
-                ImageAnnotationDialog.selectPieceBoxes(image, square(10, 10, 20, 20), "boxes", "instruction"));
+        assertThrows(IOException.class, () -> ImageAnnotationDialog.selectRectangle(image, "rectangle", "instruction"));
+        assertThrows(IOException.class,
+                () -> ImageAnnotationDialog.selectQuadrilateral(image, "quadrilateral", "instruction"));
+        assertThrows(IOException.class,
+                () -> ImageAnnotationDialog.selectOptionalQuadrilateral(image, "reference", "instruction", null, true));
+        assertThrows(IOException.class,
+                () -> ImageAnnotationDialog.selectPieceBoxes(image, square(10, 10, 20, 20), "boxes", "instruction"));
     }
 
     private static List<java.awt.Point> square(int left, int top, int right, int bottom) {
@@ -154,8 +151,8 @@ class ImageAnnotationDialogTest {
     private static List<java.awt.Point> runOptionalDialog(String button, boolean savedWithoutReference)
             throws Exception {
         String title = "Optional reference test";
-        FutureTask<List<java.awt.Point>> task = new FutureTask<>(() ->
-                ImageAnnotationDialog.selectOptionalQuadrilateral(
+        FutureTask<List<java.awt.Point>> task = new FutureTask<>(
+                () -> ImageAnnotationDialog.selectOptionalQuadrilateral(
                         new BufferedImage(100, 100, BufferedImage.TYPE_INT_RGB),
                         title, "instruction", null, savedWithoutReference));
         Thread thread = new Thread(task, "annotation-dialog-test");

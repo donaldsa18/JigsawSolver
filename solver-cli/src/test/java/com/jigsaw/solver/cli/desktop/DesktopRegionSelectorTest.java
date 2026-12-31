@@ -1,10 +1,5 @@
 package com.jigsaw.solver.cli.desktop;
 
-import com.jigsaw.solver.image.JigsawImageService.AnnotationPoint;
-import com.jigsaw.solver.image.JigsawImageService.AnnotationPreview;
-import com.jigsaw.solver.image.JigsawImageService.AnnotationRegions;
-import org.junit.jupiter.api.Test;
-
 import java.awt.Point;
 import java.awt.image.BufferedImage;
 import java.io.ByteArrayOutputStream;
@@ -12,7 +7,14 @@ import java.io.IOException;
 import java.util.ArrayList;
 import java.util.List;
 import java.util.Optional;
+
 import javax.imageio.ImageIO;
+
+import org.junit.jupiter.api.Test;
+
+import com.jigsaw.solver.image.JigsawImageService.AnnotationPoint;
+import com.jigsaw.solver.image.JigsawImageService.AnnotationPreview;
+import com.jigsaw.solver.image.JigsawImageService.AnnotationRegions;
 
 import static org.junit.jupiter.api.Assertions.assertEquals;
 import static org.junit.jupiter.api.Assertions.assertFalse;

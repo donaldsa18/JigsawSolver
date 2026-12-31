@@ -1,7 +1,8 @@
 package com.jigsaw.solver.image.internal.board;
 
-import com.jigsaw.solver.image.internal.detection.LoosePieceDetectionPipeline;
-import com.jigsaw.solver.image.internal.geometry.PerspectiveCropper;
+import java.util.ArrayList;
+import java.util.List;
+
 import org.opencv.core.Core;
 import org.opencv.core.CvType;
 import org.opencv.core.Mat;
@@ -13,8 +14,8 @@ import org.opencv.core.Scalar;
 import org.opencv.core.Size;
 import org.opencv.imgproc.Imgproc;
 
-import java.util.ArrayList;
-import java.util.List;
+import com.jigsaw.solver.image.internal.detection.LoosePieceDetectionPipeline;
+import com.jigsaw.solver.image.internal.geometry.PerspectiveCropper;
 
 public final class BoardBackgroundRemover {
     private static final int MAXIMUM_GRABCUT_DIMENSION = 1600;
@@ -36,7 +37,8 @@ public final class BoardBackgroundRemover {
             throw new IllegalArgumentException("Board background removal requires a color image at least 20x20.");
         }
         if (source.empty() || source.channels() != 3 || boardCorners == null || boardCorners.length != 4) {
-            throw new IllegalArgumentException("Board background removal requires a color source and four board corners.");
+            throw new IllegalArgumentException(
+                    "Board background removal requires a color source and four board corners.");
         }
 
         Point[] expandedCorners = expand(boardCorners);

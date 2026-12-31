@@ -1,6 +1,11 @@
 package com.jigsaw.solver.image.internal.reference;
 
-import nu.pattern.OpenCV;
+import java.util.Arrays;
+import java.util.LinkedHashMap;
+import java.util.List;
+import java.util.Map;
+import java.util.Random;
+
 import org.junit.jupiter.api.BeforeAll;
 import org.junit.jupiter.api.Test;
 import org.opencv.core.Core;
@@ -12,17 +17,13 @@ import org.opencv.core.Scalar;
 import org.opencv.core.Size;
 import org.opencv.imgproc.Imgproc;
 
-import java.util.Arrays;
-import java.util.Random;
-import java.util.LinkedHashMap;
-import java.util.Map;
-import java.util.List;
+import nu.pattern.OpenCV;
 
 import static org.junit.jupiter.api.Assertions.assertArrayEquals;
 import static org.junit.jupiter.api.Assertions.assertEquals;
+import static org.junit.jupiter.api.Assertions.assertFalse;
 import static org.junit.jupiter.api.Assertions.assertNotNull;
 import static org.junit.jupiter.api.Assertions.assertNull;
-import static org.junit.jupiter.api.Assertions.assertFalse;
 import static org.junit.jupiter.api.Assertions.assertTrue;
 
 class BoardReferenceCalibrationTest {
@@ -100,8 +101,10 @@ class BoardReferenceCalibrationTest {
             assertFalse(ReferenceFlowAligner.safeFlow(flow, metrics));
             flow.setTo(new Scalar(0, 0));
             float[] row = new float[200];
-            for (int x = 50; x < 100; x++) row[x * 2] = -2;
-            for (int y = 0; y < 80; y++) flow.put(y, 0, row);
+            for (int x = 50; x < 100; x++)
+                row[x * 2] = -2;
+            for (int y = 0; y < 80; y++)
+                flow.put(y, 0, row);
             assertFalse(ReferenceFlowAligner.safeFlow(flow, metrics));
             assertTrue(((Number) metrics.get("minimumJacobian")).doubleValue() < 0);
             for (int y = 0; y < 80; y++) {
@@ -112,7 +115,7 @@ class BoardReferenceCalibrationTest {
                 flow.put(y, 0, row);
             }
             assertTrue(ReferenceFlowAligner.safeMap(flow, metrics));
-            flow.put(40, 50, new float[] {48, 40});
+            flow.put(40, 50, new float[]{48, 40});
             assertFalse(ReferenceFlowAligner.safeMap(flow, metrics));
         } finally {
             flow.release();
@@ -141,7 +144,7 @@ class BoardReferenceCalibrationTest {
         } finally {
             mask.release();
             homography.release();
-    }
+        }
     }
     @Test
     void rejectsHeldOutArtworkMismatchBeforeFlowCanExplainItAway() {
@@ -170,7 +173,8 @@ class BoardReferenceCalibrationTest {
                 assertTrue(result.note().contains("held-out pre-flow"), result.note());
                 assertTrue(((Number) result.metrics().get("heldOutPreFlowMedianLabError")).doubleValue() > 40);
             } finally {
-                if (result.correctedReference() != null) result.correctedReference().release();
+                if (result.correctedReference() != null)
+                    result.correctedReference().release();
             }
         } finally {
             foreground.release();
@@ -184,19 +188,20 @@ class BoardReferenceCalibrationTest {
         float[][] source = {{-10, 0, 0, 25, 100}, {-30, -1, 0, 1, 30}, {-20, 2, 2, 2, 20}};
         float[][] target = {{0, 12, 35, 70, 100}, {-50, -20, 0, 20, 50}, {-40, -10, 0, 10, 40}};
         BoardReferenceCalibration.ColorMapping mapping = new BoardReferenceCalibration.ColorMapping(
-                new BoardReferenceCalibration.ChannelLookup[] {
+                new BoardReferenceCalibration.ChannelLookup[]{
                         BoardReferenceCalibration.ChannelLookup.of(source[0], target[0]),
                         BoardReferenceCalibration.ChannelLookup.of(source[1], target[1]),
                         BoardReferenceCalibration.ChannelLookup.of(source[2], target[2])});
         Random random = new Random(17);
-        for (int pixels : new int[] {1, 8192, 8193, 32785}) {
+        for (int pixels : new int[]{1, 8192, 8193, 32785}) {
             float[] original = new float[pixels * 3];
             float[] correction = new float[pixels];
             for (int pixel = 0; pixel < pixels; pixel++) {
                 correction[pixel] = random.nextFloat() * 40 - 20;
                 for (int channel = 0; channel < 3; channel++) {
                     original[pixel * 3 + channel] = pixel % 3 == 0
-                            ? source[channel][pixel % 5] : random.nextFloat() * 240 - 120;
+                            ? source[channel][pixel % 5]
+                            : random.nextFloat() * 240 - 120;
                 }
             }
             float[] expected = original.clone();
@@ -229,8 +234,8 @@ class BoardReferenceCalibrationTest {
                         new Scalar(220 - index * 5, 30 + index * 7, 180), 3);
             }
             applyAffineTransform(reference, board,
-                    new double[] {0.92, 1.07, 0.95},
-                    new double[] {14, -10, 8});
+                    new double[]{0.92, 1.07, 0.95},
+                    new double[]{14, -10, 8});
             Imgproc.rectangle(board, new org.opencv.core.Rect(0, 0, 30, 30),
                     new Scalar(240, 10, 240), Imgproc.FILLED);
             Imgproc.cvtColor(board, foreground, Imgproc.COLOR_BGR2BGRA);
@@ -239,8 +244,7 @@ class BoardReferenceCalibrationTest {
             missingArea.setTo(new Scalar(0));
             Core.insertChannel(alpha, foreground, 3);
 
-            BoardReferenceCalibration.Result result =
-                    BoardReferenceCalibration.correct(board, foreground, reference);
+            BoardReferenceCalibration.Result result = BoardReferenceCalibration.correct(board, foreground, reference);
             try {
                 assertTrue(result.reliable(), result.note());
                 assertNotNull(result.correctedReference());
@@ -249,8 +253,8 @@ class BoardReferenceCalibrationTest {
                 assertTrue(((Number) registration.get("heldOutReprojectionMatches")).intValue() >= 3);
                 assertTrue(result.correctedReference().cols() == board.cols());
                 assertTrue(result.correctedReference().rows() == board.rows());
-                assertTrue(Core.norm(board, result.correctedReference(), Core.NORM_L1)
-                        < Core.norm(board, reference, Core.NORM_L1) * 0.5);
+                assertTrue(Core.norm(board, result.correctedReference(),
+                        Core.NORM_L1) < Core.norm(board, reference, Core.NORM_L1) * 0.5);
                 assertTrue(foreground.get(130, 155)[3] == 0);
             } finally {
                 if (result.correctedReference() != null) {
@@ -322,8 +326,9 @@ class BoardReferenceCalibrationTest {
                 palette[index] = round % 4 == 0 && random.nextBoolean()
                         ? special[random.nextInt(special.length)]
                         // Clustered values put many distinct neighbors into one bucket.
-                        : random.nextBoolean() ? 50 + random.nextInt(20) * Math.ulp(50f)
-                        : random.nextFloat() * 355 - 128;
+                        : random.nextBoolean()
+                                ? 50 + random.nextInt(20) * Math.ulp(50f)
+                                : random.nextFloat() * 355 - 128;
             }
             for (int index = 0; index < source.length; index++) {
                 source[index] = palette[random.nextInt(palette.length)];
@@ -331,8 +336,7 @@ class BoardReferenceCalibrationTest {
             }
             Arrays.sort(source);
             Arrays.sort(target);
-            BoardReferenceCalibration.ChannelLookup lookup =
-                    BoardReferenceCalibration.ChannelLookup.of(source, target);
+            BoardReferenceCalibration.ChannelLookup lookup = BoardReferenceCalibration.ChannelLookup.of(source, target);
 
             for (float value : special) {
                 assertSameMapping(source, target, lookup, value);

@@ -1,5 +1,8 @@
 package com.jigsaw.solver.image.internal.geometry;
 
+import java.util.ArrayList;
+import java.util.List;
+
 import org.opencv.core.Core;
 import org.opencv.core.CvType;
 import org.opencv.core.Mat;
@@ -8,12 +11,9 @@ import org.opencv.core.Point;
 import org.opencv.core.Size;
 import org.opencv.imgproc.Imgproc;
 
-import com.jigsaw.solver.image.internal.model.AnnotationData.CoordinateMetadata;
 import com.jigsaw.solver.image.CoordinateTransform;
+import com.jigsaw.solver.image.internal.model.AnnotationData.CoordinateMetadata;
 import com.jigsaw.solver.image.internal.model.AnnotationData.PieceCandidateAnnotation;
-
-import java.util.ArrayList;
-import java.util.List;
 
 public final class PerspectiveCropper {
     public static final int MAXIMUM_RECTIFIED_DIMENSION = 3200;

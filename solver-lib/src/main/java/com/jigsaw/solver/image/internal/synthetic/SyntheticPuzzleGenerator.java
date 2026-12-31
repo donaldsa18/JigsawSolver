@@ -1,33 +1,5 @@
 package com.jigsaw.solver.image.internal.synthetic;
 
-import com.fasterxml.jackson.databind.DeserializationFeature;
-import com.fasterxml.jackson.databind.ObjectMapper;
-import com.fasterxml.jackson.databind.SerializationFeature;
-import com.jigsaw.solver.image.SyntheticPuzzle;
-import com.jigsaw.solver.image.PuzzleReadiness.GridProvenance;
-import com.jigsaw.solver.image.SyntheticPuzzle.ArtworkSource;
-import com.jigsaw.solver.image.SyntheticPuzzle.CutStyle;
-import com.jigsaw.solver.image.SyntheticPuzzle.Dataset;
-import com.jigsaw.solver.image.SyntheticPuzzle.Options;
-import com.jigsaw.solver.image.SyntheticPuzzle.Pixel;
-import com.jigsaw.solver.image.SyntheticPuzzle.Placement;
-import com.jigsaw.solver.image.internal.geometry.PerspectiveCropper;
-import com.jigsaw.solver.image.internal.model.AnnotationData.CoordinateMetadata;
-import com.jigsaw.solver.image.CoordinateTransform;
-import com.jigsaw.solver.image.internal.opencv.OpenCvImages;
-import com.jigsaw.solver.image.internal.run.RunCache;
-import com.jigsaw.solver.image.internal.run.RunPublication;
-import org.opencv.core.Core;
-import org.opencv.core.CvType;
-import org.opencv.core.Mat;
-import org.opencv.core.MatOfPoint;
-import org.opencv.core.Point;
-import org.opencv.core.Rect;
-import org.opencv.core.Scalar;
-import org.opencv.core.Size;
-import org.opencv.imgcodecs.Imgcodecs;
-import org.opencv.imgproc.Imgproc;
-
 import java.io.IOException;
 import java.nio.file.Files;
 import java.nio.file.Path;
@@ -39,6 +11,35 @@ import java.util.List;
 import java.util.Objects;
 import java.util.Random;
 import java.util.Set;
+
+import org.opencv.core.Core;
+import org.opencv.core.CvType;
+import org.opencv.core.Mat;
+import org.opencv.core.MatOfPoint;
+import org.opencv.core.Point;
+import org.opencv.core.Rect;
+import org.opencv.core.Scalar;
+import org.opencv.core.Size;
+import org.opencv.imgcodecs.Imgcodecs;
+import org.opencv.imgproc.Imgproc;
+
+import com.fasterxml.jackson.databind.DeserializationFeature;
+import com.fasterxml.jackson.databind.ObjectMapper;
+import com.fasterxml.jackson.databind.SerializationFeature;
+import com.jigsaw.solver.image.CoordinateTransform;
+import com.jigsaw.solver.image.PuzzleReadiness.GridProvenance;
+import com.jigsaw.solver.image.SyntheticPuzzle;
+import com.jigsaw.solver.image.SyntheticPuzzle.ArtworkSource;
+import com.jigsaw.solver.image.SyntheticPuzzle.CutStyle;
+import com.jigsaw.solver.image.SyntheticPuzzle.Dataset;
+import com.jigsaw.solver.image.SyntheticPuzzle.Options;
+import com.jigsaw.solver.image.SyntheticPuzzle.Pixel;
+import com.jigsaw.solver.image.SyntheticPuzzle.Placement;
+import com.jigsaw.solver.image.internal.geometry.PerspectiveCropper;
+import com.jigsaw.solver.image.internal.model.AnnotationData.CoordinateMetadata;
+import com.jigsaw.solver.image.internal.opencv.OpenCvImages;
+import com.jigsaw.solver.image.internal.run.RunCache;
+import com.jigsaw.solver.image.internal.run.RunPublication;
 
 /** Reproducible synthetic puzzle generation. */
 public final class SyntheticPuzzleGenerator {
@@ -179,7 +180,8 @@ public final class SyntheticPuzzleGenerator {
                     List<MatOfPoint> contours = new ArrayList<>();
                     try {
                         Core.compare(labels, new Scalar(id), mask, Core.CMP_EQ);
-                        Imgproc.findContours(mask, contours, hierarchy, Imgproc.RETR_EXTERNAL, Imgproc.CHAIN_APPROX_SIMPLE);
+                        Imgproc.findContours(mask, contours, hierarchy, Imgproc.RETR_EXTERNAL,
+                                Imgproc.CHAIN_APPROX_SIMPLE);
                         if (contours.size() != 1) {
                             throw new IOException("Generated piece has an invalid silhouette: " + id);
                         }
@@ -334,8 +336,10 @@ public final class SyntheticPuzzleGenerator {
     }
 
     private static SolveAnnotations writeSolveInputs(
-            Path artifacts, String artifactDirectory, Mat board, Mat reference, Mat workspace, Mat labels, Set<Integer> missing,
-            List<Placement> placements, int rows, int columns, boolean artworkAvailable, CutStyle cutStyle) throws IOException {
+            Path artifacts, String artifactDirectory, Mat board, Mat reference, Mat workspace, Mat labels,
+            Set<Integer> missing,
+            List<Placement> placements, int rows, int columns, boolean artworkAvailable, CutStyle cutStyle)
+            throws IOException {
         Path artifactPieces = artifacts.resolve("pieces");
         Files.createDirectories(artifactPieces);
 
@@ -489,7 +493,8 @@ public final class SyntheticPuzzleGenerator {
             }
             return new SolveCandidate(placement.pieceId(), bounds, polygon,
                     new SolveBounds(rectifiedBounds.x, rectifiedBounds.y,
-                            rectifiedBounds.width, rectifiedBounds.height), rectifiedPolygon,
+                            rectifiedBounds.width, rectifiedBounds.height),
+                    rectifiedPolygon,
                     1, points.length, "pieces/" + placement.pieceId() + ".png", 0,
                     CoordinateTransform.affine("canonical-cutout", "rectified-workspace",
                             image.cols(), image.rows(), workspaceWidth, workspaceHeight,
@@ -662,8 +667,8 @@ public final class SyntheticPuzzleGenerator {
                 || progress.path("rows").asInt() != dataset.rows()
                 || progress.path("columns").asInt() != dataset.columns()
                 || progress.path("totalPieces").asInt() != dataset.rows() * dataset.columns()
-                || progress.path("placedPieces").asInt(-1)
-                        != dataset.rows() * dataset.columns() - dataset.placements().size()
+                || progress.path("placedPieces").asInt(-1) != dataset.rows() * dataset.columns()
+                        - dataset.placements().size()
                 || annotations.path("artworkAvailable").isBoolean()
                         && annotations.path("artworkAvailable").asBoolean() != "image".equals(dataset.mode())
                 || !trace.path("gaps").isArray() || trace.path("gaps").size() != dataset.placements().size()
@@ -711,8 +716,8 @@ public final class SyntheticPuzzleGenerator {
                 || (dataset.completionPercentage() != null
                         && (dataset.completionPercentage() < 0 || dataset.completionPercentage() > 100
                                 || dataset.placements().size() != dataset.rows() * dataset.columns()
-                                - (int) Math.round(dataset.rows() * dataset.columns()
-                                        * dataset.completionPercentage() / 100.0)))
+                                        - (int) Math.round(dataset.rows() * dataset.columns()
+                                                * dataset.completionPercentage() / 100.0)))
                 || dataset.placements().size() > dataset.rows() * dataset.columns()) {
             throw new IOException("Invalid synthetic puzzle ground truth.");
         }

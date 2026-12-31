@@ -1,14 +1,14 @@
 package com.jigsaw.solver.cli;
 
-import com.jigsaw.solver.image.JigsawImageService.SolveAlgorithm;
-import com.jigsaw.solver.image.JigsawImageService.AnnotationAlgorithm;
-
 import java.io.IOException;
 import java.io.PrintStream;
 import java.nio.file.Files;
 import java.nio.file.Path;
 import java.util.ArrayList;
 import java.util.List;
+
+import com.jigsaw.solver.image.JigsawImageService.AnnotationAlgorithm;
+import com.jigsaw.solver.image.JigsawImageService.SolveAlgorithm;
 
 /** Generates an input and evaluates either its annotation or its solvers. */
 final class EvaluateCommand {
