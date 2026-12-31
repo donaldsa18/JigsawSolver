@@ -22,6 +22,10 @@ import java.util.Set;
 public final class ContourExtractor {
     /** Center is the mean of the four snapped corners in the input mask's pixels. */
     public record Extracted(List<ContourEdge> edges, double alignmentDegrees, double centerX, double centerY) {
+        public Extracted {
+            edges = List.copyOf(edges);
+        }
+
         public Extracted(List<ContourEdge> edges, double alignmentDegrees) {
             this(edges, alignmentDegrees, Double.NaN, Double.NaN);
         }

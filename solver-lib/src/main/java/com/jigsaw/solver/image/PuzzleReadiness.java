@@ -1,10 +1,12 @@
 package com.jigsaw.solver.image;
 
+import java.io.Serializable;
 import java.util.List;
 
 /** Immutable, native-resource-free preflight result. An expected count of -1 means unknown. */
 public record PuzzleReadiness(Grid grid, List<Cell> cells, int occupied, int empty, int uncertain,
-        int expectedLoosePieces, int detectedLoosePieces, Capabilities capabilities, List<Issue> issues) {
+        int expectedLoosePieces, int detectedLoosePieces, Capabilities capabilities, List<Issue> issues)
+        implements Serializable {
     public PuzzleReadiness {
         cells = List.copyOf(cells);
         issues = List.copyOf(issues);
@@ -25,13 +27,14 @@ public record PuzzleReadiness(Grid grid, List<Cell> cells, int occupied, int emp
     }
 
     /** Grid may be null if no grid could be interpreted. */
-    public record Grid(int columns, int rows, int totalPieces, int savedPlacedPieces, GridProvenance provenance) {
+    public record Grid(int columns, int rows, int totalPieces, int savedPlacedPieces, GridProvenance provenance)
+            implements Serializable {
     }
-    public record Cell(int row, int column, CellState state, double coverage) {
+    public record Cell(int row, int column, CellState state, double coverage) implements Serializable {
     }
     public record Capabilities(boolean fixedPlacements, boolean partialAssembly, boolean artworkScoring,
-            boolean flips, boolean referenceScoring, boolean boardSpaceMasks) {
+            boolean flips, boolean referenceScoring, boolean boardSpaceMasks) implements Serializable {
     }
-    public record Issue(IssueCode code, String message, String action) {
+    public record Issue(IssueCode code, String message, String action) implements Serializable {
     }
 }

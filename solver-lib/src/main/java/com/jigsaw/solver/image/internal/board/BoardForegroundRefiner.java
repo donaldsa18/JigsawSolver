@@ -1,8 +1,10 @@
 package com.jigsaw.solver.image.internal.board;
 
 import com.jigsaw.solver.image.internal.detection.LoosePieceDetectionPipeline;
+import com.jigsaw.solver.image.internal.ImmutableJsonValues;
 import com.jigsaw.solver.image.internal.opencv.ParallelBlur;
 import com.jigsaw.solver.image.internal.reference.BoardReferenceCalibration;
+import edu.umd.cs.findbugs.annotations.SuppressFBWarnings;
 import org.opencv.core.Core;
 import org.opencv.core.CvType;
 import org.opencv.core.Mat;
@@ -204,6 +206,8 @@ public final class BoardForegroundRefiner {
         }
     }
 
+    @SuppressFBWarnings(value = "RV_RETURN_VALUE_IGNORED_INFERRED",
+            justification = "OpenCV Mat.setTo mutates the receiver; its returned Mat is the same object.")
     private static Mat classify(ClassificationContext context, Mat correctedReference) {
         try (MatScope scope = new MatScope()) {
             Mat original = context.original();
@@ -314,6 +318,8 @@ public final class BoardForegroundRefiner {
     }
 
     /** Watershed moves the outline onto the strongest nearby image edge; returns a full-resolution mask. */
+    @SuppressFBWarnings(value = "RV_RETURN_VALUE_IGNORED_INFERRED",
+            justification = "OpenCV Mat.setTo mutates the receiver; its returned Mat is the same object.")
     static Mat snapToEdges(Mat board, Mat workMask, int pieceCount) {
         try (MatScope scope = new MatScope()) {
             Mat mask = resize(scope, workMask, board.size(), Imgproc.INTER_NEAREST);
@@ -504,6 +510,40 @@ public final class BoardForegroundRefiner {
     }
 
     public record Result(Mat mask, Mat correctedReference, String note, Map<String, Object> report, Mat rejectedProposal) {
+        @SuppressFBWarnings(value = "EI_EXPOSE_REP2",
+                justification = "These native Mats are transferred to the result's caller, which owns and releases them.")
+        public Result {
+            report = ImmutableJsonValues.copyMap(report);
+        }
+
+        @Override
+        @SuppressFBWarnings(value = "EI_EXPOSE_REP",
+                justification = "The result transfers native Mat ownership to the caller, which must release it.")
+        public Mat mask() {
+            return mask;
+        }
+
+        @Override
+        @SuppressFBWarnings(value = "EI_EXPOSE_REP",
+                justification = "The result transfers native Mat ownership to the caller, which must release it.")
+        public Mat correctedReference() {
+            return correctedReference;
+        }
+
+        @Override
+        @SuppressFBWarnings(value = "EI_EXPOSE_REP",
+                justification = "The result transfers native Mat ownership to the caller, which must release it.")
+        public Mat rejectedProposal() {
+            return rejectedProposal;
+        }
+
+        @Override
+        @SuppressFBWarnings(value = "EI_EXPOSE_REP",
+                justification = "The constructor recursively copies report maps and lists into immutable values.")
+        public Map<String, Object> report() {
+            return report;
+        }
+
         public Result(Mat mask, Mat correctedReference, String note, Map<String, Object> report) {
             this(mask, correctedReference, note, report, null);
         }

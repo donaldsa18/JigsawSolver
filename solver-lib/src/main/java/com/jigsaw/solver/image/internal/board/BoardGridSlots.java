@@ -1,5 +1,6 @@
 package com.jigsaw.solver.image.internal.board;
 
+import edu.umd.cs.findbugs.annotations.SuppressFBWarnings;
 import org.opencv.core.Core;
 import org.opencv.core.CvType;
 import org.opencv.core.Mat;
@@ -186,6 +187,18 @@ public final class BoardGridSlots {
     }
 
     public record GapMask(Mat pixels, double scaleX, double scaleY) implements AutoCloseable {
+        @SuppressFBWarnings(value = "EI_EXPOSE_REP2",
+                justification = "GapMask takes ownership of this native Mat and releases it on close.")
+        public GapMask {
+        }
+
+        @Override
+        @SuppressFBWarnings(value = "EI_EXPOSE_REP",
+                justification = "GapMask owns this native Mat and releases it on close.")
+        public Mat pixels() {
+            return pixels;
+        }
+
         @Override
         public void close() {
             pixels.release();

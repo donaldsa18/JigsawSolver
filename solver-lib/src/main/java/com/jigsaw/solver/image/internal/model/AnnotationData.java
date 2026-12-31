@@ -211,6 +211,11 @@ public final class AnnotationData {
             List<BoardPieceTraceAnnotation> traces,
             List<BoardPieceTraceAnnotation> gaps,
             @JsonInclude(JsonInclude.Include.NON_NULL) GridProvenance gridProvenance) {
+        public BoardPieceTraceReport {
+            traces = traces == null ? null : List.copyOf(traces);
+            gaps = gaps == null ? null : List.copyOf(gaps);
+        }
+
         public BoardPieceTraceReport(int boardWidth, int boardHeight, EstimatedPieceSize estimatedPieceSize,
                 String note, PuzzleProgress progress, List<BoardPieceTraceAnnotation> traces,
                 List<BoardPieceTraceAnnotation> gaps) {
@@ -226,6 +231,9 @@ public final class AnnotationData {
             PixelBounds bounds,
             List<PixelPoint> polygon,
             double confidence) {
+        public BoardPieceTraceAnnotation {
+            polygon = polygon == null ? null : List.copyOf(polygon);
+        }
     }
 
     public record EstimatedPieceSize(int width, int height) {

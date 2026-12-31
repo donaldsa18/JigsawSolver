@@ -207,7 +207,11 @@ final class RunHistory {
 
     private PendingReport reserve() throws IOException {
         Path temporary = Files.createTempFile(directory, ".report-", ".tmp");
-        String name = temporary.getFileName().toString();
+        Path fileName = temporary.getFileName();
+        if (fileName == null) {
+            throw new IOException("Could not determine the name of the temporary history report: " + temporary);
+        }
+        String name = fileName.toString();
         Path target = directory.resolve(name.substring(1, name.length() - 4) + ".json");
         PendingReport report = new PendingReport(temporary, target);
         pending.add(report);
@@ -219,7 +223,11 @@ final class RunHistory {
     }
 
     void writeCurrent(ObjectNode report) throws IOException {
-        try (JsonGenerator output = json.getFactory().createGenerator(current.temporary.toFile(),
+        PendingReport active = current;
+        if (active == null) {
+            throw new IllegalStateException("A current history report must be attached before it is written.");
+        }
+        try (JsonGenerator output = json.getFactory().createGenerator(active.temporary.toFile(),
                 com.fasterxml.jackson.core.JsonEncoding.UTF8)) {
             output.writeStartObject();
             var fields = report.fields();

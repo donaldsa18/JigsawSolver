@@ -544,10 +544,23 @@ public final class JigsawImageService {
             List<AnnotationPoint> board,
             List<AnnotationPoint> loosePieceRegion,
             List<AnnotationPoint> referenceCorners) {
+        public AnnotationRegions {
+            board = List.copyOf(board);
+            loosePieceRegion = List.copyOf(loosePieceRegion);
+            referenceCorners = referenceCorners == null ? null : List.copyOf(referenceCorners);
+        }
     }
 
     /** A scaled PNG preview and the dimensions of the original photo. */
     public record AnnotationPreview(byte[] png, int sourceWidth, int sourceHeight) {
+        public AnnotationPreview {
+            png = png.clone();
+        }
+
+        @Override
+        public byte[] png() {
+            return png.clone();
+        }
     }
 
     @FunctionalInterface

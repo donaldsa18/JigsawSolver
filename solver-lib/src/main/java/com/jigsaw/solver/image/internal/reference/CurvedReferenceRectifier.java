@@ -1,5 +1,6 @@
 package com.jigsaw.solver.image.internal.reference;
 
+import edu.umd.cs.findbugs.annotations.SuppressFBWarnings;
 import com.jigsaw.solver.image.internal.geometry.PerspectiveCropper;
 import org.opencv.core.Core;
 import org.opencv.core.CvType;
@@ -46,7 +47,7 @@ public final class CurvedReferenceRectifier {
 
     private static ArtworkBoundary detectArtworkBoundary(
             Mat image, double[] paperColor, int maximumInset) {
-        if (paperColor == null) {
+        if (paperColor.length == 0) {
             EdgeBoundary missing = new EdgeBoundary(null, false, image.cols(), image.rows(), maximumInset);
             return new ArtworkBoundary(missing, missing, missing, missing, null, null, null, null, false, 0);
         }
@@ -82,7 +83,7 @@ public final class CurvedReferenceRectifier {
                 continue;
             }
             double[] localPaperColor = averageColor(image, side, parameter, 4);
-            double[] paperColor = localPaperColor != null
+            double[] paperColor = localPaperColor.length > 0
                             && colorDistance(localPaperColor, globalPaperColor) < 50
                     ? localPaperColor
                     : globalPaperColor;
@@ -109,14 +110,14 @@ public final class CurvedReferenceRectifier {
                 double parameter = (double) index / (EDGE_SAMPLE_COUNT - 1);
                 for (int inwardOffset : new int[] {2, 6, 10}) {
                     double[] color = averageColor(image, side, parameter, inwardOffset);
-                    if (color != null && isPaperLike(color)) {
+                    if (color.length > 0 && isPaperLike(color)) {
                         samples[sampleCount++] = color;
                     }
                 }
             }
         }
         if (sampleCount == 0) {
-            return null;
+            return new double[0];
         }
         double[] channels = new double[sampleCount];
         double[] paperColor = new double[3];
@@ -138,14 +139,14 @@ public final class CurvedReferenceRectifier {
 
     private static int findArtworkOffset(
             Mat image, Side side, double parameter, double[] paperColor, int maximumInset) {
-        if (paperColor == null) {
+        if (paperColor.length == 0) {
             return -1;
         }
         int runLength = 0;
         int runStart = -1;
         for (int offset = 0; offset <= maximumInset; offset += EDGE_SCAN_STEP) {
             double[] color = averageColor(image, side, parameter, offset);
-            if (color == null || colorDistance(color, paperColor) < MINIMUM_ARTWORK_COLOR_DISTANCE) {
+            if (color.length == 0 || colorDistance(color, paperColor) < MINIMUM_ARTWORK_COLOR_DISTANCE) {
                 runLength = 0;
                 runStart = -1;
                 continue;
@@ -171,7 +172,7 @@ public final class CurvedReferenceRectifier {
             int x = (int) Math.round(point.x);
             int y = (int) Math.round(point.y);
             if (x < 0 || x >= image.cols() || y < 0 || y >= image.rows()) {
-                return null;
+                return new double[0];
             }
             double[] color = image.get(y, x);
             for (int channel = 0; channel < 3; channel++) {
@@ -207,7 +208,7 @@ public final class CurvedReferenceRectifier {
 
     private static Polynomial fitBoundary(double[] values, boolean[] supported) {
         double[] coefficients = fitQuadratic(values, supported);
-        if (coefficients == null) {
+        if (coefficients.length == 0) {
             return null;
         }
         double[] residuals = new double[values.length];
@@ -228,7 +229,7 @@ public final class CurvedReferenceRectifier {
             }
         }
         double[] refined = fitQuadratic(values, inliers);
-        if (refined == null) {
+        if (refined.length == 0) {
             return null;
         }
         residualCount = 0;
@@ -259,7 +260,7 @@ public final class CurvedReferenceRectifier {
             count++;
         }
         if (count < MINIMUM_RELIABLE_EDGE_SAMPLES) {
-            return null;
+            return new double[0];
         }
         for (int pivot = 0; pivot < 3; pivot++) {
             int bestRow = pivot;
@@ -269,7 +270,7 @@ public final class CurvedReferenceRectifier {
                 }
             }
             if (Math.abs(matrix[bestRow][pivot]) < 1e-9) {
-                return null;
+                return new double[0];
             }
             double[] swap = matrix[pivot];
             matrix[pivot] = matrix[bestRow];
@@ -478,5 +479,16 @@ public final class CurvedReferenceRectifier {
     }
 
     public record Result(Mat image, boolean dewarped, int reliableEdges) {
+        @SuppressFBWarnings(value = "EI_EXPOSE_REP2",
+                justification = "The rectified native Mat is transferred to the result's caller, which owns and releases it.")
+        public Result {
+        }
+
+        @Override
+        @SuppressFBWarnings(value = "EI_EXPOSE_REP",
+                justification = "The rectified native Mat is transferred to the result's caller, which must release it.")
+        public Mat image() {
+            return image;
+        }
     }
 }

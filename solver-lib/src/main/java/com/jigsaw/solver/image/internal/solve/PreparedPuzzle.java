@@ -1,5 +1,6 @@
 package com.jigsaw.solver.image.internal.solve;
 
+import edu.umd.cs.findbugs.annotations.SuppressFBWarnings;
 import com.jigsaw.solver.image.JigsawImageService.SolveAlgorithm;
 import com.jigsaw.solver.image.internal.board.GridOccupancy;
 import org.opencv.core.Core;
@@ -39,7 +40,11 @@ public final class PreparedPuzzle {
         this.readiness = readiness;
     }
 
+    @SuppressFBWarnings(value = "EI_EXPOSE_REP",
+            justification = "PreparedPuzzle borrows the board Mat for the lifetime documented on this type.")
     public Mat board() { return board; }
+    @SuppressFBWarnings(value = "EI_EXPOSE_REP",
+            justification = "PreparedPuzzle borrows the foreground Mat for the lifetime documented on this type.")
     public Mat foreground() { return foreground; }
     public Grid grid() { return grid; }
     public List<Piece> pieces() { return pieces; }
@@ -50,9 +55,22 @@ public final class PreparedPuzzle {
     }
 
     public record Piece(String id, Mat cutout, double boardScale, String scaleProblem) {
+        @SuppressFBWarnings(value = "EI_EXPOSE_REP2",
+                justification = "PreparedPuzzle pieces borrow cutout Mats under the ownership contract documented on PreparedPuzzle.")
+        public Piece {
+        }
+
         public Piece(String id, Mat cutout, double boardScale) {
             this(id, cutout, boardScale, null);
         }
+
+        @Override
+        @SuppressFBWarnings(value = "EI_EXPOSE_REP",
+                justification = "PreparedPuzzle pieces borrow cutout Mats under the ownership contract documented on PreparedPuzzle.")
+        public Mat cutout() {
+            return cutout;
+        }
+
         /** Returns an owned binary board-scale mask; the caller must release it. */
         public Mat boardMask() {
             if (cutout == null || cutout.empty() || cutout.channels() != 4

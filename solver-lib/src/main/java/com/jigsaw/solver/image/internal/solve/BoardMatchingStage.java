@@ -15,9 +15,11 @@ import org.opencv.imgproc.Imgproc;
 import java.io.IOException;
 import java.nio.file.Files;
 import java.nio.file.Path;
-import java.util.List;
 import java.util.ArrayList;
+import java.util.Collections;
 import java.util.HashMap;
+import java.util.LinkedHashMap;
+import java.util.List;
 import java.util.Map;
 import java.util.function.Consumer;
 
@@ -221,6 +223,13 @@ public final class BoardMatchingStage {
             JigsawImageService.SolveAlgorithm algorithm, boolean synthetic, boolean artworkAvailable,
             AnnotationData.CoordinateMetadata coordinateMetadata,
             List<AnnotationData.PieceCandidateAnnotation> pieceAnnotations) {
+        public Input {
+            // Keep null entries so preflight can report invalid saved piece data.
+            pieces = Collections.unmodifiableList(new ArrayList<>(pieces));
+            canonicalPieces = Collections.unmodifiableMap(new LinkedHashMap<>(canonicalPieces));
+            pieceAnnotations = pieceAnnotations == null ? null
+                    : Collections.unmodifiableList(new ArrayList<>(pieceAnnotations));
+        }
         public Input(Path artifacts, AnnotationData.BoardPieceTraceReport boardTrace,
                 Path referencePath, List<PieceCandidate> pieces, Map<String, Mat> canonicalPieces,
                 AnnotationData.EstimatedPieceSize workspacePieceSize,
@@ -232,6 +241,10 @@ public final class BoardMatchingStage {
 
     public record Result(BoardSlotReport report, BoardTraceStage.Result traces,
             List<BoardSlotMatch> suggestions) {
+        public Result {
+            suggestions = List.copyOf(suggestions);
+        }
+
         public Result(BoardSlotReport report, BoardTraceStage.Result traces) {
             this(report, traces, report.matches().stream()
                     .filter(BoardSlotMatch::globallyAssigned).toList());

@@ -15,6 +15,10 @@ public record BoardSlotReport(
         List<BoardSlotMatch> matches,
         @JsonInclude(JsonInclude.Include.NON_NULL) AssemblySummary assembly,
         @JsonInclude(JsonInclude.Include.NON_NULL) AssemblyValidation validation) {
+    public BoardSlotReport {
+        matches = List.copyOf(matches);
+    }
+
     public BoardSlotReport(String boardImage, String referenceImage, int slotCount, boolean colorAvailable,
             String note, List<BoardSlotMatch> matches, AssemblySummary assembly) {
         this(boardImage, referenceImage, slotCount, colorAvailable, note, matches, assembly, null);
