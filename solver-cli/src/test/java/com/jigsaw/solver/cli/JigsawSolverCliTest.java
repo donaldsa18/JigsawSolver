@@ -68,18 +68,25 @@ class JigsawSolverCliTest {
                 "generate", "puzzle", puzzle.toString(), "-white", "-pieces", "4", "-seed", "42"
         }));
         assertFalse(Files.exists(artifactDirectory(puzzle).resolve("scene.png")));
+        Path synthetic = scene.resolve("synthetic");
         assertEquals(0, JigsawSolverCli.run(new String[] {
                 "generate", "scene", scene.toString(), "-white", "-pieces", "4", "-seed", "42"
         }));
-        Path truth = artifactDirectory(scene).resolve("scene-ground-truth.json");
+        Path truth = artifactDirectory(synthetic).resolve("scene-ground-truth.json");
         assertTrue(Files.isRegularFile(truth));
+        assertTrue(Files.isRegularFile(artifactDirectory(scene).resolve("annotations-preview.jpg")));
+        assertFalse(Files.exists(artifactDirectory(scene).resolve("ground-truth.json")));
+        assertEquals(0, JigsawSolverCli.run(new String[] {
+                "evaluate", "scene", truth.toString(), scene.resolve("annotations.json").toString()
+        }));
         Path annotation = directory.resolve("scene-annotation");
         assertEquals(0, JigsawSolverCli.run(new String[] {
                 "annotate-scene", truth.toString(), annotation.toString()
         }));
-        assertEquals(0, JigsawSolverCli.run(new String[] {
-                "evaluate", "scene", truth.toString(), annotation.resolve("annotations.json").toString()
+        assertThrows(IOException.class, () -> JigsawSolverCli.run(new String[] {
+                "generate", "scene", puzzle.toString(), "-white", "-pieces", "4"
         }));
+        assertFalse(Files.exists(puzzle.resolve("synthetic")));
     }
 
     @Test

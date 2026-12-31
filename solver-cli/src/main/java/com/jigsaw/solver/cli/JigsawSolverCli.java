@@ -11,7 +11,9 @@ import com.jigsaw.solver.image.JigsawImageService.SolveResult;
 import com.jigsaw.solver.image.SyntheticPuzzle;
 
 import java.io.IOException;
+import java.nio.file.Files;
 import java.nio.file.Path;
+import java.util.Comparator;
 import java.util.HashSet;
 import java.util.Set;
 import java.util.concurrent.ThreadLocalRandom;
@@ -168,25 +170,70 @@ public final class JigsawSolverCli {
         var options = SyntheticPuzzle.Options.forPieceCount(pieces, seed, image, completion);
         options = new SyntheticPuzzle.Options(
                 options.rows(), options.columns(), seed, image, completion, scene, cutStyle);
+        Path output = Path.of(args[1]);
+        if (scene) {
+            generateAnnotatedScene(output, options, white, downloader);
+        } else {
+            generateDataset(output, options, white, downloader);
+        }
+        return 0;
+    }
+
+    private static void generateDataset(Path output, SyntheticPuzzle.Options options, boolean white,
+            ArtworkDownloader downloader) throws IOException {
         SyntheticPuzzle.Dataset dataset;
-        if (!white && image == null) {
+        if (!white && options.image() == null) {
             System.out.println("Downloading a public-domain painting from The Metropolitan Museum of Art...");
-            try (var artwork = downloader.download(seed, options.rows(), options.columns())) {
+            try (var artwork = downloader.download(options.seed(), options.rows(), options.columns())) {
                 var source = artwork.source();
                 System.out.printf("Artwork: %s - %s. %s%n", source.artist(), source.title(), source.objectUrl());
-                options = new SyntheticPuzzle.Options(
-                        options.rows(), options.columns(), seed, artwork.image(), completion, scene, cutStyle);
-                dataset = SyntheticPuzzle.generate(Path.of(args[1]), options, source);
+                var downloaded = new SyntheticPuzzle.Options(options.rows(), options.columns(), options.seed(),
+                        artwork.image(), options.completionPercentage(), options.scene(), options.cutStyle());
+                dataset = SyntheticPuzzle.generate(output, downloaded, source);
             }
         } else {
-            dataset = SyntheticPuzzle.generate(Path.of(args[1]), options);
+            dataset = SyntheticPuzzle.generate(output, options);
         }
         int total = dataset.rows() * dataset.columns();
         System.out.printf("Generated %s %dx%d puzzle with seed %d: %s (%d/%d placed, %d loose pieces)%n",
-                dataset.mode(), dataset.rows(), dataset.columns(), dataset.seed(), args[1],
+                dataset.mode(), dataset.rows(), dataset.columns(), dataset.seed(), output,
                 total - dataset.placements().size(), total, dataset.placements().size());
         System.out.println("Cut style: " + dataset.cutStyle().cliName());
-        return 0;
+    }
+
+    /** Keeps the generated truth in {@code synthetic} so the output itself is an ordinary annotation folder. */
+    private static void generateAnnotatedScene(Path output, SyntheticPuzzle.Options options, boolean white,
+            ArtworkDownloader downloader) throws IOException {
+        Path synthetic = output.resolve("synthetic");
+        boolean created = !Files.exists(output);
+        if (created) {
+            Files.createDirectory(output);
+        } else if (!Files.isRegularFile(synthetic.resolve("annotations.json"))) {
+            throw new IOException("Existing output is not a generated scene directory: " + output);
+        }
+        boolean success = false;
+        try {
+            generateDataset(synthetic, options, white, downloader);
+            Path truth = synthetic.resolve(SyntheticPuzzle.readGenerated(synthetic).annotationArtifacts())
+                    .resolve("scene-ground-truth.json");
+            var result = SyntheticPuzzle.annotateScene(truth, output);
+            System.out.printf("Annotated the scene using known regions; detected %d loose-piece candidates. Review %s%n",
+                    result.pieceCandidateCount(), result.previewPath());
+            System.out.println("Scene ground truth: " + truth);
+            success = true;
+        } finally {
+            if (created && !success) {
+                deleteRecursively(output);
+            }
+        }
+    }
+
+    private static void deleteRecursively(Path directory) throws IOException {
+        try (var paths = Files.walk(directory)) {
+            for (Path path : paths.sorted(Comparator.reverseOrder()).toList()) {
+                Files.delete(path);
+            }
+        }
     }
 
     @FunctionalInterface
@@ -429,7 +476,9 @@ public final class JigsawSolverCli {
                   java -jar jigsaw-solver.jar generate puzzle|scene <output-directory> [-white | -image <path>]
                     [-pieces <count>] [-seed <integer>] [-completion 0..100] [-cut <style>]
                     Generate a seeded, solve-ready partial puzzle with transparent pieces and ground truth.
-                    The scene form also writes an angled scene and photo-space ground truth.
+                    The scene form also draws an angled scene and annotates it using its known regions,
+                    so the output folder can be solved like any annotate output. The exact puzzle and
+                    scene ground truth are kept in <output-directory>/synthetic.
                     Without -white or -image, download a public-domain painting from The Met.
                     -pieces requests an approximate piece count (default: 1000); the grid is near-square,
                       or follows the shape of the -image picture.
