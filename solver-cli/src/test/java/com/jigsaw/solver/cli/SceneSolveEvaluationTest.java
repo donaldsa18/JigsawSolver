@@ -1,21 +1,22 @@
 package com.jigsaw.solver.cli;
 
-import com.fasterxml.jackson.databind.ObjectMapper;
-import com.fasterxml.jackson.databind.JsonNode;
-import com.fasterxml.jackson.databind.node.ObjectNode;
-import com.jigsaw.solver.core.PuzzlePiece;
-import com.jigsaw.solver.image.JigsawImageService.SlotMatch;
-import com.jigsaw.solver.image.JigsawImageService.SolveData;
-import com.jigsaw.solver.image.SyntheticPuzzle;
-import org.junit.jupiter.api.Test;
-import org.junit.jupiter.api.io.TempDir;
-
 import java.io.ByteArrayOutputStream;
 import java.io.PrintStream;
 import java.nio.file.Path;
 import java.util.HashMap;
 import java.util.List;
 import java.util.Map;
+
+import org.junit.jupiter.api.Test;
+import org.junit.jupiter.api.io.TempDir;
+
+import com.fasterxml.jackson.databind.JsonNode;
+import com.fasterxml.jackson.databind.ObjectMapper;
+import com.fasterxml.jackson.databind.node.ObjectNode;
+import com.jigsaw.solver.core.PuzzlePiece;
+import com.jigsaw.solver.image.JigsawImageService.SlotMatch;
+import com.jigsaw.solver.image.JigsawImageService.SolveData;
+import com.jigsaw.solver.image.SyntheticPuzzle;
 
 import static org.junit.jupiter.api.Assertions.assertEquals;
 import static org.junit.jupiter.api.Assertions.assertFalse;
@@ -32,7 +33,7 @@ class SceneSolveEvaluationTest {
         int exit;
         try {
             System.setOut(new PrintStream(output, true));
-            exit = JigsawSolverCli.run(new String[] {
+            exit = JigsawSolverCli.run(new String[]{
                     "evaluate", "scene", annotationDirectory.toString(), "-white", "-pieces", "4",
                     "-seed", "42", "-completion", "50", "-algorithm", "genetic", "-json"
             });
@@ -81,7 +82,7 @@ class SceneSolveEvaluationTest {
         output.reset();
         try {
             System.setOut(new PrintStream(output, true));
-            JigsawSolverCli.run(new String[] {
+            JigsawSolverCli.run(new String[]{
                     "evaluate", "scene", annotationDirectory.toString(), "-white", "-pieces", "4",
                     "-seed", "42", "-completion", "50", "-algorithm", "zolver", "-json"
             });
@@ -186,7 +187,7 @@ class SceneSolveEvaluationTest {
         PrintStream original = System.out;
         try {
             System.setOut(new PrintStream(output, true));
-            JigsawSolverCli.run(new String[] {
+            JigsawSolverCli.run(new String[]{
                     "evaluate", "scene", "-white", "-pieces", "16", "-seed", "42", "-completion", "50",
                     "-algorithm", "genetic", "-json"
             });
@@ -210,7 +211,7 @@ class SceneSolveEvaluationTest {
         PrintStream original = System.out;
         try {
             System.setOut(new PrintStream(output, true));
-            JigsawSolverCli.run(new String[] {
+            JigsawSolverCli.run(new String[]{
                     "evaluate", "scene", directory.resolve("scene").toString(), "-white", "-pieces", "16",
                     "-seed", "42", "-completion", "80", "-algorithm", "genetic", "-json"
             });
@@ -324,7 +325,7 @@ class SceneSolveEvaluationTest {
         double cosine = 2 * Math.cos(angle);
         double sine = 2 * Math.sin(angle);
         var matrix = transform.putArray("matrix");
-        for (double value : new double[] {
+        for (double value : new double[]{
                 cosine, sine, 0, -sine, cosine, 0, 0, 0, 1
         }) {
             matrix.add(value);

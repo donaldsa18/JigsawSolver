@@ -1,7 +1,7 @@
 package com.jigsaw.solver.image.internal.board;
 
-import com.jigsaw.solver.image.internal.detection.LoosePieceDetectionPipeline;
-import nu.pattern.OpenCV;
+import java.util.List;
+
 import org.junit.jupiter.api.BeforeAll;
 import org.junit.jupiter.api.Test;
 import org.opencv.core.Core;
@@ -13,7 +13,9 @@ import org.opencv.core.Rect;
 import org.opencv.core.Scalar;
 import org.opencv.imgproc.Imgproc;
 
-import java.util.List;
+import com.jigsaw.solver.image.internal.detection.LoosePieceDetectionPipeline;
+
+import nu.pattern.OpenCV;
 
 import static org.junit.jupiter.api.Assertions.assertEquals;
 import static org.junit.jupiter.api.Assertions.assertTrue;
@@ -66,10 +68,10 @@ class BoardPieceTracerTest {
             } finally {
                 gapContour.release();
             }
-            assertTrue(withBackgroundGap.gaps().stream().noneMatch(trace ->
-                            trace.bounds().x == 0 || trace.bounds().y == 0
-                                    || trace.bounds().x + trace.bounds().width >= board.cols()
-                                    || trace.bounds().y + trace.bounds().height >= board.rows()),
+            assertTrue(
+                    withBackgroundGap.gaps().stream().noneMatch(trace -> trace.bounds().x == 0 || trace.bounds().y == 0
+                            || trace.bounds().x + trace.bounds().width >= board.cols()
+                            || trace.bounds().y + trace.bounds().height >= board.rows()),
                     "The exterior background must not be reported as a candidate slot");
         } finally {
             board.release();
@@ -206,7 +208,8 @@ class BoardPieceTracerTest {
                 assertEquals(255, (int) foregroundEdge[2], "The observed piece edge should be outlined in red");
                 assertEquals(255, (int) foregroundEdge[3], "The red outline should remain on opaque puzzle pixels");
                 double[] opening = outline.get(60, 40);
-                assertEquals(0, (int) opening[3], "The table inside a border-connected opening should stay transparent");
+                assertEquals(0, (int) opening[3],
+                        "The table inside a border-connected opening should stay transparent");
                 assertEquals(150, (int) opening[0], "Transparent pixels should retain their original image color");
             } finally {
                 outline.release();
@@ -245,7 +248,7 @@ class BoardPieceTracerTest {
         Mat foregroundMask = new Mat(400, 600, CvType.CV_8UC1, new Scalar(255));
         Imgproc.rectangle(foregroundMask, new Rect(300, 150, 100, 100), new Scalar(0), Imgproc.FILLED);
         List<Point[]> seams = java.util.Collections.singletonList(
-                new Point[] {new Point(0, 200), new Point(599, 200)});
+                new Point[]{new Point(0, 200), new Point(599, 200)});
         try {
             Mat outline = BoardPieceTracer.createObservedGapOutline(board, foregroundMask, seams, 0, 0);
             try {
@@ -268,7 +271,7 @@ class BoardPieceTracerTest {
         Imgproc.rectangle(foregroundMask, new Rect(200, 100, 200, 100), new Scalar(0), Imgproc.FILLED);
         // Runs 8 px below the opening, within a small fraction of its 200 px piece pitch.
         List<Point[]> seams = java.util.Collections.singletonList(
-                new Point[] {new Point(200, 207), new Point(400, 207)});
+                new Point[]{new Point(200, 207), new Point(400, 207)});
         try {
             Mat outline = BoardPieceTracer.createObservedGapOutline(board, foregroundMask, seams, 0, 0);
             try {

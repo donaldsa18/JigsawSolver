@@ -1,8 +1,10 @@
 package com.jigsaw.solver.image.internal.board;
 
-import com.jigsaw.solver.image.internal.detection.LoosePieceDetectionPipeline;
-import com.jigsaw.solver.image.internal.opencv.ParallelBlur;
-import com.jigsaw.solver.image.internal.reference.BoardReferenceCalibration;
+import java.util.ArrayList;
+import java.util.LinkedHashMap;
+import java.util.List;
+import java.util.Map;
+
 import org.opencv.core.Core;
 import org.opencv.core.CvType;
 import org.opencv.core.Mat;
@@ -10,10 +12,9 @@ import org.opencv.core.Scalar;
 import org.opencv.core.Size;
 import org.opencv.imgproc.Imgproc;
 
-import java.util.ArrayList;
-import java.util.List;
-import java.util.LinkedHashMap;
-import java.util.Map;
+import com.jigsaw.solver.image.internal.detection.LoosePieceDetectionPipeline;
+import com.jigsaw.solver.image.internal.opencv.ParallelBlur;
+import com.jigsaw.solver.image.internal.reference.BoardReferenceCalibration;
 
 /**
  * Uses the corrected reference as the expected appearance of the board to find leftover table, loose pieces and
@@ -52,7 +53,8 @@ public final class BoardForegroundRefiner {
             report.put("outcome", "original-mask-no-piece-scale");
             return new Result(null, calibration.correctedReference(),
                     "A usable loose-piece size estimate is unavailable; review the original board cutout. "
-                            + calibration.note(), report);
+                            + calibration.note(),
+                    report);
         }
         try (MatScope scope = new MatScope()) {
             Mat original = scope.add(new Mat());
@@ -106,14 +108,16 @@ public final class BoardForegroundRefiner {
                 scope.keep(result);
                 return new Result(null, calibration.correctedReference(),
                         "Board refinement rejected: proposed changes exceed 35% of the board; "
-                                + "keeping the original cutout. " + calibration.note() + rejectedIteration, report, result);
+                                + "keeping the original cutout. " + calibration.note() + rejectedIteration,
+                        report, result);
             }
             report.put("outcome", "refined-mask");
             scope.keep(result);
             scope.keep(calibration.correctedReference());
             return new Result(result, calibration.correctedReference(),
                     "Using an estimated piece scale equivalent to about " + pieceCount
-                            + " pieces; review the cutout. " + calibration.note() + rejectedIteration, report);
+                            + " pieces; review the cutout. " + calibration.note() + rejectedIteration,
+                    report);
         }
     }
 
@@ -337,7 +341,8 @@ public final class BoardForegroundRefiner {
             // The photo frame is itself a strong edge; do not let outlines snap out to it.
             Mat interior = scope.add(Mat.zeros(mask.size(), CvType.CV_8U));
             int margin = 2 * band;
-            scope.add(interior.submat(margin, mask.rows() - margin, margin, mask.cols() - margin)).setTo(new Scalar(255));
+            scope.add(interior.submat(margin, mask.rows() - margin, margin, mask.cols() - margin))
+                    .setTo(new Scalar(255));
             Core.bitwise_or(interior, mask, interior);
             Core.bitwise_and(result, interior, result);
             return scope.keep(result);
@@ -503,7 +508,8 @@ public final class BoardForegroundRefiner {
         }
     }
 
-    public record Result(Mat mask, Mat correctedReference, String note, Map<String, Object> report, Mat rejectedProposal) {
+    public record Result(Mat mask, Mat correctedReference, String note, Map<String, Object> report,
+            Mat rejectedProposal) {
         public Result(Mat mask, Mat correctedReference, String note, Map<String, Object> report) {
             this(mask, correctedReference, note, report, null);
         }

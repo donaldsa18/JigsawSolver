@@ -1,35 +1,5 @@
 package com.jigsaw.solver.image.internal.annotation;
 
-import com.fasterxml.jackson.databind.JsonNode;
-import com.fasterxml.jackson.databind.ObjectMapper;
-import com.fasterxml.jackson.databind.SerializationFeature;
-import com.jigsaw.solver.core.NormalizedBounds;
-import com.jigsaw.solver.core.PuzzlePiece;
-import com.jigsaw.solver.image.JigsawImageService;
-import com.jigsaw.solver.image.internal.detection.GrabCutPieceSlicer;
-import com.jigsaw.solver.image.internal.detection.LoosePieceDetectionPipeline;
-import com.jigsaw.solver.image.internal.detection.PieceCandidate;
-import com.jigsaw.solver.image.internal.detection.PieceCandidateSplitter;
-import com.jigsaw.solver.image.internal.detection.PieceImageExporter;
-import com.jigsaw.solver.image.internal.geometry.PerspectiveCropper;
-import com.jigsaw.solver.image.internal.model.AnnotationData.Annotations;
-import com.jigsaw.solver.image.internal.model.AnnotationData.BoardPieceTraceReport;
-import com.jigsaw.solver.image.internal.model.AnnotationData.CoordinateMetadata;
-import com.jigsaw.solver.image.CoordinateTransform;
-import com.jigsaw.solver.image.internal.model.AnnotationData.EstimatedPieceSize;
-import com.jigsaw.solver.image.internal.model.AnnotationData.PieceCandidateAnnotation;
-import com.jigsaw.solver.image.internal.model.AnnotationData.PixelBounds;
-import com.jigsaw.solver.image.internal.model.AnnotationData.PixelPoint;
-import com.jigsaw.solver.image.internal.opencv.OpenCvImages;
-import org.opencv.core.Core;
-import org.opencv.core.CvType;
-import org.opencv.core.Mat;
-import org.opencv.core.MatOfPoint;
-import org.opencv.core.MatOfPoint2f;
-import org.opencv.core.Point;
-import org.opencv.core.Rect;
-import org.opencv.imgproc.Imgproc;
-
 import java.io.IOException;
 import java.nio.file.DirectoryStream;
 import java.nio.file.Files;
@@ -41,6 +11,37 @@ import java.util.Objects;
 import java.util.Optional;
 import java.util.function.Consumer;
 
+import org.opencv.core.Core;
+import org.opencv.core.CvType;
+import org.opencv.core.Mat;
+import org.opencv.core.MatOfPoint;
+import org.opencv.core.MatOfPoint2f;
+import org.opencv.core.Point;
+import org.opencv.core.Rect;
+import org.opencv.imgproc.Imgproc;
+
+import com.fasterxml.jackson.databind.JsonNode;
+import com.fasterxml.jackson.databind.ObjectMapper;
+import com.fasterxml.jackson.databind.SerializationFeature;
+import com.jigsaw.solver.core.NormalizedBounds;
+import com.jigsaw.solver.core.PuzzlePiece;
+import com.jigsaw.solver.image.CoordinateTransform;
+import com.jigsaw.solver.image.JigsawImageService;
+import com.jigsaw.solver.image.internal.detection.GrabCutPieceSlicer;
+import com.jigsaw.solver.image.internal.detection.LoosePieceDetectionPipeline;
+import com.jigsaw.solver.image.internal.detection.PieceCandidate;
+import com.jigsaw.solver.image.internal.detection.PieceCandidateSplitter;
+import com.jigsaw.solver.image.internal.detection.PieceImageExporter;
+import com.jigsaw.solver.image.internal.geometry.PerspectiveCropper;
+import com.jigsaw.solver.image.internal.model.AnnotationData.Annotations;
+import com.jigsaw.solver.image.internal.model.AnnotationData.BoardPieceTraceReport;
+import com.jigsaw.solver.image.internal.model.AnnotationData.CoordinateMetadata;
+import com.jigsaw.solver.image.internal.model.AnnotationData.EstimatedPieceSize;
+import com.jigsaw.solver.image.internal.model.AnnotationData.PieceCandidateAnnotation;
+import com.jigsaw.solver.image.internal.model.AnnotationData.PixelBounds;
+import com.jigsaw.solver.image.internal.model.AnnotationData.PixelPoint;
+import com.jigsaw.solver.image.internal.opencv.OpenCvImages;
+
 public final class DatasetAnnotationTool {
     private static final ObjectMapper JSON = new ObjectMapper().enable(SerializationFeature.INDENT_OUTPUT);
     private final Consumer<String> progressListener;
@@ -48,14 +49,17 @@ public final class DatasetAnnotationTool {
     private final DatasetAnnotationImageStages imageStages;
 
     public DatasetAnnotationTool() {
-        this(message -> { });
+        this(message -> {
+        });
     }
 
     public DatasetAnnotationTool(Consumer<String> progressListener) {
-        this(progressListener, stage -> { });
+        this(progressListener, stage -> {
+        });
     }
 
-    public DatasetAnnotationTool(Consumer<String> progressListener, Consumer<JigsawImageService.ProcessingStage> stages) {
+    public DatasetAnnotationTool(Consumer<String> progressListener,
+            Consumer<JigsawImageService.ProcessingStage> stages) {
         this.progressListener = Objects.requireNonNull(progressListener, "progressListener");
         this.stages = Objects.requireNonNull(stages, "stages");
         this.imageStages = new DatasetAnnotationImageStages(this.progressListener, this.stages);
@@ -70,12 +74,13 @@ public final class DatasetAnnotationTool {
         if (savedReferenceCorners == null && initial != null && initial.referenceImage() != null) {
             savedReferenceCorners = cornersOf(initial.referenceImage());
         }
-        JigsawImageService.AnnotationRegions previous = initial == null ? null
+        JigsawImageService.AnnotationRegions previous = initial == null
+                ? null
                 : new JigsawImageService.AnnotationRegions(
                         toPublicPoints(initial.board()), toPublicPoints(initial.loosePieceRegion()),
                         toPublicPoints(savedReferenceCorners));
-        JigsawImageService.AnnotationRegions selection =
-                selector.select(OpenCvImages.selectionPreview(photo), Optional.ofNullable(previous));
+        JigsawImageService.AnnotationRegions selection = selector.select(OpenCvImages.selectionPreview(photo),
+                Optional.ofNullable(previous));
         if (selection == null) {
             throw new IOException("Region selector returned no selection.");
         }
@@ -87,7 +92,8 @@ public final class DatasetAnnotationTool {
         if (referenceCorners != null) {
             validateCorners(referenceCorners, photo.cols(), photo.rows(), "reference-artwork");
         }
-        PixelBounds referenceImage = referenceCorners == null ? null
+        PixelBounds referenceImage = referenceCorners == null
+                ? null
                 : boundsOf(referenceCorners, photo.cols(), photo.rows());
         return new Annotations(
                 photoPath.toAbsolutePath().toString(),
@@ -132,8 +138,8 @@ public final class DatasetAnnotationTool {
         Point[] boardCorners = toOpenCvPoints(selection.board());
         Point[] looseCorners = toOpenCvPoints(selection.loosePieceRegion());
         Point[] referenceExclusion = referenceExclusion(selection.referenceCorners());
-        try (PerspectiveCropper.RectifiedRegion rectified =
-                     PerspectiveCropper.rectifyRegion(photo, boardCorners, looseCorners)) {
+        try (PerspectiveCropper.RectifiedRegion rectified = PerspectiveCropper.rectifyRegion(photo, boardCorners,
+                looseCorners)) {
             Point[] workspaceReference = transformPoints(referenceExclusion, rectified.photoToWorkspace());
             int boardWidth = PerspectiveCropper.rectifiedWidth(boardCorners);
             int boardHeight = PerspectiveCropper.rectifiedHeight(boardCorners);
@@ -141,15 +147,15 @@ public final class DatasetAnnotationTool {
                     photo.cols(), photo.rows(), boardCorners, boardWidth, boardHeight, rectified);
             stages.accept(JigsawImageService.ProcessingStage.DETECT_PIECES);
             progressListener.accept("Detecting loose pieces outside the board...");
-            try (LoosePieceDetectionPipeline.DetectionResult looseDetection =
-                         new LoosePieceDetectionPipeline().detect(
-                                 rectified.image(), rectified.excludedPolygon(), rectified.includedPolygon(),
-                                 null, workspaceReference)) {
+            try (LoosePieceDetectionPipeline.DetectionResult looseDetection = new LoosePieceDetectionPipeline().detect(
+                    rectified.image(), rectified.excludedPolygon(), rectified.includedPolygon(),
+                    null, workspaceReference)) {
                 stages.accept(JigsawImageService.ProcessingStage.CUT_PIECES);
                 progressListener.accept("Cutting out the pieces...");
                 LoosePieceDetectionPipeline.PieceSizeEstimate size = looseDetection.pieceSize();
-                EstimatedPieceSize estimatedSize =
-                        size == null ? null : new EstimatedPieceSize(size.width(), size.height());
+                EstimatedPieceSize estimatedSize = size == null
+                        ? null
+                        : new EstimatedPieceSize(size.width(), size.height());
                 try (DatasetAnnotationImageStages.PendingBoardCut boardCut = DatasetAnnotationImageStages
                         .startBoardCut(photo, selection.board(), rectified, estimatedSize)) {
                     Optional<List<MatOfPoint>> outlines = GrabCutPieceSlicer.slice(
@@ -165,7 +171,8 @@ public final class DatasetAnnotationTool {
                         List<PieceCandidateAnnotation> pieces = outlines.isPresent()
                                 ? exportSlicedPieces(photo, rectified, outlines.get(), candidates, outputDirectory)
                                 : exportDetectedPieces(
-                                        photo, rectified, looseDetection, candidates, outputDirectory, workspaceReference);
+                                        photo, rectified, looseDetection, candidates, outputDirectory,
+                                        workspaceReference);
                         Annotations processed = new Annotations(
                                 selection.photo(),
                                 selection.imageWidth(),
@@ -260,7 +267,8 @@ public final class DatasetAnnotationTool {
                         rectified.image(), candidate, id, outputDirectory.resolve("pieces"));
                 pieces.add(toAnnotation(
                         candidate, id, rectified.inverseTransform(), photo.cols(), photo.rows(), image,
-                        image.canonicalToSource() == null ? null
+                        image.canonicalToSource() == null
+                                ? null
                                 : image.canonicalToSource().withSpaces(
                                         "canonical-cutout", "rectified-workspace")));
             }
@@ -303,11 +311,10 @@ public final class DatasetAnnotationTool {
             List<PieceCandidateAnnotation> pieces = new ArrayList<>();
             for (MatOfPoint outline : ordered) {
                 String id = String.format("piece-%04d", candidates.size() + 1);
-                PieceCandidate candidate =
-                        workspaceCandidate(rectified.image(), transform(outline, toWorkspace), id);
+                PieceCandidate candidate = workspaceCandidate(rectified.image(), transform(outline, toWorkspace), id);
                 candidates.add(candidate);
-                PieceImageExporter.Metadata image =
-                        writeNativeCutout(photo, outline, toNative, candidate.piece(), outputDirectory, rectified);
+                PieceImageExporter.Metadata image = writeNativeCutout(photo, outline, toNative, candidate.piece(),
+                        outputDirectory, rectified);
                 pieces.add(toAnnotation(
                         candidate, id, rectified.inverseTransform(), photo.cols(), photo.rows(), image,
                         image.canonicalToSource()));
@@ -323,8 +330,7 @@ public final class DatasetAnnotationTool {
 
     private static PieceCandidate workspaceCandidate(Mat workspace, MatOfPoint contour, String id) {
         Rect bounds = Imgproc.boundingRect(contour);
-        double aspectScore =
-                1 - Math.min(1, Math.abs(Math.log((double) bounds.width / bounds.height)) / Math.log(2.5));
+        double aspectScore = 1 - Math.min(1, Math.abs(Math.log((double) bounds.width / bounds.height)) / Math.log(2.5));
         double rectangularity = Imgproc.contourArea(contour) / ((double) bounds.width * bounds.height);
         PuzzlePiece piece = new PuzzlePiece(
                 id,
@@ -358,8 +364,8 @@ public final class DatasetAnnotationTool {
                     .toArray(Point[]::new));
             PieceCandidate candidate = new PieceCandidate(
                     piece, local, new Rect(0, 0, bounds.width, bounds.height));
-            PieceImageExporter.Metadata image =
-                    PieceImageExporter.write(cutout, candidate, piece.id(), outputDirectory.resolve("pieces"));
+            PieceImageExporter.Metadata image = PieceImageExporter.write(cutout, candidate, piece.id(),
+                    outputDirectory.resolve("pieces"));
             CoordinateTransform photoToNativeCutout = new CoordinateTransform(
                     "photo", "native-cutout", "pixel", photo.cols(), photo.rows(), bounds.width, bounds.height,
                     matrixValues(toCutout));
@@ -544,13 +550,17 @@ public final class DatasetAnnotationTool {
     }
 
     private static List<JigsawImageService.AnnotationPoint> toPublicPoints(List<PixelPoint> points) {
-        return points == null ? null : points.stream()
-                .map(point -> new JigsawImageService.AnnotationPoint(point.x(), point.y())).toList();
+        return points == null
+                ? null
+                : points.stream()
+                        .map(point -> new JigsawImageService.AnnotationPoint(point.x(), point.y())).toList();
     }
 
     private static List<PixelPoint> toPixelPoints(List<JigsawImageService.AnnotationPoint> points) {
-        return points == null ? null : points.stream()
-                .map(point -> point == null ? null : new PixelPoint(point.x(), point.y())).toList();
+        return points == null
+                ? null
+                : points.stream()
+                        .map(point -> point == null ? null : new PixelPoint(point.x(), point.y())).toList();
     }
 
     public static void validateCorners(

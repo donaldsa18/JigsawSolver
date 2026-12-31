@@ -1,12 +1,5 @@
 package com.jigsaw.solver.cli;
 
-import com.fasterxml.jackson.databind.JsonNode;
-import com.fasterxml.jackson.databind.ObjectMapper;
-import com.jigsaw.solver.image.SyntheticPuzzle.ArtworkSource;
-
-import javax.imageio.ImageIO;
-import javax.imageio.ImageReader;
-import javax.imageio.stream.ImageInputStream;
 import java.io.ByteArrayInputStream;
 import java.io.IOException;
 import java.io.InputStream;
@@ -20,11 +13,18 @@ import java.util.Locale;
 import java.util.Random;
 import java.util.Set;
 
+import javax.imageio.ImageIO;
+import javax.imageio.ImageReader;
+import javax.imageio.stream.ImageInputStream;
+
+import com.fasterxml.jackson.databind.JsonNode;
+import com.fasterxml.jackson.databind.ObjectMapper;
+import com.jigsaw.solver.image.SyntheticPuzzle.ArtworkSource;
+
 /** Downloads a public-domain highlighted painting without transmitting puzzle data. */
 final class MetArtworkClient {
-    private static final String SEARCH =
-            "https://collectionapi.metmuseum.org/public/collection/v1.1/search"
-                    + "?hasImages=true&isHighlight=true&medium=Paintings&q=painting&limit=1&offset=";
+    private static final String SEARCH = "https://collectionapi.metmuseum.org/public/collection/v1.1/search"
+            + "?hasImages=true&isHighlight=true&medium=Paintings&q=painting&limit=1&offset=";
     private static final String OBJECT = "https://collectionapi.metmuseum.org/public/collection/v1/objects/";
     private static final int MAX_ATTEMPTS = 12;
     private static final int MAX_JSON_BYTES = 1024 * 1024;

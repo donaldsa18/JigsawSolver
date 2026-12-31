@@ -1,9 +1,13 @@
 package com.jigsaw.solver.image.internal.synthetic;
 
-import com.jigsaw.solver.image.SyntheticPuzzle;
-import com.jigsaw.solver.image.SyntheticPuzzle.Pixel;
-import com.jigsaw.solver.image.SyntheticPuzzle.Placement;
-import nu.pattern.OpenCV;
+import java.nio.file.Files;
+import java.nio.file.Path;
+import java.util.ArrayList;
+import java.util.List;
+import java.util.logging.Handler;
+import java.util.logging.LogRecord;
+import java.util.logging.Logger;
+
 import org.junit.jupiter.api.BeforeAll;
 import org.junit.jupiter.api.Test;
 import org.junit.jupiter.api.io.TempDir;
@@ -14,13 +18,11 @@ import org.opencv.core.Size;
 import org.opencv.imgcodecs.Imgcodecs;
 import org.opencv.imgproc.Imgproc;
 
-import java.nio.file.Files;
-import java.nio.file.Path;
-import java.util.ArrayList;
-import java.util.List;
-import java.util.logging.Handler;
-import java.util.logging.LogRecord;
-import java.util.logging.Logger;
+import com.jigsaw.solver.image.SyntheticPuzzle;
+import com.jigsaw.solver.image.SyntheticPuzzle.Pixel;
+import com.jigsaw.solver.image.SyntheticPuzzle.Placement;
+
+import nu.pattern.OpenCV;
 
 import static org.junit.jupiter.api.Assertions.assertEquals;
 import static org.junit.jupiter.api.Assertions.assertTrue;

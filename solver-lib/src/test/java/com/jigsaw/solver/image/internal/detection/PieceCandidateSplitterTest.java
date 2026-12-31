@@ -1,8 +1,8 @@
 package com.jigsaw.solver.image.internal.detection;
 
-import com.jigsaw.solver.core.NormalizedBounds;
-import com.jigsaw.solver.core.PuzzlePiece;
-import nu.pattern.OpenCV;
+import java.util.ArrayList;
+import java.util.List;
+
 import org.junit.jupiter.api.BeforeAll;
 import org.junit.jupiter.api.Test;
 import org.opencv.core.CvType;
@@ -13,8 +13,10 @@ import org.opencv.core.Rect;
 import org.opencv.core.Scalar;
 import org.opencv.imgproc.Imgproc;
 
-import java.util.ArrayList;
-import java.util.List;
+import com.jigsaw.solver.core.NormalizedBounds;
+import com.jigsaw.solver.core.PuzzlePiece;
+
+import nu.pattern.OpenCV;
 
 import static org.junit.jupiter.api.Assertions.assertEquals;
 import static org.junit.jupiter.api.Assertions.assertTrue;

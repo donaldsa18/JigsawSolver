@@ -1,6 +1,5 @@
 package com.jigsaw.solver.image.internal.detection;
 
-import nu.pattern.OpenCV;
 import org.opencv.core.CvType;
 import org.opencv.core.Mat;
 import org.opencv.core.Point;
@@ -12,6 +11,8 @@ import org.openjdk.jmh.annotations.Scope;
 import org.openjdk.jmh.annotations.Setup;
 import org.openjdk.jmh.annotations.State;
 import org.openjdk.jmh.annotations.TearDown;
+
+import nu.pattern.OpenCV;
 
 @State(Scope.Thread)
 public class LoosePieceDetectionBenchmark {
@@ -51,8 +52,7 @@ public class LoosePieceDetectionBenchmark {
     }
 
     private int detect(Mat image, Point[] region) {
-        try (LoosePieceDetectionPipeline.DetectionResult result =
-                     pipeline.detect(image, null, region)) {
+        try (LoosePieceDetectionPipeline.DetectionResult result = pipeline.detect(image, null, region)) {
             return result.candidates().size();
         }
     }
@@ -78,7 +78,7 @@ public class LoosePieceDetectionBenchmark {
     }
 
     private static Point[] fullImageRegion(Mat image) {
-        return new Point[] {
+        return new Point[]{
                 new Point(0, 0),
                 new Point(image.cols() - 1, 0),
                 new Point(image.cols() - 1, image.rows() - 1),

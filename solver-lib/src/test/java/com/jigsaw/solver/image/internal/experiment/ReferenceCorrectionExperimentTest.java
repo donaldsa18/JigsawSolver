@@ -1,6 +1,13 @@
 package com.jigsaw.solver.image.internal.experiment;
 
-import nu.pattern.OpenCV;
+import java.io.IOException;
+import java.nio.file.Files;
+import java.nio.file.Path;
+import java.util.ArrayList;
+import java.util.Arrays;
+import java.util.List;
+import java.util.Locale;
+
 import org.junit.jupiter.api.BeforeAll;
 import org.junit.jupiter.api.Test;
 import org.junit.jupiter.api.condition.EnabledIfSystemProperty;
@@ -16,17 +23,10 @@ import org.opencv.imgproc.Imgproc;
 import org.opencv.video.DISOpticalFlow;
 import org.opencv.video.Video;
 
-import java.io.IOException;
-import java.nio.file.Files;
-import java.nio.file.Path;
-import java.util.ArrayList;
-import java.util.Arrays;
-import java.util.List;
-import java.util.Locale;
+import nu.pattern.OpenCV;
 
 import static com.jigsaw.solver.image.internal.experiment.ExperimentColorConversions.fromLab;
 import static com.jigsaw.solver.image.internal.experiment.ExperimentColorConversions.toLab;
-
 import static org.junit.jupiter.api.Assertions.assertEquals;
 import static org.junit.jupiter.api.Assertions.assertTrue;
 
@@ -396,10 +396,10 @@ class ReferenceCorrectionExperimentTest {
             List<Candidate> candidates = new ArrayList<>();
             candidates.add(candidate("Before: robust affine", "affine-baseline.png",
                     affineBytes, boardLab, split.evaluation(), rows, columns));
-            for (int chromaPercent : new int[] {0, 20, 25, 30, 100}) {
+            for (int chromaPercent : new int[]{0, 20, 25, 30, 100}) {
                 double chromaWeight = chromaPercent / 100.0;
                 byte[] image = applyWeightedReinhardLab(affineLab, boardLab, split.training(),
-                        rows, columns, new double[] {1, chromaWeight, chromaWeight});
+                        rows, columns, new double[]{1, chromaWeight, chromaWeight});
                 candidates.add(candidate("Affine + L, ab " + chromaPercent + "%",
                         "affine-reinhard-ab-" + chromaPercent + ".png",
                         image, boardLab, split.evaluation(), rows, columns));
@@ -408,7 +408,7 @@ class ReferenceCorrectionExperimentTest {
                     spatial, boardLab, split.evaluation(), rows, columns));
             candidates.add(candidate("Previous + L, ab 25%", "affine-spatial-reinhard-ab-25.png",
                     applyWeightedReinhardLab(spatialLab, boardLab, split.training(),
-                            rows, columns, new double[] {1, 0.25, 0.25}),
+                            rows, columns, new double[]{1, 0.25, 0.25}),
                     boardLab, split.evaluation(), rows, columns));
 
             double affineScore = candidates.get(0).meanDeltaE();
@@ -806,7 +806,7 @@ class ReferenceCorrectionExperimentTest {
                 tileGap += distributionGap(lab, boardLab, members) * members.length;
             }
         }
-        return new double[] {deltaE / pixels.length, tileGap / pixels.length,
+        return new double[]{deltaE / pixels.length, tileGap / pixels.length,
                 distributionGap(lab, boardLab, pixels), chroma / boardChroma};
     }
 
@@ -888,8 +888,8 @@ class ReferenceCorrectionExperimentTest {
                         new Rect(index * width, 60 + row * (height + 8), width - 6, height)));
             }
             String[] labels = index == 0
-                    ? new String[] {"Board (target)", "bottom row: difference (bright = worse)"}
-                    : new String[] {panels.get(index - 1).name(), scores.get(index - 1)};
+                    ? new String[]{"Board (target)", "bottom row: difference (bright = worse)"}
+                    : new String[]{panels.get(index - 1).name(), scores.get(index - 1)};
             for (int line = 0; line < labels.length; line++) {
                 Imgproc.putText(output, labels[line],
                         new org.opencv.core.Point(index * width + 8, 22 + line * 26),
@@ -1194,8 +1194,7 @@ class ReferenceCorrectionExperimentTest {
         for (int sample = 0; sample < trainingPixels.length; sample++) {
             int offset = trainingPixels[sample] * 3;
             for (int channel = 0; channel < 3; channel++) {
-                differences[channel][sample] =
-                        (target[offset + channel] & 0xff) - (source[offset + channel] & 0xff);
+                differences[channel][sample] = (target[offset + channel] & 0xff) - (source[offset + channel] & 0xff);
             }
         }
         int[] shifts = new int[3];
@@ -1262,8 +1261,8 @@ class ReferenceCorrectionExperimentTest {
         float[] correctedLab = sourceLab.clone();
         for (int offset = 0; offset < correctedLab.length; offset += 3) {
             for (int channel = 0; channel < 3; channel++) {
-                correctedLab[offset + channel] = (float) (
-                        (sourceLab[offset + channel] - sourceMeans[channel]) * gains[channel]
+                correctedLab[offset
+                        + channel] = (float) ((sourceLab[offset + channel] - sourceMeans[channel]) * gains[channel]
                                 + targetMeans[channel]);
             }
         }
@@ -1299,8 +1298,7 @@ class ReferenceCorrectionExperimentTest {
                 int upper = upperBound(sourceValues, sourceLab[offset + channel]);
                 double rank = (lower + upper - 1) / (2.0 * denominator);
                 int targetIndex = (int) Math.round(rank * denominator);
-                correctedLab[offset + channel] = sortedTarget[channel][
-                        Math.max(0, Math.min(denominator, targetIndex))];
+                correctedLab[offset + channel] = sortedTarget[channel][Math.max(0, Math.min(denominator, targetIndex))];
             }
         }
         return fromLab(correctedLab, rows, columns);
@@ -1564,10 +1562,9 @@ class ReferenceCorrectionExperimentTest {
 
         double[] smoothedGains = hueGains.clone();
         for (int bin = 0; bin < HUE_BIN_COUNT; bin++) {
-            double neighborAverage = (
-                    hueGains[(bin + HUE_BIN_COUNT - 1) % HUE_BIN_COUNT]
-                            + 2 * hueGains[bin]
-                            + hueGains[(bin + 1) % HUE_BIN_COUNT]) / 4;
+            double neighborAverage = (hueGains[(bin + HUE_BIN_COUNT - 1) % HUE_BIN_COUNT]
+                    + 2 * hueGains[bin]
+                    + hueGains[(bin + 1) % HUE_BIN_COUNT]) / 4;
             smoothedGains[bin] = 0.5 * globalGain + 0.5 * neighborAverage;
         }
 
@@ -1592,8 +1589,8 @@ class ReferenceCorrectionExperimentTest {
             float[] targetLab,
             int[] trainingPixels) {
         int[] activePixels = Arrays.stream(trainingPixels)
-                .filter(pixel -> Math.hypot(sourceLab[pixel * 3 + 1], sourceLab[pixel * 3 + 2])
-                        >= MINIMUM_CHROMA_FOR_GAIN)
+                .filter(pixel -> Math.hypot(sourceLab[pixel * 3 + 1],
+                        sourceLab[pixel * 3 + 2]) >= MINIMUM_CHROMA_FOR_GAIN)
                 .toArray();
         if (activePixels.length < 100) {
             throw new IllegalStateException("Too few colored training pixels for LCh chroma correction.");
@@ -1772,7 +1769,7 @@ class ReferenceCorrectionExperimentTest {
     private static double[] spatialBasis(int pixel, int rows, int columns) {
         double x = 2.0 * (pixel % columns) / Math.max(1, columns - 1) - 1;
         double y = 2.0 * (pixel / columns) / Math.max(1, rows - 1) - 1;
-        return new double[] {1, x, y, x * x, x * y, y * y};
+        return new double[]{1, x, y, x * x, x * y, y * y};
     }
 
     private static double[] solveLinearSystem(double[][] matrix, double[] vector) {

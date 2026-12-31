@@ -1,13 +1,13 @@
 package com.jigsaw.solver.cli;
 
-import com.jigsaw.solver.image.JigsawImageService.SolveAlgorithm;
-
 import java.io.IOException;
 import java.io.PrintStream;
 import java.nio.file.Files;
 import java.nio.file.Path;
 import java.util.ArrayList;
 import java.util.List;
+
+import com.jigsaw.solver.image.JigsawImageService.SolveAlgorithm;
 
 /** Generates a puzzle or a rendered scene, then runs the solvers on that one input. */
 final class EvaluateCommand {

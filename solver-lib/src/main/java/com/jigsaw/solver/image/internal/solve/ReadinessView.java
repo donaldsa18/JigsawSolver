@@ -1,10 +1,10 @@
 package com.jigsaw.solver.image.internal.solve;
 
-import com.jigsaw.solver.image.PuzzleReadiness;
-import com.jigsaw.solver.image.internal.model.AnnotationData;
-
 import java.util.ArrayList;
 import java.util.List;
+
+import com.jigsaw.solver.image.PuzzleReadiness;
+import com.jigsaw.solver.image.internal.model.AnnotationData;
 
 /** Converts native preparation diagnostics into the stable public value model. */
 public final class ReadinessView {
@@ -14,8 +14,10 @@ public final class ReadinessView {
     public static PuzzleReadiness from(PreparedPuzzle.Readiness source, AnnotationData.Annotations annotations,
             boolean missingBoard, String foregroundProblem, List<PuzzleReadiness.Issue> annotationIssues) {
         var savedGrid = source.grid();
-        var grid = savedGrid == null ? null : new PuzzleReadiness.Grid(savedGrid.columns(), savedGrid.rows(),
-                savedGrid.totalPieces(), savedGrid.savedPlacedPieces(), provenance(annotations));
+        var grid = savedGrid == null
+                ? null
+                : new PuzzleReadiness.Grid(savedGrid.columns(), savedGrid.rows(),
+                        savedGrid.totalPieces(), savedGrid.savedPlacedPieces(), provenance(annotations));
         var cells = source.cells().stream().map(cell -> new PuzzleReadiness.Cell(cell.row(), cell.column(),
                 PuzzleReadiness.CellState.valueOf(cell.state().name()), cell.coverage())).toList();
         var cap = source.capabilities();
@@ -41,18 +43,20 @@ public final class ReadinessView {
     private static PuzzleReadiness.GridProvenance provenance(AnnotationData.Annotations annotations) {
         var trace = annotations.boardTrace();
         return trace == null || trace.gridProvenance() == null
-                ? PuzzleReadiness.GridProvenance.UNKNOWN : trace.gridProvenance();
+                ? PuzzleReadiness.GridProvenance.UNKNOWN
+                : trace.gridProvenance();
     }
 
     private static String action(PuzzleReadiness.IssueCode code) {
         return switch (code) {
-            case INVENTORY_MISMATCH -> "Review inventory and annotations; split suspected merged candidates or remove extra candidates, then reannotate if needed.";
+            case INVENTORY_MISMATCH ->
+                "Review inventory and annotations; split suspected merged candidates or remove extra candidates, then reannotate if needed.";
             case DUPLICATE_ID, INVALID_ID -> "Review and correct piece IDs; reannotate if necessary.";
             case INVALID_CANDIDATE -> "Review the candidate geometry and reannotate or recut the piece.";
             case MISSING_CUTOUT, INVALID_CUTOUT, EMPTY_CUTOUT ->
-                    "Restore the cutout or reannotate and recut this piece.";
+                "Restore the cutout or reannotate and recut this piece.";
             case UNCERTAIN_OCCUPANCY, PLACED_COUNT_CONFLICT, FOREGROUND_WITHOUT_PLACEMENTS ->
-                    "Review the board mask and placed cells; correct or reannotate the board.";
+                "Review the board mask and placed cells; correct or reannotate the board.";
             case INVALID_GRID -> "Review the grid and reannotate the board if it is incorrect.";
             case MISSING_BOARD, MISSING_FOREGROUND -> "Restore the board artifacts or reannotate the board.";
             case MISSING_WORKSPACE -> "Restore the rectified workspace or reannotate the puzzle.";

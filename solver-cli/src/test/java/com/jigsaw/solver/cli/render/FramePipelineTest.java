@@ -1,13 +1,13 @@
 package com.jigsaw.solver.cli.render;
 
-import org.junit.jupiter.api.Test;
-
 import java.io.IOException;
 import java.util.ArrayList;
 import java.util.List;
 import java.util.concurrent.atomic.AtomicInteger;
 import java.util.concurrent.locks.LockSupport;
 import java.util.stream.IntStream;
+
+import org.junit.jupiter.api.Test;
 
 import static org.junit.jupiter.api.Assertions.assertEquals;
 import static org.junit.jupiter.api.Assertions.assertSame;
@@ -39,7 +39,8 @@ class FramePipelineTest {
         try (FramePipeline<int[]> pipeline = new FramePipeline<>(3, () -> new int[1], (buffer, frame) -> {
             throw failure;
         })) {
-            IOException thrown = assertThrows(IOException.class, () -> pipeline.forEach(buffer -> { }));
+            IOException thrown = assertThrows(IOException.class, () -> pipeline.forEach(buffer -> {
+            }));
             assertSame(failure, thrown.getCause().getCause());
         }
     }

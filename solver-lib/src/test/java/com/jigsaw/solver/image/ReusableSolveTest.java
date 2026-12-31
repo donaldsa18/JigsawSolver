@@ -1,11 +1,10 @@
 package com.jigsaw.solver.image;
 
-import com.fasterxml.jackson.databind.ObjectMapper;
-import com.fasterxml.jackson.databind.node.ObjectNode;
-import com.jigsaw.solver.image.internal.solve.BoardMatchingStage;
-import com.jigsaw.solver.image.internal.solve.BoardSlotMatch;
-import com.jigsaw.solver.image.internal.solve.BoardSlotReport;
-import nu.pattern.OpenCV;
+import java.io.IOException;
+import java.nio.file.Files;
+import java.nio.file.Path;
+import java.util.List;
+
 import org.junit.jupiter.api.BeforeAll;
 import org.junit.jupiter.api.Test;
 import org.junit.jupiter.api.io.TempDir;
@@ -16,10 +15,13 @@ import org.opencv.core.Rect;
 import org.opencv.core.Scalar;
 import org.opencv.imgcodecs.Imgcodecs;
 
-import java.io.IOException;
-import java.nio.file.Files;
-import java.nio.file.Path;
-import java.util.List;
+import com.fasterxml.jackson.databind.ObjectMapper;
+import com.fasterxml.jackson.databind.node.ObjectNode;
+import com.jigsaw.solver.image.internal.solve.BoardMatchingStage;
+import com.jigsaw.solver.image.internal.solve.BoardSlotMatch;
+import com.jigsaw.solver.image.internal.solve.BoardSlotReport;
+
+import nu.pattern.OpenCV;
 
 import static org.junit.jupiter.api.Assertions.assertEquals;
 import static org.junit.jupiter.api.Assertions.assertFalse;
@@ -128,8 +130,12 @@ class ReusableSolveTest {
         assertEquals(report, error.readiness());
         assertEquals(report, assertThrows(PuzzleNotReadyException.class,
                 () -> service.solve(puzzle, options)).readiness());
-        var publishing = new JigsawImageService(ignored -> {}, ignored -> {},
-                request -> { throw new AssertionError("A rejected puzzle must not be rendered"); });
+        var publishing = new JigsawImageService(ignored -> {
+        }, ignored -> {
+        },
+                request -> {
+                    throw new AssertionError("A rejected puzzle must not be rendered");
+                });
         assertEquals(report, assertThrows(PuzzleNotReadyException.class,
                 () -> publishing.solve(puzzle, options)).readiness());
         assertFalse(Files.exists(puzzle.resolve("matches.json")));
@@ -157,7 +163,8 @@ class ReusableSolveTest {
             Core.insertChannel(alpha, image, 3);
             assertTrue(Imgcodecs.imwrite(foregroundPath.toString(), image));
         } finally {
-            if (half != null) half.release();
+            if (half != null)
+                half.release();
             alpha.release();
             image.release();
         }
@@ -224,8 +231,8 @@ class ReusableSolveTest {
         JSON.writeValue(path.toFile(), annotations);
         var report = new JigsawImageService().inspectReadiness(puzzle, JigsawImageService.SolveOptions.defaults());
         assertFalse(report.ready());
-        assertTrue(report.issues().stream().anyMatch(issue ->
-                issue.code() == PuzzleReadiness.IssueCode.INVALID_SCALE && issue.message().contains("uniform")));
+        assertTrue(report.issues().stream().anyMatch(issue -> issue.code() == PuzzleReadiness.IssueCode.INVALID_SCALE
+                && issue.message().contains("uniform")));
     }
 
     @Test

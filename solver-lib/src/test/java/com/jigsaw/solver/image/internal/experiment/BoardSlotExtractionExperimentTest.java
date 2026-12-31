@@ -1,7 +1,5 @@
 package com.jigsaw.solver.image.internal.experiment;
 
-import com.jigsaw.solver.image.internal.board.BoardPieceTracer;
-import nu.pattern.OpenCV;
 import org.junit.jupiter.api.BeforeAll;
 import org.junit.jupiter.api.Test;
 import org.opencv.core.CvType;
@@ -10,6 +8,10 @@ import org.opencv.core.Point;
 import org.opencv.core.Rect;
 import org.opencv.core.Scalar;
 import org.opencv.imgproc.Imgproc;
+
+import com.jigsaw.solver.image.internal.board.BoardPieceTracer;
+
+import nu.pattern.OpenCV;
 
 import static org.junit.jupiter.api.Assertions.assertEquals;
 import static org.junit.jupiter.api.Assertions.assertThrows;
@@ -27,8 +29,8 @@ class BoardSlotExtractionExperimentTest {
         try {
             Imgproc.rectangle(foreground, new Rect(20, 20, 80, 80), new Scalar(0), Imgproc.FILLED);
 
-            BoardSlotExtractionExperiment.GridResult result =
-                    BoardSlotExtractionExperiment.splitWithGridCells(foreground, 40, 40);
+            BoardSlotExtractionExperiment.GridResult result = BoardSlotExtractionExperiment
+                    .splitWithGridCells(foreground, 40, 40);
 
             assertEquals(4, result.markerCount());
             assertEquals(4, result.slots().size());
@@ -51,8 +53,8 @@ class BoardSlotExtractionExperimentTest {
                 destination.release();
             }
 
-            BoardSlotExtractionExperiment.TemplateFit fit =
-                    BoardSlotExtractionExperiment.bestTemplateFit(voidMask, template);
+            BoardSlotExtractionExperiment.TemplateFit fit = BoardSlotExtractionExperiment.bestTemplateFit(voidMask,
+                    template);
 
             assertEquals(31, fit.x());
             assertEquals(27, fit.y());
@@ -73,14 +75,13 @@ class BoardSlotExtractionExperimentTest {
                 gridPolygon, new Rect(20, 20, 20, 20), 0.8);
         BoardSlotExtractionExperiment.Placement singleGapFit = new BoardSlotExtractionExperiment.Placement(
                 "single", 1, new Rect(20, 20, 20, 20), 0, 0.9, 0.95, 0.9,
-                new Point[] {new Point(0, 0), new Point(20, 0), new Point(20, 20), new Point(0, 20)});
+                new Point[]{new Point(0, 0), new Point(20, 0), new Point(20, 20), new Point(0, 20)});
         BoardSlotExtractionExperiment.Placement multiGapFit = new BoardSlotExtractionExperiment.Placement(
                 "multi", 2, new Rect(20, 20, 20, 20), 0, 0.95, 0.98, 2.0,
-                new Point[] {new Point(0, 0), new Point(20, 0), new Point(20, 20), new Point(0, 20)});
+                new Point[]{new Point(0, 0), new Point(20, 0), new Point(20, 20), new Point(0, 20)});
 
-        BoardSlotExtractionExperiment.HybridResult result =
-                BoardSlotExtractionExperiment.combineGridAndDirectFits(
-                        java.util.List.of(gridSlot), java.util.List.of(singleGapFit, multiGapFit));
+        BoardSlotExtractionExperiment.HybridResult result = BoardSlotExtractionExperiment.combineGridAndDirectFits(
+                java.util.List.of(gridSlot), java.util.List.of(singleGapFit, multiGapFit));
 
         assertEquals(1, result.refinedPlacements().size());
         assertEquals(1, result.replacedGridSlots());
@@ -93,11 +94,10 @@ class BoardSlotExtractionExperimentTest {
     void hybridAddsStrongSingleGapFitWhenGridHasNoCandidate() {
         BoardSlotExtractionExperiment.Placement singleGapFit = new BoardSlotExtractionExperiment.Placement(
                 "single", 1, new Rect(50, 40, 20, 20), 0, 0.9, 0.95, 0.9,
-                new Point[] {new Point(0, 0), new Point(20, 0), new Point(20, 20), new Point(0, 20)});
+                new Point[]{new Point(0, 0), new Point(20, 0), new Point(20, 20), new Point(0, 20)});
 
-        BoardSlotExtractionExperiment.HybridResult result =
-                BoardSlotExtractionExperiment.combineGridAndDirectFits(
-                        java.util.List.of(), java.util.List.of(singleGapFit));
+        BoardSlotExtractionExperiment.HybridResult result = BoardSlotExtractionExperiment.combineGridAndDirectFits(
+                java.util.List.of(), java.util.List.of(singleGapFit));
 
         assertEquals(1, result.slots().size());
         assertEquals(1, result.refinedPlacements().size());

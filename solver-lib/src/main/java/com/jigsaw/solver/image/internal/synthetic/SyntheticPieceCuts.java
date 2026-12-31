@@ -1,6 +1,9 @@
 package com.jigsaw.solver.image.internal.synthetic;
 
-import com.jigsaw.solver.image.SyntheticPuzzle.CutStyle;
+import java.util.ArrayList;
+import java.util.List;
+import java.util.Random;
+
 import org.opencv.core.CvType;
 import org.opencv.core.Mat;
 import org.opencv.core.MatOfPoint;
@@ -9,9 +12,7 @@ import org.opencv.core.Rect;
 import org.opencv.core.Scalar;
 import org.opencv.imgproc.Imgproc;
 
-import java.util.ArrayList;
-import java.util.List;
-import java.util.Random;
+import com.jigsaw.solver.image.SyntheticPuzzle.CutStyle;
 
 /** Shared cut boundaries; Bezier tab control points adapt Draradech/jigsaw's CC0 geometry. */
 final class SyntheticPieceCuts {
@@ -91,7 +92,8 @@ final class SyntheticPieceCuts {
             for (int column = 0; column < columns; column++) {
                 Point a = vertices[row][column];
                 Point b = vertices[row][column + 1];
-                horizontal[row][column] = new Edge(row == 0 || row == rows ? List.of(a, b)
+                horizontal[row][column] = new Edge(row == 0 || row == rows
+                        ? List.of(a, b)
                         : tabbedEdge(a, b, random, jittered));
             }
         }
@@ -99,7 +101,8 @@ final class SyntheticPieceCuts {
             for (int column = 0; column <= columns; column++) {
                 Point a = vertices[row][column];
                 Point b = vertices[row + 1][column];
-                vertical[row][column] = new Edge(column == 0 || column == columns ? List.of(a, b)
+                vertical[row][column] = new Edge(column == 0 || column == columns
+                        ? List.of(a, b)
                         : tabbedEdge(a, b, random, jittered));
             }
         }

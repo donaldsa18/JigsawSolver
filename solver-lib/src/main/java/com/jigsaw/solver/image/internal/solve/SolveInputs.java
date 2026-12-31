@@ -1,9 +1,9 @@
 package com.jigsaw.solver.image.internal.solve;
 
+import java.nio.file.Path;
+
 import com.jigsaw.solver.image.internal.annotation.PuzzleArtwork;
 import com.jigsaw.solver.image.internal.model.AnnotationData;
-
-import java.nio.file.Path;
 
 public record SolveInputs(
         Path annotationDirectory, Path annotationsPath, String annotationFingerprint,

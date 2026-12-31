@@ -1,12 +1,13 @@
 package com.jigsaw.solver.image.internal.synthetic;
 
-import com.fasterxml.jackson.databind.JsonNode;
-import com.fasterxml.jackson.databind.ObjectMapper;
-import com.jigsaw.solver.image.SyntheticPuzzle.DetectionEvaluation;
-import com.jigsaw.solver.image.SyntheticPuzzle.SceneEvaluation;
-import com.jigsaw.solver.image.JigsawImageService;
-import com.jigsaw.solver.image.internal.opencv.OpenCvImages;
-import com.jigsaw.solver.image.internal.run.RunCache;
+import java.io.IOException;
+import java.nio.file.Path;
+import java.util.ArrayList;
+import java.util.Comparator;
+import java.util.HashMap;
+import java.util.List;
+import java.util.Map;
+
 import org.opencv.core.Core;
 import org.opencv.core.CvType;
 import org.opencv.core.Mat;
@@ -16,13 +17,13 @@ import org.opencv.core.Rect;
 import org.opencv.core.Scalar;
 import org.opencv.imgproc.Imgproc;
 
-import java.io.IOException;
-import java.nio.file.Path;
-import java.util.ArrayList;
-import java.util.Comparator;
-import java.util.HashMap;
-import java.util.List;
-import java.util.Map;
+import com.fasterxml.jackson.databind.JsonNode;
+import com.fasterxml.jackson.databind.ObjectMapper;
+import com.jigsaw.solver.image.JigsawImageService;
+import com.jigsaw.solver.image.SyntheticPuzzle.DetectionEvaluation;
+import com.jigsaw.solver.image.SyntheticPuzzle.SceneEvaluation;
+import com.jigsaw.solver.image.internal.opencv.OpenCvImages;
+import com.jigsaw.solver.image.internal.run.RunCache;
 
 /** Evaluates source-photo polygons without treating selected regions as automatic detections. */
 public final class SceneAnnotationEvaluation {
@@ -149,13 +150,16 @@ public final class SceneAnnotationEvaluation {
                 detected.isEmpty() ? null : (double) count / detected.size(),
                 expected.isEmpty() ? null : (double) count / expected.size(),
                 count == 0 ? null : totalIou / count, boardError / 4);
-        Double boundaryPrecision = detectedBoundaryPixels == 0 ? null
+        Double boundaryPrecision = detectedBoundaryPixels == 0
+                ? null
                 : (double) detectedBoundaryMatched / detectedBoundaryPixels;
-        Double boundaryRecall = expectedBoundaryPixels == 0 ? null
+        Double boundaryRecall = expectedBoundaryPixels == 0
+                ? null
                 : (double) expectedBoundaryMatched / expectedBoundaryPixels;
         Double boundaryF1 = boundaryPrecision == null || boundaryRecall == null
-                || boundaryPrecision + boundaryRecall == 0 ? null
-                : 2 * boundaryPrecision * boundaryRecall / (boundaryPrecision + boundaryRecall);
+                || boundaryPrecision + boundaryRecall == 0
+                        ? null
+                        : 2 * boundaryPrecision * boundaryRecall / (boundaryPrecision + boundaryRecall);
         return new DetectionEvaluation(metrics, detectedToExpected, missedPieceIds, extraDetectionIds,
                 MATCH_IOU, BOUNDARY_TOLERANCE_PIXELS, boundaryPrecision, boundaryRecall, boundaryF1);
     }

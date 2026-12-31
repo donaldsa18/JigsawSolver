@@ -51,6 +51,9 @@ Each feature is complete only when its acceptance criteria are testable, relevan
 - Do not exclude production code from coverage, or add assertion-free tests, to reach the minimum.
 - The default test run MUST meet the minimum on its own, without opt-in experiments or benchmarks.
 
+Spotless MUST format production, test, and benchmark Java sources with the checked-in Eclipse profile
+and order imports consistently. Run `mvn spotless:apply` before `mvn spotless:check` or `mvn verify`.
+
 PMD is the coding standard check. [config/pmd/ruleset.xml](config/pmd/ruleset.xml) is its only rule set:
 
 - PMD's Java quickstart rules (unused code, braces, unnecessary imports and qualifiers, error-prone constructs), applied to production and test code.
@@ -58,7 +61,7 @@ PMD is the coding standard check. [config/pmd/ruleset.xml](config/pmd/ruleset.xm
 - CPD: production code MUST NOT contain duplicated blocks of 100 tokens or more. Test duplication MAY remain where sharing it would make a test harder to read.
 - Rules excluded from the whole rule set, each with its reason in the file, are the only blanket exceptions. Any other suppression MUST be `@SuppressWarnings("PMD.RuleName")` on the smallest declaration, with a comment explaining why.
 
-Status: PMD and CPD run in `mvn clean verify` and fail on violations. The other tools are not yet implemented, and JaCoCo generates reports without a minimum.
+Status: Spotless, PMD and CPD run in `mvn clean verify` and fail on violations. Checkstyle, SpotBugs and Error Prone are not yet implemented, and JaCoCo generates reports without a minimum.
 
 ### 0.4 Test-driven development
 

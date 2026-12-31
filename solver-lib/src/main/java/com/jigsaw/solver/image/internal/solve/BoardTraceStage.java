@@ -1,19 +1,20 @@
 package com.jigsaw.solver.image.internal.solve;
 
-import com.jigsaw.solver.image.internal.board.BoardGridSlots;
-import com.jigsaw.solver.image.internal.board.BoardPieceTracer;
-import com.jigsaw.solver.image.internal.model.AnnotationData;
+import java.io.IOException;
+import java.nio.file.Files;
+import java.nio.file.Path;
+import java.util.ArrayList;
+import java.util.List;
+
 import org.opencv.core.Core;
 import org.opencv.core.Mat;
 import org.opencv.core.Point;
 import org.opencv.core.Rect;
 import org.opencv.imgcodecs.Imgcodecs;
 
-import java.io.IOException;
-import java.nio.file.Files;
-import java.nio.file.Path;
-import java.util.ArrayList;
-import java.util.List;
+import com.jigsaw.solver.image.internal.board.BoardGridSlots;
+import com.jigsaw.solver.image.internal.board.BoardPieceTracer;
+import com.jigsaw.solver.image.internal.model.AnnotationData;
 
 /** Validates saved board geometry and extracts edge-adjacent slots. The board image is borrowed. */
 public final class BoardTraceStage {
@@ -59,7 +60,8 @@ public final class BoardTraceStage {
         }
         Mat foreground = readForeground(artifacts, board);
         try {
-            List<BoardPieceTracer.BoundaryTrace> slots = foreground == null ? List.of()
+            List<BoardPieceTracer.BoundaryTrace> slots = foreground == null
+                    ? List.of()
                     : BoardGridSlots.split(board.cols(), board.rows(), columns, rows, originalGaps, foreground);
             if (individualGaps) {
                 // Individual generated gaps already describe pieces; grid clipping would remove their tabs.

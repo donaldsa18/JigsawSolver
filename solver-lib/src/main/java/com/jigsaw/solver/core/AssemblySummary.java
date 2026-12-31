@@ -1,8 +1,8 @@
 package com.jigsaw.solver.core;
 
-import com.fasterxml.jackson.annotation.JsonInclude;
-
 import java.util.List;
+
+import com.fasterxml.jackson.annotation.JsonInclude;
 
 /** Completion of the selected assembly, including fixed pieces and unresolved loose-piece IDs. */
 public record AssemblySummary(boolean complete, int clustersRemaining, int assembledPieces, int totalPieces,

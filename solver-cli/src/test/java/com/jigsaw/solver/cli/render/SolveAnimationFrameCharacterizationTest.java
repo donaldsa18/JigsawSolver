@@ -1,9 +1,5 @@
 package com.jigsaw.solver.cli.render;
 
-import com.jigsaw.solver.core.AssemblySummary;
-import com.jigsaw.solver.image.JigsawImageService.SolveAlgorithm;
-import org.junit.jupiter.api.Test;
-
 import java.awt.Color;
 import java.awt.Font;
 import java.awt.Graphics2D;
@@ -11,6 +7,11 @@ import java.awt.RenderingHints;
 import java.awt.image.BufferedImage;
 import java.lang.reflect.Method;
 import java.util.List;
+
+import org.junit.jupiter.api.Test;
+
+import com.jigsaw.solver.core.AssemblySummary;
+import com.jigsaw.solver.image.JigsawImageService.SolveAlgorithm;
 
 import static org.junit.jupiter.api.Assertions.assertArrayEquals;
 

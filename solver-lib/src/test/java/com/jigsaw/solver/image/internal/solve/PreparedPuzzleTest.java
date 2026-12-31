@@ -1,10 +1,9 @@
 package com.jigsaw.solver.image.internal.solve;
 
-import com.jigsaw.solver.image.JigsawImageService.SolveAlgorithm;
-import com.jigsaw.solver.image.internal.board.GridOccupancy;
-import com.jigsaw.solver.image.internal.solve.contour.ContourSolveStage;
-import com.jigsaw.solver.image.internal.solve.zolver.ZolverSolveStage;
-import nu.pattern.OpenCV;
+import java.util.List;
+import java.util.Set;
+import java.util.stream.Collectors;
+
 import org.junit.jupiter.api.BeforeAll;
 import org.junit.jupiter.api.Test;
 import org.opencv.core.CvType;
@@ -12,9 +11,12 @@ import org.opencv.core.Mat;
 import org.opencv.core.Rect;
 import org.opencv.core.Scalar;
 
-import java.util.List;
-import java.util.Set;
-import java.util.stream.Collectors;
+import com.jigsaw.solver.image.JigsawImageService.SolveAlgorithm;
+import com.jigsaw.solver.image.internal.board.GridOccupancy;
+import com.jigsaw.solver.image.internal.solve.contour.ContourSolveStage;
+import com.jigsaw.solver.image.internal.solve.zolver.ZolverSolveStage;
+
+import nu.pattern.OpenCV;
 
 import static org.junit.jupiter.api.Assertions.*;
 
@@ -79,8 +81,8 @@ class PreparedPuzzleTest {
                 if (algorithm == SolveAlgorithm.ZOLVER) {
                     assertFalse(report.ready());
                     assertFalse(report.capabilities().fixedPlacements());
-                    assertTrue(report.issues().stream().anyMatch(i ->
-                            i.code() == PreparedPuzzle.IssueCode.PARTIAL_BOARD_UNSUPPORTED));
+                    assertTrue(report.issues().stream()
+                            .anyMatch(i -> i.code() == PreparedPuzzle.IssueCode.PARTIAL_BOARD_UNSUPPORTED));
                 } else {
                     assertTrue(report.ready(), algorithm + ": " + report.issues());
                     assertTrue(report.capabilities().fixedPlacements());
@@ -105,7 +107,8 @@ class PreparedPuzzleTest {
                 if (algorithm == SolveAlgorithm.ZOLVER) {
                     assertThrows(java.io.IOException.class, () -> ZolverSolveStage.assemble(prepared));
                 } else {
-                    var assembly = ContourSolveStage.assemble(prepared, ignored -> {});
+                    var assembly = ContourSolveStage.assemble(prepared, ignored -> {
+                    });
                     assertTrue(assembly.summary().complete());
                     assertEquals(4, assembly.slots().size());
                     assertTrue(assembly.matches().isEmpty());

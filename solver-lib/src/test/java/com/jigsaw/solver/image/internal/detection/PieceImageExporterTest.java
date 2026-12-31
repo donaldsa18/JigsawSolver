@@ -1,8 +1,8 @@
 package com.jigsaw.solver.image.internal.detection;
 
-import com.jigsaw.solver.core.NormalizedBounds;
-import com.jigsaw.solver.core.PuzzlePiece;
-import nu.pattern.OpenCV;
+import java.nio.file.Path;
+import java.util.List;
+
 import org.junit.jupiter.api.BeforeAll;
 import org.junit.jupiter.api.Test;
 import org.junit.jupiter.api.io.TempDir;
@@ -15,8 +15,10 @@ import org.opencv.core.Scalar;
 import org.opencv.imgcodecs.Imgcodecs;
 import org.opencv.imgproc.Imgproc;
 
-import java.nio.file.Path;
-import java.util.List;
+import com.jigsaw.solver.core.NormalizedBounds;
+import com.jigsaw.solver.core.PuzzlePiece;
+
+import nu.pattern.OpenCV;
 
 import static org.junit.jupiter.api.Assertions.assertEquals;
 import static org.junit.jupiter.api.Assertions.assertTrue;
@@ -53,8 +55,8 @@ class PieceImageExporterTest {
         try {
             Imgproc.fillPoly(workspace, List.of(contour), new Scalar(220, 180, 80));
             tracedMask = PieceImageExporter.tracePiecesMask(workspace, List.of(candidate));
-            PieceImageExporter.Metadata metadata =
-                    PieceImageExporter.write(workspace, candidate, piece.id(), outputDirectory.resolve("pieces"));
+            PieceImageExporter.Metadata metadata = PieceImageExporter.write(workspace, candidate, piece.id(),
+                    outputDirectory.resolve("pieces"));
             cutout = Imgcodecs.imread(
                     outputDirectory.resolve(metadata.imageFile().replace("/", "\\")).toString(),
                     Imgcodecs.IMREAD_UNCHANGED);

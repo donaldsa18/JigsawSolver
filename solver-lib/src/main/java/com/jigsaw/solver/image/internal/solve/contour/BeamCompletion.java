@@ -24,7 +24,7 @@ final class BeamCompletion {
 
     /** Returns a complete assembly grown from {@code initial}, or {@code greedy} if none is found. */
     static AssemblySearch completeIfPartial(AssemblySearch initial, AssemblySearch greedy,
-                                            Consumer<String> progress) {
+            Consumer<String> progress) {
         if (greedy.remaining() == 0 || greedy.pieces().size() > MAX_PIECES) {
             return greedy;
         }

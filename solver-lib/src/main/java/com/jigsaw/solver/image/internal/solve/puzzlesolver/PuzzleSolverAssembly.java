@@ -1,12 +1,5 @@
 package com.jigsaw.solver.image.internal.solve.puzzlesolver;
 
-import com.jigsaw.solver.core.AssemblySummary;
-import com.jigsaw.solver.image.internal.solve.contour.ContourAssembly.Anchor;
-import com.jigsaw.solver.image.internal.solve.contour.ContourAssembly.Piece;
-import com.jigsaw.solver.image.internal.solve.contour.ContourAssembly.Placement;
-import com.jigsaw.solver.image.internal.solve.contour.ContourAssembly.Result;
-import com.jigsaw.solver.image.internal.solve.contour.ContourEdge;
-
 import java.io.IOException;
 import java.util.ArrayList;
 import java.util.Arrays;
@@ -17,6 +10,13 @@ import java.util.Locale;
 import java.util.Map;
 import java.util.Set;
 import java.util.function.Consumer;
+
+import com.jigsaw.solver.core.AssemblySummary;
+import com.jigsaw.solver.image.internal.solve.contour.ContourAssembly.Anchor;
+import com.jigsaw.solver.image.internal.solve.contour.ContourAssembly.Piece;
+import com.jigsaw.solver.image.internal.solve.contour.ContourAssembly.Placement;
+import com.jigsaw.solver.image.internal.solve.contour.ContourAssembly.Result;
+import com.jigsaw.solver.image.internal.solve.contour.ContourEdge;
 
 /** Greedy rotating disjoint-set assembly ported from puzzle.cpp and PuzzleDisjointSet.cpp. */
 public final class PuzzleSolverAssembly {

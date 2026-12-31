@@ -1,5 +1,22 @@
 package com.jigsaw.solver.image;
 
+import java.io.IOException;
+import java.nio.file.Files;
+import java.nio.file.Path;
+import java.util.ArrayList;
+import java.util.HashMap;
+import java.util.List;
+import java.util.Map;
+import java.util.Objects;
+import java.util.Optional;
+import java.util.function.Consumer;
+
+import org.opencv.core.Mat;
+import org.opencv.core.MatOfPoint;
+import org.opencv.core.Point;
+import org.opencv.core.Rect;
+import org.opencv.imgcodecs.Imgcodecs;
+
 import com.fasterxml.jackson.databind.ObjectMapper;
 import com.fasterxml.jackson.databind.SerializationFeature;
 import com.fasterxml.jackson.databind.node.ObjectNode;
@@ -23,22 +40,6 @@ import com.jigsaw.solver.image.internal.solve.ComputedSolve;
 import com.jigsaw.solver.image.internal.solve.PreparedPuzzle;
 import com.jigsaw.solver.image.internal.solve.ReadinessView;
 import com.jigsaw.solver.image.internal.solve.SolveInputs;
-import org.opencv.core.Mat;
-import org.opencv.core.MatOfPoint;
-import org.opencv.core.Point;
-import org.opencv.core.Rect;
-import org.opencv.imgcodecs.Imgcodecs;
-
-import java.io.IOException;
-import java.nio.file.Files;
-import java.nio.file.Path;
-import java.util.ArrayList;
-import java.util.HashMap;
-import java.util.List;
-import java.util.Map;
-import java.util.Objects;
-import java.util.Optional;
-import java.util.function.Consumer;
 
 public final class JigsawImageService {
     private static final ObjectMapper JSON = new ObjectMapper().enable(SerializationFeature.INDENT_OUTPUT);
@@ -47,11 +48,13 @@ public final class JigsawImageService {
     private final SolveRenderer renderer;
 
     public JigsawImageService() {
-        this(message -> { });
+        this(message -> {
+        });
     }
 
     public JigsawImageService(Consumer<String> progress) {
-        this(progress, stage -> { });
+        this(progress, stage -> {
+        });
     }
 
     public JigsawImageService(Consumer<String> progress, Consumer<ProcessingStage> stages) {
@@ -66,23 +69,7 @@ public final class JigsawImageService {
     }
 
     public enum ProcessingStage {
-        ANNOTATION_INPUT,
-        REGION_SELECTION,
-        SAVED_REGIONS,
-        ANNOTATION_CACHE,
-        RECTIFY_WORKSPACE,
-        DETECT_PIECES,
-        CUT_PIECES,
-        PREPARE_BOARD,
-        REFINE_BOARD,
-        TRACE_BOARD,
-        WRITE_PREVIEWS,
-        PUBLISH_ANNOTATION,
-        SOLVE_INPUTS,
-        LOAD_SOLVE_DATA,
-        MATCH_SLOTS,
-        WRITE_ANIMATION,
-        PUBLISH_SOLVE
+        ANNOTATION_INPUT, REGION_SELECTION, SAVED_REGIONS, ANNOTATION_CACHE, RECTIFY_WORKSPACE, DETECT_PIECES, CUT_PIECES, PREPARE_BOARD, REFINE_BOARD, TRACE_BOARD, WRITE_PREVIEWS, PUBLISH_ANNOTATION, SOLVE_INPUTS, LOAD_SOLVE_DATA, MATCH_SLOTS, WRITE_ANIMATION, PUBLISH_SOLVE
     }
 
     public AnnotationResult annotate(Path photoPath, Path outputDirectory, RegionSelector selector)
@@ -128,9 +115,10 @@ public final class JigsawImageService {
             if (!force) {
                 var cached = RunCache.find(outputDirectory, "annotations.json", input, true);
                 if (cached.isPresent()) {
-                    AnnotationData.Annotations existing =
-                            JSON.treeToValue(cached.get(), AnnotationData.Annotations.class);
-                    Path preview = outputDirectory.resolve(existing.artifactDirectory()).resolve("annotations-preview.jpg");
+                    AnnotationData.Annotations existing = JSON.treeToValue(cached.get(),
+                            AnnotationData.Annotations.class);
+                    Path preview = outputDirectory.resolve(existing.artifactDirectory())
+                            .resolve("annotations-preview.jpg");
                     if (existing.referenceAvailable() != null
                             && existing.pieceCandidates() != null && existing.coordinateMetadata() != null
                             && Files.isRegularFile(preview)) {
@@ -141,7 +129,8 @@ public final class JigsawImageService {
                         progress.accept("Reusing cached annotation results; inputs and outputs are unchanged.");
                         return new AnnotationResult(existing.pieceCandidates().size(),
                                 Optional.ofNullable(existing.estimatedPieceSize())
-                                        .map(size -> new PieceSize(size.width(), size.height())), preview);
+                                        .map(size -> new PieceSize(size.width(), size.height())),
+                                preview);
                     }
                 }
             }
@@ -191,7 +180,8 @@ public final class JigsawImageService {
                 throw new PuzzleNotReadyException(readiness);
             }
         }
-        return new SolveRunStore(this::loadSolveInputs, this::computeSolve, progress, stages, renderer).solve(annotationDirectory, options, force);
+        return new SolveRunStore(this::loadSolveInputs, this::computeSolve, progress, stages, renderer)
+                .solve(annotationDirectory, options, force);
     }
 
     /** Inspects saved inputs without assembly, rendering or publication. */
@@ -289,7 +279,8 @@ public final class JigsawImageService {
             throw new IOException("Generated annotations must record the resolved cut style: " + annotationsPath);
         }
         annotations = normalizeSyntheticPieceRotations(annotations);
-        Path artifactDirectory = RunPublication.resolveArtifactDirectory(annotationDirectory, annotations.artifactDirectory());
+        Path artifactDirectory = RunPublication.resolveArtifactDirectory(annotationDirectory,
+                annotations.artifactDirectory());
         PuzzleArtwork.Availability artwork = PuzzleArtwork.resolve(
                 annotationDirectory, artifactDirectory, annotations.photo(), annotations.artworkAvailable());
 
@@ -325,11 +316,13 @@ public final class JigsawImageService {
             return annotations;
         }
         // Older synthetic runs stored the generated rotation even though their cutouts were already rotated.
-        var candidates = annotations.pieceCandidates().stream().map(candidate -> candidate == null ? null
+        var candidates = annotations.pieceCandidates().stream().map(candidate -> candidate == null
+                ? null
                 : new AnnotationData.PieceCandidateAnnotation(
                         candidate.id(), candidate.bounds(), candidate.polygon(), candidate.rectifiedBounds(),
                         candidate.rectifiedPolygon(), candidate.confidence(), candidate.contourPointCount(),
-                        candidate.imageFile(), 0, candidate.canonicalToWorkspace())).toList();
+                        candidate.imageFile(), 0, candidate.canonicalToWorkspace()))
+                .toList();
         return new AnnotationData.Annotations(
                 annotations.photo(), annotations.imageWidth(), annotations.imageHeight(), annotations.board(),
                 annotations.loosePieceRegion(), annotations.referenceImage(), annotations.referenceCorners(),
@@ -356,11 +349,9 @@ public final class JigsawImageService {
             }
 
             stages.accept(ProcessingStage.MATCH_SLOTS);
-            BoardMatchingStage.Result boardSlots =
-                    BoardMatchingStage.process(assets.input, assets.prepared, progress);
+            BoardMatchingStage.Result boardSlots = BoardMatchingStage.process(assets.input, assets.prepared, progress);
             BoardSlotReport boardSlotReport = boardSlots.report();
-            List<BoardSlotMatch> boardSlotSuggestions =
-                    boardSlots.suggestions();
+            List<BoardSlotMatch> boardSlotSuggestions = boardSlots.suggestions();
             SolveData data = new SolveData(inputs.annotationDirectory(), workspacePath,
                     inputs.referencePath(), workspace.cols(), workspace.rows(),
                     reference == null ? 0 : reference.cols(), reference == null ? 0 : reference.rows(),
@@ -391,7 +382,8 @@ public final class JigsawImageService {
         PreparedAssets assets = new PreparedAssets();
         try {
             try {
-                assets.workspace = OpenCvImages.readColor(inputs.artifactDirectory().resolve("loose-pieces-rectified.jpg"));
+                assets.workspace = OpenCvImages
+                        .readColor(inputs.artifactDirectory().resolve("loose-pieces-rectified.jpg"));
             } catch (IOException exception) {
                 assets.workspace = new Mat();
                 assets.annotationIssues.add(new PuzzleReadiness.Issue(PuzzleReadiness.IssueCode.MISSING_WORKSPACE,
@@ -409,7 +401,8 @@ public final class JigsawImageService {
             loadCanonicalPieceImages(inputs.annotations(), inputs.artifactDirectory(), assets.cutouts, assets.images);
             Path boardPath = inputs.artifactDirectory().resolve("board-region.jpg");
             assets.board = Files.isRegularFile(boardPath)
-                    ? Imgcodecs.imread(boardPath.toAbsolutePath().toString(), Imgcodecs.IMREAD_COLOR) : new Mat();
+                    ? Imgcodecs.imread(boardPath.toAbsolutePath().toString(), Imgcodecs.IMREAD_COLOR)
+                    : new Mat();
             String foregroundProblem = null;
             if (!assets.board.empty()) {
                 try {
@@ -424,7 +417,8 @@ public final class JigsawImageService {
                     coordinates, inputs.annotations().pieceCandidates());
             var ids = inputs.annotations().pieceCandidates().stream()
                     .map(candidate -> candidate == null ? null : candidate.id()).toList();
-            assets.prepared = BoardMatchingStage.prepare(assets.input, assets.board, assets.foreground, assets.cutouts, ids);
+            assets.prepared = BoardMatchingStage.prepare(assets.input, assets.board, assets.foreground, assets.cutouts,
+                    ids);
             assets.readiness = ReadinessView.from(assets.prepared.readiness(), inputs.annotations(),
                     assets.board.empty(), foregroundProblem, assets.annotationIssues);
             return assets;
@@ -537,10 +531,8 @@ public final class JigsawImageService {
             int workspaceWidth, int workspaceHeight, int referenceWidth, int referenceHeight,
             List<PuzzlePiece> detectedPieces, int slotCount, boolean colorAvailable, String note,
             List<SlotMatch> candidates, List<SlotMatch> suggestions,
-            @com.fasterxml.jackson.annotation.JsonInclude(com.fasterxml.jackson.annotation.JsonInclude.Include.NON_NULL)
-            com.jigsaw.solver.core.AssemblySummary assembly,
-            @com.fasterxml.jackson.annotation.JsonInclude(com.fasterxml.jackson.annotation.JsonInclude.Include.NON_NULL)
-            com.jigsaw.solver.core.AssemblyValidation validation) {
+            @com.fasterxml.jackson.annotation.JsonInclude(com.fasterxml.jackson.annotation.JsonInclude.Include.NON_NULL) com.jigsaw.solver.core.AssemblySummary assembly,
+            @com.fasterxml.jackson.annotation.JsonInclude(com.fasterxml.jackson.annotation.JsonInclude.Include.NON_NULL) com.jigsaw.solver.core.AssemblyValidation validation) {
         public SolveData(Path annotationDirectory, Path workspaceImage, Path referenceImage,
                 int workspaceWidth, int workspaceHeight, int referenceWidth, int referenceHeight,
                 List<PuzzlePiece> detectedPieces, int slotCount, boolean colorAvailable, String note,
@@ -570,16 +562,12 @@ public final class JigsawImageService {
     /** Unmeasured score, shape, outside-slot and margin metrics are NaN (serialized as null). */
     public record SlotMatch(
             String slotId, String pieceId, double rotationDegrees,
-            @com.fasterxml.jackson.databind.annotation.JsonSerialize(using = OptionalMetricSerializer.class)
-            double shapeOverlap,
-            @com.fasterxml.jackson.databind.annotation.JsonSerialize(using = OptionalMetricSerializer.class)
-            double outsideSlotFraction,
+            @com.fasterxml.jackson.databind.annotation.JsonSerialize(using = OptionalMetricSerializer.class) double shapeOverlap,
+            @com.fasterxml.jackson.databind.annotation.JsonSerialize(using = OptionalMetricSerializer.class) double outsideSlotFraction,
             Double colorSimilarity,
-            @com.fasterxml.jackson.databind.annotation.JsonSerialize(using = OptionalMetricSerializer.class)
-            double score,
+            @com.fasterxml.jackson.databind.annotation.JsonSerialize(using = OptionalMetricSerializer.class) double score,
             int rank,
-            @com.fasterxml.jackson.databind.annotation.JsonSerialize(using = OptionalMetricSerializer.class)
-            double slotMargin,
+            @com.fasterxml.jackson.databind.annotation.JsonSerialize(using = OptionalMetricSerializer.class) double slotMargin,
             boolean globallyAssigned, Double targetX, Double targetY, boolean flipped, boolean eligible) {
         private static SlotMatch from(BoardSlotMatch match) {
             return new SlotMatch(match.slotId(), match.pieceId(), match.rotationDegrees(), match.shapeOverlap(),
@@ -590,8 +578,8 @@ public final class JigsawImageService {
     }
 
     public enum SolveAlgorithm {
-        ZOLVER("zolver"), PUZZLESOLVER("puzzlesolver"),
-        BEST_BUDDY("best-buddy"), LOOP_CONSTRAINTS("loop-constraints"), GENETIC("genetic");
+        ZOLVER("zolver"), PUZZLESOLVER("puzzlesolver"), BEST_BUDDY("best-buddy"), LOOP_CONSTRAINTS(
+                "loop-constraints"), GENETIC("genetic");
 
         private final String cliName;
 
@@ -652,7 +640,8 @@ public final class JigsawImageService {
     }
 
     private static SolveRenderer.Geometry rendererGeometry(
-            SolveInputs inputs, Mat workspace, BoardTraceStage.Result traces, boolean hasSuggestions) throws IOException {
+            SolveInputs inputs, Mat workspace, BoardTraceStage.Result traces, boolean hasSuggestions)
+            throws IOException {
         AnnotationData.Annotations annotations = inputs.annotations();
         List<SolveRenderer.PieceGeometry> pieces = annotations.pieceCandidates().stream().map(candidate -> {
             var bounds = candidate.rectifiedBounds();

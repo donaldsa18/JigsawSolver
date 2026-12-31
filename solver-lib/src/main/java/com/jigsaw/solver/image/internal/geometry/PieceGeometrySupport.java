@@ -1,7 +1,10 @@
 package com.jigsaw.solver.image.internal.geometry;
 
-import com.jigsaw.solver.image.SolveRenderer;
-import com.jigsaw.solver.image.internal.detection.PieceCandidate;
+import java.io.IOException;
+import java.util.ArrayList;
+import java.util.Arrays;
+import java.util.List;
+
 import org.opencv.core.Core;
 import org.opencv.core.CvType;
 import org.opencv.core.Mat;
@@ -11,10 +14,8 @@ import org.opencv.core.Rect;
 import org.opencv.core.Scalar;
 import org.opencv.imgproc.Imgproc;
 
-import java.io.IOException;
-import java.util.ArrayList;
-import java.util.Arrays;
-import java.util.List;
+import com.jigsaw.solver.image.SolveRenderer;
+import com.jigsaw.solver.image.internal.detection.PieceCandidate;
 
 /** Shared piece scaling rules for placement and rendering. */
 public final class PieceGeometrySupport {

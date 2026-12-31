@@ -1,7 +1,7 @@
 package com.jigsaw.solver.image.internal.board;
 
-import com.jigsaw.solver.image.internal.detection.LoosePieceDetectionPipeline;
-import nu.pattern.OpenCV;
+import java.util.List;
+
 import org.junit.jupiter.api.BeforeAll;
 import org.junit.jupiter.api.Test;
 import org.opencv.core.Core;
@@ -12,7 +12,9 @@ import org.opencv.core.Scalar;
 import org.opencv.core.Size;
 import org.opencv.imgproc.Imgproc;
 
-import java.util.List;
+import com.jigsaw.solver.image.internal.detection.LoosePieceDetectionPipeline;
+
+import nu.pattern.OpenCV;
 
 import static org.junit.jupiter.api.Assertions.assertEquals;
 import static org.junit.jupiter.api.Assertions.assertFalse;
@@ -36,7 +38,7 @@ class BoardForegroundRefinerTest {
         Mat board = new Mat(240, 320, CvType.CV_8UC3, new Scalar(80, 120, 160));
         Mat foreground = new Mat();
         Imgproc.cvtColor(board, foreground, Imgproc.COLOR_BGR2BGRA);
-        foreground.put(100, 100, new byte[] {80, 120, (byte) 160, 100});
+        foreground.put(100, 100, new byte[]{80, 120, (byte) 160, 100});
         try {
             BoardForegroundRefiner.Result result = BoardForegroundRefiner.refine(board, foreground, board,
                     new LoosePieceDetectionPipeline.PieceSizeEstimate(40, 40));
@@ -82,8 +84,8 @@ class BoardForegroundRefinerTest {
         Mat mask = Mat.zeros(10, 10, CvType.CV_8U);
         Mat rgba = new Mat(10, 10, CvType.CV_8UC4, new Scalar(80, 90, 100, 255));
         Mat reference = new Mat(10, 10, CvType.CV_8UC3, new Scalar(80, 90, 100));
-        rgba.put(2, 2, new byte[] {80, 90, 100, 120});
-        reference.put(1, 1, new byte[] {0, 0, 0});
+        rgba.put(2, 2, new byte[]{80, 90, 100, 120});
+        reference.put(1, 1, new byte[]{0, 0, 0});
         try {
             BoardForegroundRefiner.preserveUncertain(mask, original, rgba, reference);
             assertEquals(255, mask.get(1, 1)[0]);
@@ -180,7 +182,7 @@ class BoardForegroundRefinerTest {
         Mat foreground = new Mat();
         Imgproc.cvtColor(board, foreground, Imgproc.COLOR_BGR2BGRA);
         try {
-            for (LoosePieceDetectionPipeline.PieceSizeEstimate size : new LoosePieceDetectionPipeline.PieceSizeEstimate[] {
+            for (LoosePieceDetectionPipeline.PieceSizeEstimate size : new LoosePieceDetectionPipeline.PieceSizeEstimate[]{
                     null, new LoosePieceDetectionPipeline.PieceSizeEstimate(0, 40),
                     new LoosePieceDetectionPipeline.PieceSizeEstimate(200, 40),
                     new LoosePieceDetectionPipeline.PieceSizeEstimate(5, 5)}) {
@@ -236,7 +238,7 @@ class BoardForegroundRefinerTest {
         reference.submat(LOOSE_PIECE).setTo(TABLE);
         reference.submat(LEFTOVER_TABLE).setTo(new Scalar(150, 70, 40));
         Mat mask = Mat.zeros(board.size(), CvType.CV_8U);
-        for (Rect region : new Rect[] {PUZZLE, LEFTOVER_TABLE, LOOSE_PIECE}) {
+        for (Rect region : new Rect[]{PUZZLE, LEFTOVER_TABLE, LOOSE_PIECE}) {
             mask.submat(region).setTo(new Scalar(255));
         }
 
@@ -280,7 +282,7 @@ class BoardForegroundRefinerTest {
         reference.submat(piece).setTo(TABLE);
         reference.submat(bridge).setTo(new Scalar(78, 112, 163));
         Mat mask = Mat.zeros(board.size(), CvType.CV_8U);
-        for (Rect region : new Rect[] {PUZZLE, bridge, piece}) {
+        for (Rect region : new Rect[]{PUZZLE, bridge, piece}) {
             mask.submat(region).setTo(new Scalar(255));
         }
 
@@ -299,7 +301,7 @@ class BoardForegroundRefinerTest {
         Rect tab = new Rect(730, 380, 40, 40);
         Mat board = new Mat(600, 1000, CvType.CV_8UC3, TABLE);
         Mat mask = Mat.zeros(board.size(), CvType.CV_8U);
-        for (Rect region : new Rect[] {PUZZLE, pieceNeck, piece, tabNeck, tab}) {
+        for (Rect region : new Rect[]{PUZZLE, pieceNeck, piece, tabNeck, tab}) {
             board.submat(region).setTo(artworkColor);
             mask.submat(region).setTo(new Scalar(255));
         }
@@ -326,7 +328,7 @@ class BoardForegroundRefinerTest {
         var method = BoardForegroundRefiner.class.getDeclaredMethod(
                 "largeComponents", BoardForegroundRefiner.MatScope.class, Mat.class, double.class);
         method.setAccessible(true);
-        for (double minimum : new double[] {0, 1, 1.5, 8, 9, Double.POSITIVE_INFINITY, Double.NaN}) {
+        for (double minimum : new double[]{0, 1, 1.5, 8, 9, Double.POSITIVE_INFINITY, Double.NaN}) {
             Mat labels = new Mat();
             Mat stats = new Mat();
             Mat centroids = new Mat();
@@ -367,12 +369,12 @@ class BoardForegroundRefinerTest {
         var method = BoardForegroundRefiner.class.getDeclaredMethod(
                 "normalizedBlur", BoardForegroundRefiner.MatScope.class, Mat.class, Mat.class, double.class);
         method.setAccessible(true);
-        for (boolean hasSamples : new boolean[] {false, true}) {
+        for (boolean hasSamples : new boolean[]{false, true}) {
             if (hasSamples) {
                 mask.submat(new Rect(3, 5, 40, 30)).setTo(new Scalar(255));
                 mask.submat(new Rect(50, 42, 15, 12)).setTo(new Scalar(127));
             }
-            for (double sigma : new double[] {1.2, 6, 10}) {
+            for (double sigma : new double[]{1.2, 6, 10}) {
                 Mat weight = new Mat();
                 mask.convertTo(weight, CvType.CV_32F, 1.0 / 255);
                 Mat weights = new Mat();

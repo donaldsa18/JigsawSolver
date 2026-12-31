@@ -1,5 +1,11 @@
 package com.jigsaw.solver.image.internal.reference;
 
+import java.util.ArrayList;
+import java.util.Arrays;
+import java.util.LinkedHashMap;
+import java.util.List;
+import java.util.Map;
+
 import org.opencv.calib3d.Calib3d;
 import org.opencv.core.Core;
 import org.opencv.core.DMatch;
@@ -14,12 +20,6 @@ import org.opencv.core.Size;
 import org.opencv.features2d.BFMatcher;
 import org.opencv.features2d.ORB;
 import org.opencv.imgproc.Imgproc;
-
-import java.util.ArrayList;
-import java.util.Arrays;
-import java.util.LinkedHashMap;
-import java.util.List;
-import java.util.Map;
 
 /** Feature-based alignment shared by annotation and slot matching. */
 public final class ReferenceRegistration {
@@ -218,8 +218,10 @@ public final class ReferenceRegistration {
                 continue;
             }
             Point p = source.get(i);
-            minX = Math.min(minX, p.x); maxX = Math.max(maxX, p.x);
-            minY = Math.min(minY, p.y); maxY = Math.max(maxY, p.y);
+            minX = Math.min(minX, p.x);
+            maxX = Math.max(maxX, p.x);
+            minY = Math.min(minY, p.y);
+            maxY = Math.max(maxY, p.y);
             Point projected = project(h, p);
             errors[count++] = Math.hypot(projected.x - target.get(i).x, projected.y - target.get(i).y);
         }

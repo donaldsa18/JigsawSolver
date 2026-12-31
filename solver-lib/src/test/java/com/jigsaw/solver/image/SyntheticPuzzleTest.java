@@ -1,8 +1,12 @@
 package com.jigsaw.solver.image;
 
-import com.fasterxml.jackson.databind.ObjectMapper;
-import com.jigsaw.solver.image.internal.geometry.PerspectiveCropper;
-import nu.pattern.OpenCV;
+import java.io.IOException;
+import java.nio.file.Files;
+import java.nio.file.Path;
+import java.util.ArrayList;
+import java.util.HashSet;
+import java.util.List;
+
 import org.junit.jupiter.api.BeforeAll;
 import org.junit.jupiter.api.Test;
 import org.junit.jupiter.api.condition.EnabledIfSystemProperty;
@@ -19,12 +23,10 @@ import org.opencv.core.Size;
 import org.opencv.imgcodecs.Imgcodecs;
 import org.opencv.imgproc.Imgproc;
 
-import java.io.IOException;
-import java.nio.file.Files;
-import java.nio.file.Path;
-import java.util.ArrayList;
-import java.util.HashSet;
-import java.util.List;
+import com.fasterxml.jackson.databind.ObjectMapper;
+import com.jigsaw.solver.image.internal.geometry.PerspectiveCropper;
+
+import nu.pattern.OpenCV;
 
 import static org.junit.jupiter.api.Assertions.assertEquals;
 import static org.junit.jupiter.api.Assertions.assertFalse;
@@ -84,8 +86,8 @@ class SyntheticPuzzleTest {
         var dataset = (com.fasterxml.jackson.databind.node.ObjectNode) json.readTree(truth.toFile());
         dataset.remove("cutStyle");
         json.writeValue(truth.toFile(), dataset);
-        var annotations = (com.fasterxml.jackson.databind.node.ObjectNode)
-                json.readTree(legacy.resolve("annotations.json").toFile());
+        var annotations = (com.fasterxml.jackson.databind.node.ObjectNode) json
+                .readTree(legacy.resolve("annotations.json").toFile());
         annotations.remove("cutStyle");
         json.writeValue(legacy.resolve("annotations.json").toFile(), annotations);
         assertEquals(SyntheticPuzzle.CutStyle.ROUNDED, SyntheticPuzzle.readGenerated(legacy).dataset().cutStyle());
@@ -165,7 +167,7 @@ class SyntheticPuzzleTest {
         assertDeskGeometry(truth);
         assertProjected(truth.path("loosePieceRegionPlane"), truth.path("loosePieceRegion"),
                 truth.path("planeToPhoto"));
-        for (String group : new String[] {"loosePieces", "placedPieces"}) {
+        for (String group : new String[]{"loosePieces", "placedPieces"}) {
             for (var piece : truth.path(group)) {
                 assertProjected(piece.path("planePolygon"), piece.path("polygon"), truth.path("planeToPhoto"));
             }
@@ -192,17 +194,17 @@ class SyntheticPuzzleTest {
         try {
             assertEquals(truth.path("width").asInt(), photo.cols());
             assertEquals(truth.path("height").asInt(), photo.rows());
-            for (String name : new String[] {"table", "board", "reference", "paper", "boxBase", "loosePieceRegion"}) {
+            for (String name : new String[]{"table", "board", "reference", "paper", "boxBase", "loosePieceRegion"}) {
                 assertInPhoto(truth.path(name), photo);
             }
-            for (String group : new String[] {"loosePieces", "placedPieces"}) {
+            for (String group : new String[]{"loosePieces", "placedPieces"}) {
                 for (var piece : truth.path(group)) {
                     assertInPhoto(piece.path("polygon"), photo);
                 }
             }
             var table = truth.path("table");
-            assertTrue(table.get(2).path("x").asInt() - table.get(3).path("x").asInt()
-                    > table.get(1).path("x").asInt() - table.get(0).path("x").asInt());
+            assertTrue(table.get(2).path("x").asInt() - table.get(3).path("x").asInt() > table.get(1).path("x").asInt()
+                    - table.get(0).path("x").asInt());
             assertEquals(photo.get(0, 0)[0], photo.get(0, photo.cols() - 1)[0], 5);
         } finally {
             photo.release();
@@ -295,8 +297,8 @@ class SyntheticPuzzleTest {
 
     @Test
     void rectangularScenesKeepBoxAndTableInOneCamera(@TempDir Path directory) throws Exception {
-        for (int[] shape : new int[][] {{2, 8}, {8, 2}}) {
-            for (int completion : new int[] {0, 100}) {
+        for (int[] shape : new int[][]{{2, 8}, {8, 2}}) {
+            for (int completion : new int[]{0, 100}) {
                 Path puzzle = directory.resolve(shape[0] + "-" + shape[1] + "-" + completion);
                 SyntheticPuzzle.generate(puzzle, new SyntheticPuzzle.Options(shape[0], shape[1], 42, null,
                         completion, true, SyntheticPuzzle.CutStyle.CLASSIC));
@@ -379,12 +381,12 @@ class SyntheticPuzzleTest {
             Rect imageBounds = polygonBounds(reference);
             int midX = imageBounds.x + imageBounds.width / 2;
             int midY = imageBounds.y + imageBounds.height / 2;
-            for (int[] sample : new int[][] {
+            for (int[] sample : new int[][]{
                     {imageBounds.x + 3, midY}, {imageBounds.x + imageBounds.width - 3, midY},
                     {midX, imageBounds.y + 3}, {midX, imageBounds.y + imageBounds.height - 3}}) {
                 assertTrue(plane.get(sample[1], sample[0])[0] < 130, "inside printed image");
             }
-            for (int[] sample : new int[][] {
+            for (int[] sample : new int[][]{
                     {imageBounds.x - 2, midY}, {imageBounds.x + imageBounds.width + 1, midY},
                     {midX, imageBounds.y - 2}, {midX, imageBounds.y + imageBounds.height + 1}}) {
                 assertTrue(plane.get(sample[1], sample[0])[0] > 170,
@@ -423,7 +425,7 @@ class SyntheticPuzzleTest {
         return (matrix.get(0).get(0).asDouble() * x + matrix.get(0).get(1).asDouble() * y
                 + matrix.get(0).get(2).asDouble())
                 / (matrix.get(2).get(0).asDouble() * x + matrix.get(2).get(1).asDouble() * y
-                + matrix.get(2).get(2).asDouble());
+                        + matrix.get(2).get(2).asDouble());
     }
 
     /** A tilt-corrected standing view: no roll or yaw, and exactly vertical box edges. */
@@ -527,7 +529,7 @@ class SyntheticPuzzleTest {
     @Test
     void sceneHandlesEmptyAndCompleteBoards(@TempDir Path directory) throws Exception {
         var json = new ObjectMapper();
-        for (int completion : new int[] {0, 100}) {
+        for (int completion : new int[]{0, 100}) {
             Path puzzle = directory.resolve("scene-" + completion);
             SyntheticPuzzle.generate(puzzle, new SyntheticPuzzle.Options(2, 2, 7, null, completion, true));
             Path run = artifactDirectory(puzzle);
@@ -535,7 +537,7 @@ class SyntheticPuzzleTest {
             var truth = json.readTree(truthFile.toFile());
             assertEquals(completion == 0 ? 4 : 0, truth.path("loosePieces").size());
             assertEquals(completion == 0 ? 0 : 4, truth.path("placedPieces").size());
-            for (String name : new String[] {"board", "reference", "loosePieceRegion"}) {
+            for (String name : new String[]{"board", "reference", "loosePieceRegion"}) {
                 for (var point : truth.path(name)) {
                     assertTrue(point.path("x").asInt() >= 0 && point.path("x").asInt() < truth.path("width").asInt());
                     assertTrue(point.path("y").asInt() >= 0 && point.path("y").asInt() < truth.path("height").asInt());
@@ -624,7 +626,8 @@ class SyntheticPuzzleTest {
                     assertTrue(point.path("x").asInt() >= 0 && point.path("x").asInt() < truth.path("width").asInt());
                     assertTrue(point.path("y").asInt() >= 0 && point.path("y").asInt() < truth.path("height").asInt());
                 }
-                Mat image = Imgcodecs.imread(run.resolve("pieces").resolve(item.path("id").asText() + ".png").toString(),
+                Mat image = Imgcodecs.imread(
+                        run.resolve("pieces").resolve(item.path("id").asText() + ".png").toString(),
                         Imgcodecs.IMREAD_UNCHANGED);
                 Mat alpha = new Mat();
                 Mat scaledAlpha = new Mat();
@@ -742,14 +745,14 @@ class SyntheticPuzzleTest {
         assertFalse(colorResult.candidates().isEmpty());
         assertNull(colorResult.candidates().get(0).colorSimilarity());
 
-        var colorAnnotations = (com.fasterxml.jackson.databind.node.ObjectNode)
-                json.readTree(colored.resolve("annotations.json").toFile());
+        var colorAnnotations = (com.fasterxml.jackson.databind.node.ObjectNode) json
+                .readTree(colored.resolve("annotations.json").toFile());
         colorAnnotations.remove("artworkAvailable");
         json.writeValue(colored.resolve("annotations.json").toFile(), colorAnnotations);
         assertFalse(service.solveWithoutPublishing(colored, options).colorAvailable());
 
-        var annotations = (com.fasterxml.jackson.databind.node.ObjectNode)
-                json.readTree(white.resolve("annotations.json").toFile());
+        var annotations = (com.fasterxml.jackson.databind.node.ObjectNode) json
+                .readTree(white.resolve("annotations.json").toFile());
         annotations.remove("artworkAvailable");
         json.writeValue(white.resolve("annotations.json").toFile(), annotations);
         var legacyResult = service.solveWithoutPublishing(white, options);
@@ -770,12 +773,14 @@ class SyntheticPuzzleTest {
             Files.writeString(request.output(), "rendered");
             renderCount.incrementAndGet();
         };
-        var publishing = new JigsawImageService(message -> { }, stage -> { }, renderer);
+        var publishing = new JigsawImageService(message -> {
+        }, stage -> {
+        }, renderer);
         publishing.solve(white, options);
         publishing.solve(white, options);
         assertEquals(1, renderCount.get());
-        var groundTruth = (com.fasterxml.jackson.databind.node.ObjectNode)
-                json.readTree(white.resolve("ground-truth.json").toFile());
+        var groundTruth = (com.fasterxml.jackson.databind.node.ObjectNode) json
+                .readTree(white.resolve("ground-truth.json").toFile());
         groundTruth.put("mode", "image");
         json.writeValue(white.resolve("ground-truth.json").toFile(), groundTruth);
         publishing.solve(white, options);
@@ -818,7 +823,9 @@ class SyntheticPuzzleTest {
 
         var options = new JigsawImageService.SolveOptions(null, true, false, 0, 0);
         var rendererCount = new java.util.concurrent.atomic.AtomicInteger();
-        var service = new JigsawImageService(message -> { }, stage -> { }, request -> {
+        var service = new JigsawImageService(message -> {
+        }, stage -> {
+        }, request -> {
             assertNull(request.result().referenceImage());
             Files.writeString(request.output(), "rendered");
             rendererCount.incrementAndGet();
@@ -896,7 +903,7 @@ class SyntheticPuzzleTest {
     @Test
     void generatesRequestedCompletionLevels(@TempDir Path directory) throws Exception {
         var json = new ObjectMapper();
-        for (int percentage : new int[] {0, 25, 50, 100}) {
+        for (int percentage : new int[]{0, 25, 50, 100}) {
             Path puzzle = directory.resolve("completion-" + percentage);
             var dataset = SyntheticPuzzle.generate(puzzle,
                     new SyntheticPuzzle.Options(2, 2, 42, null, percentage));
@@ -942,7 +949,7 @@ class SyntheticPuzzleTest {
     void completesBorderBeforeGrowingConnectedInterior(@TempDir Path directory) throws Exception {
         boolean[][] previous = new boolean[5][5];
         boolean[][] eightyFourPercent = null;
-        for (int percentage : new int[] {0, 4, 24, 60, 64, 68, 84, 100}) {
+        for (int percentage : new int[]{0, 4, 24, 60, 64, 68, 84, 100}) {
             Path puzzle = directory.resolve("completion-" + percentage);
             var dataset = SyntheticPuzzle.generate(puzzle,
                     new SyntheticPuzzle.Options(5, 5, 42, null, percentage));
@@ -978,10 +985,10 @@ class SyntheticPuzzleTest {
 
     @Test
     void growsShapesOnRectangularBoards(@TempDir Path directory) throws Exception {
-        for (int[] dimensions : new int[][] {{3, 6}, {6, 3}}) {
+        for (int[] dimensions : new int[][]{{3, 6}, {6, 3}}) {
             int rows = dimensions[0];
             int columns = dimensions[1];
-            for (int percentage : new int[] {39, 89}) {
+            for (int percentage : new int[]{39, 89}) {
                 Path puzzle = directory.resolve(rows + "x" + columns + "-" + percentage);
                 var dataset = SyntheticPuzzle.generate(puzzle,
                         new SyntheticPuzzle.Options(rows, columns, 42, null, percentage));
@@ -1086,9 +1093,11 @@ class SyntheticPuzzleTest {
         assertTrue(Files.isRegularFile(whiteArtifacts.resolve("workspace.png")));
         assertTrue(Files.isRegularFile(colorArtifacts.resolve("ground-truth.json")));
         for (var placement : whitePuzzle.placements()) {
-            Mat whitePiece = Imgcodecs.imread(whiteArtifacts.resolve("pieces").resolve(placement.pieceId() + ".png").toString(),
+            Mat whitePiece = Imgcodecs.imread(
+                    whiteArtifacts.resolve("pieces").resolve(placement.pieceId() + ".png").toString(),
                     Imgcodecs.IMREAD_UNCHANGED);
-            Mat colorPiece = Imgcodecs.imread(colorArtifacts.resolve("pieces").resolve(placement.pieceId() + ".png").toString(),
+            Mat colorPiece = Imgcodecs.imread(
+                    colorArtifacts.resolve("pieces").resolve(placement.pieceId() + ".png").toString(),
                     Imgcodecs.IMREAD_UNCHANGED);
             Mat whiteAlpha = new Mat();
             Mat colorAlpha = new Mat();
@@ -1170,12 +1179,13 @@ class SyntheticPuzzleTest {
 
     @Test
     void rotatedPiecesRetainTheirFullSilhouettesAcrossSeeds(@TempDir Path directory) throws Exception {
-        for (long seed : new long[] {1, 21, 100}) {
+        for (long seed : new long[]{1, 21, 100}) {
             Path puzzle = directory.resolve("puzzle-" + seed);
             var dataset = SyntheticPuzzle.generate(puzzle, new SyntheticPuzzle.Options(6, 6, seed, null));
             Path artifacts = artifactDirectory(puzzle);
             for (var placement : dataset.placements()) {
-                Mat piece = Imgcodecs.imread(artifacts.resolve("pieces").resolve(placement.pieceId() + ".png").toString(),
+                Mat piece = Imgcodecs.imread(
+                        artifacts.resolve("pieces").resolve(placement.pieceId() + ".png").toString(),
                         Imgcodecs.IMREAD_UNCHANGED);
                 Mat alpha = new Mat();
                 Mat originalMask = Mat.zeros(6 * 64, 6 * 64, CvType.CV_8UC1);
@@ -1254,8 +1264,8 @@ class SyntheticPuzzleTest {
         Files.copy(firstRun.resolve("ground-truth.json"), puzzle.resolve("ground-truth.json"));
         Files.createDirectory(puzzle.resolve("runs").resolve("synthetic"));
         var json = new ObjectMapper();
-        var annotations = (com.fasterxml.jackson.databind.node.ObjectNode)
-                json.readTree(puzzle.resolve("annotations.json").toFile());
+        var annotations = (com.fasterxml.jackson.databind.node.ObjectNode) json
+                .readTree(puzzle.resolve("annotations.json").toFile());
         annotations.put("artifactDirectory", "runs/synthetic");
         annotations.remove(java.util.List.of("historyFormatVersion", "report", "previousRuns"));
         json.writeValue(puzzle.resolve("annotations.json").toFile(), annotations);

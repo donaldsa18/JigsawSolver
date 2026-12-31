@@ -1,18 +1,19 @@
 package com.jigsaw.solver.image.internal.solve;
 
-import com.jigsaw.solver.image.JigsawImageService.SolveAlgorithm;
-import com.jigsaw.solver.image.internal.board.GridOccupancy;
+import java.io.IOException;
+import java.util.ArrayList;
+import java.util.HashSet;
+import java.util.List;
+import java.util.Set;
+
 import org.opencv.core.Core;
 import org.opencv.core.CvType;
 import org.opencv.core.Mat;
 import org.opencv.core.Size;
 import org.opencv.imgproc.Imgproc;
 
-import java.io.IOException;
-import java.util.ArrayList;
-import java.util.HashSet;
-import java.util.List;
-import java.util.Set;
+import com.jigsaw.solver.image.JigsawImageService.SolveAlgorithm;
+import com.jigsaw.solver.image.internal.board.GridOccupancy;
 
 /**
  * Computational inputs, independent of artifact names. All Mats are borrowed: callers keep them alive
@@ -39,13 +40,27 @@ public final class PreparedPuzzle {
         this.readiness = readiness;
     }
 
-    public Mat board() { return board; }
-    public Mat foreground() { return foreground; }
-    public Grid grid() { return grid; }
-    public List<Piece> pieces() { return pieces; }
-    public boolean artworkAvailable() { return artworkAvailable; }
-    public SolveAlgorithm algorithm() { return algorithm; }
-    public Readiness readiness() { return readiness; }
+    public Mat board() {
+        return board;
+    }
+    public Mat foreground() {
+        return foreground;
+    }
+    public Grid grid() {
+        return grid;
+    }
+    public List<Piece> pieces() {
+        return pieces;
+    }
+    public boolean artworkAvailable() {
+        return artworkAvailable;
+    }
+    public SolveAlgorithm algorithm() {
+        return algorithm;
+    }
+    public Readiness readiness() {
+        return readiness;
+    }
     public record Grid(int columns, int rows, int totalPieces, int savedPlacedPieces) {
     }
 
@@ -85,9 +100,7 @@ public final class PreparedPuzzle {
     }
 
     public enum IssueCode {
-        INVALID_GRID, MISSING_FOREGROUND, UNCERTAIN_OCCUPANCY, PLACED_COUNT_CONFLICT,
-        FOREGROUND_WITHOUT_PLACEMENTS, INVENTORY_MISMATCH, DUPLICATE_ID, INVALID_ID,
-        MISSING_CUTOUT, INVALID_CUTOUT, EMPTY_CUTOUT, INVALID_SCALE, PARTIAL_BOARD_UNSUPPORTED
+        INVALID_GRID, MISSING_FOREGROUND, UNCERTAIN_OCCUPANCY, PLACED_COUNT_CONFLICT, FOREGROUND_WITHOUT_PLACEMENTS, INVENTORY_MISMATCH, DUPLICATE_ID, INVALID_ID, MISSING_CUTOUT, INVALID_CUTOUT, EMPTY_CUTOUT, INVALID_SCALE, PARTIAL_BOARD_UNSUPPORTED
     }
 
     public record Issue(IssueCode code, String message) {
@@ -106,8 +119,8 @@ public final class PreparedPuzzle {
         }
 
         public boolean ready() {
-            return issues.stream().noneMatch(issue ->
-                    issue.code() != IssueCode.INVENTORY_MISMATCH || !capabilities.partialAssembly());
+            return issues.stream().noneMatch(
+                    issue -> issue.code() != IssueCode.INVENTORY_MISMATCH || !capabilities.partialAssembly());
         }
 
         public void requireReady() throws IOException {
@@ -131,7 +144,8 @@ public final class PreparedPuzzle {
                 && (long) grid.rows() * grid.columns() == grid.totalPieces()
                 && grid.savedPlacedPieces() >= 0 && grid.savedPlacedPieces() <= grid.totalPieces();
         if (!validGrid) {
-            issues.add(new Issue(IssueCode.INVALID_GRID, "A valid exact rectangular board grid and placed count are required"));
+            issues.add(new Issue(IssueCode.INVALID_GRID,
+                    "A valid exact rectangular board grid and placed count are required"));
         }
         boolean validForeground = board != null && !board.empty() && foreground != null && !foreground.empty()
                 && foreground.type() == CvType.CV_8UC1
@@ -218,9 +232,9 @@ public final class PreparedPuzzle {
             }
             if ((algorithm != SolveAlgorithm.ZOLVER || piece.scaleProblem() != null)
                     && (!Double.isFinite(piece.boardScale()) || piece.boardScale() <= 0
-                    || (cutout != null && !cutout.empty()
-                    && (Math.round(cutout.cols() * piece.boardScale()) < 1
-                    || Math.round(cutout.rows() * piece.boardScale()) < 1)))) {
+                            || (cutout != null && !cutout.empty()
+                                    && (Math.round(cutout.cols() * piece.boardScale()) < 1
+                                            || Math.round(cutout.rows() * piece.boardScale()) < 1)))) {
                 issues.add(new Issue(IssueCode.INVALID_SCALE, "Valid board-to-cutout scale required for: " + id
                         + (piece.scaleProblem() == null ? "" : " (" + piece.scaleProblem() + ")")));
             }

@@ -1,10 +1,11 @@
 package com.jigsaw.solver.image;
 
-import com.fasterxml.jackson.databind.JsonNode;
-import com.fasterxml.jackson.databind.ObjectMapper;
-import com.jigsaw.solver.image.internal.model.AnnotationData;
-import com.jigsaw.solver.image.internal.opencv.OpenCvImages;
-import nu.pattern.OpenCV;
+import java.io.IOException;
+import java.nio.file.Files;
+import java.nio.file.Path;
+import java.util.List;
+import java.util.Map;
+
 import org.junit.jupiter.api.BeforeAll;
 import org.junit.jupiter.api.Test;
 import org.junit.jupiter.api.io.TempDir;
@@ -13,11 +14,12 @@ import org.opencv.core.Mat;
 import org.opencv.core.Scalar;
 import org.opencv.imgproc.Imgproc;
 
-import java.io.IOException;
-import java.nio.file.Files;
-import java.nio.file.Path;
-import java.util.List;
-import java.util.Map;
+import com.fasterxml.jackson.databind.JsonNode;
+import com.fasterxml.jackson.databind.ObjectMapper;
+import com.jigsaw.solver.image.internal.model.AnnotationData;
+import com.jigsaw.solver.image.internal.opencv.OpenCvImages;
+
+import nu.pattern.OpenCV;
 
 import static org.junit.jupiter.api.Assertions.assertEquals;
 import static org.junit.jupiter.api.Assertions.assertFalse;
@@ -198,7 +200,7 @@ class JigsawImageServiceTest {
         var changingInput = new JigsawImageService(message -> {
             if (message.startsWith("Saving board crop")) {
                 try {
-                    Files.write(photoPath, new byte[] {1}, java.nio.file.StandardOpenOption.APPEND);
+                    Files.write(photoPath, new byte[]{1}, java.nio.file.StandardOpenOption.APPEND);
                 } catch (IOException exception) {
                     throw new java.io.UncheckedIOException(exception);
                 }

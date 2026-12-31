@@ -1,8 +1,8 @@
 package com.jigsaw.solver.image.internal.solve.contour;
 
-import org.junit.jupiter.api.Test;
-
 import java.util.List;
+
+import org.junit.jupiter.api.Test;
 
 import static org.junit.jupiter.api.Assertions.assertEquals;
 import static org.junit.jupiter.api.Assertions.assertThrows;
@@ -36,8 +36,9 @@ class ContourEdgeTest {
                 new ContourEdge.Sample(0, 100));
         double sum = 0;
         for (var point : first) {
-            sum += second.stream().mapToDouble(other ->
-                    Math.hypot(point.x() + other.x(), point.y() - (100 - other.y()))).min().orElseThrow();
+            sum += second.stream()
+                    .mapToDouble(other -> Math.hypot(point.x() + other.x(), point.y() - (100 - other.y()))).min()
+                    .orElseThrow();
         }
         assertEquals(sum / (length(first) + length(second)),
                 new ContourEdge(first).distance(new ContourEdge(second)), 1e-12);

@@ -6,7 +6,9 @@ import java.util.List;
 
 /** Contour normalization and compare2 distance ported from Joe Zeimen's PuzzleSolver. */
 public final class ContourEdge {
-    public enum Type { FLAT, TAB, HOLE }
+    public enum Type {
+        FLAT, TAB, HOLE
+    }
 
     public record Sample(double x, double y) {
     }
@@ -17,8 +19,8 @@ public final class ContourEdge {
     private final NearestPoint reversed;
 
     public ContourEdge(List<Sample> contour) {
-        if (contour == null || contour.size() < 2 || contour.stream().anyMatch(point ->
-                point == null || !Double.isFinite(point.x()) || !Double.isFinite(point.y()))) {
+        if (contour == null || contour.size() < 2 || contour.stream()
+                .anyMatch(point -> point == null || !Double.isFinite(point.x()) || !Double.isFinite(point.y()))) {
             throw new IllegalArgumentException("A puzzle edge needs at least two finite contour points.");
         }
         normalized = normalize(contour.toArray(Sample[]::new));
@@ -114,7 +116,8 @@ public final class ContourEdge {
             int middle = points.length / 2;
             point = points[middle];
             left = middle == 0 ? null : new NearestPoint(Arrays.copyOfRange(points, 0, middle), depth + 1);
-            right = middle + 1 == points.length ? null
+            right = middle + 1 == points.length
+                    ? null
                     : new NearestPoint(Arrays.copyOfRange(points, middle + 1, points.length), depth + 1);
         }
 

@@ -1,12 +1,12 @@
 package com.jigsaw.solver.image.internal.annotation;
 
-import com.fasterxml.jackson.databind.JsonNode;
-import com.fasterxml.jackson.databind.ObjectMapper;
-import com.jigsaw.solver.image.internal.run.RunCache;
-
 import java.io.IOException;
 import java.nio.file.Files;
 import java.nio.file.Path;
+
+import com.fasterxml.jackson.databind.JsonNode;
+import com.fasterxml.jackson.databind.ObjectMapper;
+import com.jigsaw.solver.image.internal.run.RunCache;
 
 public final class PuzzleArtwork {
     private static final ObjectMapper JSON = new ObjectMapper();

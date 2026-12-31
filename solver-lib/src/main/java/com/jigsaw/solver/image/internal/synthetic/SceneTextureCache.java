@@ -19,8 +19,7 @@ final class SceneTextureCache {
     private static final URI TEXTURE = URI.create("https://dl.polyhaven.org/file/ph-assets/Textures/jpg/8k/"
             + "oak_wood_planks/oak_wood_planks_diff_8k.jpg");
     private static final long TEXTURE_BYTES = 32_421_286;
-    private static final String TEXTURE_SHA256 =
-            "e43dcf1004e3c8f7e90bccc35b8121bd08fb2906fd9e367f1973ceb6d5bf62be";
+    private static final String TEXTURE_SHA256 = "e43dcf1004e3c8f7e90bccc35b8121bd08fb2906fd9e367f1973ceb6d5bf62be";
     private static final String FILE_NAME = "oak_wood_planks_diff_8k.jpg";
 
     @FunctionalInterface

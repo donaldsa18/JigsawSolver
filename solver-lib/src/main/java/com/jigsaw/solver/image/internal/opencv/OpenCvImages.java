@@ -1,7 +1,10 @@
 package com.jigsaw.solver.image.internal.opencv;
 
-import com.jigsaw.solver.image.JigsawImageService;
-import com.jigsaw.solver.image.OpenCvRuntime;
+import java.io.IOException;
+import java.nio.file.Files;
+import java.nio.file.Path;
+import java.util.ServiceLoader;
+
 import org.opencv.core.Core;
 import org.opencv.core.Mat;
 import org.opencv.core.MatOfByte;
@@ -9,10 +12,8 @@ import org.opencv.core.Size;
 import org.opencv.imgcodecs.Imgcodecs;
 import org.opencv.imgproc.Imgproc;
 
-import java.io.IOException;
-import java.nio.file.Files;
-import java.nio.file.Path;
-import java.util.ServiceLoader;
+import com.jigsaw.solver.image.JigsawImageService;
+import com.jigsaw.solver.image.OpenCvRuntime;
 
 public final class OpenCvImages {
     private static boolean loaded;

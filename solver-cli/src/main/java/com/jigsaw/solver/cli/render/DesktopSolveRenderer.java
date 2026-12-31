@@ -1,17 +1,18 @@
 package com.jigsaw.solver.cli.render;
 
-import com.jigsaw.solver.image.OpenCvRuntime;
-import com.jigsaw.solver.image.SolveRenderer;
-import org.opencv.core.Core;
-import org.opencv.core.Mat;
-import org.opencv.imgcodecs.Imgcodecs;
-
 import java.io.IOException;
 import java.nio.file.Files;
 import java.nio.file.Path;
 import java.util.HashMap;
 import java.util.Map;
 import java.util.ServiceLoader;
+
+import org.opencv.core.Core;
+import org.opencv.core.Mat;
+import org.opencv.imgcodecs.Imgcodecs;
+
+import com.jigsaw.solver.image.OpenCvRuntime;
+import com.jigsaw.solver.image.SolveRenderer;
 
 public final class DesktopSolveRenderer implements SolveRenderer {
     private static boolean loaded;
@@ -56,7 +57,8 @@ public final class DesktopSolveRenderer implements SolveRenderer {
                 ServiceLoader.load(OpenCvRuntime.class).findFirst()
                         .orElseThrow(() -> new IllegalStateException(
                                 "OpenCV is not loaded. Initialize the platform runtime or provide an OpenCvRuntime.",
-                                error)).load();
+                                error))
+                        .load();
                 Core.getBuildInformation();
             }
             loaded = true;

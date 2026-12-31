@@ -1,6 +1,7 @@
 package com.jigsaw.solver.image.internal.detection;
 
-import nu.pattern.OpenCV;
+import java.util.List;
+
 import org.opencv.core.CvType;
 import org.opencv.core.Mat;
 import org.opencv.core.Point;
@@ -13,7 +14,7 @@ import org.openjdk.jmh.annotations.Setup;
 import org.openjdk.jmh.annotations.State;
 import org.openjdk.jmh.annotations.TearDown;
 
-import java.util.List;
+import nu.pattern.OpenCV;
 
 @State(Scope.Thread)
 public class PieceDetectorBenchmark {

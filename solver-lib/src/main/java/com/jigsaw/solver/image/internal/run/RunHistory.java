@@ -1,12 +1,5 @@
 package com.jigsaw.solver.image.internal.run;
 
-import com.fasterxml.jackson.core.JsonGenerator;
-import com.fasterxml.jackson.core.JsonParser;
-import com.fasterxml.jackson.core.JsonToken;
-import com.fasterxml.jackson.databind.ObjectMapper;
-import com.fasterxml.jackson.databind.node.ArrayNode;
-import com.fasterxml.jackson.databind.node.ObjectNode;
-
 import java.io.IOException;
 import java.nio.file.Files;
 import java.nio.file.InvalidPathException;
@@ -15,10 +8,17 @@ import java.nio.file.StandardCopyOption;
 import java.util.ArrayList;
 import java.util.List;
 
+import com.fasterxml.jackson.core.JsonGenerator;
+import com.fasterxml.jackson.core.JsonParser;
+import com.fasterxml.jackson.core.JsonToken;
+import com.fasterxml.jackson.databind.ObjectMapper;
+import com.fasterxml.jackson.databind.node.ArrayNode;
+import com.fasterxml.jackson.databind.node.ObjectNode;
+
 final class RunHistory {
     private static final int VERSION = 1;
-    private static final List<String> INDEX_FIELDS =
-            List.of("formatVersion", "artifactDirectory", "animation", "annotationArtifacts");
+    private static final List<String> INDEX_FIELDS = List.of("formatVersion", "artifactDirectory", "animation",
+            "annotationArtifacts");
 
     private final Path root;
     private final Path directory;

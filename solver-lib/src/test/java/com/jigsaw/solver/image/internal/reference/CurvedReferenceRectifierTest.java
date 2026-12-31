@@ -1,7 +1,8 @@
 package com.jigsaw.solver.image.internal.reference;
 
-import com.jigsaw.solver.image.internal.geometry.PerspectiveCropper;
-import nu.pattern.OpenCV;
+import java.util.ArrayList;
+import java.util.List;
+
 import org.junit.jupiter.api.BeforeAll;
 import org.junit.jupiter.api.Test;
 import org.opencv.core.Core;
@@ -11,8 +12,9 @@ import org.opencv.core.Point;
 import org.opencv.core.Scalar;
 import org.opencv.imgproc.Imgproc;
 
-import java.util.ArrayList;
-import java.util.List;
+import com.jigsaw.solver.image.internal.geometry.PerspectiveCropper;
+
+import nu.pattern.OpenCV;
 
 import static org.junit.jupiter.api.Assertions.assertEquals;
 import static org.junit.jupiter.api.Assertions.assertFalse;
@@ -28,10 +30,10 @@ class CurvedReferenceRectifierTest {
     void fitsCurvedPrintedArtworkBoundaryToEveryOutputEdge() {
         Mat source = new Mat(500, 500, org.opencv.core.CvType.CV_8UC3, new Scalar(0, 0, 0));
         Point[] pageCorners = {
-            new Point(50, 50),
-            new Point(450, 50),
-            new Point(450, 450),
-            new Point(50, 450)
+                new Point(50, 50),
+                new Point(450, 50),
+                new Point(450, 450),
+                new Point(50, 450)
         };
         MatOfPoint printedArtwork = new MatOfPoint(curvedArtworkBoundary());
         try {
@@ -58,10 +60,10 @@ class CurvedReferenceRectifierTest {
     void keepsPerspectiveCropWhenPrintedArtworkBoundaryIsNotVisible() {
         Mat source = new Mat(500, 500, org.opencv.core.CvType.CV_8UC3, new Scalar(0, 0, 0));
         Point[] pageCorners = {
-            new Point(50, 50),
-            new Point(450, 50),
-            new Point(450, 450),
-            new Point(50, 450)
+                new Point(50, 50),
+                new Point(450, 50),
+                new Point(450, 450),
+                new Point(50, 450)
         };
         try {
             Imgproc.rectangle(source, new org.opencv.core.Rect(50, 50, 401, 401),

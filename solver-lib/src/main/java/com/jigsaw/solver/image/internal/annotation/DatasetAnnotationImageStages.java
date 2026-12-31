@@ -1,5 +1,29 @@
 package com.jigsaw.solver.image.internal.annotation;
 
+import java.io.IOException;
+import java.nio.file.Files;
+import java.nio.file.Path;
+import java.util.ArrayList;
+import java.util.LinkedHashMap;
+import java.util.List;
+import java.util.Map;
+import java.util.Objects;
+import java.util.concurrent.ExecutionException;
+import java.util.concurrent.ForkJoinPool;
+import java.util.concurrent.ForkJoinTask;
+import java.util.concurrent.FutureTask;
+import java.util.function.Consumer;
+
+import org.opencv.core.Core;
+import org.opencv.core.CvType;
+import org.opencv.core.Mat;
+import org.opencv.core.MatOfPoint;
+import org.opencv.core.MatOfPoint2f;
+import org.opencv.core.Point;
+import org.opencv.core.Rect;
+import org.opencv.core.Scalar;
+import org.opencv.imgproc.Imgproc;
+
 import com.fasterxml.jackson.databind.ObjectMapper;
 import com.fasterxml.jackson.databind.SerializationFeature;
 import com.jigsaw.solver.image.JigsawImageService;
@@ -13,29 +37,6 @@ import com.jigsaw.solver.image.internal.geometry.PerspectiveCropper;
 import com.jigsaw.solver.image.internal.model.AnnotationData;
 import com.jigsaw.solver.image.internal.opencv.OpenCvImages;
 import com.jigsaw.solver.image.internal.reference.CurvedReferenceRectifier;
-import org.opencv.core.Core;
-import org.opencv.core.CvType;
-import org.opencv.core.Mat;
-import org.opencv.core.MatOfPoint;
-import org.opencv.core.MatOfPoint2f;
-import org.opencv.core.Point;
-import org.opencv.core.Rect;
-import org.opencv.core.Scalar;
-import org.opencv.imgproc.Imgproc;
-
-import java.io.IOException;
-import java.nio.file.Files;
-import java.nio.file.Path;
-import java.util.ArrayList;
-import java.util.List;
-import java.util.LinkedHashMap;
-import java.util.Map;
-import java.util.Objects;
-import java.util.concurrent.ExecutionException;
-import java.util.concurrent.ForkJoinPool;
-import java.util.concurrent.ForkJoinTask;
-import java.util.concurrent.FutureTask;
-import java.util.function.Consumer;
 
 /**
  * Performs board preparation, tracing, and annotation-preview image output.
@@ -151,8 +152,7 @@ final class DatasetAnnotationImageStages {
             }
             if (annotations.referenceCorners() != null || annotations.referenceImage() != null) {
                 if (annotations.referenceCorners() != null) {
-                    MatOfPoint referenceContour =
-                            scaledContour(annotations.referenceCorners(), scaleX, scaleY);
+                    MatOfPoint referenceContour = scaledContour(annotations.referenceCorners(), scaleX, scaleY);
                     try {
                         Imgproc.polylines(preview, List.of(referenceContour), true, new Scalar(0, 220, 0), 3);
                     } finally {
@@ -274,13 +274,14 @@ final class DatasetAnnotationImageStages {
             LoosePieceDetectionPipeline.PieceSizeEstimate pieceSize, Path outputDirectory)
             throws IOException {
         stages.accept(JigsawImageService.ProcessingStage.REFINE_BOARD);
-        progressListener.accept("Refining the board cutout against the reference image (this takes a minute or two)...");
+        progressListener
+                .accept("Refining the board cutout against the reference image (this takes a minute or two)...");
         Mat board = OpenCvImages.readColor(outputDirectory.resolve("board-region.jpg"));
         Mat reference = null;
         try {
             reference = OpenCvImages.readColor(outputDirectory.resolve("reference-image.jpg"));
-            BoardForegroundRefiner.Result result =
-                    BoardForegroundRefiner.refine(board, boardWithoutBackground, reference, pieceSize);
+            BoardForegroundRefiner.Result result = BoardForegroundRefiner.refine(board, boardWithoutBackground,
+                    reference, pieceSize);
             Path correctedPath = outputDirectory.resolve("reference-image-board-corrected.jpg");
             try {
                 writeRefinementEvidence(boardWithoutBackground, result, outputDirectory);
@@ -404,13 +405,14 @@ final class DatasetAnnotationImageStages {
             tracing.quietlyJoin();
         }
         BoardPieceTracer.TraceResult result = tracing.join();
-        AnnotationData.PuzzleProgress puzzleProgress = outlines.columns() == 0 ? null
+        AnnotationData.PuzzleProgress puzzleProgress = outlines.columns() == 0
+                ? null
                 : new AnnotationData.PuzzleProgress(
                         outlines.columns(), outlines.rows(), outlines.totalPieces(), outlines.placedPieces());
         progressListener.accept(puzzleProgress == null
                 ? "No piece grid was found; the piece count is unknown and only gap edges are outlined."
                 : String.format("Puzzle: about %d pieces (%d x %d). Confidently placed: %d (%d%%), "
-                                + "not confidently placed: %d.",
+                        + "not confidently placed: %d.",
                         puzzleProgress.totalPieces(), puzzleProgress.columns(), puzzleProgress.rows(),
                         puzzleProgress.placedPieces(),
                         Math.round(100.0 * puzzleProgress.placedPieces() / puzzleProgress.totalPieces()),
@@ -449,13 +451,15 @@ final class DatasetAnnotationImageStages {
             return new AnnotationData.BoardPieceTraceReport(
                     board.cols(),
                     board.rows(),
-                    pieceSize == null ? null
+                    pieceSize == null
+                            ? null
                             : new AnnotationData.EstimatedPieceSize(pieceSize.width(), pieceSize.height()),
                     (result.note() == null ? "" : result.note())
                             + (puzzleProgress == null ? "" : " Grid inferred from board image seams.")
-                            + (outlines.uncertainPieces() == 0 ? ""
-                            : " Occupancy uncertain for " + outlines.uncertainPieces()
-                                    + " grid cells; placed count includes only confidently occupied cells."),
+                            + (outlines.uncertainPieces() == 0
+                                    ? ""
+                                    : " Occupancy uncertain for " + outlines.uncertainPieces()
+                                            + " grid cells; placed count includes only confidently occupied cells."),
                     puzzleProgress,
                     List.copyOf(traces),
                     List.copyOf(gaps),
@@ -557,8 +561,8 @@ final class DatasetAnnotationImageStages {
         FutureTask<BoardCut> task = new FutureTask<>(() -> {
             Mat cropped = PerspectiveCropper.rectify(photo, boardCorners);
             try {
-                LoosePieceDetectionPipeline.PieceSizeEstimate pieceSize =
-                        boardPieceSize(cropped, boardInWorkspace, estimatedPieceSize);
+                LoosePieceDetectionPipeline.PieceSizeEstimate pieceSize = boardPieceSize(cropped, boardInWorkspace,
+                        estimatedPieceSize);
                 return new BoardCut(cropped, pieceSize,
                         new BoardBackgroundRemover().remove(cropped, photo, boardCorners, pieceSize));
             } catch (RuntimeException | Error exception) {

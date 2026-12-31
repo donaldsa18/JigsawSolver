@@ -1,18 +1,5 @@
 package com.jigsaw.solver.image.internal.solve.zolver;
 
-import com.jigsaw.solver.image.internal.model.AnnotationData;
-import com.jigsaw.solver.image.JigsawImageService.SolveAlgorithm;
-import com.jigsaw.solver.image.internal.board.BoardGridSlots;
-import com.jigsaw.solver.image.internal.board.BoardPieceTracer;
-import com.jigsaw.solver.image.internal.solve.BoardMatchingStage;
-import com.jigsaw.solver.image.internal.solve.AssemblyValidator;
-import com.jigsaw.solver.image.internal.solve.BoardSlotMatch;
-import com.jigsaw.solver.image.internal.solve.BoardSlotReport;
-import com.jigsaw.solver.image.internal.solve.BoardTraceStage;
-import com.jigsaw.solver.image.internal.solve.PreparedPuzzle;
-import org.opencv.core.Mat;
-import org.opencv.core.Rect;
-
 import java.io.IOException;
 import java.util.ArrayList;
 import java.util.HashMap;
@@ -20,12 +7,27 @@ import java.util.List;
 import java.util.Map;
 import java.util.function.Consumer;
 
+import org.opencv.core.Mat;
+import org.opencv.core.Rect;
+
+import com.jigsaw.solver.image.JigsawImageService.SolveAlgorithm;
+import com.jigsaw.solver.image.internal.board.BoardGridSlots;
+import com.jigsaw.solver.image.internal.board.BoardPieceTracer;
+import com.jigsaw.solver.image.internal.model.AnnotationData;
+import com.jigsaw.solver.image.internal.solve.AssemblyValidator;
+import com.jigsaw.solver.image.internal.solve.BoardMatchingStage;
+import com.jigsaw.solver.image.internal.solve.BoardSlotMatch;
+import com.jigsaw.solver.image.internal.solve.BoardSlotReport;
+import com.jigsaw.solver.image.internal.solve.BoardTraceStage;
+import com.jigsaw.solver.image.internal.solve.PreparedPuzzle;
+
 /** Adapts the edge-based assembly result to the existing solve report and renderer. */
 public final class ZolverSolveStage {
     private ZolverSolveStage() {
     }
 
-    public static BoardMatchingStage.Result process(BoardMatchingStage.Input input, Mat board, Consumer<String> progress)
+    public static BoardMatchingStage.Result process(BoardMatchingStage.Input input, Mat board,
+            Consumer<String> progress)
             throws IOException {
         if (input.algorithm() != SolveAlgorithm.ZOLVER) {
             throw new IOException("Prepared puzzle algorithm does not match Zolver.");
@@ -56,7 +58,8 @@ public final class ZolverSolveStage {
         var report = new BoardSlotReport(
                 input.artifacts().resolve("board-region.jpg").toString(), referencePath,
                 slots.size(), prepared.artworkAvailable(), note, matches);
-        var pieceSize = trace.estimatedPieceSize() != null ? trace.estimatedPieceSize()
+        var pieceSize = trace.estimatedPieceSize() != null
+                ? trace.estimatedPieceSize()
                 : new AnnotationData.EstimatedPieceSize(
                         Math.max(1, board.cols() / columns), Math.max(1, board.rows() / rows));
         var resultTraces = new BoardTraceStage.Result(slots, List.of(), pieceSize, columns, rows);

@@ -1,11 +1,14 @@
 package com.jigsaw.solver.image.internal.synthetic;
 
-import com.fasterxml.jackson.databind.ObjectMapper;
-import com.fasterxml.jackson.databind.SerializationFeature;
-import com.jigsaw.solver.image.SyntheticPuzzle.Pixel;
-import com.jigsaw.solver.image.SyntheticPuzzle.Placement;
-import com.jigsaw.solver.image.internal.opencv.OpenCvImages;
-import com.jigsaw.solver.image.internal.run.RunCache;
+import java.io.IOException;
+import java.nio.file.Path;
+import java.util.ArrayList;
+import java.util.List;
+import java.util.Random;
+import java.util.Set;
+import java.util.logging.Level;
+import java.util.logging.Logger;
+
 import org.opencv.core.Core;
 import org.opencv.core.CvType;
 import org.opencv.core.Mat;
@@ -20,14 +23,12 @@ import org.opencv.core.Size;
 import org.opencv.imgcodecs.Imgcodecs;
 import org.opencv.imgproc.Imgproc;
 
-import java.io.IOException;
-import java.nio.file.Path;
-import java.util.ArrayList;
-import java.util.List;
-import java.util.Random;
-import java.util.Set;
-import java.util.logging.Level;
-import java.util.logging.Logger;
+import com.fasterxml.jackson.databind.ObjectMapper;
+import com.fasterxml.jackson.databind.SerializationFeature;
+import com.jigsaw.solver.image.SyntheticPuzzle.Pixel;
+import com.jigsaw.solver.image.SyntheticPuzzle.Placement;
+import com.jigsaw.solver.image.internal.opencv.OpenCvImages;
+import com.jigsaw.solver.image.internal.run.RunCache;
 
 /** Renders a separate photograph-like scene without changing the oracle solve artifacts. */
 final class SyntheticScene {
@@ -98,7 +99,8 @@ final class SyntheticScene {
             for (ScenePlacement placement : scenePlacements) {
                 Mat piece = scenePiece(output, placement.source(), sceneReference, scale);
                 Mat alpha = new Mat();
-                Mat destination = silhouettes.submat(new Rect(placement.x(), placement.y(), piece.cols(), piece.rows()));
+                Mat destination = silhouettes
+                        .submat(new Rect(placement.x(), placement.y(), piece.cols(), piece.rows()));
                 try {
                     Core.extractChannel(piece, alpha, 3);
                     Core.bitwise_or(destination, alpha, destination);
@@ -151,7 +153,7 @@ final class SyntheticScene {
             }
             photo.release();
             render.release();
-            for (Mat matrix : new Mat[] {transform, topTransform, renderTransform, renderTop}) {
+            for (Mat matrix : new Mat[]{transform, topTransform, renderTransform, renderTop}) {
                 if (matrix != null) {
                     matrix.release();
                 }
@@ -227,7 +229,8 @@ final class SyntheticScene {
         return new Desk(desk.pixelsPerCm() * scale, scaled(desk.table(), scale), scaled(desk.board(), scale),
                 scaled(desk.image(), scale), scaled(desk.paper(), scale), scaled(desk.workspace(), scale),
                 desk.pieces().stream().map(piece -> new ScenePlacement(piece.source(), piece.x() * scale,
-                        piece.y() * scale)).toList(), desk.boxHeightCm());
+                        piece.y() * scale)).toList(),
+                desk.boxHeightCm());
     }
 
     private static Rect scaled(Rect rect, int scale) {
@@ -238,10 +241,10 @@ final class SyntheticScene {
     private static List<Point> deskOutline(Rect table, double ppc) {
         double radius = SceneDimensions.DESK_CORNER_RADIUS * ppc;
         double[][] corners = {
-            {table.x + table.width - radius, table.y + radius, -90},
-            {table.x + table.width - radius, table.y + table.height - radius, 0},
-            {table.x + radius, table.y + table.height - radius, 90},
-            {table.x + radius, table.y + radius, 180}};
+                {table.x + table.width - radius, table.y + radius, -90},
+                {table.x + table.width - radius, table.y + table.height - radius, 0},
+                {table.x + radius, table.y + table.height - radius, 90},
+                {table.x + radius, table.y + radius, 180}};
         List<Point> points = new ArrayList<>();
         for (int corner = 0; corner < 4; corner++) {
             double[] current = corners[corner];
@@ -509,7 +512,7 @@ final class SyntheticScene {
             fillMask(mask, projected);
             for (int i = 0; i < 4; i++) {
                 int j = (i + 1) % 4;
-                fillMask(mask, new Point[] {foot[i], foot[j], projected[j], projected[i]});
+                fillMask(mask, new Point[]{foot[i], foot[j], projected[j], projected[i]});
             }
             darkenShadow(scene, mask, Math.max(2, height * 0.15), 0.20);
         } finally {
@@ -580,8 +583,8 @@ final class SyntheticScene {
          */
         double[] view(double x, double y, double elevation) {
             double sin = Math.sin(pitch), cos = Math.cos(pitch);
-            return new double[] {x - eyeX, sin * (y - eyeY) + cos * (eyeZ - elevation),
-                -cos * (y - eyeY) + sin * eyeZ};
+            return new double[]{x - eyeX, sin * (y - eyeY) + cos * (eyeZ - elevation),
+                    -cos * (y - eyeY) + sin * eyeZ};
         }
 
         /** The desktop point that a point at {@code elevation} covers in the photo. */
@@ -1182,7 +1185,8 @@ final class SyntheticScene {
             }
             long positions = (long) (maxX + 1) * (maxY + 1);
             // First fit resumes just above the previous piece: the rows before it are already full.
-            long start = spread ? Math.floorMod(random.nextLong(), positions)
+            long start = spread
+                    ? Math.floorMod(random.nextLong(), positions)
                     : (long) Math.min(filledRows, maxY) * (maxX + 1);
             for (long step = 0; bestX < 0 && step < positions; step++) {
                 long position = (start + step) % positions;
@@ -1264,7 +1268,7 @@ final class SyntheticScene {
 
     private static List<PieceOutline> projectOutlines(List<PieceOutline> outlines, Mat transform) {
         return outlines.stream().map(outline -> new PieceOutline(
-                        outline.id(), project(outline.polygon(), transform), outline.polygon()))
+                outline.id(), project(outline.polygon(), transform), outline.polygon()))
                 .toList();
     }
 
