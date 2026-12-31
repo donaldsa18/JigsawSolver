@@ -144,7 +144,7 @@ final class SyntheticScene {
             render.create(photoHeight * supersample, photoWidth * supersample, CvType.CV_8UC3);
             drawFloor(render, large, outline, legs, ppc, light, seed);
             drawLegs(render, large, legs, ppc, light);
-            drawDeskEdge(render, scene, large, outline, thickness, light);
+            drawDeskEdge(render, scene, large, outline, thickness, ppc, light, seed);
             drawDeskTop(render, scene, outline, ppc, light, renderTransform);
             drawBox(render, sceneReference, image, paper, scene.size(), renderTransform, renderTop, boxHeight, light,
                     labels.rows() / 64 * (labels.cols() / 64));
@@ -588,6 +588,7 @@ final class SyntheticScene {
         Mat floor = camera.transform(-SceneDimensions.DESK_HEIGHT * ppc);
         try {
             Imgproc.resize(noise, photo, photo.size(), 0, 0, Imgproc.INTER_LINEAR);
+            shadeFloor(photo, floor, SceneDimensions.DESK_HEIGHT * ppc, light);
             double drop = SceneDimensions.DESK_HEIGHT * ppc;
             double factor = (light.height() + drop) / light.height();
             List<Point> shadow = outline.stream().map(p -> new Point(light.x() + (p.x - light.x()) * factor,
@@ -613,9 +614,39 @@ final class SyntheticScene {
         }
     }
 
+    /** Shade the floor in world coordinates, not screen coordinates, so it follows the room light. */
+    static void shadeFloor(Mat photo, Mat floorTransform, double drop, PointLight light) {
+        Mat inverse = new Mat();
+        try {
+            Core.invert(floorTransform, inverse);
+            double[] m = new double[9];
+            inverse.get(0, 0, m);
+            byte[] row = new byte[photo.cols() * 3];
+            for (int y = 0; y < photo.rows(); y++) {
+                photo.get(y, 0, row);
+                for (int x = 0; x < photo.cols(); x++) {
+                    double w = m[6] * x + m[7] * y + m[8];
+                    double direct = 0;
+                    if (w > 1e-9) {
+                        double px = (m[0] * x + m[1] * y + m[2]) / w;
+                        double py = (m[3] * x + m[4] * y + m[5]) / w;
+                        direct = light.irradiance(px, py, -drop, 0, 0, 1);
+                    }
+                    double factor = Math.min(1.03, 0.90 + 0.35 * direct);
+                    for (int c = 3 * x; c < 3 * x + 3; c++) {
+                        row[c] = (byte) Math.min(255, Math.round((row[c] & 0xff) * factor));
+                    }
+                }
+                photo.put(y, 0, row);
+            }
+        } finally {
+            inverse.release();
+        }
+    }
+
     /** The visible rounded side of the desktop, coloured from the wood at each point of the rim. */
     private static void drawDeskEdge(Mat photo, Mat scene, Camera camera, List<Point> outline, double thickness,
-            PointLight light) {
+            double ppc, PointLight light, long seed) {
         double[] levels = {0, 0.18, 0.72, 1};
         double[] tones = {0.92, 0.74, 0.46};
         Point[][] rings = new Point[levels.length][];
@@ -648,7 +679,7 @@ final class SyntheticScene {
             if (nx * (cameraX - midX) + ny * (cameraY - midY) <= 0) {
                 continue;
             }
-            double shade = light.sideBrightness(midX, midY, 0, nx, ny);
+            double shade = light.sideBrightness(midX, midY, 0, nx, ny) * edgeFinish(midX, midY, ppc, seed);
             for (int level = 0; level < tones.length; level++) {
                 double tone = tones[level] * shade;
                 MatOfPoint face = new MatOfPoint(rings[level][i], rings[level][j],
@@ -661,6 +692,12 @@ final class SyntheticScene {
                 }
             }
         }
+    }
+
+    static double edgeFinish(double x, double y, double ppc, long seed) {
+        double phase = (seed & 0xffff) * 0.137;
+        return 1 + 0.022 * Math.sin(x / (19 * ppc) + y / (31 * ppc) + phase)
+                + 0.012 * Math.sin(x / (8 * ppc) - y / (23 * ppc) + phase * 1.7);
     }
 
     private static Rect boundingBox(List<Point> points) {
