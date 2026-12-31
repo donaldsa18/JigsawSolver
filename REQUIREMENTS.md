@@ -70,6 +70,8 @@ PMD is the coding standard check. [config/pmd/ruleset.xml](config/pmd/ruleset.xm
 
 Status: Spotless, PMD and CPD run in `mvn clean verify` and fail on violations. Error Prone runs at compilation as described above. Checkstyle and SpotBugs are not yet implemented, and JaCoCo generates reports without a minimum.
 
+GitHub Actions runs headless verification of the full reactor on Windows with Java 21 and the library on Linux with Java 17, and compiles the corresponding benchmark sources. Linux CLI tests are excluded because the bundled OpenCV runtime lacks the MP4 video backend; Windows runs those tests. CI publishes test and analysis reports and the Windows CLI JAR.
+
 ### 0.4 Test-driven development
 
 Every behavior change and bug fix MUST follow red, green, refactor:
