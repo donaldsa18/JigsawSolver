@@ -440,3 +440,76 @@ These projects are examples to study, not dependencies or accuracy guarantees:
 - [ShouryMishra/jigsaw-puzzle-assistant](https://github.com/ShouryMishra/jigsaw-puzzle-assistant) describes a camera-based assistant with segmentation, tracking, feature matching, rotation search, and live guidance. These are useful architectural ideas for the later camera/AR phase; README claims should be independently tested before adoption.
 - [MaiHamed/Image_Puzzle_Solver](https://github.com/MaiHamed/Image_Puzzle_Solver) focuses on pre-cut square-grid puzzles, not physical scene detection. Its multi-feature edge compatibility, reciprocal matching, and confidence-margin ideas are relevant to the global assembly stage.
 
+## Contour solver performance experiment (2026-12-31)
+
+The contour assembly search now snapshots each piece's defensive-copy `knownEdges` mask once,
+then shares that private, never-mutated snapshot between search copies. This removes repeated
+four-boolean-array clones without changing edge-distance calculations, cache policy, traversal,
+floating-point operations, or tie breaking. Piece masks are immutable from the search's point of
+view: construction and the public accessor both clone them.
+
+**Scope and method.** JMH 1.37 `AssemblySearchBenchmark` compares the original `edgeCost`
+implementation (retained in the benchmark) with the production implementation. A deterministic
+4x4 or 30x30 synthetic grid uses six-point contours, 12 amplitudes, flat exterior sides and known
+edges. Each operation scans the first 64 directed edges against every edge, including the original
+bounded 200,000-entry LRU and original same-piece exclusions; it does not time the entire seed or
+solve. Before timing, the benchmark checks ordered score checksums against the original. Each of
+five paired runs uses independent JMH forks, three warmup iterations and one measured single-shot
+iteration per implementation and size; order alternates by pair. `-prof gc` reports allocated bytes
+per operation including JMH iteration setup. Intel i9-9940X (14 cores/28 logical), Windows,
+Zulu OpenJDK 17.0.14, 512 MiB initial/1 GiB maximum heap. Maven builds used Corretto 21.0.5.
+The timing mutex prevents other participating performance experiments from overlapping, but other
+builds and OS activity may coexist.
+
+| Pieces | Implementation | Five measured milliseconds | Median (range), ms | Median allocated bytes/op |
+|---|---|---|---|---|
+| 16 | baseline | 7.2463, 17.5972, 8.0707, 4.8488, 8.2165 | 8.0707 (4.8488–17.5972) | 894,528 |
+| 16 | candidate | 6.1499, 4.7469, 5.3740, 6.5935, 7.5621 | 6.1499 (4.7469–7.5621) | 710,208 |
+| 900 | baseline | 741.7476, 891.9601, 917.8129, 736.0663, 626.4192 | 741.7476 (626.4192–917.8129) | 73,073,144 |
+| 900 | candidate | 528.9915, 716.6513, 520.1162, 948.5257, 916.3384 | 716.6513 (520.1162–948.5257) | 62,026,288 |
+
+Allocation decreases by 20.6% and 15.1% respectively. Timing ranges overlap substantially,
+and only three of five 900-piece pairs favored the candidate; no reliable time or end-to-end
+speedup is claimed. The result supports retaining this bounded allocation reduction, not claiming
+an improvement to real-photo assembly or full compatibility-table construction.
+
+The small and large ordered-score checksums were `9028192301627916783` and
+`-1572983626614821702` respectively in both implementations. The characterization test also
+compares direct score bits, reversed calls, unknown edges and copied searches. Independently
+running the actual original and candidate classes on a 2x2 fixture produced identical ordered moves,
+placements, rotations, scores and summary; the exact output is now a regression test. The 900-piece
+fixture checks edge scores only, not a complete 900-piece placement result; checksums are not a
+proof against collisions. Reassess or reject this change if representative end-to-end trials show
+regressions or if future mutable piece masks invalidate the snapshot assumption.
+
+Reproduce the paired experiment from the repository root in PowerShell, after compiling with
+`mvn -pl solver-lib -am -Pbenchmarks '-DskipTests' package`:
+
+```powershell
+$m = [System.Threading.Mutex]::new($false, 'JigsawSolverPerformanceExperiments')
+$held = $false
+try {
+    try { $held = $m.WaitOne() } catch [System.Threading.AbandonedMutexException] { $held = $true }
+    foreach ($i in 1..5) {
+        $order = if ($i % 2 -eq 1) { 'baseline,candidate' } else { 'candidate,baseline' }
+        $json = (Join-Path (Get-Location) "solver-lib\target\contour-pair-$i.json")
+        $args = "-Xms512m -Xmx1g -classpath %classpath org.openjdk.jmh.Main AssemblySearchBenchmark -wi 3 -i 1 -f 1 -prof gc -p implementation=$order -rf json -rff $json"
+        mvn -f solver-lib\pom.xml -Pbenchmarks exec:exec '-Dexec.executable=java' "-Dexec.args=$args"
+        if ($LASTEXITCODE -ne 0) { throw "JMH failed in pair $i" }
+    }
+} finally {
+    if ($held) { $m.ReleaseMutex() }
+    $m.Dispose()
+}
+```
+
+No other optimization candidate was attempted. An initial targeted-test command failed because
+PowerShell split an unquoted Maven property, and an initial Spotless command supplied a glob where
+a regex was expected; both commands were corrected before measurements.
+
+Validation: `mvn '-Djava.awt.headless=true' clean verify` passed (library: 243 tests, six
+skipped; CLI: 108 tests, two skipped), including Spotless, PMD/CPD and SpotBugs. PMD warned that
+its auxiliary classpath did not provide the requested Java 27; shading warned about overlapping
+resources and module metadata. The benchmark profile compiled with
+`mvn -pl solver-lib -am -Pbenchmarks '-DskipTests' package`. The baseline targeted contour tests
+passed before the implementation change.
