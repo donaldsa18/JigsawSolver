@@ -3,6 +3,7 @@ package com.jigsaw.solver.image.internal.annotation;
 import java.io.IOException;
 import java.nio.file.Files;
 import java.nio.file.Path;
+import java.nio.file.StandardCopyOption;
 import java.util.ArrayList;
 import java.util.LinkedHashMap;
 import java.util.List;
@@ -74,12 +75,12 @@ final class DatasetAnnotationImageStages {
             Mat correctedReference = null;
             try {
                 OpenCvImages.writeImage(outputDirectory.resolve("board-region.jpg"), board);
-                if (annotations.referenceCorners() != null || annotations.referenceImage() != null) {
+                boolean refine = annotations.referenceCorners() != null || annotations.referenceImage() != null;
+                if (refine) {
                     writeReferenceImage(photo, annotations, outputDirectory);
                     correctedReference = refineBoardForeground(boardWithoutBackground, boardPieceSize, outputDirectory);
                 }
-                OpenCvImages.writeImage(
-                        outputDirectory.resolve("board-region-background-removed.png"), boardWithoutBackground);
+                writeBoardCutout(boardWithoutBackground, refine, outputDirectory);
                 Mat boardForegroundMask = new Mat();
                 try {
                     Core.extractChannel(boardWithoutBackground, boardForegroundMask, 3);
@@ -322,6 +323,19 @@ final class DatasetAnnotationImageStages {
         }
     }
 
+    /**
+     * Writes the final board cutout. After refinement it has the pixels of the refined evidence image, so that file is
+     * copied instead of encoding the full board again.
+     */
+    static void writeBoardCutout(Mat cutout, boolean refinementEvidenceWritten, Path output) throws IOException {
+        Path target = output.resolve("board-region-background-removed.png");
+        if (refinementEvidenceWritten) {
+            Files.copy(output.resolve("board-reference-refined.png"), target, StandardCopyOption.REPLACE_EXISTING);
+        } else {
+            OpenCvImages.writeImage(target, cutout);
+        }
+    }
+
     @SuppressFBWarnings(value = "RV_RETURN_VALUE_IGNORED_INFERRED", justification = "OpenCV Mat.setTo mutates the receiver; its returned Mat is the same object.")
     static void writeRefinementEvidence(Mat original, BoardForegroundRefiner.Result result, Path output)
             throws IOException {
@@ -332,10 +346,12 @@ final class DatasetAnnotationImageStages {
         Mat partial = new Mat();
         Mat unavailable = new Mat();
         try {
-            OpenCvImages.writeImage(output.resolve("board-reference-original.png"), original);
-            original.copyTo(refined);
+            Path originalPath = output.resolve("board-reference-original.png");
+            Path refinedPath = output.resolve("board-reference-refined.png");
+            OpenCvImages.writeImage(originalPath, original);
             Core.extractChannel(original, alpha, 3);
             if (result.mask() != null) {
+                original.copyTo(refined);
                 Core.insertChannel(result.mask(), refined, 3);
                 Core.compare(alpha, result.mask(), changes, Core.CMP_NE);
                 changes.copyTo(uncertain);
@@ -349,7 +365,11 @@ final class DatasetAnnotationImageStages {
                 uncertain.create(alpha.size(), CvType.CV_8U);
                 uncertain.setTo(new Scalar(255));
             }
-            OpenCvImages.writeImage(output.resolve("board-reference-refined.png"), refined);
+            if (result.mask() != null) {
+                OpenCvImages.writeImage(refinedPath, refined);
+            } else {
+                Files.copy(originalPath, refinedPath, StandardCopyOption.REPLACE_EXISTING);
+            }
             OpenCvImages.writeImage(output.resolve("board-reference-changes.png"), changes);
             OpenCvImages.writeImage(output.resolve("board-reference-uncertainty.png"), uncertain);
             Path proposalPath = output.resolve("board-reference-rejected-proposal.png");

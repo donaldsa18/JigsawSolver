@@ -108,6 +108,45 @@ class BestBuddyAssemblyTest {
                 .sorted().toList());
     }
 
+    @Test
+    void edgeCostsRemainExactForDistinctPairsReversedQueriesAndSearchCopies() throws Exception {
+        var pieces = List.of(
+                new ContourAssembly.Piece("a", List.of(flat(), edge(40, true), edge(70, false), edge(90, true))),
+                new ContourAssembly.Piece("b", List.of(edge(41, false), flat(), edge(71, true), edge(91, false))),
+                new ContourAssembly.Piece("c", List.of(edge(42, true), edge(72, false), flat(), edge(92, true))));
+        var search = new AssemblySearch(pieces, 2, 2);
+        var copy = search.copy();
+        for (int first = 0; first < pieces.size(); first++) {
+            for (int second = first + 1; second < pieces.size(); second++) {
+                for (int a = 0; a < 4; a++) {
+                    for (int b = 0; b < 4; b++) {
+                        var left = pieces.get(first).edges().get(a);
+                        var right = pieces.get(second).edges().get(b);
+                        double expected = left.compatible(right)
+                                ? (left.distance(right) + right.distance(left)) / 2
+                                : Double.POSITIVE_INFINITY;
+                        assertEquals(expected, search.edgeCost(first, a, second, b));
+                        assertEquals(expected, copy.edgeCost(second, b, first, a));
+                    }
+                }
+            }
+        }
+    }
+
+    @Test
+    void largePuzzlesRetainExactCostsWhenTheDenseCacheWouldExceedItsBudget() throws Exception {
+        var edges = List.of(edge(40, true), edge(41, false), flat(), flat());
+        List<ContourAssembly.Piece> pieces = new ArrayList<>();
+        for (int piece = 0; piece < 1600; piece++) {
+            pieces.add(new ContourAssembly.Piece("piece-" + piece, edges));
+        }
+        var search = new AssemblySearch(pieces, 40, 40);
+        double expected = (edges.get(0).distance(edges.get(1)) + edges.get(1).distance(edges.get(0))) / 2;
+        assertEquals(expected, search.edgeCost(0, 0, 1599, 1));
+        assertEquals(expected, search.copy().edgeCost(1599, 1, 0, 0));
+        assertEquals(Double.POSITIVE_INFINITY, search.edgeCost(0, 0, 0, 1));
+    }
+
     private static ContourAssembly.Piece anchored(String id, List<ContourEdge> edges, int row, int column) {
         return new ContourAssembly.Piece(id, edges, new ContourAssembly.Anchor(row, column),
                 new boolean[]{true, true, true, true});

@@ -3,6 +3,7 @@ package com.jigsaw.solver.image.internal.solve.search;
 import java.io.IOException;
 import java.util.ArrayList;
 import java.util.Arrays;
+import java.util.BitSet;
 import java.util.LinkedHashMap;
 import java.util.List;
 import java.util.Map;
@@ -16,6 +17,7 @@ import com.jigsaw.solver.image.internal.solve.contour.ContourEdge;
 public final class AssemblySearch {
     private static final int[] DR = {0, 1, 0, -1};
     private static final int[] DC = {-1, 0, 1, 0};
+    private static final long MAXIMUM_DENSE_CACHE_BYTES = 128L * 1024 * 1024;
 
     public record Move(int piece, int row, int column, int rotation, double cost, int neighbors) {
     }
@@ -29,6 +31,8 @@ public final class AssemblySearch {
     private final boolean[] used;
     private final List<Move> placements;
     private final Map<Long, Double> distances;
+    private final double[] denseDistances;
+    private final BitSet computedDistances;
     private final double[] nearestCosts;
     private int occupied;
 
@@ -54,6 +58,11 @@ public final class AssemblySearch {
         used = new boolean[pieces.size()];
         placements = new ArrayList<>();
         distances = new BoundedDistanceCache();
+        long edgeCount = (long) pieces.size() * 4;
+        long pairs = edgeCount * (edgeCount - 1) / 2;
+        // Nine bytes per pair conservatively includes the double and its computed bit.
+        denseDistances = pairs <= MAXIMUM_DENSE_CACHE_BYTES / 9 ? new double[(int) pairs] : null;
+        computedDistances = new BitSet(denseDistances == null ? 0 : denseDistances.length);
         nearestCosts = new double[pieces.size() * 4];
         Arrays.fill(nearestCosts, Double.NaN);
         for (int index = 0; index < pieces.size(); index++) {
@@ -92,6 +101,8 @@ public final class AssemblySearch {
         used = source.used.clone();
         placements = new ArrayList<>(source.placements);
         distances = source.distances;
+        denseDistances = source.denseDistances;
+        computedDistances = source.computedDistances;
         nearestCosts = source.nearestCosts;
         occupied = source.occupied;
     }
@@ -284,15 +295,28 @@ public final class AssemblySearch {
         }
         int first = firstPiece * 4 + firstSide;
         int second = secondPiece * 4 + secondSide;
-        long key = ((long) Math.min(first, second) << 32) | (Math.max(first, second) & 0xffffffffL);
-        return distances.computeIfAbsent(key, ignored -> {
-            var a = pieces.get(firstPiece).edges().get(firstSide);
-            var b = pieces.get(secondPiece).edges().get(secondSide);
-            if (!a.compatible(b)) {
-                return Double.POSITIVE_INFINITY;
+        if (denseDistances != null) {
+            int low = Math.min(first, second);
+            int high = Math.max(first, second);
+            int index = (int) ((long) high * (high - 1) / 2 + low);
+            if (!computedDistances.get(index)) {
+                denseDistances[index] = computeEdgeCost(firstPiece, firstSide, secondPiece, secondSide);
+                computedDistances.set(index);
             }
-            return (a.distance(b) + b.distance(a)) / 2;
-        });
+            return denseDistances[index];
+        }
+        long key = ((long) Math.min(first, second) << 32) | (Math.max(first, second) & 0xffffffffL);
+        return distances.computeIfAbsent(key,
+                ignored -> computeEdgeCost(firstPiece, firstSide, secondPiece, secondSide));
+    }
+
+    private double computeEdgeCost(int firstPiece, int firstSide, int secondPiece, int secondSide) {
+        var a = pieces.get(firstPiece).edges().get(firstSide);
+        var b = pieces.get(secondPiece).edges().get(secondSide);
+        if (!a.compatible(b)) {
+            return Double.POSITIVE_INFINITY;
+        }
+        return (a.distance(b) + b.distance(a)) / 2;
     }
 
     public boolean bestBuddies(int firstPiece, int firstSide, int secondPiece, int secondSide) {

@@ -20,6 +20,9 @@
 hs_err_pid*.log
 replay_pid*.log
 
+# Python benchmark runners
+__pycache__/
+
 # OS files
 .DS_Store
 Thumbs.db
