@@ -185,9 +185,9 @@ An optional live-camera mode highlights a detected loose piece and draws a guide
 - Include loose pieces on the board in the unplaced-piece inventory.
 - When estimated pieces are under 40 px on their short side, the warm-table slicer MUST segment an enlarged crop (at most 3× and 24 megapixels) and map outlines back to photo coordinates.
 - The warm-table slicer MUST exclude the reference-artwork region from loose-piece detection.
-- The warm-table slicer rejects unusually slender candidate outlines relative to the estimated piece aspect ratio,
-  reducing false detections from box sides. This heuristic can miss unusually slender pieces when the estimate is
-  inaccurate; real-photo accuracy remains unverified.
+- The warm-table slicer rejects unusually slender candidate outlines close to the reference relative to the estimated
+  piece aspect ratio, reducing false detections from box sides. This heuristic can miss unusually slender nearby pieces
+  when the estimate is inaccurate; real-photo accuracy remains unverified.
 - A candidate on the board MUST be removed from board occupancy as a stray piece only when it differs from the reference artwork at that position. Without a reference, board occupancy is left unchanged.
 - Avoid classifying artwork texture or internal printing as a piece boundary without supporting shape/seam evidence.
 
@@ -326,6 +326,12 @@ Contour edges MUST include both snapped corner endpoints when calculating their 
 10. **Feedback/update:** apply user confirmation or correction, persist it, and rerun only dependent stages.
 
 Each stage must be callable independently for tests and diagnostics.
+
+For board-background removal, a rectified context whose shortest side is below 100 pixels MUST be
+upsampled by at most 3x, subject to the 1600-pixel longest-side bound, before GrabCut. Use linear
+interpolation for upsampling and map the segmentation back to board coordinates. This is a bounded
+small-crop adjustment; it MUST NOT change the processing scale of larger contexts. The README records
+paired synthetic improvements, the observed recall and timing tradeoffs, and remaining limitations.
 
 **Isolated annotation evaluation:** `evaluate annotation` MUST include individually timed correctness measurements
 for rectification, loose detection, touching-component splitting, cutout export, board segmentation, reference

@@ -553,14 +553,22 @@ class GrabCutPieceSlicerTest {
     void retainsLongPiecesWhenTheEstimatedPieceSizeIsLong() {
         Mat photo = table(WOOD);
         List<MatOfPoint> pieces = List.of();
+        List<MatOfPoint> away = List.of();
         try {
             Imgproc.rectangle(photo, new Point(80, 100), new Point(229, 154), PALE, Imgproc.FILLED);
             pieces = GrabCutPieceSlicer.slice(photo, REGION, BOARD,
-                    new LoosePieceDetectionPipeline.PieceSizeEstimate(150, 55)).orElseThrow();
+                    new LoosePieceDetectionPipeline.PieceSizeEstimate(150, 55),
+                    corners(70, 20, 240, 90)).orElseThrow();
             assertEquals(1, pieces.size());
             assertTrue(Imgproc.boundingRect(pieces.get(0)).contains(new Point(150, 125)));
+            away = GrabCutPieceSlicer.slice(photo, REGION, BOARD,
+                    new LoosePieceDetectionPipeline.PieceSizeEstimate(100, 100),
+                    corners(350, 20, 520, 90)).orElseThrow();
+            assertEquals(1, away.size());
+            assertTrue(Imgproc.boundingRect(away.get(0)).contains(new Point(150, 125)));
         } finally {
             pieces.forEach(MatOfPoint::release);
+            away.forEach(MatOfPoint::release);
             photo.release();
         }
     }
