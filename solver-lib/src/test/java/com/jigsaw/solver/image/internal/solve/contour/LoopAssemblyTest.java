@@ -3,6 +3,7 @@ package com.jigsaw.solver.image.internal.solve.contour;
 import org.junit.jupiter.api.Test;
 
 import java.util.ArrayList;
+import java.util.Comparator;
 import java.util.List;
 import java.util.stream.Collectors;
 
@@ -99,6 +100,39 @@ class LoopAssemblyTest {
         assertFalse(result.summary().complete());
         assertEquals(1, result.summary().assembledPieces());
         assertTrue(result.placements().isEmpty());
+    }
+
+    @Test
+    void recoversWhenADeadEndLiesBeyondTheLookahead() throws Exception {
+        // Going straight from "b" to "c" is cheapest but strands "d", long after the lookahead has passed.
+        var pieces = new ArrayList<ContourAssembly.Piece>();
+        pieces.add(strip("a", null, edge(40, true)));
+        anchor(pieces, 0, 0, 0, new boolean[] {true, true, true, true});
+        pieces.add(strip("b", edge(40, false), edge(40, false)));
+        pieces.add(strip("c", edge(40, true), edge(40, true)));
+        pieces.add(strip("d", edge(45, true), edge(45, false)));
+        for (int index = 0; index < 4; index++) {
+            pieces.add(strip("t" + index, edge(40, false), edge(40, true)));
+        }
+        pieces.add(strip("z", edge(40, false), null));
+        // A fixed, unobserved second row satisfies the grid without adding contact evidence.
+        for (int column = 0; column < 9; column++) {
+            pieces.add(new ContourAssembly.Piece("fixed" + column, List.of(flat(), flat(), flat(), flat()),
+                    new ContourAssembly.Anchor(1, column), new boolean[4]));
+        }
+
+        var result = LoopAssembly.solve(pieces, 2, 9, message -> {});
+
+        assertTrue(result.summary().complete());
+        var order = String.join(" ", result.placements().stream()
+                .sorted(Comparator.comparingInt(ContourAssembly.Placement::column))
+                .map(ContourAssembly.Placement::pieceId).toList());
+        assertTrue(order.contains("b d c"), order);
+    }
+
+    private static ContourAssembly.Piece strip(String id, ContourEdge left, ContourEdge right) {
+        return new ContourAssembly.Piece(id, List.of(left == null ? flat() : left, edge(30, true),
+                right == null ? flat() : right, flat()));
     }
 
     private static List<ContourAssembly.Piece> pieces() {

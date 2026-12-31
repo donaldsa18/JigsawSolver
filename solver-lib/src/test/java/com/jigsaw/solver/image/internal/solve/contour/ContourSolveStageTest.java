@@ -197,6 +197,37 @@ class ContourSolveStageTest {
     }
 
     @Test
+    void preservesRoundedEdgeMatchesAcrossRasterizedCutoutRotations(@TempDir Path directory) throws Exception {
+        Path root = directory.resolve("rounded");
+        var truth = SyntheticPuzzle.generate(root, new SyntheticPuzzle.Options(
+                3, 3, 137, null, 0, false, SyntheticPuzzle.CutStyle.ROUNDED));
+        var defaults = JigsawImageService.SolveOptions.defaults();
+        var options = new JigsawImageService.SolveOptions(null, false, false,
+                defaults.minimumScore(), defaults.minimumMargin(), JigsawImageService.SolveAlgorithm.PUZZLESOLVER);
+        var result = new JigsawImageService(message -> {}).solveWithoutPublishing(root, options);
+        assertEquals(truth.placements().size(), result.suggestions().size());
+        Map<Integer, JigsawImageService.SlotMatch> byCell = new HashMap<>();
+        for (var placement : truth.placements()) {
+            int minX = placement.slotContour().stream().mapToInt(SyntheticPuzzle.Pixel::x).min().orElseThrow();
+            int maxX = placement.slotContour().stream().mapToInt(SyntheticPuzzle.Pixel::x).max().orElseThrow();
+            int minY = placement.slotContour().stream().mapToInt(SyntheticPuzzle.Pixel::y).min().orElseThrow();
+            int maxY = placement.slotContour().stream().mapToInt(SyntheticPuzzle.Pixel::y).max().orElseThrow();
+            int cell = (minY + maxY) / 128 * 3 + (minX + maxX) / 128;
+            byCell.put(cell, result.suggestions().stream()
+                    .filter(match -> match.pieceId().equals(placement.pieceId())).findFirst().orElseThrow());
+        }
+        for (int cell = 0; cell < 9; cell++) {
+            for (int next : new int[] {cell % 3 < 2 ? cell + 1 : -1, cell < 6 ? cell + 3 : -1}) {
+                if (next >= 0) {
+                    int first = Integer.parseInt(byCell.get(cell).slotId().substring(5)) - 1;
+                    int second = Integer.parseInt(byCell.get(next).slotId().substring(5)) - 1;
+                    assertEquals(1, Math.abs(first / 3 - second / 3) + Math.abs(first % 3 - second % 3));
+                }
+            }
+        }
+    }
+
+    @Test
     void reportsSnappedCornerCenterInUnpaddedMaskCoordinates() throws Exception {
         Mat mask = Mat.zeros(100, 140, CvType.CV_8UC1);
         try {

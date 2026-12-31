@@ -16,6 +16,8 @@ import java.io.IOException;
 import java.io.PrintStream;
 import java.nio.file.Files;
 import java.nio.file.Path;
+import java.nio.file.StandardCopyOption;
+import com.jigsaw.solver.image.SyntheticPuzzle;
 import java.util.List;
 import java.util.concurrent.atomic.AtomicLong;
 import javax.imageio.ImageIO;
@@ -318,6 +320,11 @@ class JigsawSolverCliTest {
                 "generate", "puzzle", puzzle.toString(), "-white", "-pieces", "9", "-seed", "42",
                 "-completion", "0"
         }));
+        // A second center piece in place of a corner makes a complete assembly impossible.
+        var placements = SyntheticPuzzle.readGenerated(puzzle).dataset().placements();
+        Path pieces = artifactDirectory(puzzle).resolve("pieces");
+        Files.copy(pieces.resolve(placements.get(4).pieceId() + ".png"),
+                pieces.resolve(placements.get(0).pieceId() + ".png"), StandardCopyOption.REPLACE_EXISTING);
         var console = new ByteArrayOutputStream();
         var original = System.out;
         try {
@@ -357,7 +364,8 @@ class JigsawSolverCliTest {
     void puzzleSolverPublishesPartialAssemblyWhenGreedyMergesStall(@TempDir Path directory) throws Exception {
         Path puzzle = directory.resolve("greedy-failure");
         assertEquals(0, JigsawSolverCli.run(new String[] {
-                "generate", "puzzle", puzzle.toString(), "-white", "-pieces", "12", "-seed", "42", "-completion", "0"
+                "generate", "puzzle", puzzle.toString(), "-white", "-pieces", "12", "-seed", "4",
+                "-cut", "rounded", "-completion", "0"
         }));
         var console = new ByteArrayOutputStream();
         var original = System.out;
@@ -374,6 +382,7 @@ class JigsawSolverCliTest {
             assertEquals(2, summary.path("clustersRemaining").asInt());
             int assembled = summary.path("assembledPieces").asInt();
             assertTrue(assembled >= 6 && assembled < 12, "Expected the larger of the two clusters.");
+            assertEquals(7, assembled);
             assertEquals(12, summary.path("totalPieces").asInt());
             assertEquals(assembled, report.path("boardSlotSuggestions").size());
             assertEquals(12 - assembled, summary.path("unresolvedPieceIds").size());

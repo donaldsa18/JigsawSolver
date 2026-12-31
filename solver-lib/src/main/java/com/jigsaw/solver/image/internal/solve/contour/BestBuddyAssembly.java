@@ -27,6 +27,7 @@ public final class BestBuddyAssembly {
     public static ContourAssembly.Result solve(List<ContourAssembly.Piece> pieces, int rows, int columns,
                                              Consumer<String> progress) throws IOException {
         AssemblySearch search = new AssemblySearch(pieces, rows, columns);
+        AssemblySearch initial = search.copy();
         progress.accept("Best-buddy assembly: comparing contour edges.");
         while (search.remaining() > 0) {
             boolean empty = search.remaining() == search.pieces().size();
@@ -43,7 +44,7 @@ public final class BestBuddyAssembly {
                 progress.accept("Best-buddy assembly: " + search.remaining() + " pieces remaining.");
             }
         }
-        return search.result("Best-buddy greedy", progress);
+        return BeamCompletion.completeIfPartial(initial, search, progress).result("Best-buddy greedy", progress);
     }
 
     private static AssemblySearch.Move choose(AssemblySearch search, List<AssemblySearch.Move> moves) {
