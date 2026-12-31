@@ -583,3 +583,31 @@ An attempted `mvn -pl solver-lib -am -Pbenchmarks install -DskipTests` failed be
 
 The runs were serialized with the named `JigsawSolverPerformanceExperiments` mutex. Iteration ranges are wide and overlap, and the fixed batch order permits time-related confounding, so these synthetic timings are preliminary evidence, not a statistically paired result, release latency target, or end-to-end accuracy claim. No allocation profiler was used; the only memory claim is the explicit removal of one mask clone per `findContours` call. Reusing first-pass contours on the unchanged-mask branch was deferred to avoid combining another ownership/behavior change with this measurement. Threshold changes, pruning, and downsampling remain unacceptable for this behavior-preserving experiment because they can change detections.
 
+## Performance decision ledger
+
+Retain unsuccessful results as well as improvements. Do not repeat the following approaches
+without a materially different workload or hypothesis and a stated reason for reopening them.
+Historical real-photo results below come from the existing README benchmark record; they were
+not rerun in the 2026-12-31 experiments.
+
+| Approach | Evidence and decision |
+| --- | --- |
+| Shared Lab conversion, 900 loose pieces | Candidate for adoption: 20.6% lower synthetic stage median with exact returned contours and masks. No end-to-end claim. |
+| Shared Lab conversion, 80 loose pieces | Inconclusive: median increased 1.1% and ranges overlap. Do not claim a small-puzzle speedup. |
+| Direct contour extraction without defensive mask clone | Candidate for adoption: 20.9% lower 900-piece synthetic median, exact split/unsplit snapshots, and source-mask preservation. Fixed-order batches and overlapping ranges limit certainty. |
+| Cached contour edge masks | Candidate for adoption as an allocation reduction: 15.1% fewer allocated bytes per 900-piece edge scan. Timing is inconclusive; not evidence of a faster complete solve. |
+| 28 per-piece workers instead of 14 | Previously rejected: slightly faster slicing, but slot matching was about 60% slower. |
+| Parallel touching-blob splitting | Previously rejected: less than one second saved end-to-end. |
+| Parallel cutout export | Previously rejected: about 1.5 seconds saved, insufficient to justify complexity. |
+| Concurrent refinement evidence blurs | Previously rejected: microbenchmark improvement did not improve end-to-end time. |
+| One blurred weight channel instead of three | Previously rejected: output was not bit-identical. |
+| Reusing decoded photos or skipping intermediate JPEG round trips | Previously rejected: the large photo is already decoded once; removing JPEG round trips changes pixels. |
+| Benchmark-profile install/verification | Generated JMH harnesses triggered PMD findings. Compile benchmark sources with `test-compile`; validate production separately with normal `clean verify`, without bypassing quality gates. |
+
+The three current experiments were developed independently from local main `0dc5577`.
+Integration uses the newer main containing the solver-package reorganization and optional
+scene-board pieces. Search tests and benchmarks follow the new `solve.search` package, and
+the public `edgeCost` contract is retained. Measurements describe the original isolated
+experiments, not a new measurement of the combined branch. Improvements across different
+stages MUST NOT be added together or reported as total annotation/solve acceleration.
+
