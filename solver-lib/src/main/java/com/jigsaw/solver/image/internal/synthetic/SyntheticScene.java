@@ -353,7 +353,7 @@ final class SyntheticScene {
             }
             List<Integer> group = new ArrayList<>();
             group.add(first);
-            int target = 2 + random.nextInt(3);
+            int target = clusterGroupTarget(random);
             // One mild overlap per group at most; most attachments have zero overlap.
             boolean overlapGroup = groups.size() % 3 == 0;
             for (int second = first + 1; second < pieces.size() && group.size() < target; second++) {
@@ -376,6 +376,10 @@ final class SyntheticScene {
         Desk result = new Desk(desk.pixelsPerCm(), desk.table(), desk.board(), desk.image(), desk.paper(),
                 desk.workspace(), pieces, desk.boxHeightCm());
         return new ClusteredLayout(result, groups, clusterOcclusions(pieces, geometry));
+    }
+
+    private static int clusterGroupTarget(Random random) {
+        return 3 + random.nextInt(2);
     }
 
     private static boolean attachClusterPiece(List<ScenePlacement> pieces, ClusterGeometry geometry,

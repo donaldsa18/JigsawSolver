@@ -367,7 +367,8 @@ holdout results MUST NOT be represented as independently validated real-photo pe
 
 **Natural scatter:** `clustered` MUST deterministically form dense irregular small groups of 2–4 loose pieces,
 including contact and a few mild overlaps, without changing artwork, orientation, draw order, or oracle solve
-data. Unattached pieces MAY retain their spaced layout. Pieces MUST clear the box and board; existing
+data. Target group sizes MUST be biased toward 3–4 pieces; clearance-constrained groups MAY stop at two.
+Unattached pieces MAY retain their spaced layout. Pieces MUST clear the box and board; existing
 `-board-pieces` remains the only explicit board-placement control, and its placements MUST be retained.
 The sum of pairwise overlaps MUST NOT exceed 15% of any piece's binary full desk-plane area; this conservative
 budget also bounds union occlusion and prevents fully hidden pieces. Fail explicitly if no group fits or fewer
@@ -381,6 +382,19 @@ Measured same-artwork comparison (seed 42, 300 pieces, 50% completion, 1 MP): 14
 52 groups, 18 partially occluded, maximum union occlusion 3.413% of full plane area. Board/box geometry,
 camera transforms, placed-piece truth and loose-piece ID/draw order matched the spaced base. This supports
 the conservative overlap budget for this fixture only; it is not evidence of segmentation accuracy.
+Round 3 retained that baseline and tested a denser group-size target on the same seed/artwork/300-piece,
+15-by-20, 50%-complete, rounded-cut, 1 MP clustered scene. Clustered pieces increased from 149 in 52 groups
+(mean 2.87) to 146 in 47 groups (mean 3.11); the remaining pieces stayed outside clumps. Partial occlusions
+decreased from 18 pieces (maximum 3.413% of one piece's full area) to 16 (maximum 2.68%). The independent
+known-region `loose-detection` stage, using oracle piece scale, changed from 34/150 matched, precision/recall
+0.895/0.227, mean IoU 0.798 and boundary F1 0.949 to 36/150, 0.923/0.240, 0.805 and 0.953. Actual generated
+annotation candidate count changed from 74 to 71. This single synthetic paired fixture supports the denser
+group bias as a layout variation, not a general detection improvement: its recall remains below the spaced
+fixture's 0.247, full silhouettes are scored rather than visibility-clipped masks, and real-photo accuracy
+remains unverified. This change adds no overlap allowance; the existing conservative cap and truth
+limitations remain in force. A same-seed spaced regeneration was byte-identical to the pre-change scene
+(SHA-256 `7041b098abbaf219ee40a99b30cdbb9575e843dfa2b5781e7a7274f3b14088e1`), confirming the opt-in change
+does not alter the default render.
 The expanded CLI help exceeded the Windows subprocess pipe buffer during packaged verification. Smoke
 verification MUST drain child output concurrently while retaining bounded waits; its focused regression
 uses the actual expanded help rather than suppressing output or reducing documented options.

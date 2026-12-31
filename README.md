@@ -363,12 +363,13 @@ brings a loose-piece pair into silhouette contact, retains separate truth polygo
 It fails if contact cannot be created safely or fewer than two loose pieces remain. This is a contact fixture,
 not a model of stacked/occluded pieces.
 
-`clustered` is opt-in **natural scatter**: seeded irregular clumps of 2–4 pieces, with silhouette contact
-and a few mild partial overlaps. Unattached pieces retain their spaced positions. Pieces stay off the box
-and board unless `-board-pieces` explicitly places some on the unfinished puzzle; those board pieces are
-not moved into desk clumps. The layout caps the sum of pairwise overlap at 15% of each full piece area,
-so no piece is fully hidden and at least 85% remains visible. Impossible layouts and fewer than two loose
-pieces fail explicitly. Orientations and rendering order are unchanged.
+`clustered` is opt-in **natural scatter**: seeded irregular clumps of 2–4 pieces, biased toward 3–4-piece
+groups to make the scatter denser; a group may stop at two when clearance prevents another safe attachment.
+Clumps include silhouette contact and a few mild partial overlaps. Unattached pieces retain their spaced
+positions. Pieces stay off the box and board unless `-board-pieces` explicitly places some on the unfinished
+puzzle; those board pieces are not moved into desk clumps. The layout caps the sum of pairwise overlap at
+15% of each full piece area, so no piece is fully hidden and at least 85% remains visible. Impossible
+layouts and fewer than two loose pieces fail explicitly. Orientations and rendering order are unchanged.
 
 ```powershell
 java -jar solver-cli\target\solver-cli-0.1.0-SNAPSHOT.jar generate scene natural-scatter -image artwork.jpg -pieces 300 -seed 42 -completion 50 -megapixels 1 -arrangement clustered
