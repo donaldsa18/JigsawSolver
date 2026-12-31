@@ -30,11 +30,11 @@ final class AssemblySearch {
     private int occupied;
 
     AssemblySearch(List<ContourAssembly.Piece> pieces, int rows, int columns) throws IOException {
-        if (pieces == null || rows < 2 || columns < 2 || (long) rows * columns != pieces.size()
+        if (pieces == null || pieces.isEmpty() || rows < 2 || columns < 2
                 || pieces.stream().anyMatch(java.util.Objects::isNull)
                 || pieces.stream().map(ContourAssembly.Piece::id).distinct().count() != pieces.size()
                 || pieces.size() > Integer.MAX_VALUE / 4) {
-            throw new IOException("Assembly requires one uniquely identified piece per rectangular grid cell.");
+            throw new IOException("Assembly requires uniquely identified pieces and a rectangular grid.");
         }
         this.pieces = List.copyOf(pieces);
         this.rows = rows;

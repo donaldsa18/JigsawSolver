@@ -41,11 +41,11 @@ public final class PuzzleSolverAssembly {
     private int components;
 
     private PuzzleSolverAssembly(List<Piece> pieces, int rows, int columns) throws IOException {
-        if (rows < 2 || columns < 2 || (long) rows * columns != pieces.size()
+        if (pieces == null || pieces.isEmpty() || rows < 2 || columns < 2
                 || pieces.stream().anyMatch(java.util.Objects::isNull)
                 || pieces.stream().map(Piece::id).distinct().count() != pieces.size()
                 || pieces.size() > Integer.MAX_VALUE / 4) {
-            throw new IOException("PuzzleSolver needs one uniquely identified piece per rectangular grid cell.");
+            throw new IOException("PuzzleSolver needs uniquely identified pieces and a rectangular grid.");
         }
         this.pieces = List.copyOf(pieces);
         this.rows = rows;

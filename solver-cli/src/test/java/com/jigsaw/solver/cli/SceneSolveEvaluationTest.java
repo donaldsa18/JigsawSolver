@@ -205,6 +205,69 @@ class SceneSolveEvaluationTest {
     }
 
     @Test
+    void incompleteInventoryDoesNotSuppressContourSolverEvaluation(@TempDir Path directory) throws Exception {
+        var output = new ByteArrayOutputStream();
+        PrintStream original = System.out;
+        try {
+            System.setOut(new PrintStream(output, true));
+            JigsawSolverCli.run(new String[] {
+                    "evaluate", "scene", directory.resolve("scene").toString(), "-white", "-pieces", "16",
+                    "-seed", "42", "-completion", "80", "-algorithm", "genetic", "-json"
+            });
+        } finally {
+            System.setOut(original);
+        }
+        var mapper = new ObjectMapper();
+        JsonNode report = mapper.readTree(output.toByteArray());
+        assertFalse(report.path("groundTruthUsedForSolving").asBoolean());
+        Path annotationDirectory = directory.resolve("scene");
+        Path annotationsPath = annotationDirectory.resolve("annotations.json");
+        ObjectNode annotations = (ObjectNode) mapper.readTree(annotationsPath.toFile());
+        annotations.withArray("pieceCandidates").remove(0);
+        mapper.writeValue(annotationsPath.toFile(), annotations);
+        var generated = SyntheticPuzzle.readGenerated(annotationDirectory.resolve("synthetic"));
+        Path artifacts = annotationDirectory.resolve("synthetic").resolve(generated.annotationArtifacts());
+        Path truth = artifacts.resolve("scene-ground-truth.json");
+        var detection = SyntheticPuzzle.evaluateSceneDetailed(truth, annotationsPath);
+        var metrics = detection.metrics();
+        assertTrue(metrics.expectedPieces() != metrics.detectedPieces());
+        var segmentation = new SceneSolveEvaluation.Segmentation(metrics.expectedPieces(), metrics.detectedPieces(),
+                metrics.matchedPieces(), metrics.expectedPieces() - metrics.matchedPieces(),
+                metrics.detectedPieces() - metrics.matchedPieces(), metrics.precision(), metrics.recall(),
+                metrics.meanMatchedIntersectionOverUnion(), detection.matchIouThreshold(),
+                detection.boundaryTolerancePixels(), "matched pairs", detection.boundaryPrecision(),
+                detection.boundaryRecall(), detection.boundaryF1(), metrics.meanBoardCornerErrorPixels(),
+                detection.detectedToExpected(), detection.missedPieceIds(), detection.extraDetectionIds());
+        var solvers = new java.util.ArrayList<SceneSolveEvaluation.SolverResult>();
+        var errors = new java.util.ArrayList<SceneSolveEvaluation.StageError>();
+        SceneSolveEvaluation.evaluateSolvers(truth, annotationsPath, annotationDirectory,
+                new SceneSolveEvaluation.SceneContext(generated, artifacts.resolve("scene.png")),
+                segmentation, null, 1, solvers, errors);
+        assertTrue(errors.isEmpty(), errors.toString());
+        for (var solver : solvers) {
+            if (solver.algorithm().equals("zolver")) {
+                assertEquals("unsupported", solver.status());
+            } else {
+                assertEquals("ok", solver.status(), solver.toString());
+                assertFalse(solver.assemblyComplete());
+                assertTrue(solver.metrics() != null);
+                assertEquals(1, solver.assembly().missingPieces());
+                assertTrue(solver.note().contains("Inventory mismatch"));
+            }
+        }
+        assertEquals(5, solvers.size());
+    }
+
+    @Test
+    void zolverIsUnsupportedForAnUnstartedIncompleteInventory() {
+        assertTrue(SceneSolveEvaluation.unsupportedReason(
+                com.jigsaw.solver.image.JigsawImageService.SolveAlgorithm.ZOLVER, 0, 4, 3)
+                .contains("complete piece inventory"));
+        assertNull(SceneSolveEvaluation.unsupportedReason(
+                com.jigsaw.solver.image.JigsawImageService.SolveAlgorithm.BEST_BUDDY, 0, 4, 3));
+    }
+
+    @Test
     void scoringKeepsMissingAndExtraDetectionsSeparateFromCorrectAssembly() throws Exception {
         var generated = generatedPuzzle();
         var incomplete = SceneSolveEvaluation.score(generated, Map.of("det-a", "a"),

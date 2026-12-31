@@ -157,8 +157,16 @@ class PuzzleSolverAssemblyTest {
     }
 
     @Test
-    void rejectsIncompleteAndIncompatiblePuzzlesRatherThanForcingMerges() {
-        assertThrows(IOException.class, () -> PuzzleSolverAssembly.solve(pieces(false).subList(0, 3), 2, 2, message -> {}));
+    void assemblesIncompletePuzzlesFromTheAvailablePieces() throws Exception {
+        var result = PuzzleSolverAssembly.solve(pieces(false).subList(0, 3), 2, 2, message -> {});
+        assertEquals(3, result.summary().totalPieces());
+        assertEquals(3, result.summary().assembledPieces());
+        assertEquals(List.of(), result.summary().unresolvedPieceIds());
+    }
+
+    @Test
+    void rejectsEmptyAndIncompatiblePuzzlesRatherThanForcingMerges() {
+        assertThrows(IOException.class, () -> PuzzleSolverAssembly.solve(List.of(), 2, 2, message -> {}));
         var flat = flat();
         List<ContourAssembly.Piece> invalid = new ArrayList<>();
         for (int index = 0; index < 4; index++) {

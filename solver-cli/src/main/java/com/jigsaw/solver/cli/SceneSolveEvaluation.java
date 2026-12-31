@@ -2,6 +2,7 @@ package com.jigsaw.solver.cli;
 
 import com.fasterxml.jackson.databind.JsonNode;
 import com.fasterxml.jackson.databind.ObjectMapper;
+import com.jigsaw.solver.core.AssemblySummary;
 import com.jigsaw.solver.core.AssemblyValidation;
 import com.jigsaw.solver.image.CoordinateTransform;
 import com.jigsaw.solver.image.JigsawImageService;
@@ -19,7 +20,6 @@ import org.opencv.core.Point;
 import org.opencv.imgproc.Imgproc;
 
 import java.io.IOException;
-import java.nio.file.Files;
 import java.nio.file.Path;
 import java.util.ArrayList;
 import java.util.Comparator;
@@ -61,8 +61,9 @@ final class SceneSolveEvaluation {
     record SolverResult(String algorithm, String status, AssemblyMetrics metrics,
             int solverSuggestions, int mappedSuggestions, int unmappedSuggestions,
             boolean assemblyComplete, Boolean poseAccuracyAvailable, String poseUnavailableReason,
-            Boolean assemblyCorrect, PuzzleReadiness readiness, AssemblyValidation validation, List<Double> seconds,
-            Double medianSeconds, Boolean stable, String error) {
+            Boolean assemblyCorrect, PuzzleReadiness readiness, AssemblyValidation validation,
+            AssemblySummary assembly, String note, List<Double> seconds, Double medianSeconds, Boolean stable,
+            String error) {
     }
 
     record Report(long seed, String mode, int expectedRows, int expectedColumns,
@@ -172,7 +173,7 @@ final class SceneSolveEvaluation {
         return failed ? 1 : 0;
     }
 
-    private static void evaluateSolvers(Path groundTruth, Path annotationsPath, Path solveDirectory,
+    static void evaluateSolvers(Path groundTruth, Path annotationsPath, Path solveDirectory,
             SceneContext context, Segmentation segmentation, SolveAlgorithm only, int repetitions,
             List<SolverResult> solverResults, List<StageError> errors) throws IOException {
         JsonNode annotations = JSON.readTree(annotationsPath.toFile());
@@ -182,10 +183,14 @@ final class SceneSolveEvaluation {
         }
         int placedPieces = context.generated().dataset().rows()
                 * context.generated().dataset().columns() - context.generated().dataset().placements().size();
+        JsonNode progress = annotations.path("boardTrace").path("progress");
+        int expectedLoose = progress.path("totalPieces").asInt(-1) - progress.path("placedPieces").asInt(0);
+        int detectedLoose = annotations.path("pieceCandidates").isArray()
+                ? annotations.path("pieceCandidates").size() : -1;
         List<SolveAlgorithm> supported = new ArrayList<>();
         for (SolveAlgorithm algorithm : SolveAlgorithm.values()) {
             if ((only == null || only == algorithm)
-                    && GeneratedSolveEvaluation.unsupportedReason(algorithm, placedPieces) == null) {
+                    && unsupportedReason(algorithm, placedPieces, expectedLoose, detectedLoose) == null) {
                 supported.add(algorithm);
             }
         }
@@ -208,11 +213,11 @@ final class SceneSolveEvaluation {
             if (only != null && only != algorithm) {
                 continue;
             }
-            String unsupported = GeneratedSolveEvaluation.unsupportedReason(algorithm, placedPieces);
+            String unsupported = unsupportedReason(algorithm, placedPieces, expectedLoose, detectedLoose);
             if (unsupported != null) {
                 solverResults.add(new SolverResult(algorithm.cliName(), "unsupported", null,
                         0, 0, 0, false, false, unsupported, null, null, null,
-                        List.of(), null, null, unsupported));
+                        null, null, List.of(), null, null, unsupported));
                 continue;
             }
             AlgorithmMeasurement measurement = measurements.get(algorithm);
@@ -223,7 +228,9 @@ final class SceneSolveEvaluation {
                 solverResults.add(new SolverResult(algorithm.cliName(), "failed", null,
                         measurement.data() == null ? 0 : measurement.data().suggestions().size(),
                         0, 0, false, false, error, null, readinessByAlgorithm.get(algorithm),
-                        measurement.data() == null ? null : measurement.data().validation(), samples, null,
+                        measurement.data() == null ? null : measurement.data().validation(),
+                        measurement.data() == null ? null : measurement.data().assembly(),
+                        measurement.data() == null ? null : measurement.data().note(), samples, null,
                         measurement.stable(), error));
                 continue;
             }
@@ -236,16 +243,30 @@ final class SceneSolveEvaluation {
                         score.unmappedSuggestions(), score.assemblyComplete(),
                         score.poseAccuracyAvailable(), score.poseUnavailableReason(),
                         score.assemblyCorrect(), readinessByAlgorithm.get(algorithm),
-                        measurement.data().validation(), samples, median(samples), measurement.stable(), null));
+                        measurement.data().validation(), measurement.data().assembly(), measurement.data().note(),
+                        samples, median(samples), measurement.stable(), null));
             } catch (IOException | RuntimeException exception) {
                 errors.add(new StageError("score-" + algorithm.cliName(), exception.toString()));
                 solverResults.add(new SolverResult(algorithm.cliName(), "failed", null,
                         measurement.data().suggestions().size(), 0,
                         measurement.data().suggestions().size(), false, false, exception.toString(),
                         null, readinessByAlgorithm.get(algorithm), measurement.data().validation(),
-                        samples, null, measurement.stable(), exception.toString()));
+                        measurement.data().assembly(), measurement.data().note(), samples, null,
+                        measurement.stable(), exception.toString()));
             }
         }
+    }
+
+    static String unsupportedReason(SolveAlgorithm algorithm, int placed, int expectedLoose, int detectedLoose) {
+        String reason = GeneratedSolveEvaluation.unsupportedReason(algorithm, placed);
+        if (reason != null) {
+            return reason;
+        }
+        if (algorithm == SolveAlgorithm.ZOLVER && expectedLoose >= 0 && detectedLoose >= 0
+                && expectedLoose != detectedLoose) {
+            return "Zolver requires a complete piece inventory.";
+        }
+        return null;
     }
 
     static AssemblyScore score(SyntheticPuzzle.Generated generated, Map<String, String> detectedToExpected,
@@ -622,6 +643,9 @@ final class SceneSolveEvaluation {
                     m.correctPoses() == null ? "n/a" : m.correctPoses(), m.pieces(), m.suggested(), m.pieces(),
                     m.correctNeighborPairs(), m.suggestedNeighborPairs(), m.expectedNeighborPairs(),
                     result.medianSeconds());
+            if (result.assembly() != null && !result.assembly().complete()) {
+                System.out.println("  " + result.note());
+            }
         }
         for (StageError error : report.errors()) {
             System.out.println(error.stage() + ": " + error.error());

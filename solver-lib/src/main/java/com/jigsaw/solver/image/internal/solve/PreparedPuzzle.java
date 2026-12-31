@@ -106,7 +106,8 @@ public final class PreparedPuzzle {
         }
 
         public boolean ready() {
-            return issues.isEmpty();
+            return issues.stream().noneMatch(issue ->
+                    issue.code() != IssueCode.INVENTORY_MISMATCH || !capabilities.partialAssembly());
         }
 
         public void requireReady() throws IOException {

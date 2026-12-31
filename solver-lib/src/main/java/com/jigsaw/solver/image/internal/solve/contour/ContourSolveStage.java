@@ -82,9 +82,20 @@ public final class ContourSolveStage {
         if (!assembly.complete()) {
             note = "PARTIAL " + label + " assembly: " + assembly.assembledPieces() + "/" + assembly.totalPieces()
                     + " pieces in the selected cluster; " + assembly.unresolvedPieceIds().size() + " unresolved pieces; "
+                    + (assembly.missingPieces() > 0
+                            ? assembly.missingPieces() + " pieces missing by inventory count; " : "")
                     + assembly.clustersRemaining() + " clusters remain. "
                     + (grid.savedPlacedPieces() == 0 ? "The selected unstarted cluster's board pose is provisional. " : "")
                     + "Independent clusters were not positioned relative to each other. " + note;
+        }
+        if (prepared.readiness().expectedLoosePieces() != prepared.readiness().detectedLoosePieces()) {
+            note = "Inventory mismatch: expected " + prepared.readiness().expectedLoosePieces() + " loose pieces, "
+                    + "detected " + prepared.readiness().detectedLoosePieces()
+                    + "; suggestions are provisional and detections may be incorrect. " + note;
+        }
+        if (!result.rejectedContours().isEmpty()) {
+            note = "Unusable detected contours (left unresolved): " + String.join("; ", result.rejectedContours())
+                    + ". " + note;
         }
         String referencePath = input.referencePath() == null ? null : input.referencePath().toString();
         var report = new BoardSlotReport(input.artifacts().resolve("board-region.jpg").toString(),
@@ -98,11 +109,12 @@ public final class ContourSolveStage {
     }
 
     public record Assembly(List<BoardPieceTracer.BoundaryTrace> slots, List<BoardSlotMatch> matches,
-            AssemblySummary summary, Map<String, ContourExtractor.Extracted> features) {
+            AssemblySummary summary, Map<String, ContourExtractor.Extracted> features, List<String> rejectedContours) {
         public Assembly {
             slots = List.copyOf(slots);
             matches = List.copyOf(matches);
             features = Map.copyOf(features);
+            rejectedContours = List.copyOf(rejectedContours);
         }
     }
 
@@ -120,6 +132,8 @@ public final class ContourSolveStage {
         var slots = BoardGridSlots.fullGrid(prepared.board().cols(), prepared.board().rows(), columns, rows);
         List<ContourAssembly.Piece> pieces = new ArrayList<>();
         Map<String, ContourExtractor.Extracted> features = new HashMap<>();
+        List<String> rejectedIds = new ArrayList<>();
+        List<String> rejectedContours = new ArrayList<>();
         boolean[] occupied = new boolean[slots.size()];
         for (int i = 0; i < occupied.length; i++) {
             occupied[i] = prepared.readiness().cells().get(i).state() == GridOccupancy.State.OCCUPIED;
@@ -134,12 +148,25 @@ public final class ContourSolveStage {
                 var extracted = ContourExtractor.extract(piece.id(), mask, true);
                 pieces.add(new ContourAssembly.Piece(piece.id(), extracted.edges()));
                 features.put(piece.id(), extracted);
+            } catch (IOException exception) {
+                rejectedIds.add(piece.id());
+                String detail = piece.id() + ": " + exception.getMessage();
+                rejectedContours.add(detail);
+                progress.accept("Unusable detected contour (left unresolved): " + detail);
             } finally {
                 mask.release();
             }
         }
         List<BoardSlotMatch> matches = new ArrayList<>();
-        AssemblySummary summary = new AssemblySummary(true, 1, grid.totalPieces(), grid.totalPieces(), List.of());
+        int missing = Math.max(0, grid.totalPieces() - grid.savedPlacedPieces() - prepared.pieces().size());
+        int total = grid.savedPlacedPieces() + prepared.pieces().size() + missing;
+        if (pieces.isEmpty() && grid.savedPlacedPieces() == 0) {
+            throw new IOException("No usable detected pieces or fixed placements are available for assembly: "
+                    + String.join("; ", rejectedContours));
+        }
+        AssemblySummary summary = prepared.pieces().isEmpty()
+                ? new AssemblySummary(missing == 0, 1, grid.savedPlacedPieces(), total, List.of(), missing)
+                : null;
         if (!prepared.pieces().isEmpty()) {
             var result = switch (algorithm) {
                 case PUZZLESOLVER -> PuzzleSolverAssembly.solve(pieces, rows, columns, progress);
@@ -148,7 +175,11 @@ public final class ContourSolveStage {
                 case GENETIC -> GeneticAssembly.solve(pieces, rows, columns, progress);
                 default -> throw new IllegalArgumentException("Not a contour assembler: " + algorithm);
             };
-            summary = result.summary();
+            var observed = result.summary();
+            List<String> unresolved = new ArrayList<>(observed.unresolvedPieceIds());
+            unresolved.addAll(rejectedIds);
+            summary = new AssemblySummary(observed.complete() && missing == 0 && rejectedIds.isEmpty(),
+                    observed.clustersRemaining(), observed.assembledPieces(), total, unresolved, missing);
             for (var placement : result.placements()) {
                 int index = placement.row() * columns + placement.column();
                 Rect bounds = slots.get(index).bounds();
@@ -160,7 +191,7 @@ public final class ContourSolveStage {
                         bounds.x + bounds.width / 2.0, bounds.y + bounds.height / 2.0, false, true));
             }
         }
-        return new Assembly(slots, matches, summary, features);
+        return new Assembly(slots, matches, summary, features, rejectedContours);
     }
 
     private static void addAnchors(Mat foreground, boolean[] occupied,

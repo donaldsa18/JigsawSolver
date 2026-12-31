@@ -551,7 +551,9 @@ final class SolveAnimation {
             String label = algorithm == null ? "" : "Algorithm: " + algorithm.cliName();
             if (partial) {
                 label += (label.isEmpty() ? "" : "  |  ") + assembly.assembledPieces() + "/"
-                        + assembly.totalPieces() + " assembled; " + assembly.unresolvedPieceIds().size() + " unresolved";
+                        + assembly.totalPieces() + " assembled; " + assembly.unresolvedPieceIds().size()
+                        + " unresolved" + (assembly.missingPieces() > 0
+                                ? "; " + assembly.missingPieces() + " missing by count" : "");
             } else if (!pieces.isEmpty()) {
                 MovingPiece current = pieces.get(Math.min(movingIndex, pieces.size() - 1));
                 label += (label.isEmpty() ? "" : "  |  ")

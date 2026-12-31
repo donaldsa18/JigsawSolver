@@ -11,7 +11,8 @@ public record PuzzleReadiness(Grid grid, List<Cell> cells, int occupied, int emp
     }
 
     public boolean ready() {
-        return issues.isEmpty();
+        return issues.stream().noneMatch(issue ->
+                issue.code() != IssueCode.INVENTORY_MISMATCH || !capabilities.partialAssembly());
     }
 
     /** Source of the saved grid, not independent proof that its dimensions are correct. */

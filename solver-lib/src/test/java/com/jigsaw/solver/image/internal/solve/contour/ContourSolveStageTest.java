@@ -1,6 +1,8 @@
 package com.jigsaw.solver.image.internal.solve.contour;
 
 import com.fasterxml.jackson.databind.ObjectMapper;
+import com.fasterxml.jackson.databind.node.ObjectNode;
+import com.jigsaw.solver.core.AssemblySummary;
 import com.jigsaw.solver.core.NormalizedBounds;
 import com.jigsaw.solver.core.PuzzlePiece;
 import com.jigsaw.solver.image.JigsawImageService;
@@ -39,6 +41,17 @@ class ContourSolveStageTest {
     @BeforeAll
     static void loadOpenCv() {
         OpenCV.loadLocally();
+    }
+
+    @Test
+    void assemblySummaryPreservesLegacyJsonAndCountsMissingPieces() throws Exception {
+        ObjectMapper json = new ObjectMapper();
+        var legacy = new AssemblySummary(false, 2, 1, 2, List.of("piece"));
+        String oldFormat = json.writeValueAsString(legacy);
+        assertTrue(!oldFormat.contains("missingPieces"));
+        assertEquals(legacy, json.readValue(oldFormat, AssemblySummary.class));
+        var partial = new AssemblySummary(false, 2, 1, 3, List.of("piece"), 1);
+        assertEquals(partial, json.readValue(json.writeValueAsString(partial), AssemblySummary.class));
     }
 
     @ParameterizedTest
@@ -93,6 +106,125 @@ class ContourSolveStageTest {
             assertEquals(2, result.suggestions().size() + result.assembly().unresolvedPieceIds().size());
             assertEquals(result.suggestions().size(), result.suggestions().stream().map(
                     JigsawImageService.SlotMatch::slotId).distinct().count());
+        }
+    }
+
+    @ParameterizedTest
+    @CsvSource({"0,3", "50,1", "50,3", "50,0"})
+    void incompleteOrExcessInventoryProducesPartialResults(
+            int completion, int detected, @TempDir Path directory) throws Exception {
+        Path root = directory.resolve("puzzle");
+        SyntheticPuzzle.generate(root, new SyntheticPuzzle.Options(2, 2, 42, null, completion));
+        Path annotationsPath = root.resolve("annotations.json");
+        ObjectMapper json = new ObjectMapper();
+        ObjectNode annotations = (ObjectNode) json.readTree(annotationsPath.toFile());
+        var candidates = annotations.withArray("pieceCandidates");
+        while (candidates.size() > detected) {
+            candidates.remove(candidates.size() - 1);
+        }
+        if (candidates.size() < detected) {
+            ObjectNode extra = ((ObjectNode) candidates.get(0)).deepCopy();
+            extra.put("id", "extra-detection");
+            candidates.add(extra);
+        }
+        json.writeValue(annotationsPath.toFile(), annotations);
+        int fixed = completion == 0 ? 0 : 2;
+        int missing = Math.max(0, 4 - fixed - detected);
+        var service = new JigsawImageService(message -> {});
+        for (var algorithm : List.of(JigsawImageService.SolveAlgorithm.PUZZLESOLVER,
+                JigsawImageService.SolveAlgorithm.BEST_BUDDY, JigsawImageService.SolveAlgorithm.LOOP_CONSTRAINTS,
+                JigsawImageService.SolveAlgorithm.GENETIC)) {
+            var options = new JigsawImageService.SolveOptions(null, false, false, 0.55, 0.01, algorithm);
+            var readiness = service.inspectReadiness(root, options);
+            assertTrue(readiness.ready(), readiness.issues().toString());
+            assertTrue(readiness.issues().stream().anyMatch(issue ->
+                    issue.code() == com.jigsaw.solver.image.PuzzleReadiness.IssueCode.INVENTORY_MISMATCH));
+            var result = service.solveWithoutPublishing(root, options);
+            assertTrue(result.note().contains("Inventory mismatch"));
+            assertTrue(result.note().contains("PARTIAL"));
+            assertEquals(missing, result.assembly().missingPieces());
+            assertEquals(Math.max(4, fixed + detected), result.assembly().totalPieces());
+            assertEquals(detected, result.suggestions().size() + result.assembly().unresolvedPieceIds().size());
+            assertEquals(result.suggestions().size(), result.suggestions().stream()
+                    .map(JigsawImageService.SlotMatch::slotId).distinct().count());
+            assertTrue(!result.assembly().complete());
+        }
+        var zolver = new JigsawImageService.SolveOptions(null, false, false, 0.55, 0.01,
+                JigsawImageService.SolveAlgorithm.ZOLVER);
+        assertTrue(!service.inspectReadiness(root, zolver).ready());
+    }
+
+    @Test
+    void unusableDetectedContourIsReportedAndLeftUnresolved(@TempDir Path directory) throws Exception {
+        Path root = directory.resolve("puzzle");
+        SyntheticPuzzle.generate(root, new SyntheticPuzzle.Options(2, 2, 42, null, 50));
+        ObjectMapper json = new ObjectMapper();
+        var annotations = json.readTree(root.resolve("annotations.json").toFile());
+        var candidate = annotations.path("pieceCandidates").get(0);
+        String id = candidate.path("id").asText();
+        Path cutout = root.resolve(annotations.path("artifactDirectory").asText())
+                .resolve(candidate.path("imageFile").asText());
+        Mat tiny = Imgcodecs.imread(cutout.toString(), Imgcodecs.IMREAD_UNCHANGED);
+        try {
+            tiny.setTo(new Scalar(0, 0, 0, 0));
+            Imgproc.rectangle(tiny, new Point(2, 2), new Point(9, 9), new Scalar(0, 0, 0, 255), -1);
+            assertTrue(Imgcodecs.imwrite(cutout.toString(), tiny));
+        } finally {
+            tiny.release();
+        }
+        var service = new JigsawImageService(message -> {});
+        for (var algorithm : List.of(JigsawImageService.SolveAlgorithm.PUZZLESOLVER,
+                JigsawImageService.SolveAlgorithm.BEST_BUDDY, JigsawImageService.SolveAlgorithm.LOOP_CONSTRAINTS,
+                JigsawImageService.SolveAlgorithm.GENETIC)) {
+            var options = new JigsawImageService.SolveOptions(null, false, false, 0.55, 0.01, algorithm);
+            var result = service.solveWithoutPublishing(root, options);
+            assertTrue(result.note().contains(id + ": PuzzleSolver piece mask is too small"));
+            assertTrue(result.assembly().unresolvedPieceIds().contains(id));
+            assertTrue(!result.assembly().complete());
+            assertEquals(0, result.assembly().missingPieces());
+        }
+    }
+
+    @ParameterizedTest
+    @CsvSource({"0", "50"})
+    void allUnusableContoursRequireFixedPlacements(int completion, @TempDir Path directory) throws Exception {
+        Path root = directory.resolve("puzzle");
+        SyntheticPuzzle.generate(root, new SyntheticPuzzle.Options(2, 2, 42, null, completion));
+        ObjectMapper json = new ObjectMapper();
+        Path annotationsPath = root.resolve("annotations.json");
+        ObjectNode annotations = (ObjectNode) json.readTree(annotationsPath.toFile());
+        var candidates = annotations.withArray("pieceCandidates");
+        while (candidates.size() > 1) {
+            candidates.remove(candidates.size() - 1);
+        }
+        var candidate = candidates.get(0);
+        String id = candidate.path("id").asText();
+        Path cutout = root.resolve(annotations.path("artifactDirectory").asText())
+                .resolve(candidate.path("imageFile").asText());
+        Mat tiny = Imgcodecs.imread(cutout.toString(), Imgcodecs.IMREAD_UNCHANGED);
+        try {
+            tiny.setTo(new Scalar(0, 0, 0, 0));
+            Imgproc.rectangle(tiny, new Point(2, 2), new Point(9, 9), new Scalar(0, 0, 0, 255), -1);
+            assertTrue(Imgcodecs.imwrite(cutout.toString(), tiny));
+        } finally {
+            tiny.release();
+        }
+        json.writeValue(annotationsPath.toFile(), annotations);
+        var service = new JigsawImageService(message -> {});
+        for (var algorithm : List.of(JigsawImageService.SolveAlgorithm.PUZZLESOLVER,
+                JigsawImageService.SolveAlgorithm.BEST_BUDDY, JigsawImageService.SolveAlgorithm.LOOP_CONSTRAINTS,
+                JigsawImageService.SolveAlgorithm.GENETIC)) {
+            var options = new JigsawImageService.SolveOptions(null, false, false, 0.55, 0.01, algorithm);
+            if (completion == 0) {
+                var exception = assertThrows(IOException.class, () -> service.solveWithoutPublishing(root, options));
+                assertTrue(exception.getMessage().contains("No usable detected pieces or fixed placements"));
+            } else {
+                var result = service.solveWithoutPublishing(root, options);
+                assertTrue(result.assembly().unresolvedPieceIds().contains(id));
+                assertEquals(2, result.assembly().assembledPieces());
+                assertEquals(1, result.assembly().missingPieces());
+                assertTrue(result.suggestions().isEmpty());
+            }
         }
     }
 
