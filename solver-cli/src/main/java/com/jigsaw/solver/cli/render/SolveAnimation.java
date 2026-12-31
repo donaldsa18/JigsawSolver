@@ -387,7 +387,11 @@ final class SolveAnimation {
         int width = pieces.isEmpty() ? panelWidth : Math.max(2, (int) Math.floor(2 * panelWidth * fit) & ~1);
         int height = pieces.isEmpty() ? panelHeight : Math.max(2, (int) Math.floor(panelHeight * fit) & ~1);
         Path absoluteOutput = output.toAbsolutePath();
-        Path temporary = Files.createTempFile(absoluteOutput.getParent(), ".solve-suggestions-", ".mp4");
+        Path outputDirectory = absoluteOutput.getParent();
+        if (outputDirectory == null) {
+            throw new IOException("Video output must be inside a directory: " + output);
+        }
+        Path temporary = Files.createTempFile(outputDirectory, ".solve-suggestions-", ".mp4");
         try {
             VideoWriter writer = new VideoWriter();
             Mat pixels = new Mat(height, width, CvType.CV_8UC3);
