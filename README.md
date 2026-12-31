@@ -126,7 +126,7 @@ Before search, a shared prepared-puzzle boundary reconciles the saved grid, fore
 
 All five assemblers attach independent geometric screening to `SolveData.validation()` and `boardSlotReport.validation`: occupied-board overlap, board spill, suggested-piece collisions and local suggested-neighbor boundary support. The report includes measurements, heuristic tolerances and `CONSISTENT`, `INCONSISTENT` or `UNVERIFIED` status. This does not change `assembly.complete`, confirm artwork or piece identity, or silently remove doubtful suggestions. Partial and questionable results remain inspectable; cached runs retain their warnings. Geometry remains limited by the approximate foreground/cutouts; fixed-to-suggested seam support and real-photo accuracy are not established.
 
-Solver foreground still comes from the alpha channel of `board-gap-outline.png`. Translucent guides are ignored, but separating the processing mask from opaque preview decorations remains future work.
+New photo annotations save `board-foreground-mask.png`, a lossless grayscale processing mask after reference-assisted loose-piece exclusions. Solver preparation reads this mask independently of decorated previews. Older annotations still use the alpha channel of `board-gap-outline.png`; an invalid new mask is an error, not a reason to fall back. The mask participates in existing artifact fingerprints.
 
 You can provide a reference path at solve time without changing the saved annotation. If the annotation says a reference is available but its file is missing, solving fails unless an explicit reference is supplied. For library callers, `AnnotationRegions.referenceCorners()` may be null; `SolveData.referenceImage()` is null and its reference dimensions are zero when no reference was used.
 
@@ -181,6 +181,16 @@ piece can be fitted, the solver reports an error. These are heuristics, not accu
 lookahead and population searches can be expensive on large puzzles.
 
 PuzzleSolver ignores reference artwork, face-down matching, and slot score/margin options. Scores are uncalibrated relative edge similarities; overlap, outside-slot, and margin measurements remain `null`. Suggestions and animation follow each loose piece's first participation in an accepted cluster merge, at its final coordinates and orientation. An unstarted puzzle's global orientation is arbitrary. Edge-pair computation reports counts and percentage, and assembly reports remaining clusters; pair count and memory grow quadratically with piece count. This remains an experimental greedy heuristic: even small puzzles can fail, and large puzzles or similar edges can produce incorrect placements.
+
+All five solvers accept opt-in `-color-check`. After assembly it measures the mask-covered cutout
+against reliably registered reference artwork at each suggested pose, without changing placements or
+completion. `matches.json` contains per-piece and pixel-weighted aggregate mean absolute BGR channel
+errors (0–255), coverage and explicit unavailable reasons. White puzzles, missing artwork or reference,
+failed registration, and insufficient coverage cannot be measured. A fingerprint-verified corrected
+reference is reused; its near-black pixels are conservatively excluded because warp coverage is unknown.
+These raw measurements are not calibrated probabilities or proof of correctness. Existing color matching
+on real photos was ineffective; lighting, pose, registration and printed-image differences can also make
+this diagnostic misleading. It is off by default and its setting participates in the solve cache key.
 
 ### Generated synthetic puzzle benchmark
 
@@ -298,6 +308,74 @@ Scene ground truth format 2 retains photo-space `board`, `reference`, `loosePiec
 These are stylized scenes, not photorealistic or validated substitutes for real photos: they use one table texture and camera transform, simple piece shapes and lighting, and no glare or occlusions. Results measure this fixture only. The first scene generation downloads the 8K [Oak Wood Planks texture from Poly Haven](https://polyhaven.com/a/oak_wood_planks) ([CC0](https://polyhaven.com/license)) into the user's `JigsawSolver/scene-textures` cache. Subsequent runs reuse it offline; generation fails if it cannot be downloaded and no valid cached copy exists.
 
 ### Annotation-only evaluation
+
+Annotation evaluation now includes ten individually timed stages under `pipeline`: rectification, loose detection,
+touching-component splitting, canonical cutout export, board segmentation, reference refinement, grid inference,
+occupancy, board tracing, and cumulative saved outputs. `ORACLE` stages call the production operations with their
+upstream geometry, masks or piece scale derived from scene truth. This isolates a stage's errors from preceding
+errors; it does **not** repair production annotations or feed truth to a solver. `CUMULATIVE` measures the actual
+saved outputs. Reports distinguish `MEASURED`, `UNAVAILABLE` and `FAILED`; failed stages give a nonzero command
+exit status. There is deliberately no single combined "correctness" percentage.
+
+Metrics include object precision/recall and conditional matched IoU/boundary F1, mask IoU/precision/recall and
+false-positive/false-negative pixels, grid correctness, occupancy accuracy (uncertain cells count against it),
+and exported-alpha fidelity after inverse projection. Mask boundary tolerance is two pixels in the stated stage
+space. Conditional metrics must be read alongside misses and extras. Cutout fidelity measures preservation of
+the supplied outline, not detection correctness. Reference refinement tests preservation of an exact mask and
+correction of controlled dilated/eroded masks, reporting before/after metrics separately; rejection is
+`UNAVAILABLE`, not a passing refinement score. These perturbations do not cover every segmentation failure.
+Region selection is not evaluated.
+
+The first evaluation-driven fixes preserve pixel centers during cutout-mask supersampling and allow
+small board crops to enter seam-grid counting. Counting may upsample by at most 3x when the shortest
+dimension cannot accommodate four minimum-pitch cells; larger-image behavior and seam-evidence gates
+are unchanged. Upsampling does not recover missing photographic detail or guarantee a correct grid.
+
+To rerun only selected stages on saved scene data, without regenerating or changing annotations:
+
+```powershell
+java -jar solver-cli\target\solver-cli-0.1.0-SNAPSHOT.jar evaluate stages path\to\scene-ground-truth.json path\to\annotations.json -stage touching-split -stage cutout-export -json
+```
+
+Omit `-stage` for all stages. Names are `rectification`, `loose-detection`, `touching-split`, `cutout-export`,
+`board-segmentation`, `reference-refinement`, `grid-inference`, `occupancy`, `board-tracing`, and
+`end-to-end-masks`. The report is saved beside the annotations as `annotation-stage-evaluation.json`.
+Library callers use `SyntheticPuzzle.evaluateAnnotationStages(truth, annotations[, stages])` and receive an
+immutable native-free `AnnotationPipelineEvaluation`.
+
+Scene generation and evaluation accept `-arrangement spaced|touching` (default `spaced`). Touching deliberately
+brings a loose-piece pair into silhouette contact, retains separate truth polygons, and records contact evidence.
+It fails if contact cannot be created safely or fewer than two loose pieces remain. This is a contact fixture,
+not a model of stacked/occluded pieces.
+
+For a repeatable tuning/holdout matrix:
+
+```powershell
+java -jar solver-cli\target\solver-cli-0.1.0-SNAPSHOT.jar evaluate annotation-suite annotation-suite -white -pieces 16 -seed 42 -completion 50 -megapixels 1
+```
+
+The suite runs three consecutive seeds across all three cut styles and spaced/touching arrangements (18 scenes).
+The first two seeds are tuning cases; the third is a held-out check. It saves every scene, annotation and stage
+report plus `annotation-suite.json`, retaining failed cases explicitly. Repeat with different sizes, completion
+levels, resolutions and `-image` artwork; compare `-annotation-algorithm auto` and `threshold` on the same matrix.
+Do not supply `-cut` or `-arrangement` to the suite; it varies them itself. A held-out synthetic seed is not a
+held-out real photograph, and tuning this limited renderer cannot establish real-world accuracy.
+
+Initial before/after measurements used 16 pieces, 50% completion, seeds 42–44 and the full 18-scene
+matrix per input mode. Scene images and scene truth were byte-identical across builds:
+
+| Input | Exact-mask cutout IoU, before → after | Correct oracle grids, before → after |
+| --- | --- | --- |
+| White, 0.3 MP | 0.8805 → 0.9006 | 0/18 → 18/18 |
+| Local generated artwork, 1 MP | 0.9282 → 0.9387 | 0/18 → 12/18 |
+
+The held-out seed's six grids were correct after tuning in each mode. Cumulative cutout fidelity also
+improved (white: 0.8633 → 0.8828; artwork: 0.8859 → 0.9048), while detection precision/recall and board
+mask IoU were unchanged. An additional 18 white scenes with 36 pieces, 75% completion, 0.6 MP and
+seeds 100–102 produced 18 correct oracle grids; these are a generalization check, not another
+before/after comparison. Low-resolution white-board segmentation remains weak, and reference refinement
+was unavailable throughout the 36 compared scenes. This is an initial tuning pass, not an optimum
+for every stage or evidence of real-photo accuracy.
 
 ```powershell
 java -jar solver-cli\target\solver-cli-0.1.0-SNAPSHOT.jar evaluate annotation annotation-eval -white -pieces 16 -seed 42 -completion 50

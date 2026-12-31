@@ -9,8 +9,6 @@ import java.util.List;
 import java.util.Map;
 import java.util.Objects;
 import java.util.concurrent.ExecutionException;
-import java.util.concurrent.ForkJoinPool;
-import java.util.concurrent.ForkJoinTask;
 import java.util.concurrent.FutureTask;
 import java.util.function.Consumer;
 
@@ -27,6 +25,7 @@ import org.opencv.imgproc.Imgproc;
 import com.fasterxml.jackson.databind.ObjectMapper;
 import com.fasterxml.jackson.databind.SerializationFeature;
 import com.jigsaw.solver.image.JigsawImageService;
+import com.jigsaw.solver.image.internal.board.BoardAnalysis;
 import com.jigsaw.solver.image.internal.board.BoardBackgroundRemover;
 import com.jigsaw.solver.image.internal.board.BoardForegroundRefiner;
 import com.jigsaw.solver.image.internal.board.BoardPieceTracer;
@@ -395,16 +394,10 @@ final class DatasetAnnotationImageStages {
             Mat outlineForegroundMask,
             LoosePieceDetectionPipeline.PieceSizeEstimate pieceSize,
             Path outputDirectory) throws IOException {
-        ForkJoinTask<BoardPieceTracer.TraceResult> tracing = ForkJoinPool.commonPool().submit(
-                () -> new BoardPieceTracer().trace(board, foregroundMask, pieceSize));
-        progressListener.accept("Outlining the placed pieces...");
-        PlacedPieceOutliner.Result outlines;
-        try {
-            outlines = PlacedPieceOutliner.outline(board, outlineForegroundMask);
-        } finally {
-            tracing.quietlyJoin();
-        }
-        BoardPieceTracer.TraceResult result = tracing.join();
+        BoardAnalysis.Result analysis = BoardAnalysis.analyze(board, foregroundMask, outlineForegroundMask,
+                pieceSize, progressListener);
+        PlacedPieceOutliner.Result outlines = analysis.grid();
+        BoardPieceTracer.TraceResult result = analysis.traces();
         AnnotationData.PuzzleProgress puzzleProgress = outlines.columns() == 0
                 ? null
                 : new AnnotationData.PuzzleProgress(
@@ -447,6 +440,7 @@ final class DatasetAnnotationImageStages {
                         gap.confidence()));
             }
             Files.createDirectories(outputDirectory);
+            OpenCvImages.writeImage(outputDirectory.resolve("board-foreground-mask.png"), outlineForegroundMask);
             OpenCvImages.writeImage(outputDirectory.resolve("board-gap-outline.png"), gapOutline);
             return new AnnotationData.BoardPieceTraceReport(
                     board.cols(),

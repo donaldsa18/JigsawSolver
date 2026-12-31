@@ -6,6 +6,7 @@ import java.util.List;
 import java.util.Locale;
 
 import com.fasterxml.jackson.databind.ObjectMapper;
+import com.jigsaw.solver.image.AnnotationPipelineEvaluation;
 import com.jigsaw.solver.image.JigsawImageService.AnnotationAlgorithm;
 import com.jigsaw.solver.image.SyntheticPuzzle;
 
@@ -18,7 +19,8 @@ final class AnnotationEvaluation {
             int completionPercentage, boolean artifactsRetained, String sceneImage, String annotationDirectory,
             String groundTruth, String regionSelection, String annotationAlgorithm, String annotationMethod,
             SceneSolveEvaluation.GridInference gridInference,
-            SyntheticPuzzle.DetectionEvaluation detection, double annotationSeconds, double evaluationSeconds,
+            SyntheticPuzzle.DetectionEvaluation detection, AnnotationPipelineEvaluation pipeline,
+            double annotationSeconds, double evaluationSeconds,
             List<String> limitations) {
     }
 
@@ -28,6 +30,22 @@ final class AnnotationEvaluation {
     static int run(Path puzzleDirectory, Path annotationDirectory, boolean json, boolean retainArtifacts,
             AnnotationAlgorithm algorithm)
             throws IOException {
+        Report report = evaluate(puzzleDirectory, annotationDirectory, retainArtifacts, algorithm);
+        if (json) {
+            System.out.println(JSON.writeValueAsString(report));
+        } else {
+            print(report);
+        }
+        return failed(report) ? 1 : 0;
+    }
+
+    static boolean failed(Report report) {
+        return report.pipeline().stages().stream()
+                .anyMatch(stage -> stage.status() == AnnotationPipelineEvaluation.Status.FAILED);
+    }
+
+    static Report evaluate(Path puzzleDirectory, Path annotationDirectory, boolean retainArtifacts,
+            AnnotationAlgorithm algorithm) throws IOException {
         SyntheticPuzzle.Generated generated = SyntheticPuzzle.readGenerated(puzzleDirectory);
         Path artifacts = puzzleDirectory.resolve(generated.annotationArtifacts()).toAbsolutePath().normalize();
         Path truth = artifacts.resolve("scene-ground-truth.json");
@@ -40,6 +58,7 @@ final class AnnotationEvaluation {
         var annotation = JSON.readTree(annotations.toFile());
         var grid = SceneSolveEvaluation.gridInference(annotation,
                 generated.dataset().rows(), generated.dataset().columns());
+        var pipeline = SyntheticPuzzle.evaluateAnnotationStages(truth, annotations);
         double evaluationSeconds = seconds(System.nanoTime() - start);
         var dataset = generated.dataset();
         Report report = new Report(dataset.seed(), dataset.mode(), dataset.cutStyle(),
@@ -48,7 +67,7 @@ final class AnnotationEvaluation {
                 retainArtifacts ? artifacts.resolve("scene.png").toString() : null,
                 retainArtifacts ? annotationDirectory.toAbsolutePath().normalize().toString() : null,
                 retainArtifacts ? truth.toString() : null, "known-scene-regions", algorithm.cliName(),
-                annotation.path("annotationMethod").asText(null), grid, detection,
+                annotation.path("annotationMethod").asText(null), grid, detection, pipeline,
                 annotationSeconds, evaluationSeconds, List.of(
                         "Generated regions are supplied to the annotator; region selection is not evaluated.",
                         "Overlap and boundaries compare source-photo polygons, not exported PNG alpha masks.",
@@ -58,12 +77,7 @@ final class AnnotationEvaluation {
             JSON.writerWithDefaultPrettyPrinter().writeValue(
                     annotationDirectory.resolve("annotation-evaluation.json").toFile(), report);
         }
-        if (json) {
-            System.out.println(JSON.writeValueAsString(report));
-        } else {
-            print(report);
-        }
-        return 0;
+        return report;
     }
 
     private static void print(Report report) {
@@ -90,6 +104,7 @@ final class AnnotationEvaluation {
         }
         System.out.printf(Locale.ROOT, "Annotation %.3fs; scoring %.3fs%n",
                 report.annotationSeconds(), report.evaluationSeconds());
+        AnnotationStageEvaluation.print(report.pipeline());
         report.limitations().forEach(limitation -> System.out.println("Note: " + limitation));
         if (report.artifactsRetained()) {
             System.out.println("Detailed report: " + Path.of(report.annotationDirectory())

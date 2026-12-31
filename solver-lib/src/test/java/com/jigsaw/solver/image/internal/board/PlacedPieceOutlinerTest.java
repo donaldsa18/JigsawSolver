@@ -94,6 +94,23 @@ class PlacedPieceOutlinerTest {
         }
     }
 
+    @Test
+    void countsSmallBoardsInsteadOfDiscardingEveryGridCandidate() {
+        Mat original = puzzle(4, 4);
+        Mat board = new Mat();
+        Mat mask = new Mat(62, 78, CvType.CV_8UC1, new Scalar(255));
+        try {
+            Imgproc.resize(original, board, new org.opencv.core.Size(78, 62), 0, 0, Imgproc.INTER_AREA);
+            var result = PlacedPieceOutliner.outline(board, mask);
+            assertEquals(4, result.columns());
+            assertEquals(4, result.rows());
+        } finally {
+            original.release();
+            board.release();
+            mask.release();
+        }
+    }
+
     private static Mat puzzle(int columns, int rows) {
         Mat board = new Mat(rows * PIECE_HEIGHT, columns * PIECE_WIDTH, CvType.CV_8UC3, new Scalar(190, 180, 170));
         Scalar seam = new Scalar(30, 30, 30);

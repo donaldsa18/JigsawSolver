@@ -128,6 +128,128 @@ class SyntheticPuzzleTest {
     }
 
     @Test
+    void touchingScenesHaveRepeatableUnoccludedSilhouetteContact(@TempDir Path directory) throws Exception {
+        var options = new SyntheticPuzzle.Options(3, 3, 42, null, 50, true,
+                SyntheticPuzzle.CutStyle.CLASSIC, 3, SyntheticPuzzle.SceneArrangement.TOUCHING);
+        Path first = directory.resolve("touching-first");
+        Path second = directory.resolve("touching-second");
+        SyntheticPuzzle.generate(first, options);
+        SyntheticPuzzle.generate(second, options);
+        Path firstRun = artifactDirectory(first);
+        Path secondRun = artifactDirectory(second);
+        for (String name : List.of("scene.png", "scene-ground-truth.json")) {
+            assertTrue(java.util.Arrays.equals(Files.readAllBytes(firstRun.resolve(name)),
+                    Files.readAllBytes(secondRun.resolve(name))));
+        }
+        var truth = new ObjectMapper().readTree(firstRun.resolve("scene-ground-truth.json").toFile());
+        assertEquals("touching", truth.path("arrangement").asText());
+        assertEquals(1, truth.path("contacts").size());
+        var contact = truth.path("contacts").get(0);
+        assertTrue(contact.path("adjacentPixelPairs").asInt() > 0);
+        assertEquals(0, contact.path("overlapPixels").asInt());
+        var pieces = truth.path("loosePieces");
+        Rect table = polygonBounds(truth.path("tablePlane"));
+        int width = table.x + table.width + 2;
+        int height = table.y + table.height + 2;
+        List<Mat> masks = new ArrayList<>();
+        Mat overlap = new Mat();
+        Mat dilated = new Mat();
+        Mat kernel = Imgproc.getStructuringElement(Imgproc.MORPH_RECT, new Size(3, 3));
+        try {
+            int firstIndex = -1;
+            int secondIndex = -1;
+            for (int i = 0; i < pieces.size(); i++) {
+                var piece = pieces.get(i);
+                assertProjected(piece.path("planePolygon"), piece.path("polygon"), truth.path("planeToPhoto"));
+                masks.add(polygonMask(piece.path("planePolygon"), width, height));
+                if (piece.path("id").asText().equals(contact.path("firstPieceId").asText())) {
+                    firstIndex = i;
+                }
+                if (piece.path("id").asText().equals(contact.path("secondPieceId").asText())) {
+                    secondIndex = i;
+                }
+            }
+            assertTrue(firstIndex >= 0 && secondIndex >= 0 && firstIndex != secondIndex);
+            for (int i = 0; i < masks.size(); i++) {
+                for (int j = i + 1; j < masks.size(); j++) {
+                    Core.bitwise_and(masks.get(i), masks.get(j), overlap);
+                    assertEquals(0, Core.countNonZero(overlap), "loose pieces must not overlap");
+                }
+            }
+            Imgproc.dilate(masks.get(firstIndex), dilated, kernel);
+            Core.bitwise_and(dilated, masks.get(secondIndex), overlap);
+            assertTrue(Core.countNonZero(overlap) > 0, "silhouettes must actually touch");
+            var a = contact.path("firstPlanePixel");
+            var b = contact.path("secondPlanePixel");
+            assertEquals(1, Math.abs(a.path("x").asInt() - b.path("x").asInt())
+                    + Math.abs(a.path("y").asInt() - b.path("y").asInt()));
+            assertTrue(masks.get(firstIndex).get(a.path("y").asInt(), a.path("x").asInt())[0] > 0);
+            assertTrue(masks.get(secondIndex).get(b.path("y").asInt(), b.path("x").asInt())[0] > 0);
+            for (String obstacle : List.of("boardPlane", "paperPlane")) {
+                Mat mask = polygonMask(truth.path(obstacle), width, height);
+                try {
+                    for (Mat piece : masks) {
+                        Core.bitwise_and(piece, mask, overlap);
+                        assertEquals(0, Core.countNonZero(overlap), "loose pieces must clear " + obstacle);
+                    }
+                } finally {
+                    mask.release();
+                }
+            }
+        } finally {
+            masks.forEach(Mat::release);
+            overlap.release();
+            dilated.release();
+            kernel.release();
+        }
+        assertDeskGeometry(truth);
+    }
+
+    private static Mat polygonMask(com.fasterxml.jackson.databind.JsonNode polygon, int width, int height) {
+        Mat mask = Mat.zeros(height, width, CvType.CV_8UC1);
+        MatOfPoint points = new MatOfPoint();
+        List<Point> values = new ArrayList<>();
+        for (var point : polygon) {
+            values.add(new Point(point.path("x").asInt(), point.path("y").asInt()));
+        }
+        points.fromList(values);
+        try {
+            Imgproc.fillPoly(mask, List.of(points), new Scalar(255));
+            return mask;
+        } finally {
+            points.release();
+        }
+    }
+
+    @Test
+    void spacedDefaultAndTouchingInputValidation(@TempDir Path directory) throws Exception {
+        var implicit = new SyntheticPuzzle.Options(2, 2, 42, null, 50, true,
+                SyntheticPuzzle.CutStyle.CLASSIC, 0.1);
+        var explicit = new SyntheticPuzzle.Options(2, 2, 42, null, 50, true,
+                SyntheticPuzzle.CutStyle.CLASSIC, 0.1, SyntheticPuzzle.SceneArrangement.SPACED);
+        assertEquals(SyntheticPuzzle.SceneArrangement.SPACED, implicit.sceneArrangement());
+        Path first = directory.resolve("default");
+        Path second = directory.resolve("spaced");
+        SyntheticPuzzle.generate(first, implicit);
+        SyntheticPuzzle.generate(second, explicit);
+        for (String name : List.of("scene.png", "scene-ground-truth.json")) {
+            assertTrue(java.util.Arrays.equals(Files.readAllBytes(artifactDirectory(first).resolve(name)),
+                    Files.readAllBytes(artifactDirectory(second).resolve(name))));
+        }
+        var truth = new ObjectMapper().readTree(artifactDirectory(first).resolve("scene-ground-truth.json").toFile());
+        assertFalse(truth.has("arrangement"));
+        assertFalse(truth.has("contacts"));
+        assertThrows(IllegalArgumentException.class, () -> new SyntheticPuzzle.Options(2, 2, 1, null, 50, false,
+                SyntheticPuzzle.CutStyle.CLASSIC, 0.1, SyntheticPuzzle.SceneArrangement.TOUCHING));
+        for (int completion : List.of(75, 100)) {
+            var options = new SyntheticPuzzle.Options(2, 2, 1, null, completion, true,
+                    SyntheticPuzzle.CutStyle.CLASSIC, 0.1, SyntheticPuzzle.SceneArrangement.TOUCHING);
+            assertThrows(IOException.class, () -> SyntheticPuzzle.generate(directory.resolve("invalid-" + completion),
+                    options));
+        }
+    }
+
+    @Test
     void sceneProvidesRepeatablePhotoSpaceGroundTruth(@TempDir Path directory) throws Exception {
         Path first = directory.resolve("first");
         Path second = directory.resolve("second");

@@ -198,6 +198,14 @@ Rotation search must support arbitrary in-plane piece orientation; an implementa
 
 The CLI and library MUST default to the experimental `best-buddy` contour assembler. Record the selected algorithm in solve reports and cache keys. The current assemblers do not support face-down matching or slot score/margin thresholds; legacy CLI options for these are accepted with an explicit warning and ignored.
 
+All five assemblers MAY run an opt-in, default-off post-solve artwork diagnostic without changing
+placements or completion. It MUST report per-suggestion and aggregate raw measurements, or explicit
+unavailability for missing artwork/reference, white puzzles, unreliable registration and insufficient
+coverage. Reuse corrected references only when their board and reference fingerprints match; otherwise
+require reliable registration. Include the option in the cache key and preserve published reports.
+Measurements are not calibrated probabilities or correctness claims; previous real-photo color matching
+was ineffective and the diagnostic remains experimental.
+
 ### FR-6: Global solve and ranked suggestions
 
 Contour edges MUST include both snapped corner endpoints when calculating their normalization chord. Adjacent edges share the corner sample; the directional scoring formula and greedy rotating-cluster assembly remain unchanged.
@@ -281,12 +289,43 @@ Contour edges MUST include both snapped corner endpoints when calculating their 
 
 Each stage must be callable independently for tests and diagnostics.
 
+**Isolated annotation evaluation:** `evaluate annotation` MUST include individually timed correctness measurements
+for rectification, loose detection, touching-component splitting, cutout export, board segmentation, reference
+refinement, grid inference, occupancy, board tracing and cumulative saved artifacts. Isolated runs MUST supply
+scene-derived upstream inputs only inside evaluation and label them `ORACLE`; cumulative runs MUST score ordinary
+saved outputs without replacing them with truth. The public native-free result MUST expose stage identity, input
+mode, measurements, timings, limitations and `MEASURED`, `UNAVAILABLE` or `FAILED` status. Missing measurements
+MUST NOT become zero; stage failures MUST remain inspectable and cause a nonzero CLI exit status.
+
+`evaluate stages <scene-ground-truth.json> <annotations.json>` MUST allow named stage selection and re-scoring
+without regenerating the scene or changing annotation/solve results. Object metrics MUST expose misses/extras
+alongside conditional matched IoU/boundary quality; mask metrics MUST penalize false-positive and false-negative
+pixels. Cutout-export fidelity MUST be identified as preservation of supplied geometry, not detection correctness.
+Grid inference MUST be tested against true dimensions; uncertain occupancy MUST count against accuracy.
+Reference refinement MUST report preservation with an exact mask and before/after correction of controlled
+dilated/eroded masks. These perturbations MUST NOT be described as robustness to arbitrary upstream segmentation
+errors. Region selection and real-photo accuracy remain unverified.
+
+Scene inputs MUST support opt-in `-arrangement spaced|touching`, preserving default spaced behavior. Touching
+fixtures MUST verify silhouette contact, retain per-piece truth and contact evidence, avoid meaningful occlusion
+or collisions with the board/box/other pieces, and fail explicitly if impossible. `evaluate annotation-suite`
+MUST run a repeatable matrix of three consecutive seeds, three cut styles and both arrangements, retaining
+per-case stage reports and errors. The first two seeds are tuning cases and the third a held-out check; synthetic
+holdout results MUST NOT be represented as independently validated real-photo performance.
+
+Evaluation-driven tuning MUST compare unchanged scene inputs and report tuning and held-out results separately.
+Cutout-mask supersampling MUST use pixel-center coordinates consistent with resizing, with regressions for
+centroid alignment and bounded area loss. Seam counting MAY upsample small board crops by at most 3x; it MUST
+retain no-seam rejection and existing larger-grid behavior. The initial measured improvements and unresolved
+segmentation/registration limitations are recorded in the README; they do not certify every stage as optimal.
+
 ## 6. Shared architecture and platforms
 
 - `solver-lib` MUST expose processing through a stable library API rather than requiring callers to invoke CLI commands. Keep image paths, options, results, and progress reporting at this public boundary; keep OpenCV `Mat` values and implementation classes internal.
 - Keep public entry points in `com.jigsaw.solver.image` and implementation packages under `com.jigsaw.solver.image.internal`. Separate Zolver and contour assembly; shared solve models MUST NOT belong to a particular algorithm. Separate annotation, detection, board/reference processing, geometry, run storage and synthetic generation by responsibility. Keep desktop selection, native runtime loading and rendering in their respective CLI adapter packages. Java public visibility needed between internal packages does not make those types a supported client API.
 - Keep Zolver and PuzzleSolver assembly implementations in their own packages. The shared contour adapter, extraction, edge models and shared-search best-buddy, loop-constraints and genetic assemblers belong in `solve.contour`. The CLI MUST use public library APIs rather than importing library internals. Experiments used only by tests belong in test sources.
 - The internal `PreparedPuzzle` boundary MUST contain computational board, occupancy, cutout and scale inputs without artifact filenames or hidden native ownership transfers. File-backed adapters own and release borrowed native inputs after preparation, assembly and validation. Shared contour models/extraction/search live in `solve.contour`, not in a solver-specific namespace.
+- Board tracing computation MUST remain callable independently of preview writing and JSON publication through a borrowed-image `BoardAnalysis` boundary. New photo annotations MUST persist a lossless grayscale `board-foreground-mask.png` after loose-piece exclusions; readiness and assembly MUST read it rather than decorated preview alpha. Existing supported annotations without it retain the legacy preview-alpha path; a present but invalid mask MUST fail explicitly. Existing artifact fingerprints MUST cover the mask.
 - `solver-cli` MUST remain an adapter: parse arguments, collect CLI-side file selections, call the image library, render results/errors to the console, and supply desktop animation and OpenCV runtime integrations.
 - The image library receives region selections from its caller rather than opening selection windows. It exposes typed solve results without publication and accepts a renderer adapter for the file-backed solve workflow. Clients initialize OpenCV or provide a runtime adapter; the library does not bundle the desktop runtime or AWT renderer. Android bindings and device compatibility still require implementation and validation.
 - Renderer requests expose the selected algorithm, immutable piece and slot geometry, image paths, and an optional board-to-workspace transform through public types, without requiring access to native `Mat` values. The desktop renderer MUST use this same contract rather than library-internal processing objects.

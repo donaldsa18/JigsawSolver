@@ -6,6 +6,7 @@ import java.util.List;
 import org.junit.jupiter.api.BeforeAll;
 import org.junit.jupiter.api.Test;
 import org.junit.jupiter.api.io.TempDir;
+import org.opencv.core.Core;
 import org.opencv.core.CvType;
 import org.opencv.core.Mat;
 import org.opencv.core.MatOfPoint;
@@ -96,5 +97,28 @@ class PieceImageExporterTest {
             }
         }
         assertTrue(partialAlpha, "Expected smooth, partially transparent edge pixels");
+    }
+
+    @Test
+    void supersamplingKeepsSourcePixelCenters() {
+        Mat workspace = Mat.zeros(64, 64, CvType.CV_8UC3);
+        MatOfPoint contour = new MatOfPoint(new Point(20, 20), new Point(40, 20),
+                new Point(40, 40), new Point(20, 40));
+        PuzzlePiece piece = new PuzzlePiece("small", new NormalizedBounds(20.0 / 64, 20.0 / 64,
+                21.0 / 64, 21.0 / 64), 4, 1);
+        try (PieceCandidate candidate = new PieceCandidate(piece, contour, Imgproc.boundingRect(contour))) {
+            Mat mask = PieceImageExporter.tracePiecesMask(workspace, List.of(candidate));
+            try {
+                Imgproc.threshold(mask, mask, 127, 255, Imgproc.THRESH_BINARY);
+                var moments = Imgproc.moments(mask, true);
+                assertEquals(30, moments.get_m10() / moments.get_m00(), 0.1);
+                assertEquals(30, moments.get_m01() / moments.get_m00(), 0.1);
+                assertTrue(Core.countNonZero(mask) >= 0.99 * 21 * 21, "Only antialiased corners may lose coverage");
+            } finally {
+                mask.release();
+            }
+        } finally {
+            workspace.release();
+        }
     }
 }

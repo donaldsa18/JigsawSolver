@@ -89,7 +89,8 @@ public final class PlacedPieceOutliner {
 
     private static void resize(Mat board, Mat foregroundMask, double scale, Mat work, Mat mask) {
         Imgproc.resize(board, work, new Size(
-                Math.round(board.cols() * scale), Math.round(board.rows() * scale)), 0, 0, Imgproc.INTER_AREA);
+                Math.round(board.cols() * scale), Math.round(board.rows() * scale)), 0, 0,
+                scale > 1 ? Imgproc.INTER_LINEAR : Imgproc.INTER_AREA);
         Imgproc.resize(foregroundMask, mask, work.size(), 0, 0, Imgproc.INTER_NEAREST);
     }
 
@@ -102,6 +103,10 @@ public final class PlacedPieceOutliner {
         Mat mask = new Mat();
         try {
             double scale = Math.min(1, COUNTING_SIZE / Math.max(board.cols(), board.rows()));
+            double shortest = Math.min(board.cols(), board.rows());
+            if (shortest < SMALLEST_COUNT * SMALLEST_COUNTING_PITCH) {
+                scale = Math.min(3, 2 * SMALLEST_COUNT * SMALLEST_COUNTING_PITCH / shortest);
+            }
             resize(board, foregroundMask, scale, work, mask);
             Grooves grooves = Grooves.measure(work, mask);
             double[] across = grooves.prominence(true);

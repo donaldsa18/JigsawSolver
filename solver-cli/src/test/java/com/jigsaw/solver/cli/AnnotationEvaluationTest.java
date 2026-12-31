@@ -48,6 +48,8 @@ class AnnotationEvaluationTest {
         assertTrue(Files.isRegularFile(Path.of(report.path("sceneImage").asText())));
         assertTrue(Files.isRegularFile(outputDirectory.resolve("annotations.json")));
         assertFalse(report.has("solvers"));
+        assertEquals(10, report.path("pipeline").path("stages").size());
+        assertTrue(report.path("pipeline").path("stages").findValuesAsText("inputs").contains("ORACLE"));
         assertFalse(Files.exists(outputDirectory.resolve("solve-suggestions.mp4")));
         var detection = report.path("detection");
         var metrics = detection.path("metrics");
@@ -59,5 +61,13 @@ class AnnotationEvaluationTest {
                 detection.path("extraDetectionIds").size());
         assertTrue(report.path("gridInference").path("correct").isBoolean()
                 || report.path("gridInference").path("correct").isNull());
+    }
+
+    @Test
+    void parsesNamedStagesAndRejectsUnknownNames() {
+        assertEquals(com.jigsaw.solver.image.AnnotationPipelineEvaluation.Stage.TOUCHING_SPLIT,
+                AnnotationStageEvaluation.parseStage("touching-split"));
+        org.junit.jupiter.api.Assertions.assertThrows(IllegalArgumentException.class,
+                () -> AnnotationStageEvaluation.parseStage("not-a-stage"));
     }
 }

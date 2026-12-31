@@ -127,8 +127,18 @@ public final class BoardTraceStage {
         return (long) row * columns + column;
     }
 
-    /** Returns an owned foreground mask, or null when the outline is absent. */
+    /** Returns an owned processing mask; legacy runs fall back to preview alpha. */
     public static Mat readForeground(Path artifacts, Mat board) throws IOException {
+        Path maskPath = artifacts.resolve("board-foreground-mask.png");
+        if (Files.exists(maskPath)) {
+            Mat mask = Imgcodecs.imread(maskPath.toAbsolutePath().toString(), Imgcodecs.IMREAD_UNCHANGED);
+            if (mask.empty() || mask.type() != org.opencv.core.CvType.CV_8UC1
+                    || mask.cols() != board.cols() || mask.rows() != board.rows()) {
+                mask.release();
+                throw new IOException("Board foreground mask must be board-sized 8-bit grayscale: " + maskPath);
+            }
+            return mask;
+        }
         Path path = artifacts.resolve("board-gap-outline.png");
         if (!Files.isRegularFile(path)) {
             return null;
