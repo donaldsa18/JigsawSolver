@@ -23,10 +23,12 @@ import org.opencv.core.Size;
 import org.opencv.imgcodecs.Imgcodecs;
 import org.opencv.imgproc.Imgproc;
 
+import com.fasterxml.jackson.annotation.JsonInclude;
 import com.fasterxml.jackson.databind.ObjectMapper;
 import com.fasterxml.jackson.databind.SerializationFeature;
 import com.jigsaw.solver.image.SyntheticPuzzle.Pixel;
 import com.jigsaw.solver.image.SyntheticPuzzle.Placement;
+import com.jigsaw.solver.image.SyntheticPuzzle.SceneArrangement;
 import com.jigsaw.solver.image.internal.opencv.OpenCvImages;
 import com.jigsaw.solver.image.internal.run.RunCache;
 
@@ -50,12 +52,22 @@ final class SyntheticScene {
     }
 
     static void write(Path output, Mat reference, Mat labels, Set<Integer> missing,
-            List<Placement> placements, long seed, Path artwork, double megapixels) throws IOException {
+            List<Placement> placements, long seed, Path artwork, double megapixels,
+            SceneArrangement arrangement) throws IOException {
+        if (arrangement == SceneArrangement.TOUCHING && placements.size() < 2) {
+            throw new IOException("Touching scene arrangement requires at least two loose pieces.");
+        }
         Desk layout = arrangeDesk(output, labels, missing, placements, seed);
         int photoWidth = SceneDimensions.photoWidth(megapixels);
         int photoHeight = photoWidth / 4 * 3;
         int scale = Math.max(1, (int) Math.ceil((double) photoWidth / layout.table().width));
         Desk desk = scaled(layout, scale);
+        Contact contact = null;
+        if (arrangement == SceneArrangement.TOUCHING) {
+            TouchingLayout touching = touchPieces(output, layout, desk, scale);
+            desk = touching.desk();
+            contact = touching.contact();
+        }
         Rect table = desk.table();
         Rect board = desk.board();
         Rect image = desk.image();
@@ -145,7 +157,8 @@ final class SyntheticScene {
                     rectangle(board), rectangle(image), rectangle(workspace), matrix(transform),
                     project(rectangle(paper), topTransform), rectangle(paper),
                     project(rectangle(table), transform), rectangle(table), matrix(topTransform), boxHeight,
-                    project(rectangle(paper), transform));
+                    project(rectangle(paper), transform),
+                    contact == null ? null : arrangement, contact == null ? null : List.of(contact));
             JSON.writeValue(output.resolve("scene-ground-truth.json").toFile(), truth);
         } finally {
             scene.release();
@@ -232,6 +245,176 @@ final class SyntheticScene {
 
     private record Desk(double pixelsPerCm, Rect table, Rect board, Rect image, Rect paper, Rect workspace,
             List<ScenePlacement> pieces, double boxHeightCm) {
+    }
+
+    private record Contact(String firstPieceId, String secondPieceId, Pixel firstPlanePixel,
+            Pixel secondPlanePixel, int adjacentPixelPairs, int overlapPixels) {
+    }
+
+    private record TouchingLayout(Desk desk, Contact contact) {
+    }
+
+    private record NativeShape(Rect bounds, int[] left, int[] right, byte[] pixels) {
+    }
+
+    private record ContactOffset(int dx, int row, int adjacent) {
+    }
+
+    /** Move one loose piece to the right of another, preserving the existing safe layout elsewhere. */
+    private static TouchingLayout touchPieces(Path output, Desk base, Desk desk, int scale) throws IOException {
+        List<ScenePlacement> pieces = desk.pieces();
+        List<Rect> bounds = new ArrayList<>();
+        for (ScenePlacement piece : pieces) {
+            Rect shape = scaled(pieceBounds(output, piece.source()), scale);
+            bounds.add(new Rect(piece.x() + shape.x, piece.y() + shape.y, shape.width, shape.height));
+        }
+        PackingGrid blocked = packingGrid(base.table(), base.workspace(), base.board(), base.paper(),
+                base.boxHeightCm() * base.pixelsPerCm(), base.pixelsPerCm());
+        int limit = Math.min(pieces.size(), 12);
+        NativeShape[] shapes = new NativeShape[limit];
+        for (int first = 0; first < limit; first++) {
+            if (shapes[first] == null) {
+                shapes[first] = nativeShape(output, pieces.get(first).source(), scale);
+            }
+            NativeShape anchor = shapes[first];
+            for (int second = 0; second < limit; second++) {
+                if (first == second) {
+                    continue;
+                }
+                if (shapes[second] == null) {
+                    shapes[second] = nativeShape(output, pieces.get(second).source(), scale);
+                }
+                NativeShape moving = shapes[second];
+                ScenePlacement anchorPlacement = pieces.get(first);
+                Rect fixed = new Rect(anchorPlacement.x() + anchor.bounds().x,
+                        anchorPlacement.y() + anchor.bounds().y, anchor.bounds().width, anchor.bounds().height);
+                int centre = (anchor.bounds().height - moving.bounds().height) / 2;
+                int range = anchor.bounds().height + moving.bounds().height;
+                for (int step = 0; step <= range * 2; step++) {
+                    int dy = centre + (step % 2 == 0 ? step / 2 : -(step + 1) / 2);
+                    if (dy <= -moving.bounds().height || dy >= anchor.bounds().height) {
+                        continue;
+                    }
+                    ContactOffset offset = contactOffset(anchor, moving, dy);
+                    if (offset.row() < 0 || offset.adjacent() < scale) {
+                        continue;
+                    }
+                    Rect candidate = new Rect(fixed.x + offset.dx(), fixed.y + dy,
+                            moving.bounds().width, moving.bounds().height);
+                    if (clearOfOtherPieces(candidate, bounds, first, second, scale)
+                            && clearOfBlocked(candidate, moving, blocked, scale)) {
+                        List<ScenePlacement> relocated = new ArrayList<>(pieces);
+                        ScenePlacement original = pieces.get(second);
+                        relocated.set(second, new ScenePlacement(original.source(),
+                                candidate.x - moving.bounds().x, candidate.y - moving.bounds().y));
+                        Pixel a = new Pixel(fixed.x + anchor.right()[offset.row()], fixed.y + offset.row());
+                        Contact contact = new Contact(pieces.get(first).source().pieceId(), original.source().pieceId(),
+                                a, new Pixel(a.x() + 1, a.y()), offset.adjacent(), 0);
+                        return new TouchingLayout(new Desk(desk.pixelsPerCm(), desk.table(), desk.board(), desk.image(),
+                                desk.paper(), desk.workspace(), relocated, desk.boxHeightCm()), contact);
+                    }
+                }
+            }
+        }
+        throw new IOException("Could not place two loose pieces in silhouette contact without overlap on the desk.");
+    }
+
+    private static ContactOffset contactOffset(NativeShape anchor, NativeShape moving, int dy) {
+        int dx = Integer.MIN_VALUE;
+        int contactRow = -1;
+        int adjacent = 0;
+        for (int y = Math.max(0, dy); y < Math.min(anchor.bounds().height, dy + moving.bounds().height); y++) {
+            int by = y - dy;
+            if (anchor.right()[y] < 0 || moving.left()[by] < 0) {
+                continue;
+            }
+            int distance = anchor.right()[y] - moving.left()[by] + 1;
+            if (distance > dx) {
+                dx = distance;
+                contactRow = y;
+                adjacent = 1;
+            } else if (distance == dx) {
+                adjacent++;
+            }
+        }
+        return new ContactOffset(dx, contactRow, adjacent);
+    }
+
+    private static NativeShape nativeShape(Path output, Placement placement, int scale) throws IOException {
+        Mat piece = readPiece(output, placement);
+        Mat alpha = new Mat();
+        Mat large = null;
+        Mat nonzero = new Mat();
+        try {
+            Core.extractChannel(piece, alpha, 3);
+            large = scaledMask(alpha, scale);
+            Core.findNonZero(large, nonzero);
+            Rect bounds = Imgproc.boundingRect(nonzero);
+            Mat crop = large.submat(bounds);
+            try {
+                byte[] pixels = new byte[bounds.width * bounds.height];
+                crop.get(0, 0, pixels);
+                int[] left = new int[bounds.height];
+                int[] right = new int[bounds.height];
+                java.util.Arrays.fill(left, -1);
+                java.util.Arrays.fill(right, -1);
+                for (int y = 0; y < bounds.height; y++) {
+                    for (int x = 0; x < bounds.width; x++) {
+                        if (pixels[y * bounds.width + x] != 0) {
+                            if (left[y] < 0) {
+                                left[y] = x;
+                            }
+                            right[y] = x;
+                        }
+                    }
+                }
+                return new NativeShape(bounds, left, right, pixels);
+            } finally {
+                crop.release();
+            }
+        } finally {
+            piece.release();
+            alpha.release();
+            nonzero.release();
+            if (large != null) {
+                large.release();
+            }
+        }
+    }
+
+    private static boolean clearOfOtherPieces(Rect candidate, List<Rect> bounds, int first, int second, int scale) {
+        Rect expanded = new Rect(candidate.x - scale, candidate.y - scale,
+                candidate.width + 2 * scale, candidate.height + 2 * scale);
+        for (int i = 0; i < bounds.size(); i++) {
+            if (i != first && i != second) {
+                Rect other = bounds.get(i);
+                if (expanded.x < other.x + other.width && other.x < expanded.x + expanded.width
+                        && expanded.y < other.y + other.height && other.y < expanded.y + expanded.height) {
+                    return false;
+                }
+            }
+        }
+        return true;
+    }
+
+    private static boolean clearOfBlocked(Rect candidate, NativeShape shape, PackingGrid blocked, int scale) {
+        int cell = PACKING_CELL * scale;
+        int originX = blocked.workspace().x * scale;
+        int originY = blocked.workspace().y * scale;
+        for (int y = 0; y < candidate.height; y++) {
+            for (int x = 0; x < candidate.width; x++) {
+                if (shape.pixels()[y * candidate.width + x] == 0) {
+                    continue;
+                }
+                int gx = Math.floorDiv(candidate.x + x - originX, cell);
+                int gy = Math.floorDiv(candidate.y + y - originY, cell);
+                if (gx < 0 || gy < 0 || gx >= blocked.columns() || gy >= blocked.rows()
+                        || (blocked.occupied()[gy][gx >> 6] & (1L << (gx & 63))) != 0) {
+                    return false;
+                }
+            }
+        }
+        return true;
     }
 
     private static Desk scaled(Desk desk, int scale) {
@@ -1423,6 +1606,8 @@ final class SyntheticScene {
             List<Pixel> boardPlane, List<Pixel> referencePlane, List<Pixel> loosePieceRegionPlane,
             List<List<Double>> planeToPhoto, List<Pixel> paper, List<Pixel> paperPlane,
             List<Pixel> table, List<Pixel> tablePlane, List<List<Double>> boxTopToPhoto, int boxHeight,
-            List<Pixel> boxBase) {
+            List<Pixel> boxBase,
+            @JsonInclude(JsonInclude.Include.NON_NULL) SceneArrangement arrangement,
+            @JsonInclude(JsonInclude.Include.NON_NULL) List<Contact> contacts) {
     }
 }

@@ -7,8 +7,11 @@ import java.util.List;
 import org.junit.jupiter.api.BeforeAll;
 import org.junit.jupiter.api.Test;
 import org.junit.jupiter.api.io.TempDir;
+import org.opencv.core.Core;
 import org.opencv.core.CvType;
 import org.opencv.core.Mat;
+import org.opencv.core.Scalar;
+import org.opencv.imgcodecs.Imgcodecs;
 
 import com.jigsaw.solver.image.SyntheticPuzzle;
 import com.jigsaw.solver.image.internal.model.AnnotationData;
@@ -50,6 +53,29 @@ class BoardTraceStageTest {
                     report(new AnnotationData.PixelBounds(10, 10, 20, 20), 1.1), artifacts, board));
         } finally {
             board.release();
+        }
+    }
+
+    @Test
+    void processingMaskIsIndependentOfPreviewAndInvalidMaskDoesNotFallBack(@TempDir Path artifacts) throws Exception {
+        Mat board = Mat.zeros(80, 120, CvType.CV_8UC3);
+        Mat mask = Mat.zeros(80, 120, CvType.CV_8UC1);
+        Mat decorated = new Mat(80, 120, CvType.CV_8UC4, new Scalar(255, 0, 0, 255));
+        try {
+            assertTrue(Imgcodecs.imwrite(artifacts.resolve("board-foreground-mask.png").toString(), mask));
+            assertTrue(Imgcodecs.imwrite(artifacts.resolve("board-gap-outline.png").toString(), decorated));
+            Mat foreground = BoardTraceStage.readForeground(artifacts, board);
+            try {
+                assertEquals(0, Core.countNonZero(foreground));
+            } finally {
+                foreground.release();
+            }
+            assertTrue(Imgcodecs.imwrite(artifacts.resolve("board-foreground-mask.png").toString(), decorated));
+            assertThrows(IOException.class, () -> BoardTraceStage.readForeground(artifacts, board));
+        } finally {
+            board.release();
+            mask.release();
+            decorated.release();
         }
     }
 
