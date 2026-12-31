@@ -23,7 +23,7 @@ class AnnotationPipelineEvaluationTest {
     void scoresStagesWithOracleInputsWithoutReplacingProductionAnnotations(@TempDir Path directory) throws Exception {
         Path puzzle = directory.resolve("puzzle");
         SyntheticPuzzle.generate(puzzle,
-                new SyntheticPuzzle.Options(4, 4, 42, null, 50, true, SyntheticPuzzle.CutStyle.CLASSIC, 0.3));
+                new SyntheticPuzzle.Options(4, 4, 42, null, 50, true, SyntheticPuzzle.CutStyle.CLASSIC, 1));
         Path truth = puzzle.resolve(SyntheticPuzzle.readGenerated(puzzle).annotationArtifacts())
                 .resolve("scene-ground-truth.json");
         Path annotation = directory.resolve("annotation");
