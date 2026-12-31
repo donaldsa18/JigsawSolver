@@ -30,6 +30,12 @@ public final class LoosePieceDetectionPipeline {
             Point[] excludedPolygon,
             Point[] includedPolygon,
             PieceSizeEstimate knownPieceSize) {
+        return detect(image, excludedPolygon, includedPolygon, knownPieceSize, null);
+    }
+
+    public DetectionResult detect(
+            Mat image, Point[] excludedPolygon, Point[] includedPolygon,
+            PieceSizeEstimate knownPieceSize, Point[] referenceExclusion) {
         Mat allowedMask = new Mat(image.rows(), image.cols(), CvType.CV_8UC1, new Scalar(0));
         Mat hsv = new Mat();
         Mat borderMask = Mat.zeros(image.rows(), image.cols(), CvType.CV_8UC1);
@@ -39,6 +45,7 @@ public final class LoosePieceDetectionPipeline {
         Mat finalMask = null;
         MatOfPoint included = new MatOfPoint(includedPolygon);
         MatOfPoint excluded = excludedPolygon == null ? null : new MatOfPoint(excludedPolygon);
+        MatOfPoint reference = referenceExclusion == null ? null : new MatOfPoint(referenceExclusion);
         MatOfPoint2f included2f = new MatOfPoint2f(includedPolygon);
         MatOfPoint2f excluded2f = excludedPolygon == null ? null : new MatOfPoint2f(excludedPolygon);
         List<MatOfPoint> firstPassContours = new ArrayList<>();
@@ -48,6 +55,10 @@ public final class LoosePieceDetectionPipeline {
             Imgproc.fillPoly(allowedMask, List.of(included), new Scalar(255));
             if (excluded != null) {
                 Imgproc.fillPoly(allowedMask, List.of(excluded), new Scalar(0));
+            }
+
+            if (reference != null) {
+                Imgproc.fillPoly(allowedMask, List.of(reference), new Scalar(0));
             }
 
             Imgproc.cvtColor(image, hsv, Imgproc.COLOR_BGR2HSV);
@@ -72,6 +83,9 @@ public final class LoosePieceDetectionPipeline {
                 Imgproc.morphologyEx(foreground, firstPassMask, Imgproc.MORPH_OPEN, cleanupKernel);
                 Imgproc.morphologyEx(firstPassMask, foreground, Imgproc.MORPH_CLOSE, cleanupKernel);
                 foreground.copyTo(firstPassMask);
+                if (reference != null) {
+                    Imgproc.fillPoly(firstPassMask, List.of(reference), new Scalar(0));
+                }
             } finally {
                 cleanupKernel.release();
             }
@@ -83,6 +97,9 @@ public final class LoosePieceDetectionPipeline {
             finalMask = pieceSize == null || !hasMergedComponents(firstPassContours, pieceSize)
                     ? firstPassMask.clone()
                     : splitTouchingPieces(image, firstPassMask, pieceSize);
+            if (reference != null) {
+                Imgproc.fillPoly(finalMask, List.of(reference), new Scalar(0));
+            }
             finalContours = findContours(finalMask);
 
             List<ContourCandidate> candidates = finalContours.stream()
@@ -130,6 +147,9 @@ public final class LoosePieceDetectionPipeline {
             firstPassMask.release();
             if (finalMask != null) {
                 finalMask.release();
+            }
+            if (reference != null) {
+                reference.release();
             }
             included.release();
             included2f.release();

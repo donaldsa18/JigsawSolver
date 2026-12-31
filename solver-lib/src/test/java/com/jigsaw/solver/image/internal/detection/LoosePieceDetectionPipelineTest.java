@@ -46,6 +46,54 @@ class LoosePieceDetectionPipelineTest {
     }
 
     @Test
+    void excludesReferenceFromSamplingAndCandidatesWithoutAffectingOtherPieces() {
+        Mat photo = new Mat(300, 400, CvType.CV_8UC3, new Scalar(35, 90, 150));
+        Imgproc.circle(photo, new Point(80, 90), 22, new Scalar(245, 245, 245), Imgproc.FILLED);
+        Imgproc.circle(photo, new Point(300, 210), 22, new Scalar(245, 245, 245), Imgproc.FILLED);
+        Point[] region = {new Point(0, 0), new Point(399, 0), new Point(399, 299), new Point(0, 299)};
+        Point[] reference = {new Point(50, 60), new Point(110, 60), new Point(110, 120), new Point(50, 120)};
+        Point[] away = {new Point(410, 10), new Point(450, 10), new Point(450, 50), new Point(410, 50)};
+        try (LoosePieceDetectionPipeline.DetectionResult baseline =
+                     new LoosePieceDetectionPipeline().detect(photo, null, region);
+             LoosePieceDetectionPipeline.DetectionResult excluded =
+                     new LoosePieceDetectionPipeline().detect(photo, null, region, null, reference);
+             LoosePieceDetectionPipeline.DetectionResult outside =
+                     new LoosePieceDetectionPipeline().detect(photo, null, region, null, away)) {
+            assertEquals(2, baseline.candidates().size());
+            assertEquals(1, excluded.candidates().size());
+            assertEquals(0, excluded.foregroundMask().get(90, 80)[0]);
+            assertTrue(excluded.foregroundMask().get(210, 300)[0] > 0);
+            assertEquals(baseline.candidates().size(), outside.candidates().size());
+        } finally {
+            photo.release();
+        }
+    }
+
+    @Test
+    void referencePixelsDoNotInfluenceBorderSaturationEstimate() {
+        Mat photo = new Mat(300, 400, CvType.CV_8UC3, new Scalar(70, 70, 100));
+        Imgproc.circle(photo, new Point(200, 200), 22, new Scalar(140, 140, 200), Imgproc.FILLED);
+        Mat changed = photo.clone();
+        Imgproc.rectangle(changed, new Point(0, 0), new Point(399, 60),
+                new Scalar(0, 0, 255), Imgproc.FILLED);
+        Point[] region = {new Point(0, 0), new Point(399, 0), new Point(399, 299), new Point(0, 299)};
+        Point[] reference = {new Point(0, 0), new Point(399, 0), new Point(399, 60), new Point(0, 60)};
+        try (LoosePieceDetectionPipeline.DetectionResult clean =
+                     new LoosePieceDetectionPipeline().detect(photo, null, region, null, reference);
+             LoosePieceDetectionPipeline.DetectionResult masked =
+                     new LoosePieceDetectionPipeline().detect(changed, null, region, null, reference);
+             LoosePieceDetectionPipeline.DetectionResult unmasked =
+                     new LoosePieceDetectionPipeline().detect(changed, null, region)) {
+            assertEquals(clean.foregroundMask().get(200, 200)[0], masked.foregroundMask().get(200, 200)[0]);
+            assertEquals(0, masked.foregroundMask().get(200, 200)[0]);
+            assertTrue(unmasked.foregroundMask().get(200, 200)[0] > 0);
+        } finally {
+            photo.release();
+            changed.release();
+        }
+    }
+
+    @Test
     void reportsCandidatesOmittedByTheDetectorLimit() {
         Mat photo = new Mat(1240, 1240, CvType.CV_8UC3, new Scalar(35, 90, 150));
         Point[] region = {

@@ -131,8 +131,10 @@ public final class DatasetAnnotationTool {
         stages.accept(JigsawImageService.ProcessingStage.RECTIFY_WORKSPACE);
         Point[] boardCorners = toOpenCvPoints(selection.board());
         Point[] looseCorners = toOpenCvPoints(selection.loosePieceRegion());
+        Point[] referenceExclusion = referenceExclusion(selection.referenceCorners());
         try (PerspectiveCropper.RectifiedRegion rectified =
                      PerspectiveCropper.rectifyRegion(photo, boardCorners, looseCorners)) {
+            Point[] workspaceReference = transformPoints(referenceExclusion, rectified.photoToWorkspace());
             int boardWidth = PerspectiveCropper.rectifiedWidth(boardCorners);
             int boardHeight = PerspectiveCropper.rectifiedHeight(boardCorners);
             CoordinateMetadata coordinateMetadata = PerspectiveCropper.coordinateMetadata(
@@ -141,7 +143,8 @@ public final class DatasetAnnotationTool {
             progressListener.accept("Detecting loose pieces outside the board...");
             try (LoosePieceDetectionPipeline.DetectionResult looseDetection =
                          new LoosePieceDetectionPipeline().detect(
-                                 rectified.image(), rectified.excludedPolygon(), rectified.includedPolygon())) {
+                                 rectified.image(), rectified.excludedPolygon(), rectified.includedPolygon(),
+                                 null, workspaceReference)) {
                 stages.accept(JigsawImageService.ProcessingStage.CUT_PIECES);
                 progressListener.accept("Cutting out the pieces...");
                 LoosePieceDetectionPipeline.PieceSizeEstimate size = looseDetection.pieceSize();
@@ -150,7 +153,7 @@ public final class DatasetAnnotationTool {
                 try (DatasetAnnotationImageStages.PendingBoardCut boardCut = DatasetAnnotationImageStages
                         .startBoardCut(photo, selection.board(), rectified, estimatedSize)) {
                     Optional<List<MatOfPoint>> outlines = GrabCutPieceSlicer.slice(
-                            photo, looseCorners, boardCorners, photoPieceSize(size, rectified));
+                            photo, looseCorners, boardCorners, photoPieceSize(size, rectified), referenceExclusion);
                     progressListener.accept(outlines.isPresent()
                             ? "A warm background appears dominant; using the warm-table slicer. "
                                     + "Review the piece outlines."
@@ -162,7 +165,7 @@ public final class DatasetAnnotationTool {
                         List<PieceCandidateAnnotation> pieces = outlines.isPresent()
                                 ? exportSlicedPieces(photo, rectified, outlines.get(), candidates, outputDirectory)
                                 : exportDetectedPieces(
-                                        photo, rectified, looseDetection, candidates, outputDirectory);
+                                        photo, rectified, looseDetection, candidates, outputDirectory, workspaceReference);
                         Annotations processed = new Annotations(
                                 selection.photo(),
                                 selection.imageWidth(),
@@ -199,16 +202,48 @@ public final class DatasetAnnotationTool {
         }
     }
 
+    // Allow a 5% border on each side for the lid surrounding the selected artwork.
+    private static Point[] referenceExclusion(List<PixelPoint> corners) {
+        if (corners == null) {
+            return null;
+        }
+        Point[] points = toOpenCvPoints(corners);
+        double centerX = 0;
+        double centerY = 0;
+        for (Point point : points) {
+            centerX += point.x / points.length;
+            centerY += point.y / points.length;
+        }
+        for (Point point : points) {
+            point.x = centerX + (point.x - centerX) * 1.1;
+            point.y = centerY + (point.y - centerY) * 1.1;
+        }
+        return points;
+    }
+
+    private static Point[] transformPoints(Point[] points, CoordinateTransform transform) {
+        if (points == null) {
+            return null;
+        }
+        Point[] mapped = new Point[points.length];
+        for (int i = 0; i < points.length; i++) {
+            var point = transform.map(points[i].x, points[i].y);
+            mapped[i] = new Point(point.x(), point.y());
+        }
+        return mapped;
+    }
+
     /** Fallback for photos the GrabCut slicer declines: threshold detection on the workspace image. */
     private List<PieceCandidateAnnotation> exportDetectedPieces(
             Mat photo,
             PerspectiveCropper.RectifiedRegion rectified,
             LoosePieceDetectionPipeline.DetectionResult looseDetection,
             List<PieceCandidate> candidates,
-            Path outputDirectory) throws IOException {
+            Path outputDirectory, Point[] workspaceReference) throws IOException {
         progressListener.accept("Checking the board area for loose pieces...");
         try (LoosePieceDetectionPipeline.DetectionResult boardDetection = new LoosePieceDetectionPipeline()
-                .detect(rectified.image(), null, rectified.excludedPolygon(), looseDetection.pieceSize())) {
+                .detect(rectified.image(), null, rectified.excludedPolygon(), looseDetection.pieceSize(),
+                        workspaceReference)) {
             reportDiscardedCandidates("outside the board", looseDetection);
             reportDiscardedCandidates("on the board", boardDetection);
             List<PieceCandidate> detected = new ArrayList<>(looseDetection.candidates());

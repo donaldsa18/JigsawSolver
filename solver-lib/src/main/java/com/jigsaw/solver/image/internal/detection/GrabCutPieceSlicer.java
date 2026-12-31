@@ -28,15 +28,18 @@ import java.util.stream.IntStream;
  * splitting of touching pieces, then GrabCut, edge snapping and contour smoothing for each piece.
  */
 public final class GrabCutPieceSlicer {
-    // yellowness (Lab b over lightness) below which a table is not wood-like enough to be told from pieces
-    private static final double MINIMUM_TABLE_WARMTH = 0.2;
     private static final int MINIMUM_PIECE_SIZE = 40;
+    // Several full-frame native matrices are live during segmentation.
+    private static final double MAXIMUM_UPSCALE = 3;
+    private static final double MAXIMUM_UPSCALED_PIXELS = 24_000_000;
     // how clearly a patch must differ from the piece, and how strong the new edge be, before it is cut off as shade
     private static final double MINIMUM_CHROMA_STEP = 6;
     private static final double MINIMUM_CUT_EDGE = 45;
     private static final int HISTOGRAM_BINS = 100;
     private static final double HISTOGRAM_START = 0.15;
     private static final double HISTOGRAM_END = 0.65;
+    // The histogram and its dominance checks already reject weak or non-warm backgrounds.
+    private static final double MINIMUM_TABLE_WARMTH = HISTOGRAM_START;
     private static final Scalar ON = new Scalar(255);
     private static final Scalar OFF = new Scalar(0);
 
@@ -58,18 +61,88 @@ public final class GrabCutPieceSlicer {
 
     /**
      * Returns the outlines of the pieces inside {@code region}, in photo coordinates, or empty when this method
-     * does not suit the photo (table not warm-coloured, or pieces too small). Inside {@code board} only small
-     * groups are considered, so the assembled puzzle is left alone.
+     * does not suit the photo (table not warm-coloured, piece size unavailable, or the crop is too large to
+     * upscale). Small pieces are processed in an enlarged crop with a bounded pixel count; outlines are mapped back.
+     * Inside {@code board} only small groups are considered, so the assembled puzzle is left alone.
      */
     public static Optional<List<MatOfPoint>> slice(
             Mat photo, Point[] region, Point[] board, LoosePieceDetectionPipeline.PieceSizeEstimate size) {
-        if (size == null || Math.min(size.width(), size.height()) < MINIMUM_PIECE_SIZE) {
-            return Optional.empty();
-        }
-        return new GrabCutPieceSlicer(photo, size).slice(region, board);
+        return slice(photo, region, board, size, null);
     }
 
-    private Optional<List<MatOfPoint>> slice(Point[] region, Point[] board) {
+    public static Optional<List<MatOfPoint>> slice(
+            Mat photo, Point[] region, Point[] board, LoosePieceDetectionPipeline.PieceSizeEstimate size,
+            Point[] referenceExclusion) {
+        if (size == null || Math.min(size.width(), size.height()) <= 0) {
+            return Optional.empty();
+        }
+        if (Math.min(size.width(), size.height()) >= MINIMUM_PIECE_SIZE) {
+            return new GrabCutPieceSlicer(photo, size).slice(region, board, referenceExclusion);
+        }
+
+        MatOfPoint regionContour = new MatOfPoint(region);
+        Rect bounds = Imgproc.boundingRect(regionContour);
+        regionContour.release();
+        bounds = clip(bounds.x, bounds.y, bounds.x + bounds.width, bounds.y + bounds.height,
+                photo.cols(), photo.rows());
+        if (bounds.width <= 0 || bounds.height <= 0) {
+            return Optional.empty();
+        }
+        double scale = Math.min(MAXIMUM_UPSCALE, Math.min(
+                (double) MINIMUM_PIECE_SIZE / Math.min(size.width(), size.height()),
+                Math.sqrt(MAXIMUM_UPSCALED_PIXELS / ((double) bounds.width * bounds.height))));
+        if (scale <= 1) {
+            return Optional.empty();
+        }
+        int width = (int) Math.floor(bounds.width * scale);
+        int height = (int) Math.floor(bounds.height * scale);
+        double sx = (double) width / bounds.width;
+        double sy = (double) height / bounds.height;
+        Mat crop = photo.submat(bounds);
+        Mat enlarged = new Mat();
+        try {
+            Imgproc.resize(crop, enlarged, new Size(width, height), 0, 0, Imgproc.INTER_LINEAR);
+            Point[] scaledRegion = scalePoints(region, bounds, sx, sy);
+            Point[] scaledBoard = scalePoints(board, bounds, sx, sy);
+            LoosePieceDetectionPipeline.PieceSizeEstimate scaledSize =
+                    new LoosePieceDetectionPipeline.PieceSizeEstimate(
+                            (int) Math.round(size.width() * sx), (int) Math.round(size.height() * sy));
+            Optional<List<MatOfPoint>> result = new GrabCutPieceSlicer(enlarged, scaledSize)
+                    .slice(scaledRegion, scaledBoard, referenceExclusion == null ? null
+                            : scalePoints(referenceExclusion, bounds, sx, sy));
+            if (result.isEmpty()) {
+                return Optional.empty();
+            }
+            List<MatOfPoint> mapped = new ArrayList<>();
+            try {
+                for (MatOfPoint outline : result.get()) {
+                    Point[] points = outline.toArray();
+                    for (Point point : points) {
+                        point.x = point.x / sx + bounds.x;
+                        point.y = point.y / sy + bounds.y;
+                    }
+                    mapped.add(new MatOfPoint(points));
+                }
+                return Optional.of(mapped);
+            } catch (RuntimeException | Error exception) {
+                mapped.forEach(MatOfPoint::release);
+                throw exception;
+            } finally {
+                result.get().forEach(MatOfPoint::release);
+            }
+        } finally {
+            crop.release();
+            enlarged.release();
+        }
+    }
+
+    private static Point[] scalePoints(Point[] points, Rect origin, double sx, double sy) {
+        return Arrays.stream(points)
+                .map(point -> new Point((point.x - origin.x) * sx, (point.y - origin.y) * sy))
+                .toArray(Point[]::new);
+    }
+
+    private Optional<List<MatOfPoint>> slice(Point[] region, Point[] board, Point[] referenceExclusion) {
         MatOfPoint regionContour = new MatOfPoint(region);
         Rect area = Imgproc.boundingRect(regionContour);
         regionContour.release();
@@ -78,6 +151,8 @@ public final class GrabCutPieceSlicer {
         Point[] localRegion = shift(region, area);
         Mat regionMask = polygonMask(image.size(), localRegion);
         Mat boardMask = polygonMask(image.size(), shift(board, area));
+        Mat referenceMask = referenceExclusion == null ? null
+                : polygonMask(image.size(), shift(referenceExclusion, area));
         Mat tableRegion = new Mat();
         Mat warmth = warmth(image);
         Mat foreground = new Mat();
@@ -86,6 +161,9 @@ public final class GrabCutPieceSlicer {
         List<MatOfPoint> outlines = new ArrayList<>();
         try {
             Core.subtract(regionMask, boardMask, tableRegion);
+            if (referenceMask != null) {
+                Core.subtract(tableRegion, referenceMask, tableRegion);
+            }
             table = tableWarmth(warmth, tableRegion);
             if (table < MINIMUM_TABLE_WARMTH) {
                 return Optional.empty();
@@ -95,6 +173,9 @@ public final class GrabCutPieceSlicer {
             morphology(foreground, Imgproc.MORPH_OPEN, 3);
             // small only: larger holes are table enclosed by pieces
             fillHoles(foreground, 0.08 * pieceArea);
+            if (referenceMask != null) {
+                Core.subtract(foreground, referenceMask, foreground);
+            }
 
             Mat outside = new Mat();
             passes.add(outside);
@@ -114,7 +195,8 @@ public final class GrabCutPieceSlicer {
             List<MatOfPoint> translated = new ArrayList<>();
             try {
                 for (MatOfPoint outline : outlines) {
-                    if (isWithin(outline, localRegion)) {
+                    if (isWithin(outline, localRegion)
+                            && (referenceMask == null || !overlaps(outline, referenceMask))) {
                         translated.add(translate(outline, offset));
                     }
                 }
@@ -128,6 +210,9 @@ public final class GrabCutPieceSlicer {
             image.release();
             regionMask.release();
             boardMask.release();
+            if (referenceMask != null) {
+                referenceMask.release();
+            }
             tableRegion.release();
             warmth.release();
             foreground.release();
@@ -804,17 +889,21 @@ public final class GrabCutPieceSlicer {
         MatOfFloat range = new MatOfFloat((float) HISTOGRAM_START, (float) HISTOGRAM_END);
         Mat warmPixels = new Mat();
         try {
+            int samples = Core.countNonZero(regionMask);
+            if (samples == 0) {
+                return 0;
+            }
             Imgproc.calcHist(List.of(warmth), channels, regionMask, histogram, bins, range);
             Imgproc.blur(histogram, histogram, new Size(1, 5));
             Core.MinMaxLocResult peak = Core.minMaxLoc(histogram);
             // too few warm pixels for any of them to be the table
-            if (peak.maxVal < 0.005 * Core.countNonZero(regionMask)) {
+            if (peak.maxVal < 0.005 * samples) {
                 return 0;
             }
             double table = HISTOGRAM_START + peak.maxLoc.y * (HISTOGRAM_END - HISTOGRAM_START) / HISTOGRAM_BINS;
             Core.compare(warmth, new Scalar(0.6 * table), warmPixels, Core.CMP_GT);
             Core.bitwise_and(warmPixels, regionMask, warmPixels);
-            return Core.countNonZero(warmPixels) >= 0.5 * Core.countNonZero(regionMask) ? table : 0;
+            return Core.countNonZero(warmPixels) >= 0.5 * samples ? table : 0;
         } finally {
             histogram.release();
             channels.release();
@@ -974,6 +1063,22 @@ public final class GrabCutPieceSlicer {
         return new MatOfPoint(Arrays.stream(contour.toArray())
                 .map(point -> new Point(point.x + offset.x, point.y + offset.y))
                 .toArray(Point[]::new));
+    }
+
+    private static boolean overlaps(MatOfPoint outline, Mat mask) {
+        Rect bounds = Imgproc.boundingRect(outline);
+        Mat roi = mask.submat(bounds);
+        Mat filled = Mat.zeros(bounds.size(), CvType.CV_8UC1);
+        MatOfPoint local = new MatOfPoint(shift(outline.toArray(), bounds));
+        try {
+            Imgproc.fillPoly(filled, List.of(local), ON);
+            Core.bitwise_and(filled, roi, filled);
+            return Core.countNonZero(filled) != 0;
+        } finally {
+            local.release();
+            filled.release();
+            roi.release();
+        }
     }
 
     private static Mat polygonMask(Size size, Point[] polygon) {

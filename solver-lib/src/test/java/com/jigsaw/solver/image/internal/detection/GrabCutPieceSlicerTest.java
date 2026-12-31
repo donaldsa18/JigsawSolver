@@ -228,6 +228,73 @@ class GrabCutPieceSlicerTest {
     }
 
     @Test
+    void slicesSmallPiecesAndMapsThemBackToTheOriginalPhoto() {
+        Mat photo = new Mat(240, 400, CvType.CV_8UC3, WOOD);
+        try {
+            Imgproc.rectangle(photo, new Point(90, 90), new Point(114, 111), PALE, Imgproc.FILLED);
+            Point[] region = corners(50, 50, 350, 210);
+            Point[] board = corners(260, 140, 320, 200);
+            List<MatOfPoint> pieces = GrabCutPieceSlicer.slice(photo, region, board,
+                    new LoosePieceDetectionPipeline.PieceSizeEstimate(25, 22)).orElseThrow();
+            try {
+                assertEquals(1, pieces.size());
+                Rect bounds = Imgproc.boundingRect(pieces.get(0));
+                assertTrue(Math.abs(bounds.x - 90) <= 3, bounds.toString());
+                assertTrue(Math.abs(bounds.y - 90) <= 3, bounds.toString());
+                assertTrue(Math.abs(bounds.width - 25) <= 5, bounds.toString());
+                assertTrue(Math.abs(bounds.height - 22) <= 5, bounds.toString());
+            } finally {
+                pieces.forEach(MatOfPoint::release);
+            }
+        } finally {
+            photo.release();
+        }
+    }
+
+    @Test
+    void declinesSmallPiecesOnColdTablesAndInvalidSizes() {
+        Mat photo = new Mat(240, 400, CvType.CV_8UC3, new Scalar(180, 90, 40));
+        try {
+            Point[] region = corners(50, 50, 350, 210);
+            Point[] board = corners(260, 140, 320, 200);
+            assertTrue(GrabCutPieceSlicer.slice(photo, region, board,
+                    new LoosePieceDetectionPipeline.PieceSizeEstimate(25, 22)).isEmpty());
+            assertTrue(GrabCutPieceSlicer.slice(photo, region, board,
+                    new LoosePieceDetectionPipeline.PieceSizeEstimate(0, 22)).isEmpty());
+        } finally {
+            photo.release();
+        }
+    }
+
+    @Test
+    void acceptsDominantModeratelyWarmWood() {
+        Mat photo = table(new Scalar(100, 140, 175));
+        try {
+            drawPiece(photo, 80, 100);
+            List<MatOfPoint> pieces = slice(photo).orElseThrow();
+            try {
+                assertEquals(1, pieces.size());
+                assertTrue(Imgproc.boundingRect(pieces.get(0)).contains(new Point(130, 145)));
+            } finally {
+                pieces.forEach(MatOfPoint::release);
+            }
+        } finally {
+            photo.release();
+        }
+    }
+
+    @Test
+    void declinesNeutralTables() {
+        Mat photo = table(new Scalar(120, 120, 120));
+        try {
+            drawPiece(photo, 80, 100);
+            assertTrue(slice(photo).isEmpty());
+        } finally {
+            photo.release();
+        }
+    }
+
+    @Test
     void declinesTablesThatAreNotWarmColoured() {
         Mat photo = table(new Scalar(180, 90, 40));
         try {
@@ -247,6 +314,48 @@ class GrabCutPieceSlicerTest {
             Imgproc.rectangle(photo, new Point(80, 100), new Point(180, 190), WOOD, Imgproc.FILLED);
 
             assertTrue(slice(photo).isEmpty());
+        } finally {
+            photo.release();
+        }
+    }
+
+    @Test
+    void excludesReferenceFromWarmSlicer() {
+        Mat photo = table(WOOD);
+        List<MatOfPoint> baseline = List.of();
+        List<MatOfPoint> excluded = List.of();
+        List<MatOfPoint> away = List.of();
+        try {
+            drawPiece(photo, 80, 100);
+            drawPiece(photo, 350, 100);
+            var size = new LoosePieceDetectionPipeline.PieceSizeEstimate(100, 100);
+            baseline = GrabCutPieceSlicer.slice(photo, REGION, BOARD, size).orElseThrow();
+            excluded = GrabCutPieceSlicer.slice(photo, REGION, BOARD, size,
+                    corners(55, 60, 210, 220)).orElseThrow();
+            away = GrabCutPieceSlicer.slice(photo, REGION, BOARD, size,
+                    corners(910, 10, 950, 60)).orElseThrow();
+            assertEquals(2, baseline.size());
+            assertEquals(1, excluded.size());
+            assertTrue(Imgproc.boundingRect(excluded.get(0)).x > 300);
+            assertEquals(baseline.size(), away.size());
+        } finally {
+            baseline.forEach(MatOfPoint::release);
+            excluded.forEach(MatOfPoint::release);
+            away.forEach(MatOfPoint::release);
+            photo.release();
+        }
+    }
+
+    @Test
+    void excludesReferenceFromWarmTableEstimate() {
+        Mat photo = table(new Scalar(180, 90, 40));
+        Imgproc.rectangle(photo, new Point(5, 5), new Point(895, 315), WOOD, Imgproc.FILLED);
+        var size = new LoosePieceDetectionPipeline.PieceSizeEstimate(100, 100);
+        try {
+            List<MatOfPoint> unmasked = GrabCutPieceSlicer.slice(photo, REGION, BOARD, size).orElseThrow();
+            unmasked.forEach(MatOfPoint::release);
+            assertTrue(GrabCutPieceSlicer.slice(photo, REGION, BOARD, size,
+                    corners(5, 5, 895, 315)).isEmpty());
         } finally {
             photo.release();
         }

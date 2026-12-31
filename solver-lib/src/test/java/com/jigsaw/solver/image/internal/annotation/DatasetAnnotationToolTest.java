@@ -36,6 +36,7 @@ class DatasetAnnotationToolTest {
     void writesBoardAndPieceAnnotationPreview(@TempDir Path outputDirectory) throws Exception {
         Mat photo = new Mat(300, 400, CvType.CV_8UC3, new Scalar(20, 30, 40));
         Imgproc.circle(photo, new Point(75, 90), 20, new Scalar(255, 255, 255), Imgproc.FILLED);
+        Imgproc.circle(photo, new Point(320, 90), 20, new Scalar(255, 255, 255), Imgproc.FILLED);
         AnnotationData.Annotations selection = new AnnotationData.Annotations(
                 "photo.jpg",
                 400,
@@ -95,6 +96,8 @@ class DatasetAnnotationToolTest {
                 assertTrue(Files.isRegularFile(outputDirectory.resolve("loose-pieces-excluding-board.jpg")));
                 assertTrue(Files.isRegularFile(outputDirectory.resolve("loose-pieces-rectified.jpg")));
                 assertTrue(annotations.estimatedPieceSize() != null);
+                assertEquals(1, annotations.pieceCandidates().size());
+                assertTrue(annotations.pieceCandidates().get(0).bounds().x() > 250);
                 assertEquals(4, transparent.channels());
                 assertTrue(Files.isRegularFile(outputDirectory.resolve("loose-pieces-background-removed.png")));
                 assertTrue(Files.isRegularFile(
