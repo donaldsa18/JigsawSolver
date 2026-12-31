@@ -29,8 +29,4 @@ Desktop.ini
 /solver-cli/target*
 /scripts
 /puzzles-example
-/.*
-!/.github/
-/.github/*
-!/.github/workflows/
 /PuzzleSolver
