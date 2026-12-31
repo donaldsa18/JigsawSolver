@@ -6,6 +6,7 @@ import java.util.List;
 import org.junit.jupiter.api.Test;
 
 import static org.junit.jupiter.api.Assertions.assertEquals;
+import static org.junit.jupiter.api.Assertions.assertTrue;
 
 class AssemblySearchEquivalenceTest {
     @Test
@@ -69,5 +70,31 @@ class AssemblySearchEquivalenceTest {
                 new ContourAssembly.Placement("d", 1, 1, 0, score)), result.placements());
         assertEquals(result, BestBuddyAssembly.solve(pieces, 2, 2, message -> {
         }));
+    }
+
+    @Test
+    void completeRotatedEightyOnePieceSolutionMatchesOriginalAssemblySearch() throws Exception {
+        var tab = new ContourEdge(ContourEdgeTest.profile(40, true));
+        var hole = new ContourEdge(ContourEdgeTest.profile(45, false));
+        var flat = new ContourEdge(List.of(new ContourEdge.Sample(0, 0), new ContourEdge.Sample(0, 100)));
+        var pieces = new ArrayList<ContourAssembly.Piece>();
+        var expected = new ArrayList<ContourAssembly.Placement>();
+        double score = 0x1.e993386335506p-6;
+        for (int i = 0; i < 81; i++) {
+            int row = i / 9;
+            int column = i % 9;
+            var edges = List.of(column == 0 ? flat : tab, row == 8 ? flat : hole,
+                    column == 8 ? flat : hole, row == 0 ? flat : tab);
+            int shift = (i * 3 + 1) % 4;
+            pieces.add(new ContourAssembly.Piece("p" + i, List.of(edges.get(shift), edges.get((shift + 1) % 4),
+                    edges.get((shift + 2) % 4), edges.get((shift + 3) % 4))));
+            expected.add(new ContourAssembly.Placement("p" + i, row, column, shift, i == 0 ? Double.NaN : score));
+        }
+        var result = BestBuddyAssembly.solve(pieces, 9, 9, message -> {
+        });
+        assertEquals(expected, result.placements());
+        assertTrue(result.summary().complete());
+        assertEquals(81, result.summary().assembledPieces());
+        assertEquals(List.of(), result.summary().unresolvedPieceIds());
     }
 }

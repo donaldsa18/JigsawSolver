@@ -477,10 +477,25 @@ The small and large ordered-score checksums were `9028192301627916783` and
 `-1572983626614821702` respectively in both implementations. The characterization test also
 compares direct score bits, reversed calls, unknown edges and copied searches. Independently
 running the actual original and candidate classes on a 2x2 fixture produced identical ordered moves,
-placements, rotations, scores and summary; the exact output is now a regression test. The 900-piece
-fixture checks edge scores only, not a complete 900-piece placement result; checksums are not a
-proof against collisions. Reassess or reject this change if representative end-to-end trials show
-regressions or if future mutable piece masks invalidate the snapshot assumption.
+placements, rotations, scores and summary; the exact output is now a regression test. An additional
+9x9 fixture with initially rotated edges and nonzero scores produced the same complete 81 ordered
+placements, rotations, scores and summary with the actual original (`0dc5577`) and candidate
+classes. Its captured original result is checked element by element in the regression suite. This
+fixture uses repeated contour shapes and does not establish real-photo solution quality. A shuffled
+variant also matched exactly, but both searches stopped with 77/81 placements.
+
+On the 900-piece fixture a separate, non-timed check compared all 12,960,000 ordered edge pairs
+element by element, using raw double bits from the benchmark's original and candidate scorers;
+every value matched, including pairs beyond the timed 64-edge scan and after LRU eviction. This
+checks edge scores only, not a complete 900-piece placement result. Reassess or reject this change
+if representative end-to-end trials show regressions or if future mutable piece masks invalidate
+the snapshot assumption.
+
+Run the non-timed elementwise check after compiling the benchmark profile:
+
+```powershell
+mvn -f solver-lib\pom.xml -Pbenchmarks exec:exec '-Dexec.executable=java' '-Dexec.args=-Xms512m -Xmx1g -classpath %classpath com.jigsaw.solver.image.internal.solve.contour.AssemblySearchBenchmark'
+```
 
 Reproduce the paired experiment from the repository root in PowerShell, after compiling with
 `mvn -pl solver-lib -am -Pbenchmarks '-DskipTests' package`:
@@ -512,4 +527,11 @@ skipped; CLI: 108 tests, two skipped), including Spotless, PMD/CPD and SpotBugs.
 its auxiliary classpath did not provide the requested Java 27; shading warned about overlapping
 resources and module metadata. The benchmark profile compiled with
 `mvn -pl solver-lib -am -Pbenchmarks '-DskipTests' package`. The baseline targeted contour tests
-passed before the implementation change.
+passed before the implementation change. After adding the larger equivalence checks, the benchmark
+profile compiled and 11 targeted contour tests passed using
+`mvn -pl solver-lib -am -Pbenchmarks '-Dtest=AssemblySearchEquivalenceTest,BestBuddyAssemblyTest,ContourEdgeTest' '-Dsurefire.failIfNoSpecifiedTests=false' test`.
+The full reactor verify above predates those test-only additions; no benchmark was rerun.
+Spotless passed. An extra PMD check with the benchmark profile failed on JMH-generated Java
+sources (29 generated files; no handwritten-source violations); a clean normal-profile
+`mvn -pl solver-lib -am clean test-compile 'pmd:check@pmd-check' 'pmd:cpd-check@cpd-check'`
+passed, with the same Java 27 auxiliary-classpath warning.

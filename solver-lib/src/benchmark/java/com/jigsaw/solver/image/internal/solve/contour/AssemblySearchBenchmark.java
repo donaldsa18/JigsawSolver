@@ -81,6 +81,26 @@ public class AssemblySearchBenchmark {
         return scan("baseline".equals(implementation));
     }
 
+    /** Validate the entire ordered 900-piece edge-pair matrix without running a timing trial. */
+    public static void main(String[] args) throws IOException {
+        var benchmark = new AssemblySearchBenchmark();
+        benchmark.pieces = 900;
+        benchmark.fixture();
+        benchmark.reset();
+        int compared = 0;
+        for (int a = 0; a < benchmark.pieces * 4; a++) {
+            for (int b = 0; b < benchmark.pieces * 4; b++) {
+                double expected = benchmark.legacyEdgeCost(a / 4, a % 4, b / 4, b % 4);
+                double actual = benchmark.search.edgeCost(a / 4, a % 4, b / 4, b % 4);
+                if (Double.doubleToRawLongBits(expected) != Double.doubleToRawLongBits(actual)) {
+                    throw new IllegalStateException("Edge scores differ at " + a + ", " + b);
+                }
+                compared++;
+            }
+        }
+        System.out.println("Exactly equal ordered scores: " + compared);
+    }
+
     private long scan(boolean baseline) {
         long checksum = 1;
         for (int a = 0; a < Math.min(pieces * 4, 64); a++) {
