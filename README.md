@@ -32,7 +32,7 @@ Library clients can also supply a `ProcessingStage` listener alongside the exist
 
 `solveWithoutPublishing(annotationDirectory, options)` reads the saved annotation artifacts and returns immutable typed candidates and suggestions without writing a report or animation. The existing `solve` method retains the cached, file-backed workflow and uses a `SolveRenderer` adapter; the desktop CLI discovers its renderer using Java's service-provider mechanism. A client can supply its own renderer through the `JigsawImageService` constructor. The request exposes immutable results, piece and slot geometry, image paths, coordinate spaces, and a board-to-workspace mapping when suggestions require it; it does not expose native images or internal annotation types. Renderers read the input paths during the call and must create the requested output file or fail explicitly.
 
-Call `inspectReadiness(annotationDirectory, options)` before assembly to obtain a native-resource-free `PuzzleReadiness`: saved grid provenance, occupied/empty/uncertain cells, loose-piece inventory, solver capabilities, and machine-readable issues with corrective actions. Solving an unreconciled puzzle throws `PuzzleNotReadyException`, which exposes the same report. Malformed JSON or unreadable annotations still fail as I/O errors. Readiness does not invent missing pieces or repair the grid from ground truth.
+Call `inspectReadiness(annotationDirectory, options)` before assembly to obtain a native-resource-free `PuzzleReadiness`: saved grid provenance, occupied/empty/uncertain cells, loose-piece inventory, solver capabilities, and machine-readable issues with corrective actions. Blocking readiness issues cause `PuzzleNotReadyException`, which exposes the same report; contour solvers can proceed provisionally with an inventory mismatch. Malformed JSON or unreadable annotations still fail as I/O errors. Readiness does not invent missing pieces or repair the grid from ground truth.
 
 The CLI also supplies an `OpenCvRuntime` service provider. It extracts the native library from the OpenPnP JAR once per library build into a per-user cache (`%LOCALAPPDATA%\JigsawSolver\opencv` on Windows, `~/Library/Caches/JigsawSolver/opencv` on macOS, otherwise `$XDG_CACHE_HOME` or `~/.cache` followed by `JigsawSolver/opencv`), verifies its size and CRC on each run, and falls back to OpenPnP's temporary-directory loader if that fails. The cache can be deleted when no CLI process is running. Other clients can initialize native OpenCV themselves before using the library or provide their own `OpenCvRuntime`. These boundaries prepare the library for reuse, but Android bindings, native loading, and device compatibility have not yet been implemented or verified.
 
@@ -42,7 +42,7 @@ Maven package builds inspect the shaded JAR for Eclipse compilation-error stubs 
 
 ## CLI commands
 
-The CLI provides `annotate`, `solve`, `evaluate`, and `generate`, plus help. `annotate` detects piece candidates, `solve` assembles pieces, `evaluate` compares solvers on generated puzzles, and `generate` creates a synthetic puzzle.
+The CLI provides `annotate`, `solve`, `evaluate`, and `generate`, plus help. `annotate` detects piece candidates, `solve` assembles pieces, `evaluate` generates a puzzle or scene and compares solvers on it, and `generate` creates a synthetic puzzle.
 
 Both processing commands reuse their latest results when the compiled library and its dependencies, relevant inputs and options, and generated outputs are unchanged. Cache metadata lives in the existing JSON reports; older reports are processed once before they can be reused. A cache hit does not create another run. Interactive annotation still asks for regions so changes can be detected; use `-silent` to reuse saved selections without the dialogs.
 
@@ -106,9 +106,9 @@ To solve from those saved candidates instead of detecting the photo again:
 java -jar solver-cli\target\solver-cli-0.1.0-SNAPSHOT.jar solve jigsaw-annotations
 ```
 
-The default solver is `genetic`, a shape-based assembler requiring a saved rectangular grid and every remaining piece. The selected algorithm is recorded in the solve report and cache fingerprint. The remaining solvers do not support face-down matching or slot score/margin thresholds; the legacy `-no-flip`, `-min-score` and `-min-margin` options are accepted but ignored.
+The default solver is `best-buddy`, a shape-based assembler requiring a saved rectangular grid. The selected algorithm is recorded in the solve report and cache fingerprint. The remaining solvers do not support face-down matching or slot score/margin thresholds; the legacy `-no-flip`, `-min-score` and `-min-margin` options are accepted but ignored.
 
-Before search, a shared prepared-puzzle boundary reconciles the saved grid, foreground occupancy, placed count, unique piece IDs, transparent cutouts and board-space scales. Missing inventory or ambiguous occupancy is an actionable input failure, not a partial assembly. A partial assembly is still allowed when valid, complete inputs pass preflight but search cannot join every piece.
+Before search, a shared prepared-puzzle boundary reconciles the saved grid, foreground occupancy, placed count, unique piece IDs, transparent cutouts and board-space scales. Contour solvers can attempt an inventory mismatch and report provisional partial results; other input problems, including ambiguous occupancy, remain failures. Zolver still requires a complete inventory and an unstarted board.
 
 All five assemblers attach independent geometric screening to `SolveData.validation()` and `boardSlotReport.validation`: occupied-board overlap, board spill, suggested-piece collisions and local suggested-neighbor boundary support. The report includes measurements, heuristic tolerances and `CONSISTENT`, `INCONSISTENT` or `UNVERIFIED` status. This does not change `assembly.complete`, confirm artwork or piece identity, or silently remove doubtful suggestions. Partial and questionable results remain inspectable; cached runs retain their warnings. Geometry remains limited by the approximate foreground/cutouts; fixed-to-suggested seam support and real-photo accuracy are not established.
 
@@ -137,7 +137,7 @@ This separate algorithm normalizes contour edges, compares each contour point wi
 
 The port adapts upstream corner extraction to scale-aware Harris features and a maximum-area corner quadrilateral, because the original exact-four quality search can fail on tied raster responses. Each extracted edge includes both snapped corner endpoints, so contour normalization uses the actual corner-to-corner chord rather than ending one raster pixel early. Flat edges must also be nearly collinear: the original `1.3` arc/chord test alone misclassifies shallow generated tabs. Rejected joins never mutate clusters; joins reject occupied-cell collisions, incompatible incidental edge types, and layouts that cannot fit the saved grid. Missing cutouts, inconsistent placed counts, ambiguous occupied cells, or having no grid-fitting cluster produce an error rather than a forced solution. The original scan-directory loader and image-viewer frontend are not included; this algorithm uses existing annotation artifacts. Its MIT license is bundled with the library.
 
-When greedy merging exhausts the candidate pairs with multiple clusters remaining, PuzzleSolver publishes a **PARTIAL** report and animation instead of discarding all progress. It selects the cluster containing the fixed board pieces for a started puzzle, or the largest grid-fitting cluster for an unstarted puzzle. Only that cluster's loose pieces become suggestions, retaining their accepted-merge order; the other pieces stay unresolved. An unstarted partial cluster's board pose is provisional, and disconnected clusters are not assigned invented relative positions. `boardSlotReport.assembly` contains `complete`, `clustersRemaining`, `assembledPieces` (including existing fixed pieces), `totalPieces`, and `unresolvedPieceIds`. Console output, cached-result warnings, and GIF/MP4 headers identify partial results. Library callers can inspect `SolveData.assembly()`; it is null for algorithms that do not publish assembly metadata. A valid partial result exits normally; invalid inputs still fail.
+When greedy merging exhausts the candidate pairs with multiple clusters remaining, PuzzleSolver publishes a **PARTIAL** report and animation instead of discarding all progress. It selects the cluster containing the fixed board pieces for a started puzzle, or the largest grid-fitting cluster for an unstarted puzzle. Only that cluster's loose pieces become suggestions, retaining their accepted-merge order; the other pieces stay unresolved. An unstarted partial cluster's board pose is provisional, and disconnected clusters are not assigned invented relative positions. `boardSlotReport.assembly` contains `complete`, `clustersRemaining`, `assembledPieces` (including existing fixed pieces), `totalPieces`, and `unresolvedPieceIds`. For an inventory shortfall, `missingPieces` gives the count without inventing piece IDs; extra or mistaken detections can conceal actual misses. Candidates whose contours cannot be extracted are reported and left unresolved. Console output, cached-result warnings, and GIF/MP4 headers identify partial results. Library callers can inspect `SolveData.assembly()`; it is null for algorithms that do not publish assembly metadata. A valid partial result exits normally; invalid inputs still fail.
 
 Three experimental contour assemblers can be selected with `-algorithm best-buddy`,
 `-algorithm loop-constraints`, or `-algorithm genetic`. They are original adaptations of ideas from
@@ -219,12 +219,20 @@ manufacturer's cutting dies or a physical cutting simulation.
 The Bezier control-point geometry adapts the CC0 cutting portion of
 [Draradech/jigsaw](https://github.com/Draradech/jigsaw); its browser save function is not used.
 
-Compare the actual solve pipeline against the current generated ground truth:
+### Evaluating the solvers
+
+`evaluate` generates one input, then scores the solvers against its ground truth:
 
 ```powershell
-java -jar solver-cli\target\solver-cli-0.1.0-SNAPSHOT.jar evaluate solve white-puzzle -repeat 3
-java -jar solver-cli\target\solver-cli-0.1.0-SNAPSHOT.jar evaluate solve white-puzzle -algorithm genetic -json
+java -jar solver-cli\target\solver-cli-0.1.0-SNAPSHOT.jar evaluate puzzle
+java -jar solver-cli\target\solver-cli-0.1.0-SNAPSHOT.jar evaluate scene -pieces 500 -seed 42 -algorithm genetic -json
 ```
+
+`evaluate puzzle` solves the clean generated board and pieces. `evaluate scene` renders the photographed
+scene, annotates it, and solves what was detected. Both accept the `generate` options (`-white`, `-image`,
+`-pieces`, `-seed`, `-completion`, `-cut`) and default to 300 pieces, 80% complete. `-completion 100` is
+rejected because it leaves nothing to solve. An optional directory after `puzzle` or `scene` keeps the
+generated files; otherwise they are deleted. Use `-seed` to repeat a run.
 
 By default this runs every applicable solver once for warmup and once for measurement. `-repeat` sets
 the number of measured runs (1–10); `-algorithm` selects one solver, and `-json` emits a machine-readable
@@ -244,17 +252,15 @@ computation, including image loading and feature extraction, but excluding warmu
 publication, and animation. Repetitions with different suggestions are flagged; timings are not JMH
 measurements.
 
-Zolver supports only unstarted puzzles. On artwork puzzles
+Zolver supports only unstarted puzzles, so it runs only with `-completion 0`. On artwork puzzles
 Zolver can use edge color, whereas the other
 assemblers use shape only; this is not an equal-information comparison. These generated examples bypass
 real-photo detection. Compare several sizes, seeds, completion levels
 and artworks, then validate on independently annotated real puzzles before removing an algorithm.
 
-A fully completed generated puzzle has no loose pieces to solve.
-
 ### Generated scenes for annotation
 
-`generate scene <output>` draws a scene and then runs the normal annotation pipeline on it, using the scene's known board, loose-piece and reference regions (no selection window). `<output>` has the same layout as `annotate` output (`annotations.json` and `runs/`), so `solve <output>` works on the detected pieces. The exact puzzle, `scene.png` and `scene-ground-truth.json` are kept in `<output>\synthetic`; use that folder with `evaluate solve`. The scene shows an oak desk modelled on an IKEA LAGKAPTEN top with ADILS round legs, seen by a person standing at its long edge. The puzzle is near the middle, the box is in the far-right corner, and the loose pieces are scattered over the remaining desktop, at least 4 cm from the edges. Everything is drawn at real size (`SceneDimensions` holds these values):
+`generate scene <output>` draws a scene and then runs the normal annotation pipeline on it, using the scene's known board, loose-piece and reference regions (no selection window). `<output>` has the same layout as `annotate` output (`annotations.json` and `runs/`), so `solve <output>` works on the detected pieces. The exact puzzle, `scene.png` and `scene-ground-truth.json` are kept in `<output>\synthetic`; and `solve <output>\synthetic` solves the clean pieces. The scene shows an oak desk modelled on an IKEA LAGKAPTEN top with ADILS round legs, seen by a person standing at its long edge. The puzzle is near the middle, the box is in the far-right corner, and the loose pieces are scattered over the remaining desktop, at least 4 cm from the edges. Everything is drawn at real size (`SceneDimensions` holds these values):
 
 | Item | Size |
 |---|---|
@@ -271,40 +277,21 @@ The camera is 90 cm above the desktop and 30 cm back from its near edge, looking
 
 The loose pieces surround the box, so `loosePieceRegion` covers the whole usable desktop, including the puzzle and box. Annotation excludes the selected artwork and an approximate lid margin, but any remaining lid outside that margin can still affect loose-piece detection.
 
-Scene ground truth format 2 retains photo-space `board`, `reference`, `loosePieceRegion`, and piece polygons. `planeToPhoto` and the corresponding board, workspace and piece plane coordinates describe the tabletop; `table` and `tablePlane` give the corners of the desk rectangle (the drawn corners are rounded). `referencePlane` and the legacy-named `paperPlane` give the printed image and outer box coordinates in the parallel box-top plane, using the same x/y coordinates as their vertical footprints; use **`boxTopToPhoto`**, not `planeToPhoto`, to project them. `reference` bounds the printed image; legacy-named `paper` bounds the outer box top, and `boxBase` its tabletop footprint. `boxHeight` is in the same units as plane coordinates. Both transforms come from one tilt-corrected camera model and differ only in the vertical offset. Pixel points are rounded after projection; shadows and side faces are excluded. The light is an approximation: ambient fill, artistic highlight compression and blurred shadows soften the ideal point source; piece faces remain on the annotated tabletop plane with a one-pixel simulated edge rather than a 3D extrusion. The table texture retains its original baked-in lighting, and the floor and legs are plain. Version 1 ground truths remain accepted by `annotate-scene` and `evaluate scene`.
-
-For a repeatable, noninteractive annotation benchmark:
-
-```powershell
-java -jar solver-cli\target\solver-cli-0.1.0-SNAPSHOT.jar generate scene scene-puzzle -image path\to\art.png -pieces 16 -completion 50 -seed 42
-$run = (Get-Content scene-puzzle\synthetic\annotations.json -Raw | ConvertFrom-Json).artifactDirectory
-$truth = Join-Path scene-puzzle "synthetic\$run\scene-ground-truth.json"
-java -jar solver-cli\target\solver-cli-0.1.0-SNAPSHOT.jar evaluate scene $truth scene-puzzle\annotations.json
-```
-
-`generate scene` and `annotate-scene <truth> <output>` (which repeats the annotation step) supply the exact generated regions to the normal annotation pipeline; they do **not** evaluate automatic region selection. Alternatively, annotate `scene.png` normally into a separate directory and evaluate its `annotations.json` against the ground truth. Evaluation checks the photo fingerprint, greedily pairs source-photo loose-piece polygons at intersection-over-union (IoU) >= 0.5, and reports matched counts, precision, recall, mean matched IoU and mean board-corner error in pixels. Undefined ratios are reported as `n/a`. The matching is greedy, not an optimal assignment; board-corner error is necessarily zero when using `annotate-scene`.
+Scene ground truth format 2 retains photo-space `board`, `reference`, `loosePieceRegion`, and piece polygons. `planeToPhoto` and the corresponding board, workspace and piece plane coordinates describe the tabletop; `table` and `tablePlane` give the corners of the desk rectangle (the drawn corners are rounded). `referencePlane` and the legacy-named `paperPlane` give the printed image and outer box coordinates in the parallel box-top plane, using the same x/y coordinates as their vertical footprints; use **`boxTopToPhoto`**, not `planeToPhoto`, to project them. `reference` bounds the printed image; legacy-named `paper` bounds the outer box top, and `boxBase` its tabletop footprint. `boxHeight` is in the same units as plane coordinates. Both transforms come from one tilt-corrected camera model and differ only in the vertical offset. Pixel points are rounded after projection; shadows and side faces are excluded. The light is an approximation: ambient fill, artistic highlight compression and blurred shadows soften the ideal point source; piece faces remain on the annotated tabletop plane with a one-pixel simulated edge rather than a 3D extrusion. The table texture retains its original baked-in lighting, and the floor and legs are plain. `generate scene` and `evaluate scene` supply the exact generated regions to the normal annotation pipeline; they do **not** evaluate automatic region selection.
 
 These are stylized scenes, not photorealistic or validated substitutes for real photos: they use one table texture and camera transform, simple piece shapes and lighting, and no glare or occlusions. Results measure this fixture only. Table texture: [Red Oak Veneer by Jenelle van Heerden, Poly Haven](https://polyhaven.com/a/red_oak_veneer), [CC0](https://polyhaven.com/license).
 
 ### End-to-end photographed-scene evaluation
 
-Unlike `evaluate solve`, this path runs ordinary photo annotation and then assembly from the detected cutouts, inferred grid and foreground. It never replaces solver inputs with generated truth:
+Unlike `evaluate puzzle`, `evaluate scene` runs ordinary photo annotation and then assembly from the detected cutouts, inferred grid and foreground. It never replaces solver inputs with generated truth.
 
-```powershell
-java -jar solver-cli\target\solver-cli-0.1.0-SNAPSHOT.jar generate scene scene-puzzle -white -pieces 16 -completion 50 -seed 42 -cut rounded
-$run = (Get-Content scene-puzzle\synthetic\annotations.json -Raw | ConvertFrom-Json).artifactDirectory
-$truth = Join-Path scene-puzzle "synthetic\$run\scene-ground-truth.json"
-java -jar solver-cli\target\solver-cli-0.1.0-SNAPSHOT.jar evaluate scene-solve $truth scene-puzzle -algorithm genetic -json
-java -jar solver-cli\target\solver-cli-0.1.0-SNAPSHOT.jar evaluate scene-suite $truth scene-suite -algorithm genetic -json
-```
-
-Use at least a 4-by-4 fixture for grid-inference evaluation; smaller generated grids are below the current photo grid estimator's minimum. A missing annotation output triggers known-region annotation; existing `annotations.json` is reused. Known regions are explicitly disclosed and do not test automatic region selection. Choose fresh output directories for new fixtures.
+Use at least a 4-by-4 puzzle; smaller generated grids are below the current photo grid estimator's minimum. Every run annotates the newly rendered scene.
 
 The report separates detection precision/recall, matched-pair IoU and boundary F1 (2-photo-pixel tolerance), inferred-grid correctness, `groundTruthAgreement`, each algorithm's actual public `readiness`, assembly metrics, independent `validation`, stage errors and timings. Boundary scores are conditional on matched pairs; misses and false detections remain visible in detection precision/recall. Ground-truth inventory/grid agreement is evaluation-only, not computational readiness. Missing reference artwork is not a failure for shape-only algorithms.
 
-Detected-to-truth IDs and scene geometry are used only for scoring. Positions use the actual annotated board dimensions, and pose scoring accounts for canonical cutout orientation and saved coordinate transforms. Unavailable orientation evidence produces null pose metrics, not invented rotations. Completion, truth-correctness and geometric consistency remain separate. Like `evaluate solve`, each applicable solver receives a warmup and 1-10 measured repetitions (`-repeat`); unsupported algorithms are identified, and processing failures produce a nonzero exit status. Timing excludes publication and animation; preflight and annotation remain visible in total runtime.
+Detected-to-truth IDs and scene geometry are used only for scoring. Positions use the actual annotated board dimensions, and pose scoring accounts for canonical cutout orientation and saved coordinate transforms. Unavailable orientation evidence produces null pose metrics, not invented rotations. Completion, truth-correctness and geometric consistency remain separate. Like `evaluate puzzle`, each applicable solver receives a warmup and 1-10 measured repetitions (`-repeat`); unsupported algorithms are identified, and processing failures produce a nonzero exit status. Timing excludes publication and animation; preflight and annotation remain visible in total runtime.
 
-`scene-suite` runs baseline, brighter (1.08 multiplier plus 18 intensity units) and 0.8-times-photo-scale variants through the same pipeline. It updates photo-space truth and image fingerprints, not solver inputs. These are global brightness/resolution proxies, not controlled localized lighting, camera distance or perspective changes. Table variation, deliberately touching pieces and held-out real photographs remain unverified. On Windows, use reasonably short output and temporary paths because native image codecs can fail on long filenames.
+Table variation, deliberately touching pieces and held-out real photographs remain unverified. On Windows, use reasonably short output and temporary paths because native image codecs can fail on long filenames.
 
 By default, `solve` uses `reference-image-board-corrected.jpg` when `annotate` produced it, otherwise it uses `reference-image.jpg`; pass a different reference-image path or `choose` to select another. It loads `annotations.json`, the rectified workspace, and the canonical piece cutouts, then writes `matches.json` back into the annotation folder. `boardSlotSuggestions` and `boardSlotReport` contain selected assembly placements, not ranked alternatives. The saved grid and board foreground mask are required; missing or inconsistent inputs cause an error. The foreground mask is approximate and may include stray pieces. Placements are experimental and unconfirmed, and scores are not calibrated probabilities. Annotations in the previous format are not supported.
 
