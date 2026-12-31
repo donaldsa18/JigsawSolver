@@ -364,7 +364,8 @@ class JigsawSolverCliTest {
     void puzzleSolverPublishesPartialAssemblyWhenGreedyMergesStall(@TempDir Path directory) throws Exception {
         Path puzzle = directory.resolve("greedy-failure");
         assertEquals(0, JigsawSolverCli.run(new String[] {
-                "generate", "puzzle", puzzle.toString(), "-white", "-pieces", "12", "-seed", "42", "-completion", "0"
+                "generate", "puzzle", puzzle.toString(), "-white", "-pieces", "12", "-seed", "4",
+                "-cut", "rounded", "-completion", "0"
         }));
         var console = new ByteArrayOutputStream();
         var original = System.out;
@@ -381,6 +382,7 @@ class JigsawSolverCliTest {
             assertEquals(2, summary.path("clustersRemaining").asInt());
             int assembled = summary.path("assembledPieces").asInt();
             assertTrue(assembled >= 6 && assembled < 12, "Expected the larger of the two clusters.");
+            assertEquals(7, assembled);
             assertEquals(12, summary.path("totalPieces").asInt());
             assertEquals(assembled, report.path("boardSlotSuggestions").size());
             assertEquals(12 - assembled, summary.path("unresolvedPieceIds").size());
