@@ -42,6 +42,7 @@ public final class EndToEndBenchmark {
     private static final ObjectMapper JSON = new ObjectMapper();
     private static final Set<String> RUN_PATH_FIELDS = Set.of(
             "artifactDirectory", "animation", "annotationArtifacts", "report");
+    private static final Set<String> RUN_IMAGE_PATH_FIELDS = Set.of("photo", "boardImage", "referenceImage");
     private static final Set<String> CACHE_FINGERPRINT_FIELDS = Set.of("input", "report", "artifacts");
 
     private EndToEndBenchmark() {
@@ -318,7 +319,10 @@ public final class EndToEndBenchmark {
                 Map.Entry<String, JsonNode> entry = fields.next();
                 String name = entry.getKey();
                 JsonNode child = entry.getValue();
-                if (RUN_PATH_FIELDS.contains(name) && child.isTextual()) {
+                if (child.isTextual() && (RUN_PATH_FIELDS.contains(name)
+                        || (RUN_IMAGE_PATH_FIELDS.contains(name)
+                                && child.asText().startsWith(output.toString()
+                                        + output.getFileSystem().getSeparator())))) {
                     object.put(name, withoutRunFolder(child.asText(), output));
                 } else if ("cache".equals(name) && child.isObject()) {
                     normalizeCache((ObjectNode) child);

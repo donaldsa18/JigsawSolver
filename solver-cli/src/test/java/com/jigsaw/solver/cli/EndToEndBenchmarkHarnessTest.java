@@ -6,10 +6,13 @@ import java.lang.reflect.Method;
 import java.nio.file.Files;
 import java.nio.file.Path;
 import java.util.List;
+import java.util.Map;
 import java.util.UUID;
 
 import org.junit.jupiter.api.Test;
 import org.opencv.core.Core;
+
+import com.fasterxml.jackson.databind.ObjectMapper;
 
 import nu.pattern.OpenCV;
 
@@ -123,6 +126,30 @@ class EndToEndBenchmarkHarnessTest {
                 reordered.replace("[2,1]", "[1,2]"), output));
         assertNotEquals(normalized, invoke(benchmark, "normalizeJson", signature,
                 reordered.replace("\"b\":2", "\"b\":3"), output));
+    }
+
+    @Test
+    void normalizesRunImagePathsWithoutHidingExternalPathsOrImageNames() throws Exception {
+        Class<?> benchmark = benchmarkClass();
+        Path before = testDirectory("image-before");
+        Path after = testDirectory("image-after");
+        ObjectMapper json = new ObjectMapper();
+        String image = before.resolve("runs").resolve("annotation-123").resolve("photo.jpg").toString();
+        String first = json.writeValueAsString(Map.of("photo", image, "referenceImage", image,
+                "boardSlotReport", Map.of("boardImage", image)));
+        String second = first.replace(before.toString().replace("\\", "\\\\"),
+                after.toString().replace("\\", "\\\\")).replace("annotation-123", "annotation-456");
+        Class<?>[] signature = {String.class, Path.class};
+        Object normalized = invoke(benchmark, "normalizeJson", signature, first, before);
+        assertEquals(normalized, invoke(benchmark, "normalizeJson", signature, second, after));
+        assertNotEquals(normalized, invoke(benchmark, "normalizeJson", signature,
+                second.replace("photo.jpg", "other.jpg"), after));
+
+        String external = json.writeValueAsString(Map.of("photo",
+                before.getParent().resolve("annotation-123").resolve("photo.jpg").toString()));
+        assertNotEquals(invoke(benchmark, "normalizeJson", signature, external, before),
+                invoke(benchmark, "normalizeJson", signature,
+                        external.replace("annotation-123", "annotation-456"), after));
     }
 
     @Test

@@ -33,6 +33,8 @@ public class BestBuddyFrontierBenchmark {
     private Method choose;
 
     @Setup(Level.Trial)
+    // Benchmark the private phase without widening production visibility.
+    @SuppressWarnings("PMD.AvoidAccessibilityAlteration")
     public void fixture() throws ReflectiveOperationException {
         choose = BestBuddyAssembly.class.getDeclaredMethod("choose", AssemblySearch.class, List.class);
         choose.setAccessible(true);

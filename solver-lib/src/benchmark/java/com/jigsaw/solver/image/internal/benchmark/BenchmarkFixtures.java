@@ -12,6 +12,23 @@ public final class BenchmarkFixtures {
     private BenchmarkFixtures() {
     }
 
+    public static void drawPieceCircles(Mat image, int pieceCount, Scalar color) {
+        int width = image.cols();
+        int height = image.rows();
+        int columns = pieceCount == 80 ? 10 : 30;
+        int rows = pieceCount / columns;
+        double spacing = Math.min((double) width / (columns + 1), (double) height / (rows + 1));
+        int radius = (int) Math.round(spacing * 0.28);
+        for (int row = 1; row <= rows; row++) {
+            for (int column = 1; column <= columns; column++) {
+                Imgproc.circle(image,
+                        new Point(column * width / (double) (columns + 1),
+                                row * height / (double) (rows + 1)),
+                        radius, color, Imgproc.FILLED);
+            }
+        }
+    }
+
     /** Deterministic "printed artwork": many overlapping colored shapes, giving features and a wide color range. */
     public static Mat artwork(int width, int height) {
         Mat image = new Mat(height, width, CvType.CV_8UC3, new Scalar(90, 110, 130));
