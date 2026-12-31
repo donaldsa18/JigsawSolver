@@ -222,6 +222,109 @@ class SyntheticPuzzleTest {
     }
 
     @Test
+    void clusteredScenesPreserveFullTruthAndBoundOcclusion(@TempDir Path directory) throws Exception {
+        var arrangement = SyntheticPuzzle.SceneArrangement.fromCliName("clustered");
+        var options = new SyntheticPuzzle.Options(4, 4, 42, null, 50, true,
+                SyntheticPuzzle.CutStyle.CLASSIC, 0.1, arrangement);
+        Path first = directory.resolve("cluster-first");
+        Path second = directory.resolve("cluster-second");
+        SyntheticPuzzle.generate(first, options);
+        SyntheticPuzzle.generate(second, options);
+        for (String name : List.of("scene.png", "scene-ground-truth.json")) {
+            assertTrue(java.util.Arrays.equals(Files.readAllBytes(artifactDirectory(first).resolve(name)),
+                    Files.readAllBytes(artifactDirectory(second).resolve(name))));
+        }
+        var truth = new ObjectMapper().readTree(artifactDirectory(first).resolve("scene-ground-truth.json").toFile());
+        assertEquals("clustered", truth.path("arrangement").asText());
+        assertTrue(truth.path("clusters").size() > 0);
+        var grouped = new HashSet<String>();
+        for (var group : truth.path("clusters")) {
+            assertTrue(group.size() >= 2 && group.size() <= 4);
+            for (var id : group) {
+                assertTrue(grouped.add(id.asText()));
+            }
+        }
+        assertTrue(grouped.size() >= truth.path("loosePieces").size() / 2);
+        assertEquals(8, truth.path("loosePieces").size());
+        assertEquals(8, truth.path("occlusions").size());
+        Rect table = polygonBounds(truth.path("tablePlane"));
+        List<Mat> masks = new ArrayList<>();
+        List<String> ids = new ArrayList<>();
+        Mat intersection = new Mat();
+        Mat dilated = new Mat();
+        Mat kernel = Imgproc.getStructuringElement(Imgproc.MORPH_RECT, new Size(3, 3));
+        Mat covered = Mat.zeros(table.y + table.height + 2, table.x + table.width + 2, CvType.CV_8UC1);
+        boolean hasOverlap = false;
+        try {
+            for (var piece : truth.path("loosePieces")) {
+                ids.add(piece.path("id").asText());
+                assertProjected(piece.path("planePolygon"), piece.path("polygon"), truth.path("planeToPhoto"));
+                masks.add(polygonMask(piece.path("planePolygon"), covered.cols(), covered.rows()));
+            }
+            for (var group : truth.path("clusters")) {
+                for (int member = 1; member < group.size(); member++) {
+                    boolean connected = false;
+                    for (int previous = 0; previous < member; previous++) {
+                        Imgproc.dilate(masks.get(ids.indexOf(group.get(previous).asText())), dilated, kernel);
+                        Core.bitwise_and(dilated, masks.get(ids.indexOf(group.get(member).asText())), intersection);
+                        connected |= Core.countNonZero(intersection) > 0;
+                    }
+                    assertTrue(connected, "clumps must connect through real silhouette contact or overlap");
+                }
+            }
+            for (int i = masks.size() - 1; i >= 0; i--) {
+                var evidence = truth.path("occlusions").get(i);
+                assertEquals(truth.path("loosePieces").get(i).path("id"), evidence.path("pieceId"));
+                assertEquals(i, evidence.path("drawOrder").asInt());
+                int area = Core.countNonZero(masks.get(i));
+                Core.bitwise_and(masks.get(i), covered, intersection);
+                int hidden = Core.countNonZero(intersection);
+                assertEquals(area, evidence.path("fullAreaPixels").asInt());
+                assertEquals(hidden, evidence.path("occludedPixels").asInt());
+                assertEquals(area - hidden, evidence.path("visiblePixels").asInt());
+                assertTrue(hidden <= area * 0.15, "at least 85% of every full silhouette stays visible");
+                hasOverlap |= hidden > 0;
+                for (var id : evidence.path("occludingPieceIds")) {
+                    boolean later = false;
+                    for (int j = i + 1; j < masks.size(); j++) {
+                        later |= id.equals(truth.path("loosePieces").get(j).path("id"));
+                    }
+                    assertTrue(later, "only later-drawn pieces can occlude");
+                }
+                Core.bitwise_or(covered, masks.get(i), covered);
+            }
+            assertTrue(hasOverlap, "natural scatter includes a few mild overlaps");
+            for (String obstacle : List.of("boardPlane", "paperPlane")) {
+                Mat mask = polygonMask(truth.path(obstacle), covered.cols(), covered.rows());
+                try {
+                    Core.bitwise_and(mask, covered, intersection);
+                    assertEquals(0, Core.countNonZero(intersection));
+                } finally {
+                    mask.release();
+                }
+            }
+        } finally {
+            masks.forEach(Mat::release);
+            intersection.release();
+            dilated.release();
+            kernel.release();
+            covered.release();
+        }
+    }
+
+    @Test
+    void clusteredInputErrorsAreExplicit(@TempDir Path directory) {
+        var arrangement = SyntheticPuzzle.SceneArrangement.fromCliName("clustered");
+        assertThrows(IllegalArgumentException.class, () -> SyntheticPuzzle.SceneArrangement.fromCliName("scatter"));
+        assertThrows(IllegalArgumentException.class, () -> new SyntheticPuzzle.Options(2, 2, 42, null, 50, false,
+                SyntheticPuzzle.CutStyle.CLASSIC, 0.1, arrangement));
+        for (int completion : List.of(75, 100)) {
+            assertThrows(IOException.class, () -> SyntheticPuzzle.generate(directory.resolve("invalid-" + completion),
+                    new SyntheticPuzzle.Options(2, 2, 42, null, completion, true,
+                            SyntheticPuzzle.CutStyle.CLASSIC, 0.1, arrangement)));
+        }
+    }
+    @Test
     void spacedDefaultAndTouchingInputValidation(@TempDir Path directory) throws Exception {
         var implicit = new SyntheticPuzzle.Options(2, 2, 42, null, 50, true,
                 SyntheticPuzzle.CutStyle.CLASSIC, 0.1);
@@ -247,6 +350,35 @@ class SyntheticPuzzleTest {
             assertThrows(IOException.class, () -> SyntheticPuzzle.generate(directory.resolve("invalid-" + completion),
                     options));
         }
+    }
+
+    @Test
+    void clusteredArrangementRetainsExplicitBoardPiecesAndOracle(@TempDir Path directory) throws Exception {
+        Path spaced = directory.resolve("board-spaced");
+        Path clustered = directory.resolve("board-clustered");
+        for (Path output : List.of(spaced, clustered)) {
+            SyntheticPuzzle.generate(output, new SyntheticPuzzle.Options(8, 8, 42, null, 50, true,
+                    SyntheticPuzzle.CutStyle.CLASSIC, 0.1, output.equals(spaced)
+                            ? SyntheticPuzzle.SceneArrangement.SPACED
+                            : SyntheticPuzzle.SceneArrangement.CLUSTERED,
+                    true));
+        }
+        assertEquals(new ObjectMapper().readTree(artifactDirectory(spaced).resolve("ground-truth.json").toFile()),
+                new ObjectMapper().readTree(artifactDirectory(clustered).resolve("ground-truth.json").toFile()));
+        var before = new ObjectMapper().readTree(artifactDirectory(spaced).resolve("scene-ground-truth.json").toFile());
+        var after = new ObjectMapper()
+                .readTree(artifactDirectory(clustered).resolve("scene-ground-truth.json").toFile());
+        Rect board = polygonBounds(before.path("boardPlane"));
+        int boardPieces = 0;
+        for (int i = 0; i < before.path("loosePieces").size(); i++) {
+            if (contains(board, polygonBounds(before.path("loosePieces").get(i).path("planePolygon")))) {
+                boardPieces++;
+                assertEquals(before.path("loosePieces").get(i), after.path("loosePieces").get(i));
+                assertEquals(0, after.path("occlusions").get(i).path("occludedPixels").asInt());
+            }
+        }
+        assertTrue(boardPieces > 0);
+        assertEquals(before.path("placedPieces"), after.path("placedPieces"));
     }
 
     @Test

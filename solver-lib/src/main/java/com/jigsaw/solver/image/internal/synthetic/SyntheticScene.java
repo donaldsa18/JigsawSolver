@@ -54,8 +54,8 @@ final class SyntheticScene {
     static void write(Path output, Mat reference, Mat labels, Set<Integer> missing,
             List<Placement> placements, long seed, Path artwork, double megapixels,
             SceneArrangement arrangement, boolean boardPieces) throws IOException {
-        if (arrangement == SceneArrangement.TOUCHING && placements.size() < 2) {
-            throw new IOException("Touching scene arrangement requires at least two loose pieces.");
+        if (arrangement != SceneArrangement.SPACED && placements.size() < 2) {
+            throw new IOException(arrangement.cliName() + " scene arrangement requires at least two loose pieces.");
         }
         Desk layout = arrangeDesk(output, labels, missing, placements, seed, boardPieces);
         int photoWidth = SceneDimensions.photoWidth(megapixels);
@@ -63,10 +63,15 @@ final class SyntheticScene {
         int scale = Math.max(1, (int) Math.ceil((double) photoWidth / layout.table().width));
         Desk desk = scaled(layout, scale);
         Contact contact = null;
+        ClusteredLayout clustered = null;
         if (arrangement == SceneArrangement.TOUCHING) {
             TouchingLayout touching = touchPieces(output, layout, desk, scale);
             desk = touching.desk();
             contact = touching.contact();
+        }
+        if (arrangement == SceneArrangement.CLUSTERED) {
+            clustered = clusterPieces(output, layout, desk, scale, seed);
+            desk = clustered.desk();
         }
         Rect table = desk.table();
         Rect board = desk.board();
@@ -160,7 +165,10 @@ final class SyntheticScene {
                     project(rectangle(paper), topTransform), rectangle(paper),
                     project(rectangle(table), transform), rectangle(table), matrix(topTransform), boxHeight,
                     project(rectangle(paper), transform),
-                    contact == null ? null : arrangement, contact == null ? null : List.of(contact));
+                    arrangement == SceneArrangement.SPACED ? null : arrangement,
+                    contact == null ? null : List.of(contact),
+                    clustered == null ? null : clustered.groups(),
+                    clustered == null ? null : clustered.occlusions());
             JSON.writeValue(output.resolve("scene-ground-truth.json").toFile(), truth);
         } finally {
             scene.release();
@@ -301,6 +309,190 @@ final class SyntheticScene {
     }
 
     private record ContactOffset(int dx, int row, int adjacent) {
+    }
+
+    private record Occlusion(String pieceId, int drawOrder, int fullAreaPixels, int occludedPixels,
+            int visiblePixels, List<String> occludingPieceIds) {
+    }
+
+    private record ClusteredLayout(Desk desk, List<List<String>> groups, List<Occlusion> occlusions) {
+    }
+
+    private record ClusterGeometry(List<NativeShape> shapes, List<Rect> bounds, int[] areas, int[] overlaps) {
+    }
+
+    /** Relocate small groups only; keep the safe desk, piece orientations and original draw order. */
+    private static ClusteredLayout clusterPieces(Path output, Desk base, Desk desk, int scale, long seed)
+            throws IOException {
+        List<ScenePlacement> pieces = new ArrayList<>(desk.pieces());
+        List<NativeShape> shapes = new ArrayList<>();
+        List<Rect> bounds = new ArrayList<>();
+        int[] areas = new int[pieces.size()];
+        int[] overlaps = new int[pieces.size()];
+        boolean[] grouped = new boolean[pieces.size()];
+        PackingGrid blocked = packingGrid(base.table(), base.workspace(), base.board(), base.paper(),
+                base.boxHeightCm() * base.pixelsPerCm(), base.pixelsPerCm());
+        for (int i = 0; i < pieces.size(); i++) {
+            NativeShape shape = nativeShape(output, pieces.get(i).source(), scale);
+            shapes.add(shape);
+            bounds.add(new Rect(pieces.get(i).x() + shape.bounds().x, pieces.get(i).y() + shape.bounds().y,
+                    shape.bounds().width, shape.bounds().height));
+            for (byte pixel : shape.pixels()) {
+                areas[i] += pixel == 0 ? 0 : 1;
+            }
+        }
+        Random random = new Random(seed ^ 0x434c554d5053L);
+        ClusterGeometry geometry = new ClusterGeometry(shapes, bounds, areas, overlaps);
+        List<List<String>> groups = new ArrayList<>();
+        for (int first = 0; first < pieces.size(); first++) {
+            if (grouped[first] || !clearOfBlocked(bounds.get(first), shapes.get(first), blocked, scale)) {
+                continue;
+            }
+            List<Integer> group = new ArrayList<>();
+            group.add(first);
+            int target = 2 + random.nextInt(3);
+            // One mild overlap per group at most; most attachments have zero overlap.
+            boolean overlapGroup = groups.size() % 3 == 0;
+            for (int second = first + 1; second < pieces.size() && group.size() < target; second++) {
+                if (grouped[second] || !clearOfBlocked(bounds.get(second), shapes.get(second), blocked, scale)) {
+                    continue;
+                }
+                if (attachClusterPiece(pieces, geometry, group, second, blocked, scale, random, overlapGroup)) {
+                    grouped[second] = true;
+                    group.add(second);
+                }
+            }
+            if (group.size() > 1) {
+                grouped[first] = true;
+                groups.add(group.stream().map(index -> pieces.get(index).source().pieceId()).toList());
+            }
+        }
+        if (groups.isEmpty()) {
+            throw new IOException("Could not place a cluster of loose pieces clear of the board and box.");
+        }
+        Desk result = new Desk(desk.pixelsPerCm(), desk.table(), desk.board(), desk.image(), desk.paper(),
+                desk.workspace(), pieces, desk.boxHeightCm());
+        return new ClusteredLayout(result, groups, clusterOcclusions(pieces, geometry));
+    }
+
+    private static boolean attachClusterPiece(List<ScenePlacement> pieces, ClusterGeometry geometry,
+            List<Integer> group, int second, PackingGrid blocked, int scale, Random random, boolean overlapGroup) {
+        List<NativeShape> shapes = geometry.shapes();
+        List<Rect> bounds = geometry.bounds();
+        boolean attached = false;
+        for (int memberIndex = 0; memberIndex < group.size() && !attached; memberIndex++) {
+            int member = group.get(memberIndex);
+            NativeShape anchor = shapes.get(member);
+            NativeShape moving = shapes.get(second);
+            Rect fixed = bounds.get(member);
+            int centre = (fixed.height - moving.bounds().height) / 2;
+            for (int attempt = 0; attempt < 24 && !attached; attempt++) {
+                int dy = centre + (int) Math.round((random.nextDouble() - 0.5) * fixed.height);
+                boolean right = random.nextBoolean();
+                ContactOffset offset = right
+                        ? contactOffset(anchor, moving, dy)
+                        : contactOffset(moving, anchor, -dy);
+                if (offset.row() < 0) {
+                    continue;
+                }
+                int inset = overlapGroup && group.size() == 1 ? Math.max(scale, moving.bounds().width / 12) : 0;
+                int dx = right ? offset.dx() - inset : -offset.dx() + inset;
+                Rect candidate = new Rect(fixed.x + dx, fixed.y + dy,
+                        moving.bounds().width, moving.bounds().height);
+                if (!clearOfClusterOthers(candidate, bounds, group, second, scale)
+                        || !boundedOverlap(candidate, moving, group, shapes, bounds,
+                                geometry.areas(), geometry.overlaps(), second, inset > 0)
+                        || !clearOfBlocked(candidate, moving, blocked, scale)) {
+                    continue;
+                }
+                for (int other : group) {
+                    int overlap = overlapPixels(candidate, moving, bounds.get(other), shapes.get(other));
+                    geometry.overlaps()[other] += overlap;
+                    geometry.overlaps()[second] += overlap;
+                }
+                ScenePlacement original = pieces.get(second);
+                pieces.set(second, new ScenePlacement(original.source(),
+                        candidate.x - moving.bounds().x, candidate.y - moving.bounds().y));
+                bounds.set(second, candidate);
+                attached = true;
+            }
+        }
+        return attached;
+    }
+
+    private static List<Occlusion> clusterOcclusions(List<ScenePlacement> pieces, ClusterGeometry geometry) {
+        List<NativeShape> shapes = geometry.shapes();
+        List<Rect> bounds = geometry.bounds();
+        int[] areas = geometry.areas();
+        List<Occlusion> evidence = new ArrayList<>();
+        for (int i = 0; i < pieces.size(); i++) {
+            byte[] hidden = new byte[shapes.get(i).pixels().length];
+            List<String> occluders = new ArrayList<>();
+            Rect a = bounds.get(i);
+            for (int j = i + 1; j < pieces.size(); j++) {
+                if (overlapPixels(a, shapes.get(i), bounds.get(j), shapes.get(j)) == 0) {
+                    continue;
+                }
+                occluders.add(pieces.get(j).source().pieceId());
+                Rect b = bounds.get(j);
+                for (int y = Math.max(a.y, b.y); y < Math.min(a.y + a.height, b.y + b.height); y++) {
+                    for (int x = Math.max(a.x, b.x); x < Math.min(a.x + a.width, b.x + b.width); x++) {
+                        int index = (y - a.y) * a.width + x - a.x;
+                        if (shapes.get(i).pixels()[index] != 0
+                                && shapes.get(j).pixels()[(y - b.y) * b.width + x - b.x] != 0) {
+                            hidden[index] = 1;
+                        }
+                    }
+                }
+            }
+            int count = 0;
+            for (byte pixel : hidden) {
+                count += pixel;
+            }
+            evidence.add(new Occlusion(pieces.get(i).source().pieceId(), i, areas[i], count, areas[i] - count,
+                    occluders));
+        }
+        return evidence;
+    }
+
+    private static boolean clearOfClusterOthers(Rect candidate, List<Rect> bounds, List<Integer> group,
+            int moving, int scale) {
+        for (int i = 0; i < bounds.size(); i++) {
+            Rect other = bounds.get(i);
+            if (i != moving && !group.contains(i)
+                    && candidate.x - scale < other.x + other.width && other.x < candidate.x + candidate.width + scale
+                    && candidate.y - scale < other.y + other.height
+                    && other.y < candidate.y + candidate.height + scale) {
+                return false;
+            }
+        }
+        return true;
+    }
+
+    private static boolean boundedOverlap(Rect candidate, NativeShape moving, List<Integer> group,
+            List<NativeShape> shapes, List<Rect> bounds, int[] areas, int[] overlaps, int index, boolean allowOverlap) {
+        int total = 0;
+        for (int other : group) {
+            int overlap = overlapPixels(candidate, moving, bounds.get(other), shapes.get(other));
+            if ((!allowOverlap && overlap > 0) || overlaps[other] + overlap > areas[other] * 0.15) {
+                return false;
+            }
+            total += overlap;
+        }
+        return total <= areas[index] * 0.15;
+    }
+
+    private static int overlapPixels(Rect a, NativeShape first, Rect b, NativeShape second) {
+        int overlap = 0;
+        for (int y = Math.max(a.y, b.y); y < Math.min(a.y + a.height, b.y + b.height); y++) {
+            for (int x = Math.max(a.x, b.x); x < Math.min(a.x + a.width, b.x + b.width); x++) {
+                if (first.pixels()[(y - a.y) * a.width + x - a.x] != 0
+                        && second.pixels()[(y - b.y) * b.width + x - b.x] != 0) {
+                    overlap++;
+                }
+            }
+        }
+        return overlap;
     }
 
     /** Move one loose piece to the right of another, preserving the existing safe layout elsewhere. */
@@ -1858,6 +2050,8 @@ final class SyntheticScene {
             List<Pixel> table, List<Pixel> tablePlane, List<List<Double>> boxTopToPhoto, int boxHeight,
             List<Pixel> boxBase,
             @JsonInclude(JsonInclude.Include.NON_NULL) SceneArrangement arrangement,
-            @JsonInclude(JsonInclude.Include.NON_NULL) List<Contact> contacts) {
+            @JsonInclude(JsonInclude.Include.NON_NULL) List<Contact> contacts,
+            @JsonInclude(JsonInclude.Include.NON_NULL) List<List<String>> clusters,
+            @JsonInclude(JsonInclude.Include.NON_NULL) List<Occlusion> occlusions) {
     }
 }
