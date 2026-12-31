@@ -76,7 +76,7 @@ final class SyntheticScene {
         try {
             sceneReference = sceneReference(artwork, reference.cols() * scale, reference.rows() * scale);
             PointLight light = pointLight(width, height, seed);
-            drawTable(scene, table, ppc);
+            drawTable(scene, table, ppc, seed, SceneTextureCache::texture);
             drawBoxShadow(scene, paper, boxHeight, light);
             Mat boardSilhouettes = silhouettes.submat(board);
             Mat mask = new Mat();
@@ -758,16 +758,22 @@ final class SyntheticScene {
         return (byte) Math.round(input + input * headroom * (factor - 1 + 0.14 * headroom));
     }
 
-    private static void drawTable(Mat image, Rect table, double ppc) throws IOException {
-        Path texturePath = SceneTextureCache.texture();
+    @FunctionalInterface
+    interface TextureSource {
+        Path resolve(SceneTextureCache.Texture texture) throws IOException;
+    }
+
+    static void drawTable(Mat image, Rect table, double ppc, long seed, TextureSource source) throws IOException {
+        SceneTextureCache.Texture selected = SceneTextureCache.select(seed);
+        Path texturePath = source.resolve(selected);
         Mat texture = Imgcodecs.imread(texturePath.toString(), Imgcodecs.IMREAD_COLOR);
         Mat resized = new Mat();
         try {
             if (texture.empty()) {
                 throw new IOException("Cached scene table texture could not be decoded: " + texturePath);
             }
-            // The scan covers 120 cm, so it is scaled to true plank size and mirrored on wider desks.
-            int side = (int) Math.round(120 * ppc);
+            // Scale each scan to its physical size and mirror it to fill larger desks.
+            int side = (int) Math.round(selected.widthCm() * ppc);
             Imgproc.resize(texture, resized, new Size(side, side), 0, 0, Imgproc.INTER_AREA);
             int cropWidth = Math.min(side, table.width);
             int cropHeight = Math.min(side, table.height);

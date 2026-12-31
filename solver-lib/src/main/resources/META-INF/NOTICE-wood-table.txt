@@ -2,3 +2,13 @@ Oak Wood Planks diffuse texture, Poly Haven (covers 120 cm x 120 cm).
 Source: https://polyhaven.com/a/oak_wood_planks
 File: https://dl.polyhaven.org/file/ph-assets/Textures/jpg/8k/oak_wood_planks/oak_wood_planks_diff_8k.jpg
 License: CC0 1.0 Universal, https://creativecommons.org/publicdomain/zero/1.0/
+
+American Walnut Veneer diffuse texture, Poly Haven (covers 100 cm x 100 cm).
+Source: https://polyhaven.com/a/american_walnut_veneer
+File: https://dl.polyhaven.org/file/ph-assets/Textures/jpg/8k/american_walnut_veneer/american_walnut_veneer_diff_8k.jpg
+License: CC0 1.0 Universal, https://creativecommons.org/publicdomain/zero/1.0/
+
+Coated Pine diffuse texture, Poly Haven (covers 74 cm x 74 cm).
+Source: https://polyhaven.com/a/coated_pine
+File: https://dl.polyhaven.org/file/ph-assets/Textures/jpg/8k/coated_pine/coated_pine_diff_8k.jpg
+License: CC0 1.0 Universal, https://creativecommons.org/publicdomain/zero/1.0/
