@@ -18,6 +18,7 @@ import org.opencv.core.MatOfPoint;
 import org.opencv.core.MatOfPoint2f;
 import org.opencv.core.Point;
 import org.opencv.core.Rect;
+import org.opencv.core.Scalar;
 import org.opencv.imgproc.Imgproc;
 
 import com.fasterxml.jackson.databind.JsonNode;
@@ -28,6 +29,7 @@ import com.jigsaw.solver.core.PuzzlePiece;
 import com.jigsaw.solver.image.CoordinateTransform;
 import com.jigsaw.solver.image.JigsawImageService;
 import com.jigsaw.solver.image.internal.detection.BoardReferenceLoosePieceAdapter;
+import com.jigsaw.solver.image.internal.detection.GrabCutPieceSlicer;
 import com.jigsaw.solver.image.internal.detection.LoosePieceDetectionPipeline;
 import com.jigsaw.solver.image.internal.detection.PieceCandidate;
 import com.jigsaw.solver.image.internal.detection.PieceCandidateSplitter;
@@ -202,6 +204,9 @@ public final class DatasetAnnotationTool {
                         if (boardAlgorithm == JigsawImageService.BoardAnnotationAlgorithm.THRESHOLD) {
                             pieces.addAll(exportBoardPieces(photo, rectified, looseDetection.pieceSize(), candidates,
                                     outputDirectory, workspaceReference));
+                            pieces.addAll(exportSlicedPieces(photo, rectified,
+                                    withoutDuplicateBoardOutlines(boardOutlines, rectified, candidates),
+                                    candidates, outputDirectory));
                         } else if (boardAlgorithm != JigsawImageService.BoardAnnotationAlgorithm.NONE) {
                             pieces.addAll(exportSlicedPieces(photo, rectified, boardOutlines, candidates,
                                     outputDirectory));
@@ -268,6 +273,20 @@ public final class DatasetAnnotationTool {
             PerspectiveCropper.RectifiedRegion workspace, LoosePieceDetectionPipeline.PieceSizeEstimate size,
             JigsawImageService.BoardAnnotationAlgorithm algorithm) throws IOException {
         Point[] board = toOpenCvPoints(selection.board());
+        if (algorithm == JigsawImageService.BoardAnnotationAlgorithm.THRESHOLD) {
+            var warm = GrabCutPieceSlicer.sliceOnBoard(photo, toOpenCvPoints(selection.loosePieceRegion()), board,
+                    photoPieceSize(size, workspace), referenceExclusion(selection.referenceCorners()));
+            if (warm.isPresent()) {
+                try {
+                    progressListener.accept("Checking for additional board pieces with warm-table segmentation...");
+                    return warm.get();
+                } catch (RuntimeException | Error failure) {
+                    warm.get().forEach(MatOfPoint::release);
+                    throw failure;
+                }
+            }
+            return List.of();
+        }
         if (algorithm == JigsawImageService.BoardAnnotationAlgorithm.SHADOW) {
             progressListener.accept("Checking the board for shadowed loose pieces...");
             try (var result = new BoardShadowAnnotationAdapter().detect(photo, board, workspace, size,
@@ -303,6 +322,55 @@ public final class DatasetAnnotationTool {
             }
         }
         return List.of();
+    }
+
+    private static List<MatOfPoint> withoutDuplicateBoardOutlines(List<MatOfPoint> outlines,
+            PerspectiveCropper.RectifiedRegion workspace, List<PieceCandidate> existing) {
+        Mat toWorkspace = new Mat();
+        try {
+            Core.invert(workspace.inverseTransform(), toWorkspace);
+            List<MatOfPoint> unique = new ArrayList<>();
+            for (MatOfPoint outline : outlines) {
+                MatOfPoint mapped = transform(outline, toWorkspace);
+                try {
+                    if (existing.stream().noneMatch(candidate -> substantiallyOverlaps(mapped, candidate.contour()))) {
+                        unique.add(outline);
+                    }
+                } finally {
+                    mapped.release();
+                }
+            }
+            return unique;
+        } finally {
+            toWorkspace.release();
+        }
+    }
+
+    private static boolean substantiallyOverlaps(MatOfPoint first, MatOfPoint second) {
+        Rect a = Imgproc.boundingRect(first);
+        Rect b = Imgproc.boundingRect(second);
+        int x = Math.max(a.x, b.x);
+        int y = Math.max(a.y, b.y);
+        int width = Math.min(a.x + a.width, b.x + b.width) - x;
+        int height = Math.min(a.y + a.height, b.y + b.height) - y;
+        double smallerArea = Math.min(Imgproc.contourArea(first), Imgproc.contourArea(second));
+        if (width <= 0 || height <= 0 || smallerArea <= 0) {
+            return false;
+        }
+        Mat firstMask = Mat.zeros(height, width, CvType.CV_8UC1);
+        Mat secondMask = Mat.zeros(height, width, CvType.CV_8UC1);
+        Mat overlap = new Mat();
+        try {
+            Point offset = new Point(-x, -y);
+            Imgproc.fillPoly(firstMask, List.of(first), new Scalar(255), Imgproc.LINE_8, 0, offset);
+            Imgproc.fillPoly(secondMask, List.of(second), new Scalar(255), Imgproc.LINE_8, 0, offset);
+            Core.bitwise_and(firstMask, secondMask, overlap);
+            return Core.countNonZero(overlap) >= smallerArea * 0.5;
+        } finally {
+            firstMask.release();
+            secondMask.release();
+            overlap.release();
+        }
     }
 
     private static Point[] transformPoints(Point[] points, CoordinateTransform transform) {

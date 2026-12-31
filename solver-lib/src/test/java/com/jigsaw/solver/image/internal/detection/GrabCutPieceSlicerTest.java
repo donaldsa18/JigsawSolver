@@ -161,6 +161,25 @@ class GrabCutPieceSlicerTest {
     }
 
     @Test
+    void boardOnlySlicingDoesNotReturnOutsidePieces() {
+        Mat photo = table(WOOD);
+        try {
+            drawPiece(photo, 80, 100);
+            drawPiece(photo, 730, 340);
+            var pieces = GrabCutPieceSlicer.sliceOnBoard(photo, REGION, BOARD,
+                    new LoosePieceDetectionPipeline.PieceSizeEstimate(100, 100), null).orElseThrow();
+            try {
+                assertEquals(1, pieces.size());
+                assertTrue(Imgproc.boundingRect(pieces.get(0)).x >= 700);
+            } finally {
+                pieces.forEach(MatOfPoint::release);
+            }
+        } finally {
+            photo.release();
+        }
+    }
+
+    @Test
     void cutsOffShadowedTableThatLooksTooGreyToBeWood() {
         Mat photo = table(WOOD);
         try {

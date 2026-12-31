@@ -230,6 +230,9 @@ class DatasetAnnotationToolTest {
                         withBoard.pieceCandidates().stream()
                                 .anyMatch(candidate -> candidate.bounds().x() >= 170 && candidate.bounds().x() < 220),
                         algorithm.name());
+                assertEquals(1, withBoard.pieceCandidates().stream()
+                        .filter(candidate -> candidate.bounds().x() >= 170 && candidate.bounds().x() < 220).count(),
+                        algorithm.name());
                 assertEquals("threshold", withBoard.boardAnnotationAlgorithm());
             }
         } finally {
