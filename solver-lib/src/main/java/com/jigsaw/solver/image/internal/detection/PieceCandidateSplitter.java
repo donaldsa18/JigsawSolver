@@ -1,5 +1,6 @@
 package com.jigsaw.solver.image.internal.detection;
 
+import edu.umd.cs.findbugs.annotations.SuppressFBWarnings;
 import com.jigsaw.solver.core.NormalizedBounds;
 import com.jigsaw.solver.core.PuzzlePiece;
 import org.opencv.core.Core;
@@ -23,6 +24,8 @@ public final class PieceCandidateSplitter {
     private static final double SEED_RADIUS_RATIO = 0.08;
     private static final double MINIMUM_MASK_COVERAGE = 0.7;
 
+    @SuppressFBWarnings(value = "RV_RETURN_VALUE_IGNORED_INFERRED",
+            justification = "OpenCV Mat.setTo mutates the receiver; its returned Mat is the same object.")
     public List<PieceCandidate> split(
             Mat workspace,
             PieceCandidate candidate,

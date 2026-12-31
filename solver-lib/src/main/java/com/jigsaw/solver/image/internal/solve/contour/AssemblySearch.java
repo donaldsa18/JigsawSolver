@@ -46,12 +46,7 @@ final class AssemblySearch {
         rotations = new int[pieces.size()];
         used = new boolean[pieces.size()];
         placements = new ArrayList<>();
-        distances = new LinkedHashMap<>(1024, 0.75f, true) {
-            @Override
-            protected boolean removeEldestEntry(Map.Entry<Long, Double> eldest) {
-                return size() > 200_000;
-            }
-        };
+        distances = new BoundedDistanceCache();
         nearestCosts = new double[pieces.size() * 4];
         Arrays.fill(nearestCosts, Double.NaN);
         for (int index = 0; index < pieces.size(); index++) {
@@ -338,5 +333,18 @@ final class AssemblySearch {
                     + " pieces placed; " + unresolved.size() + " unresolved pieces.");
         }
         return new ContourAssembly.Result(result, summary);
+    }
+
+    private static final class BoundedDistanceCache extends LinkedHashMap<Long, Double> {
+        private static final long serialVersionUID = 1L;
+
+        BoundedDistanceCache() {
+            super(1024, 0.75f, true);
+        }
+
+        @Override
+        protected boolean removeEldestEntry(Map.Entry<Long, Double> eldest) {
+            return size() > 200_000;
+        }
     }
 }
