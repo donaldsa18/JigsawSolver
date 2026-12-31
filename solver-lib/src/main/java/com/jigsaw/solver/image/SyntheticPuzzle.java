@@ -91,7 +91,8 @@ public final class SyntheticPuzzle {
     }
 
     public record Options(int rows, int columns, long seed, Path image, Integer completionPercentage,
-            boolean scene, CutStyle cutStyle, double sceneMegapixels, SceneArrangement sceneArrangement) {
+            boolean scene, CutStyle cutStyle, double sceneMegapixels, SceneArrangement sceneArrangement,
+            boolean boardPieces) {
         public static final double DEFAULT_SCENE_MEGAPIXELS = 12;
 
         public Options {
@@ -99,6 +100,9 @@ public final class SyntheticPuzzle {
             Objects.requireNonNull(sceneArrangement, "sceneArrangement");
             if (!scene && sceneArrangement != SceneArrangement.SPACED) {
                 throw new IllegalArgumentException("Touching arrangement requires a scene.");
+            }
+            if (!scene && boardPieces) {
+                throw new IllegalArgumentException("Pieces on the board require a scene.");
             }
             if (rows < 2 || columns < 2
                     || (long) rows * columns > Integer.MAX_VALUE
@@ -113,6 +117,12 @@ public final class SyntheticPuzzle {
             if (!Double.isFinite(sceneMegapixels) || sceneMegapixels < 0.1 || sceneMegapixels > 48) {
                 throw new IllegalArgumentException("Scene resolution must be between 0.1 and 48 megapixels.");
             }
+        }
+
+        public Options(int rows, int columns, long seed, Path image, Integer completionPercentage,
+                boolean scene, CutStyle cutStyle, double sceneMegapixels, SceneArrangement sceneArrangement) {
+            this(rows, columns, seed, image, completionPercentage, scene, cutStyle, sceneMegapixels,
+                    sceneArrangement, false);
         }
 
         public Options(int rows, int columns, long seed, Path image, Integer completionPercentage,

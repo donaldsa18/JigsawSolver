@@ -728,11 +728,25 @@ class SyntheticPuzzleTest {
     }
 
     @Test
-    void scenePlacesLoosePiecesInEmptyBoardSpace(@TempDir Path directory) throws Exception {
+    void sceneKeepsLoosePiecesOffTheBoardByDefault(@TempDir Path directory) throws Exception {
+        Path puzzle = directory.resolve("default");
+        SyntheticPuzzle.generate(puzzle, new SyntheticPuzzle.Options(8, 8, 42, null, 60, true,
+                SyntheticPuzzle.CutStyle.CLASSIC, 0.1));
+        var truth = new ObjectMapper().readTree(
+                artifactDirectory(puzzle).resolve("scene-ground-truth.json").toFile());
+        Rect board = polygonBounds(truth.path("boardPlane"));
+        assertFalse(truth.path("loosePieces").isEmpty());
+        for (var piece : truth.path("loosePieces")) {
+            assertFalse(overlaps(board, polygonBounds(piece.path("planePolygon"))));
+        }
+    }
+
+    @Test
+    void scenePlacesLoosePiecesInEmptyBoardSpaceWhenRequested(@TempDir Path directory) throws Exception {
         for (int completion : new int[]{0, 60, 98, 100}) {
             Path puzzle = directory.resolve("board-" + completion);
             SyntheticPuzzle.generate(puzzle, new SyntheticPuzzle.Options(8, 8, 42, null, completion, true,
-                    SyntheticPuzzle.CutStyle.CLASSIC, 0.1));
+                    SyntheticPuzzle.CutStyle.CLASSIC, 0.1, SyntheticPuzzle.SceneArrangement.SPACED, true));
             var truth = new ObjectMapper().readTree(
                     artifactDirectory(puzzle).resolve("scene-ground-truth.json").toFile());
             Rect board = polygonBounds(truth.path("boardPlane"));
