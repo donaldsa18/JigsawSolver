@@ -46,6 +46,7 @@ public final class DatasetAnnotationTool {
     private final Consumer<String> progressListener;
     private final Consumer<JigsawImageService.ProcessingStage> stages;
     private final DatasetAnnotationImageStages imageStages;
+    private final boolean regionGrabCut;
 
     public DatasetAnnotationTool() {
         this(message -> { });
@@ -56,9 +57,15 @@ public final class DatasetAnnotationTool {
     }
 
     public DatasetAnnotationTool(Consumer<String> progressListener, Consumer<JigsawImageService.ProcessingStage> stages) {
+        this(progressListener, stages, Boolean.getBoolean("jigsaw.annotation.regionGrabCut"));
+    }
+
+    DatasetAnnotationTool(Consumer<String> progressListener, Consumer<JigsawImageService.ProcessingStage> stages,
+                          boolean regionGrabCut) {
         this.progressListener = Objects.requireNonNull(progressListener, "progressListener");
         this.stages = Objects.requireNonNull(stages, "stages");
         this.imageStages = new DatasetAnnotationImageStages(this.progressListener, this.stages);
+        this.regionGrabCut = regionGrabCut;
     }
 
     public Annotations annotate(
@@ -152,13 +159,20 @@ public final class DatasetAnnotationTool {
                         size == null ? null : new EstimatedPieceSize(size.width(), size.height());
                 try (DatasetAnnotationImageStages.PendingBoardCut boardCut = DatasetAnnotationImageStages
                         .startBoardCut(photo, selection.board(), rectified, estimatedSize)) {
-                    Optional<List<MatOfPoint>> outlines = GrabCutPieceSlicer.slice(
-                            photo, looseCorners, boardCorners, photoPieceSize(size, rectified), referenceExclusion);
-                    progressListener.accept(outlines.isPresent()
-                            ? "A warm background appears dominant; using the warm-table slicer. "
-                                    + "Review the piece outlines."
-                            : "Warm-table slicing was unsuitable or piece size was unavailable; using the "
-                                    + "threshold detector instead. Review the piece outlines.");
+                    Optional<List<MatOfPoint>> outlines;
+                    if (regionGrabCut) {
+                        progressListener.accept("Using experimental region-seeded GrabCut; review the piece outlines.");
+                        outlines = Optional.of(RegionSeededGrabCut.slice(
+                                photo, looseCorners, boardCorners, referenceExclusion));
+                    } else {
+                        outlines = GrabCutPieceSlicer.slice(
+                                photo, looseCorners, boardCorners, photoPieceSize(size, rectified), referenceExclusion);
+                        progressListener.accept(outlines.isPresent()
+                                ? "A warm background appears dominant; using the warm-table slicer. "
+                                        + "Review the piece outlines."
+                                : "Warm-table slicing was unsuitable or piece size was unavailable; using the "
+                                        + "threshold detector instead. Review the piece outlines.");
+                    }
                     List<PieceCandidate> candidates = new ArrayList<>();
                     try {
                         deletePieceImages(outputDirectory.resolve("pieces"));

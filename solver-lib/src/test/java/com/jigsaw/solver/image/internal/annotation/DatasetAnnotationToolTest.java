@@ -131,6 +131,47 @@ class DatasetAnnotationToolTest {
     }
 
     @Test
+    void regionGrabCutExportsAndFailsWithoutFallback(@TempDir Path outputDirectory) throws Exception {
+        Mat photo = new Mat(300, 400, CvType.CV_8UC3, new Scalar(20, 30, 40));
+        Imgproc.circle(photo, new Point(320, 90), 20, new Scalar(255, 255, 255), Imgproc.FILLED);
+        AnnotationData.Annotations selection = new AnnotationData.Annotations(
+                "photo.jpg", 400, 300,
+                List.of(new AnnotationData.PixelPoint(150, 100), new AnnotationData.PixelPoint(250, 100),
+                        new AnnotationData.PixelPoint(250, 180), new AnnotationData.PixelPoint(150, 180)),
+                List.of(new AnnotationData.PixelPoint(20, 20), new AnnotationData.PixelPoint(380, 20),
+                        new AnnotationData.PixelPoint(380, 280), new AnnotationData.PixelPoint(20, 280)),
+                null, null, null, List.of());
+        List<String> messages = new ArrayList<>();
+        String oldProperty = System.getProperty("jigsaw.annotation.regionGrabCut");
+        DatasetAnnotationTool tool;
+        try {
+            System.setProperty("jigsaw.annotation.regionGrabCut", "true");
+            tool = new DatasetAnnotationTool(messages::add);
+        } finally {
+            if (oldProperty == null) {
+                System.clearProperty("jigsaw.annotation.regionGrabCut");
+            } else {
+                System.setProperty("jigsaw.annotation.regionGrabCut", oldProperty);
+            }
+        }
+        try {
+            AnnotationData.Annotations result = tool.process(photo, selection, outputDirectory);
+            assertEquals(1, result.pieceCandidates().size());
+            assertTrue(Files.isRegularFile(outputDirectory.resolve(result.pieceCandidates().get(0).imageFile())));
+            assertTrue(messages.stream().anyMatch(message -> message.contains("region-seeded GrabCut")));
+            photo.setTo(new Scalar(20, 30, 40));
+            Path marker = outputDirectory.resolve("pieces").resolve("keep.txt");
+            Files.writeString(marker, "keep");
+            java.io.IOException error = assertThrows(java.io.IOException.class,
+                    () -> tool.process(photo, selection, outputDirectory));
+            assertTrue(error.getMessage().contains("inadequate"));
+            assertTrue(Files.exists(marker));
+        } finally {
+            photo.release();
+        }
+    }
+
+    @Test
     void loadsExistingRegionCornersForTheSamePhoto(@TempDir Path outputDirectory) throws Exception {
         Path photo = outputDirectory.resolve("photo.jpg").toAbsolutePath();
         Path annotationsPath = outputDirectory.resolve("annotations.json");
