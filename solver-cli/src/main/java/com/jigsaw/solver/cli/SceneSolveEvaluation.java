@@ -171,8 +171,8 @@ final class SceneSolveEvaluation {
                 settings.boardAlgorithm().cliName(),
                 false, detectedPieceCount, grid, segmentation, groundTruthAgreement, annotationSeconds,
                 List.copyOf(solverResults), List.copyOf(errors), List.of(
-                        "The generator uses one bundled table texture, fixed shadows and seeded uneven illumination.",
-                        "Perspective creates a fixed depth-dependent scale gradient, not controlled camera distance or perspective.",
+                        "Seeded table textures, soft lighting, glossy print, cardboard edges and room finishes are procedural approximations, not measured materials.",
+                        "A fixed-height pinhole camera adds seed-dependent roll; lens distortion and calibrated phone optics are not modeled.",
                         "Loose arrangement defaults to spaced; touching and clustered are opt-in.",
                         "IoU and boundary metrics compare full silhouettes, not visibility-clipped masks; clustered occlusion evidence is in scene truth."),
                 seconds(System.nanoTime() - totalStart));

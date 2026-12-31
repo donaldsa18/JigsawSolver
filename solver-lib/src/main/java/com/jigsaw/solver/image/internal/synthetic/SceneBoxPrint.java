@@ -14,8 +14,9 @@ final class SceneBoxPrint {
 
     static void lid(Mat lid, Mat artwork, Rect image, int pieces) {
         Imgproc.resize(artwork, lid, lid.size(), 0, 0, Imgproc.INTER_AREA);
-        Imgproc.rectangle(lid, new Point(image.x - 2, image.y - 2),
-                new Point(image.x + image.width + 1, image.y + image.height + 1),
+        int border = Math.max(3, (int) Math.ceil(lid.cols() * 0.002));
+        Imgproc.rectangle(lid, new Point(image.x - border, image.y - border),
+                new Point(image.x + image.width + border - 1, image.y + image.height + border - 1),
                 new Scalar(25, 30, 30), Imgproc.FILLED);
         Mat resized = new Mat();
         Mat area = lid.submat(image);
