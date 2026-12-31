@@ -5,6 +5,7 @@ import java.nio.file.Path;
 import org.junit.jupiter.api.BeforeAll;
 import org.junit.jupiter.api.Test;
 import org.junit.jupiter.api.io.TempDir;
+import org.opencv.core.Core;
 
 import com.jigsaw.solver.image.AnnotationPipelineEvaluation;
 import com.jigsaw.solver.image.SyntheticPuzzle;
@@ -58,6 +59,24 @@ class AnnotationPipelineEvaluationTest {
                 () -> SyntheticPuzzle.evaluateAnnotationStages(truth, annotation.resolve("annotations.json"),
                         java.util.List.of(AnnotationPipelineEvaluation.Stage.OCCUPANCY)));
         assertTrue(invalid.getMessage().contains("ground-truth.json"));
+    }
+
+    @Test
+    void segmentsLowResolutionWhiteBoardWithTableColoredOpenings(@TempDir Path directory) throws Exception {
+        Path puzzle = directory.resolve("puzzle");
+        SyntheticPuzzle.generate(puzzle,
+                new SyntheticPuzzle.Options(4, 4, 42, null, 50, true, SyntheticPuzzle.CutStyle.CLASSIC, 0.3,
+                        SyntheticPuzzle.SceneArrangement.SPACED, true));
+        Path truth = puzzle.resolve(SyntheticPuzzle.readGenerated(puzzle).annotationArtifacts())
+                .resolve("scene-ground-truth.json");
+        Path annotation = directory.resolve("annotation");
+        SyntheticPuzzle.annotateScene(truth, annotation);
+        Core.setRNGSeed(0);
+        var report = SyntheticPuzzle.evaluateAnnotationStages(truth, annotation.resolve("annotations.json"),
+                java.util.List.of(AnnotationPipelineEvaluation.Stage.BOARD_SEGMENTATION));
+        var stage = report.stages().get(0);
+        assertEquals(AnnotationPipelineEvaluation.Status.MEASURED, stage.status());
+        assertTrue(stage.metrics().get("iou") > 0.75, report.toString());
     }
 
     @Test

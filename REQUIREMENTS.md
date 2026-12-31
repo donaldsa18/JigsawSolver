@@ -326,6 +326,12 @@ Contour edges MUST include both snapped corner endpoints when calculating their 
 
 Each stage must be callable independently for tests and diagnostics.
 
+For board-background removal, a rectified context whose shortest side is below 100 pixels MUST be
+upsampled by at most 3x, subject to the 1600-pixel longest-side bound, before GrabCut. Use linear
+interpolation for upsampling and map the segmentation back to board coordinates. This is a bounded
+small-crop adjustment; it MUST NOT change the processing scale of larger contexts. The README records
+paired synthetic improvements, the observed recall and timing tradeoffs, and remaining limitations.
+
 **Isolated annotation evaluation:** `evaluate annotation` MUST include individually timed correctness measurements
 for rectification, loose detection, touching-component splitting, cutout export, board segmentation, reference
 refinement, grid inference, occupancy, board tracing and cumulative saved artifacts. Isolated runs MUST supply

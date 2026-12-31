@@ -19,6 +19,9 @@ import com.jigsaw.solver.image.internal.geometry.PerspectiveCropper;
 
 public final class BoardBackgroundRemover {
     private static final int MAXIMUM_GRABCUT_DIMENSION = 1600;
+    private static final int MINIMUM_GRABCUT_SHORT_DIMENSION = 100;
+    private static final int TARGET_GRABCUT_SHORT_DIMENSION = 240;
+    private static final double MAXIMUM_GRABCUT_UPSCALE = 3;
     private static final double CONTEXT_EXPANSION = 1.12;
     private static final double TABLE_COLOR_SIGMA = 1.5;
     private static final double MINIMUM_TABLE_COLOR_RANGE = 10;
@@ -77,9 +80,15 @@ public final class BoardBackgroundRemover {
 
             double scale = Math.min(1, (double) MAXIMUM_GRABCUT_DIMENSION
                     / Math.max(context.cols(), context.rows()));
+            if (Math.min(context.cols(), context.rows()) < MINIMUM_GRABCUT_SHORT_DIMENSION) {
+                scale = Math.max(scale, Math.min(MAXIMUM_GRABCUT_UPSCALE,
+                        Math.min((double) TARGET_GRABCUT_SHORT_DIMENSION / Math.min(context.cols(), context.rows()),
+                                (double) MAXIMUM_GRABCUT_DIMENSION / Math.max(context.cols(), context.rows()))));
+            }
             Imgproc.resize(context, workImage, new Size(
                     Math.max(1, Math.round(context.cols() * scale)),
-                    Math.max(1, Math.round(context.rows() * scale))), 0, 0, Imgproc.INTER_AREA);
+                    Math.max(1, Math.round(context.rows() * scale))), 0, 0,
+                    scale > 1 ? Imgproc.INTER_LINEAR : Imgproc.INTER_AREA);
             mask = new Mat(workImage.rows(), workImage.cols(), CvType.CV_8UC1,
                     new Scalar(Imgproc.GC_PR_FGD));
             backgroundModel = Mat.zeros(1, 65, CvType.CV_64FC1);
