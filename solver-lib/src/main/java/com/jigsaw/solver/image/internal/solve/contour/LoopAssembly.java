@@ -68,7 +68,7 @@ public final class LoopAssembly {
                 for (int index = 0; index < moves.size(); index++) {
                     AssemblySearch.Move move = moves.get(index);
                     boolean closes = closesSquare(candidate.state(), move.row(), move.column());
-                    if (index < BRANCH_LIMIT || closes && closing < BRANCH_LIMIT) {
+                    if (index < BRANCH_LIMIT || (closes && closing < BRANCH_LIMIT)) {
                         selected.add(move);
                     }
                     if (closes) {

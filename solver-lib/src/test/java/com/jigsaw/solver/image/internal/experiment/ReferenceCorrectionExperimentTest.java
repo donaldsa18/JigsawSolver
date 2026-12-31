@@ -690,8 +690,10 @@ class ReferenceCorrectionExperimentTest {
             double length = Math.hypot(map[offset], map[offset + 1]);
             total += length;
             maximum = Math.max(maximum, length);
-            map[offset] += (offset / 2) % columns;
-            map[offset + 1] += (offset / 2) / columns;
+            int pixel = offset / 2;
+            int row = pixel / columns;
+            map[offset] += pixel % columns;
+            map[offset + 1] += row;
         }
         System.out.printf(Locale.ROOT, "Flow shift in pixels: mean %.2f, max %.2f, image width %d%n",
                 total / flow.total(), maximum, columns);
@@ -1767,8 +1769,9 @@ class ReferenceCorrectionExperimentTest {
     }
 
     private static double[] spatialBasis(int pixel, int rows, int columns) {
+        int row = pixel / columns;
         double x = 2.0 * (pixel % columns) / Math.max(1, columns - 1) - 1;
-        double y = 2.0 * (pixel / columns) / Math.max(1, rows - 1) - 1;
+        double y = 2.0 * row / Math.max(1, rows - 1) - 1;
         return new double[]{1, x, y, x * x, x * y, y * y};
     }
 

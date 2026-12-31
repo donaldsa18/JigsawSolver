@@ -565,7 +565,7 @@ final class BoardSlotExtractionExperiment {
         int index = 0;
         for (JsonNode gap : gaps) {
             Point[] points = readScaledPoints(gap.path("polygon"), scale);
-            drawPolygon(preview, points, new Scalar(0, 0, 255), "c" + (++index));
+            drawPolygon(preview, points, new Scalar(0, 0, 255), "c" + ++index);
         }
     }
 
@@ -594,7 +594,7 @@ final class BoardSlotExtractionExperiment {
             Mat preview, List<BoardPieceTracer.BoundaryTrace> slots, Scalar color, String prefix) {
         int index = 0;
         for (BoardPieceTracer.BoundaryTrace slot : slots) {
-            drawPolygon(preview, slot.polygon(), color, prefix + (++index));
+            drawPolygon(preview, slot.polygon(), color, prefix + ++index);
         }
     }
 
@@ -685,10 +685,10 @@ final class BoardSlotExtractionExperiment {
         for (HybridSlot slot : slots) {
             if (slot.directFit()) {
                 drawPolygon(preview, slot.trace().polygon(), new Scalar(255, 0, 220),
-                        "fit" + (++refinedIndex));
+                        "fit" + ++refinedIndex);
             } else {
                 drawPolygon(preview, slot.trace().polygon(), new Scalar(0, 220, 0),
-                        "g" + (++gridIndex));
+                        "g" + ++gridIndex);
             }
         }
     }

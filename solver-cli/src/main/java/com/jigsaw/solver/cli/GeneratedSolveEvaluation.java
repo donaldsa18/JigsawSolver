@@ -193,7 +193,7 @@ final class GeneratedSolveEvaluation {
                 Expected target = expected.get(prediction.pieceId());
                 int rowShift = target.cell().row() - prediction.cell().row();
                 int columnShift = target.cell().column() - prediction.cell().column();
-                if (placed > 0 && (rowShift != 0 || columnShift != 0)
+                if ((placed > 0 && (rowShift != 0 || columnShift != 0))
                         || minRow + rowShift < 0 || maxRow + rowShift >= rows
                         || minColumn + columnShift < 0 || maxColumn + columnShift >= columns) {
                     continue;
@@ -217,7 +217,7 @@ final class GeneratedSolveEvaluation {
             for (var entry : offsets.entrySet()) {
                 int positions = entry.getValue()[0];
                 int poses = entry.getValue()[1];
-                if (positions > bestPositions || positions == bestPositions && poses > bestPoses) {
+                if (positions > bestPositions || (positions == bestPositions && poses > bestPoses)) {
                     bestPositions = positions;
                     bestPoses = poses;
                     bestTurn = turn;

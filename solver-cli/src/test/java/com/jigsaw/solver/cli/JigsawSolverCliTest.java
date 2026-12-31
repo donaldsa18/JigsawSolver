@@ -25,6 +25,7 @@ import com.jigsaw.solver.image.PuzzleNotReadyException;
 import com.jigsaw.solver.image.PuzzleReadiness.IssueCode;
 import com.jigsaw.solver.image.SyntheticPuzzle;
 
+import static java.nio.charset.StandardCharsets.UTF_8;
 import static org.junit.jupiter.api.Assertions.assertEquals;
 import static org.junit.jupiter.api.Assertions.assertFalse;
 import static org.junit.jupiter.api.Assertions.assertNotEquals;
@@ -53,7 +54,7 @@ class JigsawSolverCliTest {
             assertEquals(0, JigsawSolverCli.run(new String[]{
                     "generate", "puzzle", puzzle.toString(), "-white", "-pieces", "4", "-seed", "42"
             }));
-            assertTrue(console.toString().contains("seed 42"));
+            assertTrue(console.toString(UTF_8).contains("seed 42"));
         } finally {
             System.setOut(original);
         }
@@ -327,7 +328,7 @@ class JigsawSolverCliTest {
             }
         }
         if (completion < 100) {
-            assertTrue(console.toString().contains("PuzzleSolver edge costs"));
+            assertTrue(console.toString(UTF_8).contains("PuzzleSolver edge costs"));
         }
     }
 
@@ -378,8 +379,8 @@ class JigsawSolverCliTest {
             assertTrue(report.path("note").asText().startsWith("PARTIAL best-buddy assembly:"));
             console.reset();
             assertEquals(0, JigsawSolverCli.run(solve));
-            assertTrue(console.toString().contains("Reusing cached solve results"));
-            assertTrue(console.toString().contains("PARTIAL best-buddy assembly:"));
+            assertTrue(console.toString(UTF_8).contains("Reusing cached solve results"));
+            assertTrue(console.toString(UTF_8).contains("PARTIAL best-buddy assembly:"));
         } finally {
             System.setOut(original);
         }
@@ -416,7 +417,7 @@ class JigsawSolverCliTest {
             assertEquals(0, JigsawSolverCli.run(new String[]{
                     "solve", puzzle.toString(), "-algorithm", "puzzlesolver", "-gif"
             }));
-            assertTrue(console.toString().contains("PARTIAL PuzzleSolver assembly:"));
+            assertTrue(console.toString(UTF_8).contains("PARTIAL PuzzleSolver assembly:"));
             var report = json.readTree(puzzle.resolve("matches.json").toFile());
             var summary = report.path("boardSlotReport").path("assembly");
             assertFalse(summary.path("complete").asBoolean(true));
@@ -445,8 +446,8 @@ class JigsawSolverCliTest {
             assertEquals(0, JigsawSolverCli.run(new String[]{
                     "solve", puzzle.toString(), "-algorithm", "puzzlesolver", "-gif"
             }));
-            assertTrue(console.toString().contains("Reusing cached solve results"));
-            assertTrue(console.toString().contains("PARTIAL PuzzleSolver assembly:"));
+            assertTrue(console.toString(UTF_8).contains("Reusing cached solve results"));
+            assertTrue(console.toString(UTF_8).contains("PARTIAL PuzzleSolver assembly:"));
             assertEquals(animation, json.readTree(puzzle.resolve("matches.json").toFile()).path("animation").asText());
         } finally {
             System.setOut(original);
@@ -483,8 +484,8 @@ class JigsawSolverCliTest {
                 .readTree(puzzle.resolve("matches.json").toFile());
         assertEquals("best-buddy", report.path("algorithm").asText());
         assertEquals(annotationRun, report.path("annotationArtifacts").asText());
-        assertTrue(report.path("boardSlotReport").path("slotCount").asInt() > 0, console.toString());
-        assertTrue(report.path("boardSlotSuggestions").size() > 0, console.toString());
+        assertTrue(report.path("boardSlotReport").path("slotCount").asInt() > 0, console.toString(UTF_8));
+        assertTrue(report.path("boardSlotSuggestions").size() > 0, console.toString(UTF_8));
         assertTrue(report.path("boardSlotSuggestions").get(0).path("shapeOverlap").isNull());
         assertTrue(report.path("boardSlotSuggestions").get(0).path("outsideSlotFraction").isNull());
         assertTrue(report.path("boardSlotSuggestions").get(0).path("slotMargin").isNull());
@@ -499,7 +500,7 @@ class JigsawSolverCliTest {
         } finally {
             System.setOut(original);
         }
-        assertTrue(console.toString().contains("options are ignored"));
+        assertTrue(console.toString(UTF_8).contains("options are ignored"));
 
         assertEquals(0, JigsawSolverCli.run(new String[]{
                 "generate", "puzzle", puzzle.toString(), "-white", "-pieces", "9", "-seed", "43", "-completion", "25"
@@ -544,7 +545,7 @@ class JigsawSolverCliTest {
         clock.set(13_000_000_000L);
         progress.finish(true);
 
-        String output = console.toString();
+        String output = console.toString(UTF_8);
         assertTrue(output.contains("[done] Load and fingerprint photo (2.0s)"));
         assertTrue(output.contains("[done] Select regions (10.0s)"));
         assertTrue(output.contains("[done] Check annotation cache (1.0s)"));
@@ -561,7 +562,7 @@ class JigsawSolverCliTest {
         clock.set(2_000_000_000L);
         progress.finish(false);
 
-        String output = console.toString();
+        String output = console.toString(UTF_8);
         assertTrue(output.contains("[failed] Match pieces to board slots (2.0s)"));
         assertTrue(output.contains("Processing time before failure: 2.0s"));
         assertFalse(output.contains("[done] Match pieces"));
@@ -580,8 +581,8 @@ class JigsawSolverCliTest {
             System.setOut(original);
         }
 
-        assertTrue(console.toString().contains("[failed] Load inputs and check solve cache"));
-        assertFalse(console.toString().contains("Finished in "));
+        assertTrue(console.toString(UTF_8).contains("[failed] Load inputs and check solve cache"));
+        assertFalse(console.toString(UTF_8).contains("Finished in "));
     }
 
     @Test
@@ -641,16 +642,16 @@ class JigsawSolverCliTest {
             assertEquals(0, JigsawSolverCli.run(new String[]{
                     "annotate", photo.toString(), output.toString(), "-silent"
             }));
-            assertTrue(console.toString().contains("Reusing cached annotation results"));
-            assertTrue(console.toString().contains("[done] Load saved regions"));
-            assertFalse(console.toString().contains("[stage] Detect loose pieces"));
+            assertTrue(console.toString(UTF_8).contains("Reusing cached annotation results"));
+            assertTrue(console.toString(UTF_8).contains("[done] Load saved regions"));
+            assertFalse(console.toString(UTF_8).contains("[stage] Detect loose pieces"));
             console.reset();
             assertEquals(0, JigsawSolverCli.run(new String[]{
                     "annotate", photo.toString(), output.toString(), "-silent", "-force",
                     "-annotation-algorithm", "threshold"
             }));
-            assertTrue(console.toString().contains("[done] Detect loose pieces"));
-            assertTrue(console.toString().contains("[done] Verify and publish annotation"));
+            assertTrue(console.toString(UTF_8).contains("[done] Detect loose pieces"));
+            assertTrue(console.toString(UTF_8).contains("[done] Verify and publish annotation"));
         } finally {
             System.setOut(original);
         }

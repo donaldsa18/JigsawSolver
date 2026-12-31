@@ -53,9 +53,9 @@ public final class AnnotationData {
                         || photoToBoard.targetHeight() != boardToWorkspace.sourceHeight()
                         || photoToWorkspace.targetWidth() != boardToWorkspace.targetWidth()
                         || photoToWorkspace.targetHeight() != boardToWorkspace.targetHeight()
-                        || boardTrace != null && (boardTrace.boardWidth() != photoToBoard.targetWidth()
-                                || boardTrace.boardHeight() != photoToBoard.targetHeight())
-                        || pieceCandidates != null && pieceCandidates.stream().anyMatch(candidate -> candidate == null
+                        || (boardTrace != null && (boardTrace.boardWidth() != photoToBoard.targetWidth()
+                                || boardTrace.boardHeight() != photoToBoard.targetHeight()))
+                        || (pieceCandidates != null && pieceCandidates.stream().anyMatch(candidate -> candidate == null
                                 || candidate.canonicalToWorkspace() == null
                                 || !"canonical-cutout".equals(
                                         candidate.canonicalToWorkspace().sourceSpace())
@@ -63,7 +63,7 @@ public final class AnnotationData {
                                         candidate.canonicalToWorkspace().targetSpace())
                                 || candidate.canonicalToWorkspace().targetWidth() != photoToWorkspace.targetWidth()
                                 || candidate.canonicalToWorkspace().targetHeight() != photoToWorkspace
-                                        .targetHeight())) {
+                                        .targetHeight()))) {
                     throw new IllegalArgumentException("Annotation coordinate metadata dimensions do not match "
                             + "the saved photo, board, workspace, or cutouts.");
                 }
