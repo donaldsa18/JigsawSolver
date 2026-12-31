@@ -8,7 +8,7 @@ import static org.junit.jupiter.api.Assertions.assertEquals;
 import static org.junit.jupiter.api.Assertions.assertThrows;
 import static org.junit.jupiter.api.Assertions.assertTrue;
 
-class ContourEdgeTest {
+public class ContourEdgeTest {
     @Test
     void matchesComplementaryContoursAcrossTranslationAndRotation() {
         var tab = profile(40, true);
@@ -48,7 +48,7 @@ class ContourEdgeTest {
                 new ContourEdge.Sample(0, 0), new ContourEdge.Sample(0, 0))));
     }
 
-    static List<ContourEdge.Sample> profile(double amplitude, boolean tab) {
+    public static List<ContourEdge.Sample> profile(double amplitude, boolean tab) {
         double x = tab ? -amplitude : amplitude;
         return List.of(new ContourEdge.Sample(0, 0), new ContourEdge.Sample(0, 30),
                 new ContourEdge.Sample(x, 40), new ContourEdge.Sample(x, 60),

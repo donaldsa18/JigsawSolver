@@ -1,10 +1,14 @@
-package com.jigsaw.solver.image.internal.solve.contour;
+package com.jigsaw.solver.image.internal.solve.loop;
 
 import java.io.IOException;
 import java.util.ArrayList;
 import java.util.Comparator;
 import java.util.List;
 import java.util.function.Consumer;
+
+import com.jigsaw.solver.image.internal.solve.contour.ContourAssembly;
+import com.jigsaw.solver.image.internal.solve.search.AssemblySearch;
+import com.jigsaw.solver.image.internal.solve.search.BeamCompletion;
 
 /**
  * A bounded, loop-consistency-guided contour assembler. This is an original

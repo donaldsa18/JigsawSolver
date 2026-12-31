@@ -1,4 +1,4 @@
-package com.jigsaw.solver.image.internal.solve.contour;
+package com.jigsaw.solver.image.internal.solve.pipeline;
 
 import java.io.IOException;
 import java.nio.file.Path;
@@ -32,6 +32,8 @@ import com.jigsaw.solver.image.SyntheticPuzzle;
 import com.jigsaw.solver.image.internal.detection.PieceCandidate;
 import com.jigsaw.solver.image.internal.model.AnnotationData;
 import com.jigsaw.solver.image.internal.solve.BoardMatchingStage;
+import com.jigsaw.solver.image.internal.solve.contour.ContourEdge;
+import com.jigsaw.solver.image.internal.solve.contour.ContourExtractor;
 
 import nu.pattern.OpenCV;
 
