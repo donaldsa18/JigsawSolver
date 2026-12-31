@@ -1,0 +1,7 @@
+- Prefer to make changes in isolation, then make a report of what it did with pictures/data if applicable, and ask the user to merge them back to main. Pull in the changes from main into the isolated branch first to avoid dealing with merge conflicts in the working tree.
+- Run unit tests, linting, static analysis and review the results before merging changes back to main.
+- Update the requirements document to reflect any new features added to the project.
+- Document decisions and the reasoning behind them to maintain a clear project history, especially data backed decisions. Use the requirements document.
+- When adding files, review that all of the namespace placements make sense. Ensure that nothing would be better organized differently.
+- If you need to use a debugger, it does not work in a subagent. The debugging should be done in the main agent environment.
+- Use TDD
