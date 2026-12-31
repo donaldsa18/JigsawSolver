@@ -22,8 +22,18 @@ import com.jigsaw.solver.image.internal.opencv.OpenCvImages;
 public final class RefinedForestDetector {
     private static final int MAX_PIXELS = 1_000_000;
     private static final int FEATURES = 6;
+    private static final int MAX_CANDIDATES = 1500;
 
     private RefinedForestDetector() {
+    }
+
+    /** Inference cannot return a complete result because too many eligible components were found. */
+    public static final class CandidateLimitExceededException extends IOException {
+        private static final long serialVersionUID = 1L;
+
+        private CandidateLimitExceededException() {
+            super("Forest detection exceeded the limit of " + MAX_CANDIDATES + " eligible candidates.");
+        }
     }
 
     /**
@@ -31,7 +41,8 @@ public final class RefinedForestDetector {
      * The image must be an 8-bit BGR image. Optional polygons denote the included area, board exclusion,
      * and reference exclusion; {@code null} means the whole image for inclusion or no exclusion.
      * Neither the image nor polygons are modified. The caller owns and must release every returned contour.
-     * Model loading or native inference failures are reported as {@link IOException}.
+     * Model loading or native inference failures are reported as {@link IOException}. More than 1,500
+     * eligible candidates cause a {@link CandidateLimitExceededException}, rather than a partial result.
      */
     public static List<MatOfPoint> detectRefined(Mat photo, Point[] region, Point[] board, Point[] reference)
             throws IOException {
@@ -78,7 +89,7 @@ public final class RefinedForestDetector {
     }
 
     private static List<MatOfPoint> detectWithModel(Mat photo, Point[] region, Point[] board, Point[] reference,
-            RTrees trees, boolean refine) {
+            RTrees trees, boolean refine) throws CandidateLimitExceededException {
         Mat image = scaled(photo);
         Mat mask = Mat.zeros(image.size(), CvType.CV_8UC1);
         Mat allowed = new Mat(image.size(), CvType.CV_8UC1, new Scalar(region == null ? 255 : 0));
@@ -104,29 +115,12 @@ public final class RefinedForestDetector {
             Imgproc.morphologyEx(mask, mask, Imgproc.MORPH_CLOSE, kernel);
             Core.bitwise_and(mask, allowed, mask);
             Imgproc.findContours(mask, contours, hierarchy, Imgproc.RETR_EXTERNAL, Imgproc.CHAIN_APPROX_SIMPLE);
-            for (MatOfPoint contour : contours) {
-                Rect bounds = Imgproc.boundingRect(contour);
-                double area = Imgproc.contourArea(contour);
-                double aspect = (double) bounds.width / Math.max(1, bounds.height);
-                if (bounds.width < 8 || bounds.height < 8 || aspect < 0.35 || aspect > 2.85
-                        || area < 40 || area > image.total() * 0.02) {
-                    continue;
-                }
-                Point[] points = contour.toArray();
-                for (Point point : points) {
-                    point.x = Math.min(photo.cols() - 1, Math.round(point.x * photo.cols() / image.cols()));
-                    point.y = Math.min(photo.rows() - 1, Math.round(point.y * photo.rows() / image.rows()));
-                }
-                result.add(new MatOfPoint(points));
-                if (result.size() == 1500) {
-                    break;
-                }
-            }
+            appendCandidates(contours, photo, image, result);
             if (refine) {
                 ForestBoundaryRefiner.refine(photo, result, region, board, reference);
             }
             return List.copyOf(result);
-        } catch (RuntimeException | Error exception) {
+        } catch (CandidateLimitExceededException | RuntimeException | Error exception) {
             result.forEach(MatOfPoint::release);
             throw exception;
         } finally {
@@ -138,6 +132,28 @@ public final class RefinedForestDetector {
             kernel.release();
             hierarchy.release();
             contours.forEach(MatOfPoint::release);
+        }
+    }
+
+    static void appendCandidates(List<MatOfPoint> contours, Mat photo, Mat image, List<MatOfPoint> result)
+            throws CandidateLimitExceededException {
+        for (MatOfPoint contour : contours) {
+            Rect bounds = Imgproc.boundingRect(contour);
+            double area = Imgproc.contourArea(contour);
+            double aspect = (double) bounds.width / Math.max(1, bounds.height);
+            if (bounds.width < 8 || bounds.height < 8 || aspect < 0.35 || aspect > 2.85
+                    || area < 40 || area > image.total() * 0.02) {
+                continue;
+            }
+            if (result.size() >= MAX_CANDIDATES) {
+                throw new CandidateLimitExceededException();
+            }
+            Point[] points = contour.toArray();
+            for (Point point : points) {
+                point.x = Math.min(photo.cols() - 1, Math.round(point.x * photo.cols() / image.cols()));
+                point.y = Math.min(photo.rows() - 1, Math.round(point.y * photo.rows() / image.rows()));
+            }
+            result.add(new MatOfPoint(points));
         }
     }
 

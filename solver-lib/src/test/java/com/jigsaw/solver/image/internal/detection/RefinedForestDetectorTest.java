@@ -5,6 +5,8 @@ import java.io.InputStream;
 import java.nio.file.Files;
 import java.nio.file.Path;
 import java.security.MessageDigest;
+import java.util.ArrayList;
+import java.util.Collections;
 import java.util.HexFormat;
 import java.util.List;
 import java.util.stream.Stream;
@@ -118,6 +120,28 @@ class RefinedForestDetectorTest {
         } finally {
             image.release();
             untrained.clear();
+        }
+    }
+
+    @Test
+    void reportsOnlyEligibleCandidatesBeyondTheLimit() throws Exception {
+        Mat photo = new Mat(100, 100, CvType.CV_8UC3);
+        MatOfPoint eligible = new MatOfPoint(rectangle(10, 10, 20, 20));
+        MatOfPoint tooSmall = new MatOfPoint(rectangle(0, 0, 2, 2));
+        List<MatOfPoint> result = new ArrayList<>();
+        try {
+            RefinedForestDetector.appendCandidates(Collections.nCopies(1500, eligible), photo, photo, result);
+            assertEquals(1500, result.size());
+            RefinedForestDetector.appendCandidates(List.of(tooSmall), photo, photo, result);
+            assertEquals(1500, result.size());
+            assertThrows(RefinedForestDetector.CandidateLimitExceededException.class,
+                    () -> RefinedForestDetector.appendCandidates(List.of(eligible), photo, photo, result));
+            assertEquals(1500, result.size());
+        } finally {
+            result.forEach(MatOfPoint::release);
+            eligible.release();
+            tooSmall.release();
+            photo.release();
         }
     }
 

@@ -352,7 +352,9 @@ to the same candidates. Both take an 8-bit BGR `Mat` and optional inclusion, boa
 exclusion, and reference exclusion polygons. The caller must release every returned
 `MatOfPoint`. They do not select a detector or implement fallback policy. Invalid
 arguments throw `IllegalArgumentException`; model loading and native inference errors
-are reported as `IOException`.
+are reported as `IOException`. If more than 1,500 components pass the candidate
+filters, either method throws `CandidateLimitExceededException` instead of returning
+a truncated result.
 
 Both methods use the same packaged checkpoint (SHA-256
 `24b286f3566cdf414616a029d68eec5d850c59662380161ecb7fdd29bb26ed16`).
