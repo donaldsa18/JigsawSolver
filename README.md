@@ -152,8 +152,10 @@ java -jar solver-cli\target\solver-cli-0.1.0-SNAPSHOT.jar solve jigsaw-generated
 These approaches share PuzzleSolver's extracted contours and fixed board anchors, use shape rather than
 artwork, and require every remaining piece and a saved rectangular grid. They support unstarted and
 partially assembled boards; fixed pieces never move. An unstarted assembly's global orientation is
-arbitrary. If no further legal placement is found, the result and animation are marked **PARTIAL** and
-list unresolved pieces; the cluster count treats each unplaced piece as a separate singleton. If no
+arbitrary. `best-buddy` and `loop-constraints` place pieces greedily; if that leaves pieces unplaced on a
+puzzle of at most 64 pieces, a bounded search for the lowest total contour distance looks for a complete
+assembly instead. A complete greedy assembly is kept, even if it is wrong. If no further legal placement
+is found, the result and animation are marked **PARTIAL** and list unresolved pieces; the cluster count treats each unplaced piece as a separate singleton. If no
 piece can be fitted, the solver reports an error. These are heuristics, not accuracy guarantees;
 lookahead and population searches can be expensive on large puzzles.
 

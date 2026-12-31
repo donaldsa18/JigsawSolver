@@ -16,6 +16,8 @@ import java.io.IOException;
 import java.io.PrintStream;
 import java.nio.file.Files;
 import java.nio.file.Path;
+import java.nio.file.StandardCopyOption;
+import com.jigsaw.solver.image.SyntheticPuzzle;
 import java.util.List;
 import java.util.concurrent.atomic.AtomicLong;
 import javax.imageio.ImageIO;
@@ -318,6 +320,11 @@ class JigsawSolverCliTest {
                 "generate", "puzzle", puzzle.toString(), "-white", "-pieces", "9", "-seed", "42",
                 "-completion", "0"
         }));
+        // A second center piece in place of a corner makes a complete assembly impossible.
+        var placements = SyntheticPuzzle.readGenerated(puzzle).dataset().placements();
+        Path pieces = artifactDirectory(puzzle).resolve("pieces");
+        Files.copy(pieces.resolve(placements.get(4).pieceId() + ".png"),
+                pieces.resolve(placements.get(0).pieceId() + ".png"), StandardCopyOption.REPLACE_EXISTING);
         var console = new ByteArrayOutputStream();
         var original = System.out;
         try {

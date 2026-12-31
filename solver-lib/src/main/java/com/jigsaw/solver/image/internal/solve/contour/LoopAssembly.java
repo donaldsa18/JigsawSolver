@@ -35,6 +35,7 @@ public final class LoopAssembly {
     public static ContourAssembly.Result solve(List<ContourAssembly.Piece> pieces, int rows, int columns,
                                              Consumer<String> progress) throws IOException {
         AssemblySearch search = new AssemblySearch(pieces, rows, columns);
+        AssemblySearch initial = search.copy();
         progress.accept("Loop-consistency assembly: evaluating candidate cycles.");
         while (search.remaining() > 0) {
             AssemblySearch.Move move = choose(search);
@@ -46,7 +47,7 @@ public final class LoopAssembly {
                 progress.accept("Loop-consistency assembly: " + search.remaining() + " pieces remaining.");
             }
         }
-        return search.result("Loop-consistency", progress);
+        return BeamCompletion.completeIfPartial(initial, search, progress).result("Loop-consistency", progress);
     }
 
     private static AssemblySearch.Move choose(AssemblySearch state) {

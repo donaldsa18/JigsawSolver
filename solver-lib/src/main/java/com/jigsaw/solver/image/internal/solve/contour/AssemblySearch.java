@@ -132,19 +132,64 @@ final class AssemblySearch {
                 if (board[row][column] >= 0 || occupied > 0 && !hasNeighbor(row, column)) {
                     continue;
                 }
-                for (int piece = 0; piece < pieces.size(); piece++) {
-                    if (!used[piece]) {
-                        for (int rotation = 0; rotation < 4; rotation++) {
-                            Move move = candidate(piece, row, column, rotation);
-                            if (move != null && (occupied == 0 || move.neighbors() > 0)) {
-                                result.add(move);
-                            }
-                        }
+                result.addAll(movesAt(row, column));
+            }
+        }
+        return result;
+    }
+
+    /** Legal placements of unused pieces into one empty cell. */
+    List<Move> movesAt(int row, int column) {
+        List<Move> result = new ArrayList<>();
+        for (int piece = 0; piece < pieces.size(); piece++) {
+            if (!used[piece]) {
+                for (int rotation = 0; rotation < 4; rotation++) {
+                    Move move = candidate(piece, row, column, rotation);
+                    if (move != null && (occupied == 0 || move.neighbors() > 0)) {
+                        result.add(move);
                     }
                 }
             }
         }
         return result;
+    }
+
+    /**
+     * Row-major index of the empty cell bounded by the most observed contacts and board sides, or -1. Once a
+     * piece is on the board, only cells with an observed contact can be filled.
+     */
+    int mostConstrainedCell() {
+        int best = -1;
+        int bestScore = -1;
+        for (int row = 0; row < rows; row++) {
+            for (int column = 0; column < columns; column++) {
+                if (board[row][column] >= 0) {
+                    continue;
+                }
+                int placed = 0;
+                int sides = 0;
+                for (int direction = 0; direction < 4; direction++) {
+                    int r = row + DR[direction];
+                    int c = column + DC[direction];
+                    if (r < 0 || r >= rows || c < 0 || c >= columns) {
+                        sides++;
+                    } else if (board[r][c] >= 0 && pieces.get(board[r][c])
+                            .knownEdges()[Math.floorMod(direction + 2 - rotations[board[r][c]], 4)]) {
+                        placed++;
+                    }
+                }
+                if (occupied > 0 && placed == 0) {
+                    continue;
+                }
+                // Total constraints dominate; placed neighbors break ties.
+                int score = (placed + sides) * 5 + placed;
+                if (score > bestScore) {
+                    best = row * columns + column;
+                    bestScore = score;
+                }
+            }
+        }
+        return best;
     }
 
     void place(Move move) {

@@ -82,6 +82,22 @@ class BestBuddyAssemblyTest {
         assertTrue(messages.stream().anyMatch(message -> message.contains("PARTIAL")));
     }
 
+    @Test
+    void recoversFromAGreedyDeadEndWithoutMovingFixedPieces() throws Exception {
+        // "c" rotated matches the fixed piece's right side best, but taking it there strands the other cells.
+        var pieces = List.of(
+                anchored("a", List.of(flat(), edge(40, true), edge(50, true), flat()), 0, 0),
+                new ContourAssembly.Piece("b", List.of(edge(52, false), edge(60, true), flat(), flat())),
+                new ContourAssembly.Piece("c", List.of(flat(), flat(), edge(50, false), edge(42, false))),
+                new ContourAssembly.Piece("d", List.of(edge(50, true), flat(), flat(), edge(60, false))));
+        var result = BestBuddyAssembly.solve(pieces, 2, 2, message -> {});
+
+        assertTrue(result.summary().complete());
+        assertEquals(List.of("b:0,1,0", "c:1,0,0", "d:1,1,0"), result.placements().stream()
+                .map(p -> p.pieceId() + ":" + p.row() + "," + p.column() + "," + p.rotation())
+                .sorted().toList());
+    }
+
     private static ContourAssembly.Piece anchored(String id, List<ContourEdge> edges, int row, int column) {
         return new ContourAssembly.Piece(id, edges, new ContourAssembly.Anchor(row, column),
                 new boolean[] {true, true, true, true});
