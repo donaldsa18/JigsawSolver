@@ -303,6 +303,11 @@ Board placement is off by default because the current algorithms do not handle p
 
 The camera is 105 cm above the desktop and 20 cm back from its near edge, looking down, with the desk filling the width of the 4:3 photograph. A small seed-dependent roll and a pinhole projection give a handheld viewpoint with converging verticals. From this position the desktop hides the two far legs, and the near legs may run out of the frame. A seeded point light above the far-left of the desk supplies shadow geometry; an area-light approximation softens face illumination. The scene adds contact shadows, textured cardboard edges, tabletop microdetail, subtle box and desk shading, and a camera finish with seeded noise, vignetting and JPEG quantization. Loose-piece packing is also varied by the seed. These are appearance approximations, not measured physical materials; box folds are simulated by shading, not geometry. The scene is separate from the existing solve-ready artifacts. Scene generation trims narrow black scan margins before sampling both clean puzzle artwork and high-resolution scene artwork. Detection requires an almost-black outer edge and a broadly bright transition within 5% of the image dimension, tolerating small JPEG artifacts and skew. Wider, fading or ambiguous borders remain unchanged and may require manual cropping; a deliberately black frame can resemble a scan border. Source files are never modified. Clean `generate puzzle` retains its previous center-crop behavior.
 
+The framing leaves more space above the desktop than earlier scenes, while fitting the tabletop and
+box into the frame. This is a framing choice informed by two photos of the same room, not a calibrated
+camera model or evidence of improved photorealism. The scene's plain wall does not reproduce the real
+background; there is no corresponding color calibration.
+
 Procedural planks, a wall and baseboard furnish the background. The box has full-bleed artwork and generic printed identification; the undistorted reference remains inside its recorded bounds.
 
 Piece faces have a light- and camera-dependent glossy reflection, with independently seeded microscopic tilt per piece. This is an approximate specular lobe rather than a measured coating or reflected environment.

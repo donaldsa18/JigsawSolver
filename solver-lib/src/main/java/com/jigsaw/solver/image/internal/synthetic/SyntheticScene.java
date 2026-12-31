@@ -1013,7 +1013,7 @@ final class SyntheticScene {
      * A phone held by someone standing just behind the near edge and tilted down at the desk, framed so that
      * the whole desktop is in the photo.
      */
-    private static Camera camera(Rect table, int photoWidth, int photoHeight, double ppc, List<Point> outline,
+    static Camera camera(Rect table, int photoWidth, int photoHeight, double ppc, List<Point> outline,
             Rect box, int boxHeight, long seed) {
         Point3 eye = cameraPosition(table, ppc);
         double pitch = pitch(table, ppc);
@@ -1036,8 +1036,10 @@ final class SyntheticScene {
             maxY = Math.max(maxY, view[1] / view[2]);
         }
         double focal = Math.min(photoWidth * 0.485 / maxX, photoHeight * 0.85 / (maxY - minY));
-        // Slightly above the middle, so that the floor and the tops of the near legs show below the desk.
-        double centreY = photoHeight * 0.45 - focal * (maxY + minY) / 2;
+        // Leave room above the desk, as in the repository's standing-view photographs.
+        double frameCentreY = Math.min(photoHeight * 0.61,
+                photoHeight * 0.985 - focal * (maxY - minY) / 2);
+        double centreY = frameCentreY - focal * (maxY + minY) / 2;
         return new Camera(photoWidth, photoHeight, focal, centreY, eye.x, eye.y, eye.z, pitch, roll);
     }
 
