@@ -97,8 +97,10 @@ public final class JigsawSolverCli {
         long seed = ThreadLocalRandom.current().nextLong();
         Integer completion = defaultCompletion;
         boolean white = false;
+        boolean boardPieces = false;
         SyntheticPuzzle.CutStyle cutStyle = SyntheticPuzzle.CutStyle.RANDOM;
         double megapixels = SyntheticPuzzle.Options.DEFAULT_SCENE_MEGAPIXELS;
+        SyntheticPuzzle.SceneArrangement arrangement = SyntheticPuzzle.SceneArrangement.SPACED;
         Path image = null;
         AnnotationAlgorithm annotationAlgorithm = AnnotationAlgorithm.GRABCUT;
         BoardAnnotationAlgorithm boardAlgorithm = BoardAnnotationAlgorithm.NONE;
@@ -106,9 +108,11 @@ public final class JigsawSolverCli {
         for (int index = 0; index < args.length; index++) {
             String option = args[index];
             if (!Set.of("-white", "-image", "-pieces", "-seed", "-completion", "-cut", "-megapixels",
-                    "-annotation-algorithm", "-board-annotation-algorithm").contains(option)
+                    "-annotation-algorithm", "-board-annotation-algorithm", "-arrangement", "-board-pieces")
+                    .contains(option)
                     || ((option.equals("-megapixels") || option.equals("-annotation-algorithm")
-                            || option.equals("-board-annotation-algorithm")) && !scene)) {
+                            || option.equals("-board-annotation-algorithm")
+                            || option.equals("-arrangement") || option.equals("-board-pieces")) && !scene)) {
                 throw new IllegalArgumentException("Unknown " + command + " option: " + option);
             }
             if (!seen.add(option)) {
@@ -116,6 +120,10 @@ public final class JigsawSolverCli {
             }
             if (option.equals("-white")) {
                 white = true;
+                continue;
+            }
+            if (option.equals("-board-pieces")) {
+                boardPieces = true;
                 continue;
             }
             if (++index >= args.length) {
@@ -132,6 +140,7 @@ public final class JigsawSolverCli {
                     case "-megapixels" -> megapixels = Double.parseDouble(value);
                     case "-annotation-algorithm" -> annotationAlgorithm = AnnotationAlgorithm.fromCliName(value);
                     case "-board-annotation-algorithm" -> boardAlgorithm = BoardAnnotationAlgorithm.fromCliName(value);
+                    case "-arrangement" -> arrangement = SyntheticPuzzle.SceneArrangement.fromCliName(value);
                     default -> throw new IllegalArgumentException("Unknown generate option: " + option);
                 }
             } catch (NumberFormatException exception) {
@@ -145,7 +154,8 @@ public final class JigsawSolverCli {
         }
         var options = SyntheticPuzzle.Options.forPieceCount(pieces, seed, image, completion);
         options = new SyntheticPuzzle.Options(
-                options.rows(), options.columns(), seed, image, completion, scene, cutStyle, megapixels);
+                options.rows(), options.columns(), seed, image, completion, scene, cutStyle, megapixels, arrangement,
+                boardPieces);
         return new GenerateArguments(options, white, annotationAlgorithm, boardAlgorithm);
     }
 
@@ -161,7 +171,7 @@ public final class JigsawSolverCli {
                 log.printf("Artwork: %s - %s. %s%n", source.artist(), source.title(), source.objectUrl());
                 var downloaded = new SyntheticPuzzle.Options(options.rows(), options.columns(), options.seed(),
                         artwork.image(), options.completionPercentage(), options.scene(), options.cutStyle(),
-                        options.sceneMegapixels());
+                        options.sceneMegapixels(), options.sceneArrangement(), options.boardPieces());
                 dataset = SyntheticPuzzle.generate(output, downloaded, source);
             }
         } else {
@@ -294,10 +304,10 @@ public final class JigsawSolverCli {
     }
 
     private static int solve(String[] args) throws IOException {
-        if (args.length < 2 || args.length > 12) {
+        if (args.length < 2 || args.length > 13) {
             throw new IllegalArgumentException(
                     "solve expects an annotation folder, an optional reference-image path or 'choose', "
-                            + "and optional -gif, -no-flip, -min-score, -min-margin, -algorithm, and -force options");
+                            + "and optional -gif, -no-flip, -min-score, -min-margin, -algorithm, -color-check, and -force options");
         }
         SolveArguments parsed = parseSolveArguments(args);
         String referenceArgument = parsed.referenceArgument();
@@ -319,7 +329,7 @@ public final class JigsawSolverCli {
             System.out.println("Face-down and slot-score options are ignored by the remaining assembly solvers.");
         }
         SolveOptions options = new SolveOptions(
-                referencePath, gif, allowFlipped, minimumScore, minimumMargin, algorithm);
+                referencePath, gif, allowFlipped, minimumScore, minimumMargin, algorithm, parsed.colorCheck());
         CliProgress progress = new CliProgress(System.out);
         SolveResult result;
         boolean success = false;
@@ -337,7 +347,7 @@ public final class JigsawSolverCli {
 
     private record SolveArguments(String referenceArgument, boolean gif, boolean allowFlipped, boolean force,
             double minimumScore, double minimumMargin, boolean minimumScoreSpecified,
-            boolean minimumMarginSpecified, SolveAlgorithm algorithm) {
+            boolean minimumMarginSpecified, SolveAlgorithm algorithm, boolean colorCheck) {
     }
 
     private static SolveArguments parseSolveArguments(String[] args) {
@@ -351,12 +361,10 @@ public final class JigsawSolverCli {
         boolean minimumMarginSpecified = false;
         SolveAlgorithm algorithm = SolveOptions.defaults().algorithm();
         boolean algorithmSpecified = false;
+        boolean colorCheck = false;
         for (int index = 2; index < args.length; index++) {
             if (args[index].equals("-gif")) {
-                if (gif) {
-                    throw new IllegalArgumentException("solve accepts -gif only once");
-                }
-                gif = true;
+                gif = enableSolveFlag(gif, "-gif");
                 continue;
             }
             if (args[index].equals("-no-flip")) {
@@ -367,7 +375,11 @@ public final class JigsawSolverCli {
                 continue;
             }
             if (args[index].equals("-force")) {
-                force = enableForce(force);
+                force = enableSolveFlag(force, "-force");
+                continue;
+            }
+            if (args[index].equals("-color-check")) {
+                colorCheck = enableSolveFlag(colorCheck, "-color-check");
                 continue;
             }
             if (args[index].equals("-min-score")) {
@@ -408,12 +420,12 @@ public final class JigsawSolverCli {
         }
 
         return new SolveArguments(referenceArgument, gif, allowFlipped, force, minimumScore, minimumMargin,
-                minimumScoreSpecified, minimumMarginSpecified, algorithm);
+                minimumScoreSpecified, minimumMarginSpecified, algorithm, colorCheck);
     }
 
-    private static boolean enableForce(boolean force) {
-        if (force) {
-            throw new IllegalArgumentException("solve accepts -force only once");
+    private static boolean enableSolveFlag(boolean enabled, String option) {
+        if (enabled) {
+            throw new IllegalArgumentException("solve accepts " + option + " only once");
         }
         return true;
     }
@@ -453,11 +465,12 @@ public final class JigsawSolverCli {
                             -silent reuses saved regions from annotations.json without opening selection windows.
                             -annotation-algorithm selects the detector (default: grabcut).
                           java -jar jigsaw-solver.jar solve <annotation-folder> [reference-image|choose] [-gif] [-no-flip]
-                            [-min-score 0..1] [-min-margin 0..1] [-algorithm <name>] [-force]
+                            [-min-score 0..1] [-min-margin 0..1] [-algorithm <name>] [-color-check] [-force]
                             Assemble pieces and create an MP4 of unconfirmed suggestions.
                             -gif creates a GIF instead of an MP4.
                             -no-flip, -min-score, and -min-margin are accepted for compatibility but ignored.
                             -algorithm selects the solver (default: best-buddy); zolver requires an unstarted puzzle.
+                            -color-check measures artwork after solving; it never changes placements.
                             Names: zolver, puzzlesolver, best-buddy, loop-constraints, genetic.
                             The contour assemblers support unstarted and partially assembled puzzles; existing pieces remain fixed.
                           java -jar jigsaw-solver.jar evaluate puzzle|scene|annotation [output-directory]
@@ -466,6 +479,8 @@ public final class JigsawSolverCli {
                             [-megapixels <0.1..48>] (scene or annotation)
                             [-annotation-algorithm grabcut|auto|threshold] (scene or annotation)
                             [-board-annotation-algorithm threshold|shadow|reference|none] (scene or annotation)
+                            [-arrangement spaced|touching] (scene or annotation)
+                            [-board-pieces] (scene or annotation)
                             Generate one input and evaluate its solvers or annotations.
                             puzzle solves the clean generated board and pieces.
                             scene renders the photo, annotates it using its known regions, then solves what was detected.
@@ -474,11 +489,21 @@ public final class JigsawSolverCli {
                             Defaults: -pieces 300 and -completion 80; other options are as for generate.
                             zolver needs an empty board, so it only runs with -completion 0.
                             The output directory keeps the generated files; without it they are deleted.
+                          java -jar jigsaw-solver.jar evaluate stages <scene-ground-truth.json> <annotations.json>
+                            [-stage <name>]... [-json]
+                            Re-score saved scene annotation stages independently; no production outputs are changed.
+                          java -jar jigsaw-solver.jar evaluate annotation-suite <output-directory>
+                            [-white | -image <path>] [-pieces <count>] [-seed <integer>] [-completion 0..99]
+                            [-megapixels <0.1..48>] [-annotation-algorithm grabcut|auto|threshold]
+                            [-board-annotation-algorithm threshold|shadow|reference|none] [-board-pieces] [-json]
+                            Run 18 scenes: three seeds, three cut styles, spaced/touching; third seed is held out.
                           java -jar jigsaw-solver.jar generate puzzle|scene <output-directory> [-white | -image <path>]
                             [-pieces <count>] [-seed <integer>] [-completion 0..100] [-cut <style>]
                             [-megapixels <0.1..48>]
                             [-annotation-algorithm grabcut|auto|threshold] (scene only)
                             [-board-annotation-algorithm threshold|shadow|reference|none] (scene only)
+                            [-arrangement spaced|touching] (scene only)
+                            [-board-pieces] (scene only; also place some loose pieces on the unfinished puzzle)
                             Generate a seeded, solve-ready partial puzzle with transparent pieces and ground truth.
                             The scene form also draws an angled scene and annotates it using its known regions,
                             so the output folder can be solved like any annotate output. The exact puzzle and

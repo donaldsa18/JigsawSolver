@@ -122,6 +122,10 @@ public final class SceneAnnotationEvaluation {
         }
         List<Shape> expected = shapes(truth.path("loosePieces"), width, height);
         List<Shape> detected = shapes(actual.path("pieceCandidates"), width, height);
+        return compare(expected, detected, boardError / 4);
+    }
+
+    static DetectionEvaluation compare(List<Shape> expected, List<Shape> detected, double boardError) {
         List<Match> matches = matchingCandidates(expected, detected);
         boolean[] usedExpected = new boolean[expected.size()];
         boolean[] usedDetected = new boolean[detected.size()];
@@ -175,7 +179,7 @@ public final class SceneAnnotationEvaluation {
         SceneEvaluation metrics = new SceneEvaluation(expected.size(), detected.size(), count,
                 detected.isEmpty() ? null : (double) count / detected.size(),
                 expected.isEmpty() ? null : (double) count / expected.size(),
-                count == 0 ? null : totalIou / count, boardError / 4);
+                count == 0 ? null : totalIou / count, boardError);
         Double boundaryPrecision = detectedBoundaryPixels == 0
                 ? null
                 : (double) detectedBoundaryMatched / detectedBoundaryPixels;
@@ -213,7 +217,7 @@ public final class SceneAnnotationEvaluation {
         return matches;
     }
 
-    private static List<Shape> shapes(JsonNode array, int width, int height) throws IOException {
+    static List<Shape> shapes(JsonNode array, int width, int height) throws IOException {
         if (!array.isArray()) {
             throw new IOException("Scene piece polygons must be an array.");
         }
@@ -231,7 +235,7 @@ public final class SceneAnnotationEvaluation {
         return shapes;
     }
 
-    private static List<Point> polygon(JsonNode array, int width, int height) throws IOException {
+    static List<Point> polygon(JsonNode array, int width, int height) throws IOException {
         if (!array.isArray() || array.size() < 3) {
             throw new IOException("Scene polygon must contain at least three points.");
         }
@@ -332,7 +336,7 @@ public final class SceneAnnotationEvaluation {
         }
     }
 
-    private record Shape(String id, List<Point> points, Rect bounds) {
+    record Shape(String id, List<Point> points, Rect bounds) {
     }
 
     private record Match(int expected, int detected, double iou) {

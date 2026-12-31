@@ -9,6 +9,7 @@ import com.jigsaw.solver.image.JigsawImageService.BoardAnnotationAlgorithm;
 import com.jigsaw.solver.image.JigsawImageService.SolveAlgorithm;
 
 import static org.junit.jupiter.api.Assertions.assertEquals;
+import static org.junit.jupiter.api.Assertions.assertFalse;
 import static org.junit.jupiter.api.Assertions.assertNull;
 import static org.junit.jupiter.api.Assertions.assertThrows;
 import static org.junit.jupiter.api.Assertions.assertTrue;
@@ -60,6 +61,15 @@ class EvaluateCommandTest {
     }
 
     @Test
+    void placesPiecesOnTheBoardOnlyWhenAskedForAScene() {
+        assertFalse(EvaluateCommand.parse(new String[]{"evaluate", "scene", "-white"})
+                .generate().options().boardPieces());
+        assertTrue(EvaluateCommand.parse(new String[]{"evaluate", "scene", "-board-pieces", "-white"})
+                .generate().options().boardPieces());
+        expect("Unknown evaluate option: -board-pieces", "puzzle", "-board-pieces");
+    }
+
+    @Test
     void rejectsInvalidArgumentsAndRemovedCommands() {
         expect("evaluate expects puzzle, scene, or annotation");
         for (String removed : new String[]{"solve", "scene-solve", "scene-suite"}) {
@@ -78,9 +88,13 @@ class EvaluateCommandTest {
     @Test
     void separatesAnnotationAndSolverAlgorithmOptions() {
         var scene = EvaluateCommand.parse(new String[]{"evaluate", "scene", "-algorithm", "genetic",
-                "-annotation-algorithm", "threshold"});
+                "-annotation-algorithm", "threshold", "-board-annotation-algorithm", "shadow",
+                "-arrangement", "touching", "-board-pieces"});
         assertEquals(SolveAlgorithm.GENETIC, scene.settings().only());
         assertEquals(AnnotationAlgorithm.THRESHOLD, scene.settings().annotationAlgorithm());
+        assertEquals(BoardAnnotationAlgorithm.SHADOW, scene.settings().boardAlgorithm());
+        assertTrue(scene.generate().options().boardPieces());
+        assertEquals("touching", scene.generate().options().sceneArrangement().cliName());
         var annotation = EvaluateCommand.parse(new String[]{"evaluate", "annotation",
                 "-annotation-algorithm", "threshold"});
         assertEquals(AnnotationAlgorithm.THRESHOLD, annotation.settings().annotationAlgorithm());

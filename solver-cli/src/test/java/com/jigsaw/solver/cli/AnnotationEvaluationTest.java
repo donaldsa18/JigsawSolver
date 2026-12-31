@@ -17,6 +17,15 @@ import static org.junit.jupiter.api.Assertions.assertTrue;
 
 class AnnotationEvaluationTest {
     @Test
+    void rejectsRootAsStageAnnotationFile() {
+        Path root = Path.of("").toAbsolutePath().getRoot();
+        var failure = org.junit.jupiter.api.Assertions.assertThrows(java.io.IOException.class,
+                () -> AnnotationStageEvaluation.run(new String[]{"evaluate", "stages", "unused.json",
+                        root.toString()}));
+        assertTrue(failure.getMessage().contains("parent directory"));
+    }
+
+    @Test
     void scoresLoosePiecesOnTheBoard(@TempDir Path directory) throws Exception {
         Path outputDirectory = directory.resolve("evaluation");
         var output = new ByteArrayOutputStream();
@@ -24,8 +33,8 @@ class AnnotationEvaluationTest {
         try {
             System.setOut(new PrintStream(output, true));
             assertEquals(0, JigsawSolverCli.run(new String[]{"evaluate", "annotation", outputDirectory.toString(),
-                    "-white", "-pieces", "64", "-seed", "42", "-completion", "60", "-megapixels", "1", "-json",
-                    "-board-annotation-algorithm", "threshold"}));
+                    "-white", "-pieces", "64", "-seed", "42", "-completion", "60", "-megapixels", "1",
+                    "-board-pieces", "-json", "-board-annotation-algorithm", "threshold"}));
         } finally {
             System.setOut(original);
         }
@@ -100,6 +109,8 @@ class AnnotationEvaluationTest {
         assertTrue(Files.isRegularFile(Path.of(report.path("sceneImage").asText())));
         assertTrue(Files.isRegularFile(outputDirectory.resolve("annotations.json")));
         assertFalse(report.has("solvers"));
+        assertEquals(10, report.path("pipeline").path("stages").size());
+        assertTrue(report.path("pipeline").path("stages").findValuesAsText("inputs").contains("ORACLE"));
         assertFalse(Files.exists(outputDirectory.resolve("solve-suggestions.mp4")));
         var detection = report.path("detection");
         var metrics = detection.path("metrics");
@@ -111,5 +122,13 @@ class AnnotationEvaluationTest {
                 detection.path("extraDetectionIds").size());
         assertTrue(report.path("gridInference").path("correct").isBoolean()
                 || report.path("gridInference").path("correct").isNull());
+    }
+
+    @Test
+    void parsesNamedStagesAndRejectsUnknownNames() {
+        assertEquals(com.jigsaw.solver.image.AnnotationPipelineEvaluation.Stage.TOUCHING_SPLIT,
+                AnnotationStageEvaluation.parseStage("touching-split"));
+        org.junit.jupiter.api.Assertions.assertThrows(IllegalArgumentException.class,
+                () -> AnnotationStageEvaluation.parseStage("not-a-stage"));
     }
 }

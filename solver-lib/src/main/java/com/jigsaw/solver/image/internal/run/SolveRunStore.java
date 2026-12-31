@@ -10,6 +10,7 @@ import com.fasterxml.jackson.databind.ObjectMapper;
 import com.fasterxml.jackson.databind.SerializationFeature;
 import com.fasterxml.jackson.databind.node.ObjectNode;
 import com.jigsaw.solver.core.PuzzlePiece;
+import com.jigsaw.solver.image.ColorCheckReport;
 import com.jigsaw.solver.image.JigsawImageService.ProcessingStage;
 import com.jigsaw.solver.image.JigsawImageService.SolveData;
 import com.jigsaw.solver.image.JigsawImageService.SolveOptions;
@@ -48,7 +49,10 @@ public final class SolveRunStore {
         RunCache.verifyFileUnchanged(inputs.annotationsPath(), inputs.annotationFingerprint());
         if (!force) {
             var cached = RunCache.find(inputs.annotationDirectory(), "matches.json", input, false);
-            if (cached.isPresent() && cached.get().path("boardSlotSuggestions").isArray()) {
+            if (cached.isPresent() && cached.get().path("boardSlotSuggestions").isArray()
+                    && (!options.colorCheck()
+                            || (cached.get().path("colorCheck").path("pieces").isArray()
+                                    && cached.get().path("colorCheck").path("status").isTextual()))) {
                 if (!input.equals(fingerprint(inputs, options, activeRenderer))) {
                     throw new IOException("Solve inputs changed while checking cached results.");
                 }
@@ -80,7 +84,7 @@ public final class SolveRunStore {
                     inputs.annotations().artifactDirectory(), run.relativeDirectory() + "/" + animationFile,
                     options.algorithm().cliName(),
                     false, false, null,
-                    data.note());
+                    data.note(), data.colorCheck());
             stages.accept(ProcessingStage.PUBLISH_SOLVE);
             if (!input.equals(fingerprint(inputs, options, activeRenderer))) {
                 throw new IOException("Solve inputs changed during processing.");
@@ -113,6 +117,7 @@ public final class SolveRunStore {
         input.add(Double.toString(options.minimumScore()));
         input.add(Double.toString(options.minimumMargin()));
         input.add(options.algorithm().name());
+        input.add(Boolean.toString(options.colorCheck()));
         return input.finish();
     }
 
@@ -122,7 +127,8 @@ public final class SolveRunStore {
             List<PuzzlePiece> detectedPieces, List<BoardSlotMatch> boardSlotSuggestions,
             BoardSlotReport boardSlotReport, String annotationArtifacts, String animation,
             String algorithm,
-            boolean automaticReference, boolean manualRegions, List<RegionPoint> excludedBoardRegion, String note) {
+            boolean automaticReference, boolean manualRegions, List<RegionPoint> excludedBoardRegion, String note,
+            @com.fasterxml.jackson.annotation.JsonInclude(com.fasterxml.jackson.annotation.JsonInclude.Include.NON_NULL) ColorCheckReport colorCheck) {
     }
 
     private record RegionPoint(int x, int y) {
