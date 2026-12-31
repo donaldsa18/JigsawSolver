@@ -74,23 +74,36 @@ public final class GrabCutPieceSlicer {
     public static Optional<List<MatOfPoint>> slice(
             Mat photo, Point[] region, Point[] board, LoosePieceDetectionPipeline.PieceSizeEstimate size,
             Point[] referenceExclusion) {
-        return slice(photo, region, board, size, referenceExclusion, true);
+        return slice(photo, region, board, size, referenceExclusion, false, true);
     }
 
     public static Optional<List<MatOfPoint>> sliceOutsideBoard(
             Mat photo, Point[] region, Point[] board, LoosePieceDetectionPipeline.PieceSizeEstimate size,
             Point[] referenceExclusion) {
-        return slice(photo, region, board, size, referenceExclusion, false);
+        return slice(photo, region, board, size, referenceExclusion, false, false);
+    }
+
+    static Optional<List<MatOfPoint>> sliceLocalTable(
+            Mat photo, Point[] region, Point[] board, LoosePieceDetectionPipeline.PieceSizeEstimate size,
+            Point[] referenceExclusion) {
+        return slice(photo, region, board, size, referenceExclusion, true, true);
+    }
+
+    static Optional<List<MatOfPoint>> sliceLocalTableOutside(
+            Mat photo, Point[] region, Point[] board, LoosePieceDetectionPipeline.PieceSizeEstimate size,
+            Point[] referenceExclusion) {
+        return slice(photo, region, board, size, referenceExclusion, true, false);
     }
 
     private static Optional<List<MatOfPoint>> slice(
             Mat photo, Point[] region, Point[] board, LoosePieceDetectionPipeline.PieceSizeEstimate size,
-            Point[] referenceExclusion, boolean includeBoard) {
+            Point[] referenceExclusion, boolean localTable, boolean includeBoard) {
         if (size == null || Math.min(size.width(), size.height()) <= 0) {
             return Optional.empty();
         }
         if (Math.min(size.width(), size.height()) >= MINIMUM_PIECE_SIZE) {
-            return new GrabCutPieceSlicer(photo, size).slice(region, board, referenceExclusion, includeBoard);
+            return new GrabCutPieceSlicer(photo, size).slice(region, board, referenceExclusion, localTable,
+                    includeBoard);
         }
 
         MatOfPoint regionContour = new MatOfPoint(region);
@@ -122,7 +135,7 @@ public final class GrabCutPieceSlicer {
             Optional<List<MatOfPoint>> result = new GrabCutPieceSlicer(enlarged, scaledSize)
                     .slice(scaledRegion, scaledBoard, referenceExclusion == null
                             ? null
-                            : scalePoints(referenceExclusion, bounds, sx, sy), includeBoard);
+                            : scalePoints(referenceExclusion, bounds, sx, sy), localTable, includeBoard);
             if (result.isEmpty()) {
                 return Optional.empty();
             }
@@ -134,7 +147,17 @@ public final class GrabCutPieceSlicer {
                         point.x = point.x / sx + bounds.x;
                         point.y = point.y / sy + bounds.y;
                     }
-                    mapped.add(new MatOfPoint(points));
+                    MatOfPoint mappedOutline = new MatOfPoint(points);
+                    try {
+                        if (includeBoard || !overlapsPolygon(mappedOutline, board)) {
+                            mapped.add(mappedOutline);
+                            mappedOutline = null;
+                        }
+                    } finally {
+                        if (mappedOutline != null) {
+                            mappedOutline.release();
+                        }
+                    }
                 }
                 return Optional.of(mapped);
             } catch (RuntimeException | Error exception) {
@@ -156,7 +179,7 @@ public final class GrabCutPieceSlicer {
     }
 
     private Optional<List<MatOfPoint>> slice(
-            Point[] region, Point[] board, Point[] referenceExclusion, boolean includeBoard) {
+            Point[] region, Point[] board, Point[] referenceExclusion, boolean localTable, boolean includeBoard) {
         MatOfPoint regionContour = new MatOfPoint(region);
         Rect area = Imgproc.boundingRect(regionContour);
         regionContour.release();
@@ -183,7 +206,11 @@ public final class GrabCutPieceSlicer {
             if (table < MINIMUM_TABLE_WARMTH) {
                 return Optional.empty();
             }
-            Core.compare(warmth, new Scalar(0.6 * table), foreground, Core.CMP_LT);
+            if (localTable) {
+                localTableForeground(warmth, tableRegion, table, pieceWidth, pieceHeight, foreground);
+            } else {
+                Core.compare(warmth, new Scalar(0.6 * table), foreground, Core.CMP_LT);
+            }
             Core.bitwise_and(foreground, regionMask, foreground);
             morphology(foreground, Imgproc.MORPH_OPEN, 3);
             // small only: larger holes are table enclosed by pieces
@@ -213,6 +240,7 @@ public final class GrabCutPieceSlicer {
             try {
                 for (MatOfPoint outline : outlines) {
                     if (isWithin(outline, localRegion)
+                            && (includeBoard || !overlaps(outline, boardMask))
                             && (referenceMask == null || !overlaps(outline, referenceMask))) {
                         translated.add(translate(outline, offset));
                     }
@@ -898,6 +926,102 @@ public final class GrabCutPieceSlicer {
         }
     }
 
+    /**
+     * Estimate table warmth in piece-sized neighbourhoods, then compare in bounded-height strips.
+     * The upper quartile resists contamination by pale pieces; masked board and reference pixels
+     * never participate in the estimate. Empty neighbourhoods fall back to the global table.
+     */
+    static void localTableForeground(
+            Mat warmth, Mat tableRegion, double globalTable, double pieceWidth, double pieceHeight, Mat foreground) {
+        double scale = Math.min(1, 512.0 / Math.max(warmth.cols(), warmth.rows()));
+        int width = Math.max(1, (int) Math.round(warmth.cols() * scale));
+        int height = Math.max(1, (int) Math.round(warmth.rows() * scale));
+        Mat sampled = new Mat();
+        Mat sampledRegion = new Mat();
+        Mat threshold = new Mat();
+        try {
+            Imgproc.resize(warmth, sampled, new Size(width, height), 0, 0, Imgproc.INTER_NEAREST);
+            Imgproc.resize(tableRegion, sampledRegion, new Size(width, height), 0, 0, Imgproc.INTER_NEAREST);
+            float[] values = new float[width * height];
+            byte[] permitted = new byte[width * height];
+            sampled.get(0, 0, values);
+            sampledRegion.get(0, 0, permitted);
+            int cellWidth = Math.max(16, (int) Math.ceil(pieceWidth * scale * 3));
+            int cellHeight = Math.max(16, (int) Math.ceil(pieceHeight * scale * 3));
+            int columns = (width + cellWidth - 1) / cellWidth;
+            int rows = (height + cellHeight - 1) / cellHeight;
+            float[] estimates = new float[columns * rows];
+            for (int cy = 0; cy < rows; cy++) {
+                for (int cx = 0; cx < columns; cx++) {
+                    int[] histogram = new int[128];
+                    int count = 0;
+                    for (int y = cy * cellHeight; y < Math.min(height, (cy + 1) * cellHeight); y++) {
+                        for (int x = cx * cellWidth; x < Math.min(width, (cx + 1) * cellWidth); x++) {
+                            int index = y * width + x;
+                            float value = values[index];
+                            if (permitted[index] != 0 && value >= 0.08 && value < 1) {
+                                histogram[Math.min(127, (int) (value * 128))]++;
+                                count++;
+                            }
+                        }
+                    }
+                    double estimate = globalTable;
+                    if (count >= 16) {
+                        int target = (3 * count + 3) / 4;
+                        int cumulative = 0;
+                        for (int bin = 0; bin < histogram.length; bin++) {
+                            cumulative += histogram[bin];
+                            if (cumulative >= target) {
+                                estimate = (bin + 0.5) / 128.0;
+                                break;
+                            }
+                        }
+                    }
+                    estimates[cy * columns + cx] = (float) Math.max(
+                            globalTable * 0.35, Math.min(globalTable * 1.7, estimate));
+                }
+            }
+
+            foreground.create(warmth.rows(), warmth.cols(), CvType.CV_8UC1);
+            int stripHeight = Math.max(1, Math.min(128, 262144 / warmth.cols()));
+            float[] thresholds = new float[stripHeight * warmth.cols()];
+            for (int top = 0; top < warmth.rows(); top += stripHeight) {
+                int countRows = Math.min(stripHeight, warmth.rows() - top);
+                for (int y = 0; y < countRows; y++) {
+                    double gy = ((top + y + 0.5) * height / warmth.rows()) / cellHeight - 0.5;
+                    int y0 = Math.max(0, Math.min(rows - 1, (int) Math.floor(gy)));
+                    int y1 = Math.min(rows - 1, y0 + 1);
+                    double fy = Math.max(0, Math.min(1, gy - y0));
+                    for (int x = 0; x < warmth.cols(); x++) {
+                        double gx = ((x + 0.5) * width / warmth.cols()) / cellWidth - 0.5;
+                        int x0 = Math.max(0, Math.min(columns - 1, (int) Math.floor(gx)));
+                        int x1 = Math.min(columns - 1, x0 + 1);
+                        double fx = Math.max(0, Math.min(1, gx - x0));
+                        double upper = estimates[y0 * columns + x0] * (1 - fx)
+                                + estimates[y0 * columns + x1] * fx;
+                        double lower = estimates[y1 * columns + x0] * (1 - fx)
+                                + estimates[y1 * columns + x1] * fx;
+                        thresholds[y * warmth.cols() + x] = (float) (0.6 * (upper * (1 - fy) + lower * fy));
+                    }
+                }
+                threshold.create(countRows, warmth.cols(), CvType.CV_32FC1);
+                threshold.put(0, 0, thresholds);
+                Mat sourceStrip = warmth.rowRange(top, top + countRows);
+                Mat destinationStrip = foreground.rowRange(top, top + countRows);
+                try {
+                    Core.compare(sourceStrip, threshold, destinationStrip, Core.CMP_LT);
+                } finally {
+                    sourceStrip.release();
+                    destinationStrip.release();
+                }
+            }
+        } finally {
+            sampled.release();
+            sampledRegion.release();
+            threshold.release();
+        }
+    }
+
     /** A dominant warm background is required; the board is excluded from these samples. */
     private static double tableWarmth(Mat warmth, Mat regionMask) {
         Mat histogram = new Mat();
@@ -1095,6 +1219,24 @@ public final class GrabCutPieceSlicer {
             local.release();
             filled.release();
             roi.release();
+        }
+    }
+
+    private static boolean overlapsPolygon(MatOfPoint outline, Point[] polygon) {
+        Rect bounds = Imgproc.boundingRect(outline);
+        Mat mask = null;
+        MatOfPoint local = null;
+        try {
+            mask = polygonMask(bounds.size(), shift(polygon, bounds));
+            local = new MatOfPoint(shift(outline.toArray(), bounds));
+            return overlaps(local, mask);
+        } finally {
+            if (local != null) {
+                local.release();
+            }
+            if (mask != null) {
+                mask.release();
+            }
         }
     }
 
