@@ -11,8 +11,10 @@ import com.jigsaw.solver.image.JigsawImageService.SolveResult;
 import com.jigsaw.solver.image.SyntheticPuzzle;
 
 import java.io.IOException;
+import java.io.PrintStream;
 import java.nio.file.Files;
 import java.nio.file.Path;
+import java.util.Arrays;
 import java.util.Comparator;
 import java.util.HashSet;
 import java.util.Set;
@@ -59,29 +61,11 @@ public final class JigsawSolverCli {
                 yield 0;
             }
             case "solve" -> solve(args);
-            case "evaluate" -> evaluate(args);
-            case "annotate-scene" -> annotateScene(args);
+            case "evaluate" -> EvaluateCommand.run(args, downloader);
             case "generate" -> generate(args, downloader);
             case "annotate" -> annotate(args);
             default -> throw new IllegalArgumentException("Unknown command: " + args[0]);
         };
-    }
-
-    private static int evaluate(String[] args) throws IOException {
-        if (args.length >= 3 && args[1].equals("solve")) {
-            return GeneratedSolveEvaluation.run(withoutSecondArgument(args));
-        }
-        if (args.length >= 4 && args[1].equals("scene")) {
-            return evaluateScene(withoutSecondArgument(args));
-        }
-        if (args.length >= 4 && args[1].equals("scene-solve")) {
-            return SceneSolveEvaluation.run(withoutSecondArgument(args));
-        }
-        if (args.length >= 4 && args[1].equals("scene-suite")) {
-            return SceneScenarioSuite.run(withoutSecondArgument(args));
-        }
-        throw new IllegalArgumentException(
-                "evaluate expects solve, scene, scene-solve, or scene-suite with their required arguments");
     }
 
     private static int generate(String[] args, ArtworkDownloader downloader) throws IOException {
@@ -89,59 +73,37 @@ public final class JigsawSolverCli {
                 || !(args[1].equals("puzzle") || args[1].equals("scene"))) {
             throw new IllegalArgumentException("generate expects puzzle or scene followed by an output directory");
         }
-        return generatePuzzle(withoutSecondArgument(args), downloader, args[1].equals("scene"));
-    }
-
-    private static String[] withoutSecondArgument(String[] args) {
-        String[] result = new String[args.length - 1];
-        result[0] = args[0];
-        System.arraycopy(args, 2, result, 1, args.length - 2);
-        return result;
-    }
-
-    private static int annotateScene(String[] args) throws IOException {
-        if (args.length != 3) {
-            throw new IllegalArgumentException("annotate-scene expects scene-ground-truth.json and an output directory");
+        boolean scene = args[1].equals("scene");
+        GenerateArguments parsed = parseGenerateOptions(
+                "generate", Arrays.copyOfRange(args, 3, args.length), 1000, null, scene);
+        Path output = Path.of(args[2]);
+        if (scene) {
+            generateAnnotatedScene(output, parsed, downloader);
+        } else {
+            generateDataset(output, parsed, downloader, System.out);
         }
-        var result = SyntheticPuzzle.annotateScene(Path.of(args[1]), Path.of(args[2]));
-        System.out.printf("Annotated generated scene using known regions; detected %d loose-piece candidates.%n",
-                result.pieceCandidateCount());
         return 0;
     }
 
-    private static int evaluateScene(String[] args) throws IOException {
-        if (args.length != 3) {
-            throw new IllegalArgumentException("evaluate scene expects scene-ground-truth.json and annotations.json");
-        }
-        var result = SyntheticPuzzle.evaluateScene(Path.of(args[1]), Path.of(args[2]));
-        System.out.printf("Loose pieces: %d matched, %d expected, %d detected (IoU >= 0.5)%n",
-                result.matchedPieces(), result.expectedPieces(), result.detectedPieces());
-        System.out.printf("Precision: %s; recall: %s; mean matched IoU: %s; board corner error: %.2f px%n",
-                metric(result.precision()), metric(result.recall()),
-                metric(result.meanMatchedIntersectionOverUnion()), result.meanBoardCornerErrorPixels());
-        return 0;
+    record GenerateArguments(SyntheticPuzzle.Options options, boolean white) {
     }
 
-    private static String metric(Double value) {
-        return value == null ? "n/a" : String.format(java.util.Locale.ROOT, "%.3f", value);
-    }
-
-    private static int generatePuzzle(String[] args, ArtworkDownloader downloader, boolean scene)
-            throws IOException {
-        int pieces = 1000;
+    static GenerateArguments parseGenerateOptions(String command, String[] args, int defaultPieces,
+            Integer defaultCompletion, boolean scene) {
+        int pieces = defaultPieces;
         long seed = ThreadLocalRandom.current().nextLong();
-        Integer completion = null;
+        Integer completion = defaultCompletion;
         boolean white = false;
         SyntheticPuzzle.CutStyle cutStyle = SyntheticPuzzle.CutStyle.RANDOM;
         Path image = null;
         Set<String> seen = new HashSet<>();
-        for (int index = 2; index < args.length; index++) {
+        for (int index = 0; index < args.length; index++) {
             String option = args[index];
             if (!Set.of("-white", "-image", "-pieces", "-seed", "-completion", "-cut").contains(option)) {
-                throw new IllegalArgumentException("Unknown generate option: " + option);
+                throw new IllegalArgumentException("Unknown " + command + " option: " + option);
             }
             if (!seen.add(option)) {
-                throw new IllegalArgumentException("generate accepts " + option + " only once");
+                throw new IllegalArgumentException(command + " accepts " + option + " only once");
             }
             if (option.equals("-white")) {
                 white = true;
@@ -170,23 +132,18 @@ public final class JigsawSolverCli {
         var options = SyntheticPuzzle.Options.forPieceCount(pieces, seed, image, completion);
         options = new SyntheticPuzzle.Options(
                 options.rows(), options.columns(), seed, image, completion, scene, cutStyle);
-        Path output = Path.of(args[1]);
-        if (scene) {
-            generateAnnotatedScene(output, options, white, downloader);
-        } else {
-            generateDataset(output, options, white, downloader);
-        }
-        return 0;
+        return new GenerateArguments(options, white);
     }
 
-    private static void generateDataset(Path output, SyntheticPuzzle.Options options, boolean white,
-            ArtworkDownloader downloader) throws IOException {
+    static void generateDataset(Path output, GenerateArguments generate, ArtworkDownloader downloader,
+            PrintStream log) throws IOException {
+        SyntheticPuzzle.Options options = generate.options();
         SyntheticPuzzle.Dataset dataset;
-        if (!white && options.image() == null) {
-            System.out.println("Downloading a public-domain painting from The Metropolitan Museum of Art...");
+        if (!generate.white() && options.image() == null) {
+            log.println("Downloading a public-domain painting from The Metropolitan Museum of Art...");
             try (var artwork = downloader.download(options.seed(), options.rows(), options.columns())) {
                 var source = artwork.source();
-                System.out.printf("Artwork: %s - %s. %s%n", source.artist(), source.title(), source.objectUrl());
+                log.printf("Artwork: %s - %s. %s%n", source.artist(), source.title(), source.objectUrl());
                 var downloaded = new SyntheticPuzzle.Options(options.rows(), options.columns(), options.seed(),
                         artwork.image(), options.completionPercentage(), options.scene(), options.cutStyle());
                 dataset = SyntheticPuzzle.generate(output, downloaded, source);
@@ -195,25 +152,30 @@ public final class JigsawSolverCli {
             dataset = SyntheticPuzzle.generate(output, options);
         }
         int total = dataset.rows() * dataset.columns();
-        System.out.printf("Generated %s %dx%d puzzle with seed %d: %s (%d/%d placed, %d loose pieces)%n",
+        log.printf("Generated %s %dx%d puzzle with seed %d: %s (%d/%d placed, %d loose pieces)%n",
                 dataset.mode(), dataset.rows(), dataset.columns(), dataset.seed(), output,
                 total - dataset.placements().size(), total, dataset.placements().size());
-        System.out.println("Cut style: " + dataset.cutStyle().cliName());
+        log.println("Cut style: " + dataset.cutStyle().cliName());
+    }
+
+    static void requireSceneFolder(Path output) throws IOException {
+        if (Files.exists(output) && !Files.isRegularFile(output.resolve("synthetic").resolve("annotations.json"))) {
+            throw new IOException("Existing output is not a generated scene directory: " + output);
+        }
     }
 
     /** Keeps the generated truth in {@code synthetic} so the output itself is an ordinary annotation folder. */
-    private static void generateAnnotatedScene(Path output, SyntheticPuzzle.Options options, boolean white,
+    private static void generateAnnotatedScene(Path output, GenerateArguments generate,
             ArtworkDownloader downloader) throws IOException {
         Path synthetic = output.resolve("synthetic");
         boolean created = !Files.exists(output);
+        requireSceneFolder(output);
         if (created) {
             Files.createDirectory(output);
-        } else if (!Files.isRegularFile(synthetic.resolve("annotations.json"))) {
-            throw new IOException("Existing output is not a generated scene directory: " + output);
         }
         boolean success = false;
         try {
-            generateDataset(synthetic, options, white, downloader);
+            generateDataset(synthetic, generate, downloader, System.out);
             Path truth = synthetic.resolve(SyntheticPuzzle.readGenerated(synthetic).annotationArtifacts())
                     .resolve("scene-ground-truth.json");
             var result = SyntheticPuzzle.annotateScene(truth, output);
@@ -228,7 +190,7 @@ public final class JigsawSolverCli {
         }
     }
 
-    private static void deleteRecursively(Path directory) throws IOException {
+    static void deleteRecursively(Path directory) throws IOException {
         try (var paths = Files.walk(directory)) {
             for (Path path : paths.sorted(Comparator.reverseOrder()).toList()) {
                 Files.delete(path);
@@ -458,21 +420,14 @@ public final class JigsawSolverCli {
                     -algorithm selects the solver (default: genetic); zolver requires an unstarted puzzle.
                     Names: zolver, puzzlesolver, best-buddy, loop-constraints, genetic.
                     The contour assemblers support unstarted and partially assembled puzzles; existing pieces remain fixed.
-                  java -jar jigsaw-solver.jar evaluate solve <generated-puzzle-folder>
+                  java -jar jigsaw-solver.jar evaluate puzzle|scene [output-directory]
                     [-algorithm <name>] [-repeat 1..10] [-json]
-                    Compare all solvers with generated ground truth, without publishing a solve or animation.
-                  java -jar jigsaw-solver.jar evaluate scene <scene-ground-truth.json> <annotations.json>
-                    Compare annotated loose-piece polygons and board corners against a generated scene.
-                  java -jar jigsaw-solver.jar evaluate scene-solve <scene-ground-truth.json> <annotation-folder>
-                    [-algorithm <name>] [-repeat 1..10] [-json]
-                    Run ordinary scene annotation when annotations.json is absent, then solve without publication.
-                    Known scene regions are used only for annotation selection; segmentation and solving remain ordinary.
-                    Reuses an existing annotations.json when supplied; reports mapping, grid, inventory and solve metrics.
-                  java -jar jigsaw-solver.jar evaluate scene-suite <scene-ground-truth.json> <output-folder>
-                    [-algorithm <name>] [-repeat 1..10] [-json]
-                    Run baseline, global-brightness-proxy, and uniform-0.8x-scale scene fixtures reproducibly.
-                  java -jar jigsaw-solver.jar annotate-scene <scene-ground-truth.json> <annotation-folder>
-                    Annotate a generated scene using its known board, workspace, and reference regions.
+                    [-white | -image <path>] [-pieces <count>] [-seed <integer>] [-completion 0..100] [-cut <style>]
+                    Generate one input, run every solver on it (or one with -algorithm) and score each.
+                    puzzle solves the clean generated board and pieces.
+                    scene renders the photo, annotates it using its known regions, then solves what was detected.
+                    Defaults: -pieces 300 and -completion 0 (empty board); other options are as for generate.
+                    The output directory keeps the generated files; without it they are deleted.
                   java -jar jigsaw-solver.jar generate puzzle|scene <output-directory> [-white | -image <path>]
                     [-pieces <count>] [-seed <integer>] [-completion 0..100] [-cut <style>]
                     Generate a seeded, solve-ready partial puzzle with transparent pieces and ground truth.

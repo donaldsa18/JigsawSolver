@@ -4,6 +4,7 @@ import com.fasterxml.jackson.databind.ObjectMapper;
 import com.jigsaw.solver.core.NormalizedBounds;
 import com.jigsaw.solver.core.PuzzlePiece;
 import com.jigsaw.solver.image.JigsawImageService.SlotMatch;
+import com.jigsaw.solver.image.JigsawImageService.SolveAlgorithm;
 import com.jigsaw.solver.image.JigsawImageService.SolveData;
 import com.jigsaw.solver.image.SyntheticPuzzle;
 import org.junit.jupiter.api.Test;
@@ -112,13 +113,13 @@ class GeneratedSolveEvaluationTest {
     @Test
     void comparesGeneratedPuzzleWithRemainingSolvers(@TempDir Path directory) throws Exception {
         Path root = directory.resolve("generated");
-        SyntheticPuzzle.generate(root, new SyntheticPuzzle.Options(2, 2, 42, null, 50));
         var output = new ByteArrayOutputStream();
         PrintStream original = System.out;
         try {
             System.setOut(new PrintStream(output, true));
             assertEquals(0, JigsawSolverCli.run(new String[] {
-                    "evaluate", "solve", root.toString(), "-repeat", "2", "-json"
+                    "evaluate", "puzzle", root.toString(), "-white", "-pieces", "4", "-seed", "42",
+                    "-completion", "50", "-repeat", "2", "-json"
             }));
         } finally {
             System.setOut(original);
@@ -142,18 +143,14 @@ class GeneratedSolveEvaluationTest {
         output.reset();
         try {
             System.setOut(new PrintStream(output, true));
-            assertEquals(0, JigsawSolverCli.run(new String[] {
-                    "evaluate", "solve", root.toString(), "-algorithm", "zolver", "-json"
-            }));
+            assertEquals(0, GeneratedSolveEvaluation.run(root,
+                    new EvaluateCommand.Settings(1, true, SolveAlgorithm.ZOLVER)));
         } finally {
             System.setOut(original);
         }
         var single = new ObjectMapper().readTree(output.toByteArray()).path("algorithms");
         assertEquals(1, single.size());
         assertEquals("unsupported", single.get(0).path("status").asText());
-        assertThrows(IllegalArgumentException.class, () -> JigsawSolverCli.run(new String[] {
-                "evaluate", "solve", root.toString(), "-repeat", "0"
-        }));
         Path truthPath = root.resolve(SyntheticPuzzle.readGenerated(root).annotationArtifacts())
                 .resolve("ground-truth.json");
         var mapper = new ObjectMapper();
@@ -176,9 +173,8 @@ class GeneratedSolveEvaluationTest {
         PrintStream original = System.out;
         try {
             System.setOut(new PrintStream(output, true));
-            assertEquals(1, JigsawSolverCli.run(new String[] {
-                    "evaluate", "solve", root.toString(), "-algorithm", "puzzlesolver", "-json"
-            }));
+            assertEquals(1, GeneratedSolveEvaluation.run(root,
+                    new EvaluateCommand.Settings(1, true, SolveAlgorithm.PUZZLESOLVER)));
         } finally {
             System.setOut(original);
         }
@@ -189,12 +185,10 @@ class GeneratedSolveEvaluationTest {
     }
 
     @Test
-    void rejectsRemovedAlgorithms(@TempDir Path directory) throws Exception {
-        Path root = directory.resolve("generated");
-        SyntheticPuzzle.generate(root, new SyntheticPuzzle.Options(2, 2, 43, null, 0));
+    void rejectsRemovedAlgorithms() {
         for (String algorithm : List.of("baseline", "lab-histogram")) {
             assertThrows(IllegalArgumentException.class, () -> JigsawSolverCli.run(new String[] {
-                    "evaluate", "solve", root.toString(), "-algorithm", algorithm, "-json"
+                    "evaluate", "puzzle", "-algorithm", algorithm
             }));
         }
     }

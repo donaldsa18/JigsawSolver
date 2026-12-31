@@ -11,9 +11,7 @@ import org.junit.jupiter.api.Test;
 import org.junit.jupiter.api.io.TempDir;
 
 import java.io.ByteArrayOutputStream;
-import java.io.IOException;
 import java.io.PrintStream;
-import java.nio.file.Files;
 import java.nio.file.Path;
 import java.util.HashMap;
 import java.util.List;
@@ -28,21 +26,15 @@ import static org.junit.jupiter.api.Assertions.assertTrue;
 class SceneSolveEvaluationTest {
     @Test
     void endToEndEvaluationReportsMeasuredDetectionAndSolverStages(@TempDir Path directory) throws Exception {
-        Path puzzleDirectory = directory.resolve("scene");
-        SyntheticPuzzle.generate(puzzleDirectory,
-                new SyntheticPuzzle.Options(2, 2, 42, null, 50, true));
-        var generated = SyntheticPuzzle.readGenerated(puzzleDirectory);
-        Path artifacts = puzzleDirectory.resolve(generated.annotationArtifacts());
-        Path sceneTruth = artifacts.resolve("scene-ground-truth.json");
-        Path annotationDirectory = directory.resolve("ordinary-annotations");
+        Path annotationDirectory = directory.resolve("evaluated");
         ByteArrayOutputStream output = new ByteArrayOutputStream();
         PrintStream original = System.out;
         int exit;
         try {
             System.setOut(new PrintStream(output, true));
             exit = JigsawSolverCli.run(new String[] {
-                    "evaluate", "scene-solve", sceneTruth.toString(), annotationDirectory.toString(),
-                    "-algorithm", "genetic", "-json"
+                    "evaluate", "scene", annotationDirectory.toString(), "-white", "-pieces", "4",
+                    "-seed", "42", "-completion", "50", "-algorithm", "genetic", "-json"
             });
         } finally {
             System.setOut(original);
@@ -90,8 +82,8 @@ class SceneSolveEvaluationTest {
         try {
             System.setOut(new PrintStream(output, true));
             JigsawSolverCli.run(new String[] {
-                    "evaluate", "scene-solve", sceneTruth.toString(), annotationDirectory.toString(),
-                    "-algorithm", "zolver", "-json"
+                    "evaluate", "scene", annotationDirectory.toString(), "-white", "-pieces", "4",
+                    "-seed", "42", "-completion", "50", "-algorithm", "zolver", "-json"
             });
         } finally {
             System.setOut(original);
@@ -100,6 +92,9 @@ class SceneSolveEvaluationTest {
         assertEquals("unsupported", unsupported.path("status").asText());
         assertTrue(unsupported.path("error").asText().contains("unstarted"));
 
+        Path puzzleDirectory = annotationDirectory.resolve("synthetic");
+        var generated = SyntheticPuzzle.readGenerated(puzzleDirectory);
+        Path sceneTruth = puzzleDirectory.resolve(generated.annotationArtifacts()).resolve("scene-ground-truth.json");
         var mapper = new ObjectMapper();
         JsonNode truth = mapper.readTree(sceneTruth.toFile());
         ObjectNode scoreAnnotations = (ObjectNode) mapper.readTree(
@@ -187,16 +182,12 @@ class SceneSolveEvaluationTest {
     @Test
     void reportsReadinessAndIndependentGeometryForAnOrdinaryFourByFourScene(@TempDir Path directory)
             throws Exception {
-        Path puzzle = directory.resolve("scene");
-        SyntheticPuzzle.generate(puzzle, new SyntheticPuzzle.Options(4, 4, 42, null, 50, true));
-        Path truth = puzzle.resolve(SyntheticPuzzle.readGenerated(puzzle).annotationArtifacts())
-                .resolve("scene-ground-truth.json");
         var output = new ByteArrayOutputStream();
         PrintStream original = System.out;
         try {
             System.setOut(new PrintStream(output, true));
             JigsawSolverCli.run(new String[] {
-                    "evaluate", "scene-solve", truth.toString(), directory.resolve("annotations").toString(),
+                    "evaluate", "scene", "-white", "-pieces", "16", "-seed", "42", "-completion", "50",
                     "-algorithm", "genetic", "-json"
             });
         } finally {
@@ -236,59 +227,6 @@ class SceneSolveEvaluationTest {
         assertEquals(1, invalidTarget.metrics().invalidTargets());
         assertFalse(invalidTarget.assemblyComplete());
         assertFalse(invalidTarget.assemblyCorrect());
-    }
-
-    @Test
-    void deterministicSceneSuiteRunsBaselineLightingAndScaleFixtures(@TempDir Path directory) throws Exception {
-        Path puzzle = directory.resolve("suite-scene");
-        SyntheticPuzzle.generate(puzzle, new SyntheticPuzzle.Options(2, 2, 73, null, 50, true));
-        Path run = puzzle.resolve(SyntheticPuzzle.readGenerated(puzzle).annotationArtifacts());
-        Path sourceTruth = run.resolve("scene-ground-truth.json");
-        Path outputDirectory = directory.resolve("suite-output");
-        ByteArrayOutputStream output = new ByteArrayOutputStream();
-        PrintStream original = System.out;
-        int exit;
-        try {
-            System.setOut(new PrintStream(output, true));
-            exit = JigsawSolverCli.run(new String[] {
-                    "evaluate", "scene-suite", sourceTruth.toString(), outputDirectory.toString(),
-                    "-algorithm", "zolver", "-json"
-            });
-        } finally {
-            System.setOut(original);
-        }
-        var report = new ObjectMapper().readTree(output.toByteArray());
-        var scenarios = report.path("scenarios");
-        assertEquals(3, scenarios.size());
-        assertEquals(List.of("baseline", "lighting-brighter", "scale-080"),
-                java.util.stream.StreamSupport.stream(scenarios.spliterator(), false)
-                        .map(item -> item.path("name").asText()).toList());
-        assertEquals(exit == 0, java.util.stream.StreamSupport.stream(scenarios.spliterator(), false)
-                .allMatch(item -> item.path("exitCode").asInt() == 0));
-        for (JsonNode scenario : scenarios) {
-            assertEquals(2, scenario.path("evaluation").path("expectedRows").asInt());
-            assertTrue(scenario.path("evaluation").path("segmentation").isObject(), scenario.toPrettyString());
-            assertEquals(2, scenario.path("evaluation").path("segmentation").path("expectedPieces").asInt());
-            assertEquals("unsupported",
-                    scenario.path("evaluation").path("solvers").get(0).path("status").asText());
-        }
-        JsonNode lighting = scenarios.get(1).path("evaluation");
-        JsonNode scaled = scenarios.get(2).path("evaluation");
-        assertTrue(lighting.path("sceneImage").asText().contains("lighting-brighter"));
-        assertTrue(scaled.path("sceneImage").asText().contains("scale-080"));
-        assertEquals(0.8, scenarios.get(2).path("scale").asDouble());
-        assertEquals(4, report.path("coverageLimits").size());
-        assertTrue(Files.isRegularFile(Path.of(scaled.path("sceneImage").asText())));
-    }
-
-    @Test
-    void sceneContextSurfacesMalformedNearestGeneratedAnnotations(@TempDir Path directory) throws Exception {
-        Path puzzle = directory.resolve("invalid-context");
-        SyntheticPuzzle.generate(puzzle, new SyntheticPuzzle.Options(2, 2, 29, null, 50, true));
-        Path sceneTruth = puzzle.resolve(SyntheticPuzzle.readGenerated(puzzle).annotationArtifacts())
-                .resolve("scene-ground-truth.json");
-        Files.writeString(puzzle.resolve("annotations.json"), "{");
-        assertThrows(IOException.class, () -> SceneSolveEvaluation.sceneContext(sceneTruth));
     }
 
     private static SyntheticPuzzle.Generated generatedPuzzle() {

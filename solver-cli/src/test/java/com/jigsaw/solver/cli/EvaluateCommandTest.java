@@ -1,0 +1,61 @@
+package com.jigsaw.solver.cli;
+
+import org.junit.jupiter.api.Test;
+
+import java.nio.file.Path;
+
+import static org.junit.jupiter.api.Assertions.assertEquals;
+import static org.junit.jupiter.api.Assertions.assertNull;
+import static org.junit.jupiter.api.Assertions.assertThrows;
+import static org.junit.jupiter.api.Assertions.assertTrue;
+
+class EvaluateCommandTest {
+    @Test
+    void defaultsToAnUnstartedThreeHundredPiecePuzzleAndEverySolver() {
+        var arguments = EvaluateCommand.parse(new String[] {"evaluate", "scene"});
+
+        var options = arguments.generate().options();
+        assertEquals(300, options.rows() * options.columns(), 20);
+        assertEquals(0, options.completionPercentage());
+        assertTrue(options.scene());
+        assertNull(arguments.folder());
+        assertNull(arguments.settings().only());
+    }
+
+    @Test
+    void acceptsGenerateOptionsMixedWithEvaluationOptions() {
+        var arguments = EvaluateCommand.parse(new String[] {"evaluate", "puzzle", "out", "-repeat", "3",
+                "-pieces", "16", "-white", "-json", "-completion", "50", "-seed", "-7"});
+
+        var options = arguments.generate().options();
+        assertEquals(Path.of("out"), arguments.folder());
+        assertEquals(16, options.rows() * options.columns());
+        assertEquals(50, options.completionPercentage());
+        assertEquals(-7, options.seed());
+        assertTrue(arguments.generate().white());
+        assertTrue(arguments.settings().json());
+        assertEquals(3, arguments.settings().repetitions());
+    }
+
+    @Test
+    void rejectsInvalidArgumentsAndRemovedCommands() {
+        expect("evaluate expects puzzle or scene");
+        for (String removed : new String[] {"solve", "scene-solve", "scene-suite"}) {
+            expect("evaluate expects puzzle or scene", removed);
+        }
+        expect("-repeat must be an integer from 1 to 10", "puzzle", "-repeat", "0");
+        expect("evaluate accepts -json only once", "puzzle", "-json", "-json");
+        expect("Unknown evaluate option: -unknown", "puzzle", "-unknown");
+        expect("evaluate needs loose pieces; use a -completion below 100", "scene", "-completion", "100");
+        assertThrows(IllegalArgumentException.class,
+                () -> JigsawSolverCli.run(new String[] {"annotate-scene", "truth.json", "out"}));
+    }
+
+    private static void expect(String message, String... rest) {
+        String[] args = new String[rest.length + 1];
+        args[0] = "evaluate";
+        System.arraycopy(rest, 0, args, 1, rest.length);
+        assertEquals(message,
+                assertThrows(IllegalArgumentException.class, () -> EvaluateCommand.parse(args)).getMessage());
+    }
+}

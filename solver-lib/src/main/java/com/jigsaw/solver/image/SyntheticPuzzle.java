@@ -4,7 +4,6 @@ import com.fasterxml.jackson.annotation.JsonCreator;
 import com.fasterxml.jackson.annotation.JsonValue;
 import com.jigsaw.solver.image.internal.synthetic.SyntheticPuzzleGenerator;
 import com.jigsaw.solver.image.internal.synthetic.SceneAnnotationEvaluation;
-import com.jigsaw.solver.image.internal.synthetic.SceneVariantGenerator;
 
 import javax.imageio.ImageIO;
 import java.io.IOException;
@@ -178,33 +177,6 @@ public final class SyntheticPuzzle {
         }
     }
 
-    /** Fixed transformations used by the synthetic scene evaluation suite. */
-    public enum SceneVariant {
-        ORIGINAL(1, 1, 0), BRIGHTER(1, 1.08, 18), SCALE_080(0.8, 1, 0);
-
-        private final double scale;
-        private final double brightnessMultiplier;
-        private final double brightnessOffset;
-
-        SceneVariant(double scale, double brightnessMultiplier, double brightnessOffset) {
-            this.scale = scale;
-            this.brightnessMultiplier = brightnessMultiplier;
-            this.brightnessOffset = brightnessOffset;
-        }
-
-        public double scale() {
-            return scale;
-        }
-
-        public double brightnessMultiplier() {
-            return brightnessMultiplier;
-        }
-
-        public double brightnessOffset() {
-            return brightnessOffset;
-        }
-    }
-
     /** Provenance for an externally sourced artwork copied into a generated run. */
     public record ArtworkSource(String provider, int objectId, String title, String artist,
             String creditLine, String objectUrl, String imageUrl) {
@@ -233,11 +205,6 @@ public final class SyntheticPuzzle {
     /** Evaluates detections and returns evaluation-only truth mappings and boundary metrics. */
     public static DetectionEvaluation evaluateSceneDetailed(Path groundTruth, Path annotations) throws IOException {
         return SceneAnnotationEvaluation.detailedEvaluate(groundTruth, annotations);
-    }
-
-    /** Writes a scene variant and matching ground truth to a separate output directory. */
-    public static Path writeSceneVariant(Path groundTruth, Path output, SceneVariant variant) throws IOException {
-        return SceneVariantGenerator.write(groundTruth, output, Objects.requireNonNull(variant, "variant"));
     }
 
     /** Runs annotation using the scene's known regions rather than interactive selection. */

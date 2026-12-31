@@ -81,107 +81,33 @@ final class SceneSolveEvaluation {
     private SceneSolveEvaluation() {
     }
 
-    static int run(String[] args) throws IOException {
-        return run(args, null);
-    }
-
-    static int run(String[] args, SceneContext inheritedContext) throws IOException {
-        if (args.length < 3) {
-            throw new IllegalArgumentException(
-                    "evaluate scene-solve expects scene-ground-truth.json and an annotation output folder");
-        }
-        Path groundTruth = Path.of(args[1]).toAbsolutePath().normalize();
-        Path suppliedAnnotations = Path.of(args[2]).toAbsolutePath().normalize();
-        EvaluationOptions evaluationOptions = parseOptions(args);
-        int repetitions = evaluationOptions.repetitions();
-        boolean json = evaluationOptions.json();
-        SolveAlgorithm only = evaluationOptions.algorithm();
-
-        SceneContext context = inheritedContext == null ? sceneContext(groundTruth)
-                : new SceneContext(inheritedContext.generated(), groundTruth.getParent().resolve("scene.png"));
-        Path annotationsPath = Files.isDirectory(suppliedAnnotations)
-                ? suppliedAnnotations.resolve("annotations.json") : suppliedAnnotations;
-        Path annotationDirectory = annotationsPath.getFileName() != null
-                && annotationsPath.getFileName().toString().equals("annotations.json")
-                        ? annotationsPath.getParent() : suppliedAnnotations;
-        if (annotationDirectory == null) {
-            throw new IOException("Annotation directory is not available.");
-        }
-        return evaluateScene(groundTruth, suppliedAnnotations, context, annotationsPath, annotationDirectory,
-                repetitions, json, only);
-    }
-
-    private record EvaluationOptions(int repetitions, boolean json, SolveAlgorithm algorithm) {
-    }
-
-    private static EvaluationOptions parseOptions(String[] args) {
-        int repetitions = 1;
-        boolean repeatSpecified = false;
-        boolean json = false;
-        SolveAlgorithm only = null;
-        for (int index = 3; index < args.length; index++) {
-            switch (args[index]) {
-                case "-repeat" -> {
-                    if (repeatSpecified || ++index >= args.length) {
-                        throw new IllegalArgumentException("evaluate scene-solve accepts one -repeat value from 1 to 10");
-                    }
-                    repeatSpecified = true;
-                    try {
-                        repetitions = Integer.parseInt(args[index]);
-                    } catch (NumberFormatException exception) {
-                        throw new IllegalArgumentException("-repeat must be an integer from 1 to 10", exception);
-                    }
-                    if (repetitions < 1 || repetitions > 10) {
-                        throw new IllegalArgumentException("-repeat must be an integer from 1 to 10");
-                    }
-                }
-                case "-json" -> {
-                    if (json) {
-                        throw new IllegalArgumentException("evaluate scene-solve accepts -json only once");
-                    }
-                    json = true;
-                }
-                case "-algorithm" -> {
-                    if (only != null || ++index >= args.length) {
-                        throw new IllegalArgumentException("evaluate scene-solve accepts one -algorithm name");
-                    }
-                    only = SolveAlgorithm.fromCliName(args[index]);
-                }
-                default -> throw new IllegalArgumentException(
-                        "Unknown scene solve evaluation option: " + args[index]);
-            }
-        }
-
-        return new EvaluationOptions(repetitions, json, only);
-    }
-
-    private static int evaluateScene(Path groundTruth, Path suppliedAnnotations, SceneContext context,
-            Path annotationsPath, Path annotationDirectory, int repetitions, boolean json, SolveAlgorithm only)
+    static int run(Path puzzleDirectory, Path annotationDirectory, EvaluateCommand.Settings settings)
             throws IOException {
         List<StageError> errors = new ArrayList<>();
         List<SolverResult> solverResults = new ArrayList<>();
+        SyntheticPuzzle.Generated generated = SyntheticPuzzle.readGenerated(puzzleDirectory);
+        if (generated.dataset().placements().isEmpty()) {
+            throw new IOException("Cannot evaluate a generated puzzle with no loose pieces.");
+        }
+        Path artifacts = puzzleDirectory.resolve(generated.annotationArtifacts()).toAbsolutePath().normalize();
+        Path groundTruth = artifacts.resolve("scene-ground-truth.json");
+        Path annotationsPath = annotationDirectory.resolve("annotations.json");
+        SceneContext context = new SceneContext(generated, artifacts.resolve("scene.png"));
         long totalStart = System.nanoTime();
         long annotationStart = System.nanoTime();
-        boolean generatedKnownRegionAnnotations = false;
-        if (!Files.isRegularFile(annotationsPath)) {
-            if (suppliedAnnotations.getFileName() == null
-                    || !suppliedAnnotations.getFileName().toString().equals("annotations.json")) {
-                annotationDirectory = suppliedAnnotations;
-            }
-            annotationsPath = annotationDirectory.resolve("annotations.json");
-            generatedKnownRegionAnnotations = true;
-            try {
-                SyntheticPuzzle.annotateScene(groundTruth, annotationDirectory);
-            } catch (IOException | RuntimeException exception) {
-                errors.add(new StageError("annotation", exception.toString()));
-            }
+        boolean annotated = false;
+        try {
+            SyntheticPuzzle.annotateScene(groundTruth, annotationDirectory);
+            annotated = true;
+        } catch (IOException | RuntimeException exception) {
+            errors.add(new StageError("annotation", exception.toString()));
         }
         double annotationSeconds = seconds(System.nanoTime() - annotationStart);
         Integer detectedPieceCount = null;
         GridInference grid = null;
         Segmentation segmentation = null;
         GroundTruthAgreement groundTruthAgreement = null;
-        if (Files.isRegularFile(annotationsPath)) {
+        if (annotated) {
             try {
                 JsonNode annotations = JSON.readTree(annotationsPath.toFile());
                 detectedPieceCount = annotations.path("pieceCandidates").isArray()
@@ -221,7 +147,7 @@ final class SceneSolveEvaluation {
         if (segmentation != null && groundTruthAgreement != null) {
             try {
                 evaluateSolvers(groundTruth, annotationsPath, annotationDirectory, context, segmentation,
-                        only, repetitions, solverResults, errors);
+                        settings.only(), settings.repetitions(), solverResults, errors);
             } catch (IOException | RuntimeException exception) {
                 errors.add(new StageError("solver", exception.toString()));
             }
@@ -231,15 +157,14 @@ final class SceneSolveEvaluation {
                 context.generated().dataset().rows(), context.generated().dataset().columns(),
                 context.generated().dataset().placements().size(),
                 context.sceneImage().toString(), annotationDirectory.toString(),
-                generatedKnownRegionAnnotations ? "known-scene-regions"
-                        : "provided-annotations; selection provenance unknown",
+                "known-scene-regions",
                 false, detectedPieceCount, grid, segmentation, groundTruthAgreement, annotationSeconds,
                 List.copyOf(solverResults), List.copyOf(errors), List.of(
-                        "The generator uses one bundled table texture, fixed shadows and seeded uneven illumination; scene-suite adds a global brightness proxy, not table variation.",
-                        "Perspective creates a fixed depth-dependent scale gradient; scene-suite adds uniform photo resizing, not controlled camera distance or perspective.",
+                        "The generator uses one bundled table texture, fixed shadows and seeded uneven illumination.",
+                        "Perspective creates a fixed depth-dependent scale gradient, not controlled camera distance or perspective.",
                         "Loose pieces use seeded clustered layouts; there is no deliberate touching-piece scenario control."),
                 seconds(System.nanoTime() - totalStart));
-        if (json) {
+        if (settings.json()) {
             System.out.println(JSON.writeValueAsString(report));
         } else {
             print(report);
@@ -259,7 +184,8 @@ final class SceneSolveEvaluation {
                 * context.generated().dataset().columns() - context.generated().dataset().placements().size();
         List<SolveAlgorithm> supported = new ArrayList<>();
         for (SolveAlgorithm algorithm : SolveAlgorithm.values()) {
-            if ((only == null || only == algorithm) && unsupportedReason(algorithm, placedPieces) == null) {
+            if ((only == null || only == algorithm)
+                    && GeneratedSolveEvaluation.unsupportedReason(algorithm, placedPieces) == null) {
                 supported.add(algorithm);
             }
         }
@@ -282,7 +208,7 @@ final class SceneSolveEvaluation {
             if (only != null && only != algorithm) {
                 continue;
             }
-            String unsupported = unsupportedReason(algorithm, placedPieces);
+            String unsupported = GeneratedSolveEvaluation.unsupportedReason(algorithm, placedPieces);
             if (unsupported != null) {
                 solverResults.add(new SolverResult(algorithm.cliName(), "unsupported", null,
                         0, 0, 0, false, false, unsupported, null, null, null,
@@ -654,34 +580,6 @@ final class SceneSolveEvaluation {
         return new GridInference(expectedRows, expectedColumns, rows, columns, correct);
     }
 
-    private static String unsupportedReason(SolveAlgorithm algorithm, int placedPieces) {
-        if (algorithm == SolveAlgorithm.ZOLVER && placedPieces > 0) {
-            return "Zolver requires an unstarted puzzle.";
-        }
-        return null;
-    }
-
-    static SceneContext sceneContext(Path groundTruth) throws IOException {
-        Path scene = groundTruth.getParent().resolve("scene.png").normalize();
-        Path root = null;
-        for (Path directory = groundTruth.getParent(); directory != null; directory = directory.getParent()) {
-            if (Files.isRegularFile(directory.resolve("annotations.json"))) {
-                root = directory;
-                break;
-            }
-        }
-        if (root == null) {
-            throw new IOException("No generated puzzle annotations.json was found above the scene ground truth.");
-        }
-        SyntheticPuzzle.Generated generated = SyntheticPuzzle.readGenerated(root);
-        Path expected = root.resolve(generated.annotationArtifacts())
-                .resolve("scene-ground-truth.json").toAbsolutePath().normalize();
-        if (!expected.equals(groundTruth)) {
-            throw new IOException("Scene ground truth does not match the generated puzzle's current annotation run.");
-        }
-        return new SceneContext(generated, scene);
-    }
-
     private static double seconds(long nanos) {
         return nanos / 1_000_000_000.0;
     }
@@ -713,11 +611,17 @@ final class SceneSolveEvaluation {
                     report.gridInference().correct());
         }
         for (SolverResult result : report.solvers()) {
-            System.out.printf(Locale.ROOT, "%s: %s, suggestions %d/%d, complete=%s, correct=%s, geometry=%s%s%n",
-                    result.algorithm(), result.status(), result.mappedSuggestions(),
-                    report.expectedLoosePieces(), result.assemblyComplete(), result.assemblyCorrect(),
-                    result.validation() == null ? "n/a" : result.validation().status(),
-                    result.error() == null ? "" : " (" + result.error() + ")");
+            AssemblyMetrics m = result.metrics();
+            if (m == null) {
+                System.out.printf("%s: %s (%s)%n", result.algorithm(), result.status(), result.error());
+                continue;
+            }
+            System.out.printf(Locale.ROOT, "%s: positions %d/%d, poses %s/%d, suggested %d/%d, "
+                            + "neighbor pairs %d/%d suggested, %d expected, median %.3fs%n",
+                    result.algorithm(), m.correctPositions(), m.pieces(),
+                    m.correctPoses() == null ? "n/a" : m.correctPoses(), m.pieces(), m.suggested(), m.pieces(),
+                    m.correctNeighborPairs(), m.suggestedNeighborPairs(), m.expectedNeighborPairs(),
+                    result.medianSeconds());
         }
         for (StageError error : report.errors()) {
             System.out.println(error.stage() + ": " + error.error());

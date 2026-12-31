@@ -79,11 +79,7 @@ class JigsawSolverCliTest {
         assertTrue(Files.isRegularFile(artifactDirectory(scene).resolve("annotations-preview.jpg")));
         assertFalse(Files.exists(artifactDirectory(scene).resolve("ground-truth.json")));
         assertEquals(0, JigsawSolverCli.run(new String[] {
-                "evaluate", "scene", truth.toString(), scene.resolve("annotations.json").toString()
-        }));
-        Path annotation = directory.resolve("scene-annotation");
-        assertEquals(0, JigsawSolverCli.run(new String[] {
-                "annotate-scene", truth.toString(), annotation.toString()
+                "evaluate", "puzzle", "-white", "-pieces", "4", "-algorithm", "genetic"
         }));
         assertThrows(IOException.class, () -> JigsawSolverCli.run(new String[] {
                 "generate", "scene", puzzle.toString(), "-white", "-pieces", "4"
