@@ -33,8 +33,8 @@ class AnnotationEvaluationTest {
         try {
             System.setOut(new PrintStream(output, true));
             assertEquals(0, JigsawSolverCli.run(new String[]{"evaluate", "annotation", outputDirectory.toString(),
-                    "-white", "-pieces", "64", "-seed", "42", "-completion", "60", "-megapixels", "1", "-board-pieces",
-                    "-json"}));
+                    "-white", "-pieces", "64", "-seed", "42", "-completion", "60", "-megapixels", "1",
+                    "-board-pieces", "-json", "-board-annotation-algorithm", "threshold"}));
         } finally {
             System.setOut(original);
         }
@@ -70,7 +70,7 @@ class AnnotationEvaluationTest {
             }
         }
         assertTrue(onBoard > 0);
-        assertTrue(matchedOnBoard > 0, "the default detector should recognize a board piece in this scene");
+        assertTrue(matchedOnBoard > 0, "the selected detector should recognize a board piece in this scene");
         assertEquals(truth.path("loosePieces").size(), report.path("detection").path("metrics")
                 .path("expectedPieces").asInt());
     }
@@ -97,6 +97,7 @@ class AnnotationEvaluationTest {
         var annotations = mapper.readTree(outputDirectory.resolve("annotations.json").toFile());
         assertEquals("threshold", report.path("annotationAlgorithm").asText());
         assertEquals("threshold", report.path("annotationMethod").asText());
+        assertEquals("none", report.path("boardAnnotationAlgorithm").asText());
         assertEquals(report.path("annotationMethod"), annotations.path("annotationMethod"));
         int width = report.path("sceneWidth").asInt();
         int height = report.path("sceneHeight").asInt();
