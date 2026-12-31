@@ -1083,20 +1083,57 @@ final class SyntheticScene {
     private static void drawCardboardEdges(Mat scene, Mat silhouette, int scale) {
         Mat shifted = new Mat();
         Mat edge = new Mat();
-        Mat tint = new Mat();
         Mat offset = Mat.eye(2, 3, CvType.CV_64F);
         try {
             offset.put(1, 2, scale);
             Imgproc.warpAffine(silhouette, shifted, offset, scene.size(), Imgproc.INTER_NEAREST,
                     Core.BORDER_CONSTANT, Scalar.all(0));
             Core.subtract(shifted, silhouette, edge);
-            scene.convertTo(tint, -1, 0.74, 8);
-            tint.copyTo(scene, edge);
+            textureCardboardEdges(scene, edge);
         } finally {
             shifted.release();
             edge.release();
-            tint.release();
             offset.release();
+        }
+    }
+
+    private static void textureCardboardEdges(Mat scene, Mat edge) {
+        Rect bounds = Imgproc.boundingRect(edge);
+        if (bounds.empty()) {
+            return;
+        }
+        Mat colors = scene.submat(bounds);
+        Mat mask = edge.submat(bounds);
+        byte[] pixels = new byte[bounds.width * 3];
+        byte[] coverage = new byte[bounds.width];
+        int[] cardboard = {105, 139, 174};
+        try {
+            for (int y = 0; y < bounds.height; y++) {
+                colors.get(y, 0, pixels);
+                mask.get(y, 0, coverage);
+                for (int x = 0; x < bounds.width; x++) {
+                    if (coverage[x] == 0) {
+                        continue;
+                    }
+                    // Stable coordinate noise varies the exposed fibers without changing the piece mask.
+                    int noise = (x + bounds.x) * 0x1f123bb5 ^ (y + bounds.y) * 0x5f356495;
+                    noise ^= noise >>> 16;
+                    noise *= 0x45d9f3b;
+                    noise ^= noise >>> 16;
+                    int grain = (noise & 15) - 7;
+                    double opacity = (noise & 0x70) == 0 ? 0.34 : 0.78;
+                    for (int channel = 0; channel < 3; channel++) {
+                        int index = 3 * x + channel;
+                        int background = Byte.toUnsignedInt(pixels[index]);
+                        pixels[index] = (byte) Math.round(
+                                background * (1 - opacity) + (cardboard[channel] + grain) * opacity);
+                    }
+                }
+                colors.put(y, 0, pixels);
+            }
+        } finally {
+            colors.release();
+            mask.release();
         }
     }
 
