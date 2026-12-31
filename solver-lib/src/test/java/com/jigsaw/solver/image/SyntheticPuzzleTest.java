@@ -465,6 +465,49 @@ class SyntheticPuzzleTest {
         assertEquals(0.5, detailed.matchIouThreshold());
         assertEquals(2, detailed.boundaryTolerancePixels());
         assertEquals(1, detailed.boundaryF1());
+        assertEquals(3, detailed.matches().size());
+        for (var match : detailed.matches()) {
+            assertEquals(detailed.detectedToExpected().get(match.detectedId()), match.expectedId());
+            assertEquals(1, match.intersectionOverUnion(), 0.0001);
+            assertEquals(1, match.boundaryF1(), 0.0001);
+        }
+
+        var distorted = (com.fasterxml.jackson.databind.node.ArrayNode) pieces.get(0).path("polygon");
+        double centerX = 0;
+        double centerY = 0;
+        for (var point : distorted) {
+            centerX += point.path("x").asDouble();
+            centerY += point.path("y").asDouble();
+        }
+        centerX /= distorted.size();
+        centerY /= distorted.size();
+        for (var point : distorted) {
+            var coordinates = (com.fasterxml.jackson.databind.node.ObjectNode) point;
+            coordinates.put("x", (int) Math.round(centerX + 0.85 * (point.path("x").asDouble() - centerX)));
+            coordinates.put("y", (int) Math.round(centerY + 0.85 * (point.path("y").asDouble() - centerY)));
+        }
+        json.writeValue(annotationFile.toFile(), annotation);
+        var ranked = SyntheticPuzzle.evaluateSceneDetailed(truthFile, annotationFile);
+        assertEquals("detected-0", ranked.matches().get(0).detectedId());
+        assertTrue(ranked.matches().get(0).intersectionOverUnion() < 1);
+        assertTrue(ranked.matches().get(0).intersectionOverUnion() >= 0.5);
+
+        var expectedRectangles = ((com.fasterxml.jackson.databind.node.ObjectNode) truth).putArray("loosePieces");
+        var expectedPolygon = expectedRectangles.addObject().put("id", "expected").putArray("polygon");
+        var detectedRectangles = annotation.putArray("pieceCandidates");
+        var detectedPolygon = detectedRectangles.addObject().put("id", "detected").putArray("polygon");
+        for (int[] point : new int[][] {{10, 10}, {110, 10}, {110, 110}, {10, 110}}) {
+            expectedPolygon.addObject().put("x", point[0]).put("y", point[1]);
+        }
+        for (int[] point : new int[][] {{20, 20}, {100, 20}, {100, 100}, {20, 100}}) {
+            detectedPolygon.addObject().put("x", point[0]).put("y", point[1]);
+        }
+        json.writeValue(truthFile.toFile(), truth);
+        json.writeValue(annotationFile.toFile(), annotation);
+        var noBoundaryOverlap = SyntheticPuzzle.evaluateSceneDetailed(truthFile, annotationFile);
+        assertEquals(1, noBoundaryOverlap.matches().size());
+        assertEquals(0, noBoundaryOverlap.boundaryF1());
+        assertEquals(0, noBoundaryOverlap.matches().get(0).boundaryF1());
 
         annotation.put("photo", run.resolve("workspace.png").toString());
         json.writeValue(annotationFile.toFile(), annotation);

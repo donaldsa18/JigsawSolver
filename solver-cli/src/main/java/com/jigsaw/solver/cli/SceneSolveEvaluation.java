@@ -19,7 +19,6 @@ import org.opencv.core.Point;
 import org.opencv.imgproc.Imgproc;
 
 import java.io.IOException;
-import java.nio.file.Files;
 import java.nio.file.Path;
 import java.util.ArrayList;
 import java.util.Comparator;
@@ -570,7 +569,7 @@ final class SceneSolveEvaluation {
 
     private record PoseContext(Map<String, Double> expectedRotations, String unavailableReason) {
     }
-    private static GridInference gridInference(JsonNode annotations, int expectedRows, int expectedColumns) {
+    static GridInference gridInference(JsonNode annotations, int expectedRows, int expectedColumns) {
         JsonNode progress = annotations.path("boardTrace").path("progress");
         Integer rows = progress.path("rows").canConvertToInt() ? progress.path("rows").asInt() : null;
         Integer columns = progress.path("columns").canConvertToInt()

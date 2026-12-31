@@ -420,12 +420,14 @@ public final class JigsawSolverCli {
                     -algorithm selects the solver (default: genetic); zolver requires an unstarted puzzle.
                     Names: zolver, puzzlesolver, best-buddy, loop-constraints, genetic.
                     The contour assemblers support unstarted and partially assembled puzzles; existing pieces remain fixed.
-                  java -jar jigsaw-solver.jar evaluate puzzle|scene [output-directory]
+                  java -jar jigsaw-solver.jar evaluate puzzle|scene|annotation [output-directory]
                     [-algorithm <name>] [-repeat 1..10] [-json]
                     [-white | -image <path>] [-pieces <count>] [-seed <integer>] [-completion 0..100] [-cut <style>]
                     Generate one input, run every solver on it (or one with -algorithm) and score each.
                     puzzle solves the clean generated board and pieces.
                     scene renders the photo, annotates it using its known regions, then solves what was detected.
+                    annotation scores scene annotation only; it does not run solvers.
+                    -algorithm and -repeat apply only to puzzle and scene.
                     Defaults: -pieces 300 and -completion 80; other options are as for generate.
                     zolver needs an empty board, so it only runs with -completion 0.
                     The output directory keeps the generated files; without it they are deleted.

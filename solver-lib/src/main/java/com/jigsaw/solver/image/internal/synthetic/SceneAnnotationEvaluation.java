@@ -3,6 +3,7 @@ package com.jigsaw.solver.image.internal.synthetic;
 import com.fasterxml.jackson.databind.JsonNode;
 import com.fasterxml.jackson.databind.ObjectMapper;
 import com.jigsaw.solver.image.SyntheticPuzzle.DetectionEvaluation;
+import com.jigsaw.solver.image.SyntheticPuzzle.DetectionMatch;
 import com.jigsaw.solver.image.SyntheticPuzzle.SceneEvaluation;
 import com.jigsaw.solver.image.JigsawImageService;
 import com.jigsaw.solver.image.internal.opencv.OpenCvImages;
@@ -112,6 +113,7 @@ public final class SceneAnnotationEvaluation {
         Map<String, String> detectedToExpected = new HashMap<>();
         List<String> missedPieceIds = new ArrayList<>();
         List<String> extraDetectionIds = new ArrayList<>();
+        List<DetectionMatch> matchDetails = new ArrayList<>();
         long expectedBoundaryPixels = 0;
         long detectedBoundaryPixels = 0;
         long expectedBoundaryMatched = 0;
@@ -133,6 +135,12 @@ public final class SceneAnnotationEvaluation {
                 detectedBoundaryPixels += boundaries.detectedPixels();
                 expectedBoundaryMatched += boundaries.expectedMatched();
                 detectedBoundaryMatched += boundaries.detectedMatched();
+                Double piecePrecision = boundaries.detectedPixels() == 0 ? null
+                        : (double) boundaries.detectedMatched() / boundaries.detectedPixels();
+                Double pieceRecall = boundaries.expectedPixels() == 0 ? null
+                        : (double) boundaries.expectedMatched() / boundaries.expectedPixels();
+                matchDetails.add(new DetectionMatch(detectedShape.id(), expectedShape.id(), match.iou(),
+                        piecePrecision, pieceRecall, boundaryF1(piecePrecision, pieceRecall)));
             }
         }
         for (int index = 0; index < expected.size(); index++) {
@@ -153,11 +161,18 @@ public final class SceneAnnotationEvaluation {
                 : (double) detectedBoundaryMatched / detectedBoundaryPixels;
         Double boundaryRecall = expectedBoundaryPixels == 0 ? null
                 : (double) expectedBoundaryMatched / expectedBoundaryPixels;
-        Double boundaryF1 = boundaryPrecision == null || boundaryRecall == null
-                || boundaryPrecision + boundaryRecall == 0 ? null
-                : 2 * boundaryPrecision * boundaryRecall / (boundaryPrecision + boundaryRecall);
+        Double boundaryF1 = boundaryF1(boundaryPrecision, boundaryRecall);
+        matchDetails.sort(Comparator.comparingDouble(DetectionMatch::intersectionOverUnion)
+                .thenComparing(match -> match.detectedId() == null ? "" : match.detectedId()));
         return new DetectionEvaluation(metrics, detectedToExpected, missedPieceIds, extraDetectionIds,
-                MATCH_IOU, BOUNDARY_TOLERANCE_PIXELS, boundaryPrecision, boundaryRecall, boundaryF1);
+                MATCH_IOU, BOUNDARY_TOLERANCE_PIXELS, boundaryPrecision, boundaryRecall, boundaryF1, matchDetails);
+    }
+
+    private static Double boundaryF1(Double precision, Double recall) {
+        if (precision == null || recall == null) {
+            return null;
+        }
+        return precision + recall == 0 ? 0 : 2 * precision * recall / (precision + recall);
     }
 
     private static List<Match> matchingCandidates(List<Shape> expected, List<Shape> detected) {

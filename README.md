@@ -286,6 +286,22 @@ java -jar solver-cli\target\solver-cli-0.1.0-SNAPSHOT.jar evaluate scene $truth 
 
 These are stylized scenes, not photorealistic or validated substitutes for real photos: they use one table texture and camera transform, simple piece shapes and lighting, and no glare or occlusions. Results measure this fixture only. Table texture: [Red Oak Veneer by Jenelle van Heerden, Poly Haven](https://polyhaven.com/a/red_oak_veneer), [CC0](https://polyhaven.com/license).
 
+### Annotation-only evaluation
+
+```powershell
+java -jar solver-cli\target\solver-cli-0.1.0-SNAPSHOT.jar evaluate annotation annotation-eval -white -pieces 16 -seed 42 -completion 50
+```
+
+`evaluate annotation` generates and annotates one scene without running any solvers. It reports detection
+precision/recall, matched-pair IoU and boundary scores, missed and extra IDs, inferred-grid accuracy and
+annotation timing. The console lists the ten lowest-IoU matches; `-json` includes every match. An output
+directory retains the scene, annotations, cutouts and `annotation-evaluation.json` (replaced on another run);
+without one, generated files are deleted. Generation options and defaults match `evaluate scene`;
+`-algorithm` and `-repeat` do not apply. Scene regions are supplied from ground truth, so this does not
+evaluate region selection. Overlap and boundaries compare source-photo polygons, not exported PNG alpha masks.
+Matching is greedy one-to-one at 0.5 IoU. Match and boundary scores exclude misses and extras, which are reported
+separately. Use multiple seeds and validate with real photos.
+
 ### End-to-end photographed-scene evaluation
 
 Unlike `evaluate solve`, this path runs ordinary photo annotation and then assembly from the detected cutouts, inferred grid and foreground. It never replaces solver inputs with generated truth:

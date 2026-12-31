@@ -9,7 +9,7 @@ import java.nio.file.Path;
 import java.util.ArrayList;
 import java.util.List;
 
-/** Generates a puzzle or a rendered scene, then runs the solvers on that one input. */
+/** Generates an input and evaluates either its annotation or its solvers. */
 final class EvaluateCommand {
     static final int DEFAULT_PIECES = 300;
     static final int DEFAULT_COMPLETION = 80;
@@ -17,7 +17,8 @@ final class EvaluateCommand {
     record Settings(int repetitions, boolean json, SolveAlgorithm only) {
     }
 
-    record Arguments(boolean scene, Path folder, Settings settings, JigsawSolverCli.GenerateArguments generate) {
+    record Arguments(boolean scene, boolean annotation, Path folder, Settings settings,
+            JigsawSolverCli.GenerateArguments generate) {
     }
 
     private EvaluateCommand() {
@@ -46,7 +47,13 @@ final class EvaluateCommand {
             Files.createDirectories(folder);
             // Regions saved by an earlier run belong to a different photo and would be rejected.
             Files.deleteIfExists(folder.resolve("annotations.json"));
+            if (arguments.annotation()) {
+                Files.deleteIfExists(folder.resolve("annotation-evaluation.json"));
+            }
             JigsawSolverCli.generateDataset(synthetic, arguments.generate(), downloader, log);
+            if (arguments.annotation()) {
+                return AnnotationEvaluation.run(synthetic, folder, arguments.settings().json(), keep);
+            }
             return SceneSolveEvaluation.run(synthetic, folder, arguments.settings());
         } finally {
             if (!keep) {
@@ -56,10 +63,12 @@ final class EvaluateCommand {
     }
 
     static Arguments parse(String[] args) {
-        if (args.length < 2 || !(args[1].equals("puzzle") || args[1].equals("scene"))) {
-            throw new IllegalArgumentException("evaluate expects puzzle or scene");
+        if (args.length < 2 || !(args[1].equals("puzzle") || args[1].equals("scene")
+                || args[1].equals("annotation"))) {
+            throw new IllegalArgumentException("evaluate expects puzzle, scene, or annotation");
         }
-        boolean scene = args[1].equals("scene");
+        boolean annotation = args[1].equals("annotation");
+        boolean scene = !args[1].equals("puzzle");
         int index = 2;
         Path folder = null;
         if (args.length > index && !args[index].startsWith("-")) {
@@ -72,6 +81,9 @@ final class EvaluateCommand {
         for (; index < args.length; index++) {
             switch (args[index]) {
                 case "-repeat" -> {
+                    if (annotation) {
+                        throw new IllegalArgumentException("-repeat applies only to solver evaluation");
+                    }
                     if (repetitions != 0 || ++index >= args.length) {
                         throw new IllegalArgumentException("evaluate accepts one -repeat value from 1 to 10");
                     }
@@ -84,6 +96,9 @@ final class EvaluateCommand {
                     json = true;
                 }
                 case "-algorithm" -> {
+                    if (annotation) {
+                        throw new IllegalArgumentException("-algorithm applies only to solver evaluation");
+                    }
                     if (only != null || ++index >= args.length) {
                         throw new IllegalArgumentException("evaluate accepts one -algorithm name");
                     }
@@ -97,7 +112,7 @@ final class EvaluateCommand {
         if (generate.options().completionPercentage() == 100) {
             throw new IllegalArgumentException("evaluate needs loose pieces; use a -completion below 100");
         }
-        return new Arguments(scene, folder, new Settings(Math.max(1, repetitions), json, only), generate);
+        return new Arguments(scene, annotation, folder, new Settings(Math.max(1, repetitions), json, only), generate);
     }
 
     private static int parseRepetitions(String value) {
