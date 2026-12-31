@@ -23,6 +23,7 @@ public final class AssemblySearch {
     }
 
     private final List<ContourAssembly.Piece> pieces;
+    private final boolean[][] knownEdges;
     private final int rows;
     private final int columns;
     private final int[][] board;
@@ -43,6 +44,10 @@ public final class AssemblySearch {
             throw new IOException("Assembly requires uniquely identified pieces and a rectangular grid.");
         }
         this.pieces = List.copyOf(pieces);
+        knownEdges = new boolean[pieces.size()][];
+        for (int index = 0; index < pieces.size(); index++) {
+            knownEdges[index] = pieces.get(index).knownEdges();
+        }
         this.rows = rows;
         this.columns = columns;
         board = new int[rows][columns];
@@ -85,6 +90,7 @@ public final class AssemblySearch {
 
     private AssemblySearch(AssemblySearch source) {
         pieces = source.pieces;
+        knownEdges = source.knownEdges;
         rows = source.rows;
         columns = source.columns;
         board = new int[rows][];
@@ -181,8 +187,8 @@ public final class AssemblySearch {
                     int c = column + DC[direction];
                     if (r < 0 || r >= rows || c < 0 || c >= columns) {
                         sides++;
-                    } else if (board[r][c] >= 0 && pieces.get(board[r][c])
-                            .knownEdges()[Math.floorMod(direction + 2 - rotations[board[r][c]], 4)]) {
+                    } else if (board[r][c] >= 0
+                            && knownEdges[board[r][c]][Math.floorMod(direction + 2 - rotations[board[r][c]], 4)]) {
                         placed++;
                     }
                 }
@@ -232,7 +238,7 @@ public final class AssemblySearch {
     private boolean validFixedPiece(int piece, int row, int column) {
         var current = pieces.get(piece);
         for (int direction = 0; direction < 4; direction++) {
-            if (!current.knownEdges()[direction]) {
+            if (!knownEdges[piece][direction]) {
                 continue;
             }
             int r = row + DR[direction];
@@ -244,7 +250,7 @@ public final class AssemblySearch {
             if (!outside && board[r][c] >= 0) {
                 int other = board[r][c];
                 int otherSide = (direction + 2) % 4;
-                if (pieces.get(other).knownEdges()[otherSide]
+                if (knownEdges[other][otherSide]
                         && !Double.isFinite(edgeCost(piece, direction, other, otherSide))) {
                     return false;
                 }
@@ -262,14 +268,14 @@ public final class AssemblySearch {
             int r = row + DR[direction];
             int c = column + DC[direction];
             boolean outside = r < 0 || r >= rows || c < 0 || c >= columns;
-            if (current.knownEdges()[side]
+            if (knownEdges[piece][side]
                     && outside != (current.edges().get(side).type() == ContourEdge.Type.FLAT)) {
                 return null;
             }
             if (!outside && board[r][c] >= 0) {
                 int other = board[r][c];
                 int otherSide = Math.floorMod(direction + 2 - rotations[other], 4);
-                if (current.knownEdges()[side] && pieces.get(other).knownEdges()[otherSide]) {
+                if (knownEdges[piece][side] && knownEdges[other][otherSide]) {
                     double distance = edgeCost(piece, side, other, otherSide);
                     if (!Double.isFinite(distance)) {
                         return null;
@@ -283,8 +289,8 @@ public final class AssemblySearch {
     }
 
     public double edgeCost(int firstPiece, int firstSide, int secondPiece, int secondSide) {
-        if (firstPiece == secondPiece || !pieces.get(firstPiece).knownEdges()[firstSide]
-                || !pieces.get(secondPiece).knownEdges()[secondSide]) {
+        if (firstPiece == secondPiece || !knownEdges[firstPiece][firstSide]
+                || !knownEdges[secondPiece][secondSide]) {
             return Double.POSITIVE_INFINITY;
         }
         int first = firstPiece * 4 + firstSide;
