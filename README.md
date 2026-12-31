@@ -274,7 +274,7 @@ and artworks, then validate on independently annotated real puzzles before remov
 
 ### Generated scenes for annotation
 
-`generate scene <output>` draws a scene and then runs the normal annotation pipeline on it, using the scene's known board, loose-piece and reference regions (no selection window). `<output>` has the same layout as `annotate` output (`annotations.json` and `runs/`), so `solve <output>` works on the detected pieces. The exact puzzle, `scene.png` and `scene-ground-truth.json` are kept in `<output>\synthetic`; and `solve <output>\synthetic` solves the clean pieces. The scene shows a desk modelled on an IKEA LAGKAPTEN top with ADILS round legs, seen by a person standing at its long edge. The puzzle is near the middle, the box is in the far-right corner, and the loose pieces are scattered over the remaining desktop, at least 4 cm from the edges. Everything is drawn at real size (`SceneDimensions` holds these values):
+`generate scene <output>` draws a scene and then runs the normal annotation pipeline on it, using the scene's known board, loose-piece and reference regions (no selection window). `<output>` has the same layout as `annotate` output (`annotations.json` and `runs/`), so `solve <output>` works on the detected pieces. The exact puzzle, `scene.png` and `scene-ground-truth.json` are kept in `<output>\synthetic`; and `solve <output>\synthetic` solves the clean pieces. The scene shows a desk modelled on an IKEA LAGKAPTEN top with ADILS round legs, seen by a person standing at its long edge. The puzzle is near the middle and the box is in the far-right corner. Some loose pieces are placed in empty puzzle space near its centre when they fit, without covering assembled pieces; the rest are scattered over the desktop, at least 4 cm from the edges. Everything is drawn at real size (`SceneDimensions` holds these values):
 
 | Item | Size |
 |---|---|
@@ -286,6 +286,8 @@ and artworks, then validate on independently annotated real puzzles before remov
 | Legs | four round legs, 4 cm across, centred 7 cm in from the edges |
 
 The printed picture is at most 65% of the finished puzzle. Puzzles under 100 pieces get a lid that fits the picture instead of a retail size. Generation fails if the loose pieces cannot fit on the largest desk; use fewer pieces or a higher `-completion`. The seed selects a CC0 wood texture at its true scale; the same seed selects the same texture.
+
+The board placement targets about 10% of loose pieces, at least one and at most eight, while leaving at least one on the desk. It may place fewer or none on the board if gaps are too small. Both board and desk placements remain loose pieces in scene ground truth; the separate solve-ready artifacts are unchanged. The photo annotation heuristics may miss pieces on the board, so review their detections.
 
 The camera is 90 cm above the desktop and 30 cm back from its near edge, looking down, with the desk filling the width of the 4:3 photograph. The photo is tilt-corrected, so vertical edges stay vertical. From this position the desktop hides the two far legs, and the near legs may run out of the frame. A seeded point light above the far-left of the desk supplies position-dependent shadows and brightness, and box-face shading. The scene is separate from the existing solve-ready artifacts. Source artwork is used as supplied, so dark scan margins should be cropped first or they appear as an outline around the puzzle.
 
@@ -349,6 +351,13 @@ Run the full test suite and generate JaCoCo line/branch coverage reports with:
 ```powershell
 mvn clean verify
 ```
+
+GitHub Actions runs headless verification for the library on Linux with Java 17 and for the full
+reactor on Windows with Java 21, on pushes and pull requests. The Windows job tests the CLI and its
+MP4 rendering; the bundled Linux OpenCV runtime lacks the required video backend, so Linux does not
+run the CLI tests. CI uploads test/coverage reports and the Windows CLI JAR as workflow artifacts.
+The Maven quality gates include Spotless, PMD/CPD and Error Prone; JaCoCo reports coverage but does
+not currently enforce a minimum. CI also compiles the optional benchmark sources in each job's scope.
 
 The image-library coverage report is written to `solver-lib\target\site\jacoco\index.html`; the CLI report is in `solver-cli\target\site\jacoco\index.html`. Swing selection behavior is tested through its panels; dialog-launch tests are skipped when running without a desktop.
 

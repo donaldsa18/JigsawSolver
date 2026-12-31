@@ -1,4 +1,5 @@
-- Prefer to make changes in isolation, then make a report of what it did with pictures/data if applicable, and ask the user to merge them back to main. Pull in the changes from main into the isolated branch first to avoid dealing with merge conflicts in the working tree.
+- Prefer to make changes in isolation, then make a report of what it did with pictures/data if applicable, and ask the user to merge them back to main. Pull in the changes from main into the isolated branch first to avoid dealing with merge conflicts in the working tree. Ask if it should use a pull request or not.
+- A pull request should include any data supporting the decisions made, pictures of the changes, etc. in the description.
 - Run unit tests, linting, static analysis and review the results before merging changes back to main.
 - Update the requirements document to reflect any new features added to the project.
 - Document decisions and the reasoning behind them to maintain a clear project history, especially data backed decisions. Use the requirements document.
