@@ -1506,7 +1506,8 @@ final class SyntheticScene {
         }
         PackingGrid grid = boardPackingGrid(board, labels, missing);
         List<Integer> order = new ArrayList<>(java.util.stream.IntStream.range(0, placements.size()).boxed().toList());
-        java.util.Collections.shuffle(order, new Random(seed ^ 0x426f6172644c6179L));
+        Random random = new Random(seed ^ 0x426f6172644c6179L);
+        java.util.Collections.shuffle(order, random);
         int target = Math.min(8, Math.max(1, placements.size() / 10));
         boolean[] selected = new boolean[placements.size()];
         List<ScenePlacement> pieces = new ArrayList<>();
@@ -1515,7 +1516,7 @@ final class SyntheticScene {
                 break;
             }
             PieceShape shape = shapes.get(index);
-            Point position = nearestBoardPosition(grid, shape, gap);
+            Point position = nearestBoardPosition(grid, shape, gap, random);
             if (position != null) {
                 int x = (int) position.x + gap;
                 int y = (int) position.y + gap;
@@ -1557,17 +1558,19 @@ final class SyntheticScene {
         return new PackingGrid(board, columns, rows, occupied);
     }
 
-    private static Point nearestBoardPosition(PackingGrid grid, PieceShape shape, int gap) {
+    private static Point nearestBoardPosition(PackingGrid grid, PieceShape shape, int gap, Random random) {
         long[] mask = shape.widened(gap);
         int width = shape.columns() + 2 * gap;
         int maxX = grid.columns() - width;
         int maxY = grid.rows() - mask.length;
+        double targetX = grid.columns() / 2.0 + random.nextInt(7) - 3;
+        double targetY = grid.rows() / 2.0 + random.nextInt(7) - 3;
         double bestDistance = Double.POSITIVE_INFINITY;
         Point best = null;
         for (int y = 0; y <= maxY; y++) {
-            double dy = y + mask.length / 2.0 - grid.rows() / 2.0;
+            double dy = y + mask.length / 2.0 - targetY;
             for (int x = 0; x <= maxX; x++) {
-                double dx = x + width / 2.0 - grid.columns() / 2.0;
+                double dx = x + width / 2.0 - targetX;
                 double distance = dx * dx + dy * dy;
                 if (distance < bestDistance && grid.fits(mask, x, y)) {
                     bestDistance = distance;
@@ -1639,6 +1642,12 @@ final class SyntheticScene {
      */
     private static List<ScenePlacement> layoutPieces(List<Placement> placements, List<PieceShape> shapes,
             PackingGrid free, int gap, long seed, boolean spread) {
+        List<ScenePlacement> irregular = layoutPieces(placements, shapes, free, gap, seed, spread, true);
+        return irregular != null ? irregular : layoutPieces(placements, shapes, free, gap, seed, spread, false);
+    }
+
+    private static List<ScenePlacement> layoutPieces(List<Placement> placements, List<PieceShape> shapes,
+            PackingGrid free, int gap, long seed, boolean spread, boolean jitter) {
         Random random = new Random(seed ^ 0x7343656e654c6179L);
         PackingGrid grid = free.copy();
         List<ScenePlacement> result = new ArrayList<>();
@@ -1692,6 +1701,16 @@ final class SyntheticScene {
             }
             if (bestX < 0) {
                 return null;
+            }
+            // Jitter a valid packing location only when the entire widened silhouette still fits.
+            for (int attempt = 0; jitter && attempt < 8; attempt++) {
+                int x = bestX + random.nextInt(5) - 2;
+                int y = bestY + random.nextInt(5) - 2;
+                if (x >= 0 && x <= maxX && y >= 0 && y <= maxY && grid.fits(mask, x, y)) {
+                    bestX = x;
+                    bestY = y;
+                    break;
+                }
             }
             grid.occupy(shape.rows(), bestX + gap, bestY + gap);
             filledRows = Math.max(filledRows, bestY - 2 * mask.length);
