@@ -9,7 +9,6 @@ import com.jigsaw.solver.image.internal.run.RunCache;
 import org.opencv.core.Core;
 import org.opencv.core.CvType;
 import org.opencv.core.Mat;
-import org.opencv.core.MatOfByte;
 import org.opencv.core.MatOfInt;
 import org.opencv.core.MatOfPoint;
 import org.opencv.core.MatOfPoint2f;
@@ -706,33 +705,27 @@ final class SyntheticScene {
     }
 
     private static void drawTable(Mat image, Rect table, double ppc) throws IOException {
-        try (var stream = SyntheticScene.class.getResourceAsStream("/wood-table-cc0.jpg")) {
-            if (stream == null) {
-                throw new IOException("Bundled scene table texture is missing.");
+        Path texturePath = SceneTextureCache.texture();
+        Mat texture = Imgcodecs.imread(texturePath.toString(), Imgcodecs.IMREAD_COLOR);
+        Mat resized = new Mat();
+        try {
+            if (texture.empty()) {
+                throw new IOException("Cached scene table texture could not be decoded: " + texturePath);
             }
-            MatOfByte bytes = new MatOfByte(stream.readAllBytes());
-            Mat texture = Imgcodecs.imdecode(bytes, Imgcodecs.IMREAD_COLOR);
-            Mat resized = new Mat();
+            // The scan covers 120 cm, so it is scaled to true plank size and mirrored on wider desks.
+            int side = (int) Math.round(120 * ppc);
+            Imgproc.resize(texture, resized, new Size(side, side), 0, 0, Imgproc.INTER_AREA);
+            int cropWidth = Math.min(side, table.width), cropHeight = Math.min(side, table.height);
+            Mat crop = resized.submat(new Rect(0, (side - cropHeight) / 2, cropWidth, cropHeight));
             try {
-                if (texture.empty()) {
-                    throw new IOException("Bundled scene table texture could not be decoded.");
-                }
-                // The scan covers 120 cm, so it is scaled to true plank size and mirrored on wider desks.
-                int side = (int) Math.round(120 * ppc);
-                Imgproc.resize(texture, resized, new Size(side, side), 0, 0, Imgproc.INTER_AREA);
-                int cropWidth = Math.min(side, table.width), cropHeight = Math.min(side, table.height);
-                Mat crop = resized.submat(new Rect(0, (side - cropHeight) / 2, cropWidth, cropHeight));
-                try {
-                    Core.copyMakeBorder(crop, image, table.y, image.rows() - table.y - cropHeight,
-                            table.x, image.cols() - table.x - cropWidth, Core.BORDER_REFLECT);
-                } finally {
-                    crop.release();
-                }
+                Core.copyMakeBorder(crop, image, table.y, image.rows() - table.y - cropHeight,
+                        table.x, image.cols() - table.x - cropWidth, Core.BORDER_REFLECT);
             } finally {
-                bytes.release();
-                texture.release();
-                resized.release();
+                crop.release();
             }
+        } finally {
+            texture.release();
+            resized.release();
         }
     }
 
