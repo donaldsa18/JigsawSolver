@@ -1,4 +1,4 @@
-package com.jigsaw.solver.image.internal.solve.contour;
+package com.jigsaw.solver.image.internal.solve.bestbuddy;
 
 import java.io.IOException;
 import java.lang.reflect.Method;
@@ -15,6 +15,10 @@ import org.openjdk.jmh.annotations.Param;
 import org.openjdk.jmh.annotations.Scope;
 import org.openjdk.jmh.annotations.Setup;
 import org.openjdk.jmh.annotations.State;
+
+import com.jigsaw.solver.image.internal.solve.contour.ContourAssembly;
+import com.jigsaw.solver.image.internal.solve.contour.ContourEdge;
+import com.jigsaw.solver.image.internal.solve.search.AssemblySearch;
 
 /** One cold best-buddy frontier selection on a half-anchored synthetic grid. */
 @State(Scope.Thread)
