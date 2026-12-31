@@ -13,7 +13,7 @@ import org.opencv.core.Scalar;
 
 import com.jigsaw.solver.image.JigsawImageService.SolveAlgorithm;
 import com.jigsaw.solver.image.internal.board.GridOccupancy;
-import com.jigsaw.solver.image.internal.solve.contour.ContourSolveStage;
+import com.jigsaw.solver.image.internal.solve.pipeline.ContourSolveStage;
 import com.jigsaw.solver.image.internal.solve.zolver.ZolverSolveStage;
 
 import nu.pattern.OpenCV;

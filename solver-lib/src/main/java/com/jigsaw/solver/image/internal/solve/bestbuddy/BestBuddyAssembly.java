@@ -1,4 +1,4 @@
-package com.jigsaw.solver.image.internal.solve.contour;
+package com.jigsaw.solver.image.internal.solve.bestbuddy;
 
 import java.io.IOException;
 import java.util.ArrayList;
@@ -7,6 +7,10 @@ import java.util.HashMap;
 import java.util.List;
 import java.util.Map;
 import java.util.function.Consumer;
+
+import com.jigsaw.solver.image.internal.solve.contour.ContourAssembly;
+import com.jigsaw.solver.image.internal.solve.search.AssemblySearch;
+import com.jigsaw.solver.image.internal.solve.search.BeamCompletion;
 
 /**
  * A grid-constrained greedy heuristic inspired by best-buddy assembly, not an

@@ -1,4 +1,4 @@
-package com.jigsaw.solver.image.internal.solve.contour;
+package com.jigsaw.solver.image.internal.solve.search;
 
 import java.util.ArrayList;
 import java.util.Comparator;
@@ -9,7 +9,7 @@ import java.util.function.Consumer;
  * Recovers from dead ends of the irreversible greedy assemblers. A bounded beam search fills cells in one
  * shared order, so partial assemblies compare the same contacts by total contour distance.
  */
-final class BeamCompletion {
+public final class BeamCompletion {
     private static final int MAX_PIECES = 64;
     private static final int WIDTH = 256;
 
@@ -23,7 +23,7 @@ final class BeamCompletion {
     }
 
     /** Returns a complete assembly grown from {@code initial}, or {@code greedy} if none is found. */
-    static AssemblySearch completeIfPartial(AssemblySearch initial, AssemblySearch greedy,
+    public static AssemblySearch completeIfPartial(AssemblySearch initial, AssemblySearch greedy,
             Consumer<String> progress) {
         if (greedy.remaining() == 0 || greedy.pieces().size() > MAX_PIECES) {
             return greedy;

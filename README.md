@@ -27,8 +27,8 @@ The Maven reactor has two modules: `solver-lib` owns image processing, the publi
 
 The public library entry points remain in `com.jigsaw.solver.image`; Java-only domain types remain in `com.jigsaw.solver.core`. Implementation code lives under `com.jigsaw.solver.image.internal`:
 
-- `solve.zolver` and `solve.puzzlesolver` contain algorithm-specific assemblers. `solve.contour` owns the contour-based solvers' shared adapter, extraction and edge models, plus the shared-search best-buddy, loop-constraints and genetic assemblers.
-- `solve` owns computational preparation, readiness reconciliation, common assembly screening and file-backed matching adapters. `model` owns saved annotation records, independent of annotation processing or a particular solver.
+- `solve.bestbuddy`, `solve.loop`, `solve.genetic`, `solve.puzzlesolver` and `solve.zolver` each hold one algorithm. `solve.contour` holds the contour edge, extraction and assembly models they share, and `solve.search` the grid search used by best-buddy, loop-constraints and genetic.
+- `solve` owns computational preparation, readiness reconciliation, common assembly screening, board matching models and file-backed adapters. `solve.pipeline` routes a prepared puzzle to its solver. `model` owns saved annotation records, independent of annotation processing or a particular solver.
 - `annotation`, `detection`, `board` and `reference` separate annotation orchestration, loose-piece processing, board processing and reference alignment/correction.
 - `geometry` and `opencv` contain shared image/coordinate helpers; `run` owns caching, history and publication; `synthetic` implements the public synthetic-puzzle facade. Diagnostic experiments used only by tests live in test sources.
 
