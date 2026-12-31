@@ -67,7 +67,7 @@ class SceneSolveEvaluationTest {
         assertTrue(segmentation.path("boundaryMetricScope").asText().contains("matched pairs only"));
         assertTrue(report.path("gridInference").path("correct").isBoolean()
                 || report.path("gridInference").path("correct").isNull());
-        assertEquals(3, report.path("generatorCoverageLimitations").size());
+        assertEquals(4, report.path("generatorCoverageLimitations").size());
         assertEquals(1, report.path("solvers").size());
         var solver = report.path("solvers").get(0);
         assertEquals("genetic", solver.path("algorithm").asText());
