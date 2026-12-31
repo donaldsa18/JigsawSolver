@@ -5,7 +5,7 @@ import org.junit.jupiter.api.Test;
 import static org.junit.jupiter.api.Assertions.assertThrows;
 
 class PuzzlePieceTest {
-    private final NormalizedBounds bounds = new NormalizedBounds(0.1, 0.2, 0.3, 0.4);
+    private final NormalizedBounds bounds=new NormalizedBounds(0.1,0.2,0.3,0.4);
 
     @Test
     void rejectsInvalidIdentityGeometryAndConfidence() {
