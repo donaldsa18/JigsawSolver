@@ -19,7 +19,6 @@ final class AssemblySearch {
     }
 
     private final List<ContourAssembly.Piece> pieces;
-    private final boolean[][] knownEdges;
     private final int rows;
     private final int columns;
     private final int[][] board;
@@ -38,10 +37,6 @@ final class AssemblySearch {
             throw new IOException("Assembly requires uniquely identified pieces and a rectangular grid.");
         }
         this.pieces = List.copyOf(pieces);
-        knownEdges = new boolean[pieces.size()][];
-        for (int piece = 0; piece < pieces.size(); piece++) {
-            knownEdges[piece] = pieces.get(piece).knownEdges();
-        }
         this.rows = rows;
         this.columns = columns;
         board = new int[rows][columns];
@@ -79,7 +74,6 @@ final class AssemblySearch {
 
     private AssemblySearch(AssemblySearch source) {
         pieces = source.pieces;
-        knownEdges = source.knownEdges;
         rows = source.rows;
         columns = source.columns;
         board = new int[rows][];
@@ -174,8 +168,8 @@ final class AssemblySearch {
                     int c = column + DC[direction];
                     if (r < 0 || r >= rows || c < 0 || c >= columns) {
                         sides++;
-                    } else if (board[r][c] >= 0
-                            && knownEdges[board[r][c]][Math.floorMod(direction + 2 - rotations[board[r][c]], 4)]) {
+                    } else if (board[r][c] >= 0 && pieces.get(board[r][c])
+                            .knownEdges()[Math.floorMod(direction + 2 - rotations[board[r][c]], 4)]) {
                         placed++;
                     }
                 }
@@ -225,7 +219,7 @@ final class AssemblySearch {
     private boolean validFixedPiece(int piece, int row, int column) {
         var current = pieces.get(piece);
         for (int direction = 0; direction < 4; direction++) {
-            if (!knownEdges[piece][direction]) {
+            if (!current.knownEdges()[direction]) {
                 continue;
             }
             int r = row + DR[direction];
@@ -237,7 +231,7 @@ final class AssemblySearch {
             if (!outside && board[r][c] >= 0) {
                 int other = board[r][c];
                 int otherSide = (direction + 2) % 4;
-                if (knownEdges[other][otherSide]
+                if (pieces.get(other).knownEdges()[otherSide]
                         && !Double.isFinite(edgeCost(piece, direction, other, otherSide))) {
                     return false;
                 }
@@ -255,14 +249,14 @@ final class AssemblySearch {
             int r = row + DR[direction];
             int c = column + DC[direction];
             boolean outside = r < 0 || r >= rows || c < 0 || c >= columns;
-            if (knownEdges[piece][side]
+            if (current.knownEdges()[side]
                     && outside != (current.edges().get(side).type() == ContourEdge.Type.FLAT)) {
                 return null;
             }
             if (!outside && board[r][c] >= 0) {
                 int other = board[r][c];
                 int otherSide = Math.floorMod(direction + 2 - rotations[other], 4);
-                if (knownEdges[piece][side] && knownEdges[other][otherSide]) {
+                if (current.knownEdges()[side] && pieces.get(other).knownEdges()[otherSide]) {
                     double distance = edgeCost(piece, side, other, otherSide);
                     if (!Double.isFinite(distance)) {
                         return null;
@@ -276,8 +270,8 @@ final class AssemblySearch {
     }
 
     double edgeCost(int firstPiece, int firstSide, int secondPiece, int secondSide) {
-        if (firstPiece == secondPiece || !knownEdges[firstPiece][firstSide]
-                || !knownEdges[secondPiece][secondSide]) {
+        if (firstPiece == secondPiece || !pieces.get(firstPiece).knownEdges()[firstSide]
+                || !pieces.get(secondPiece).knownEdges()[secondSide]) {
             return Double.POSITIVE_INFINITY;
         }
         int first = firstPiece * 4 + firstSide;
@@ -300,10 +294,6 @@ final class AssemblySearch {
         }
         return cost <= nearestCost(firstPiece, firstSide) + 1e-12
                 && cost <= nearestCost(secondPiece, secondSide) + 1e-12;
-    }
-
-    void cacheNearestCost(int edge, double cost) {
-        nearestCosts[edge] = cost;
     }
 
     private double nearestCost(int firstPiece, int firstSide) {

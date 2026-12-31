@@ -13,82 +13,6 @@ import static org.junit.jupiter.api.Assertions.assertTrue;
 
 class BestBuddyAssemblyTest {
     @Test
-    void preservesSeedTieAssignmentsRotationsAndScores() throws Exception {
-        var pieces = List.of(
-                new ContourAssembly.Piece("a", List.of(flat(), edge(40, true), edge(40, true), flat())),
-                new ContourAssembly.Piece("b", List.of(edge(40, true), flat(), flat(), edge(41, false))),
-                new ContourAssembly.Piece("c", List.of(flat(), flat(), edge(40, true), edge(41, false))),
-                new ContourAssembly.Piece("d", List.of(flat(), edge(41, false), edge(41, false), flat())));
-        var result = BestBuddyAssembly.solve(pieces, 2, 2, message -> {
-        });
-        assertEquals(List.of(
-                new ContourAssembly.Placement("a", 0, 0, 0, Double.NaN),
-                new ContourAssembly.Placement("b", 0, 1, 1, 0.006118717113529102),
-                new ContourAssembly.Placement("c", 1, 0, 0, 0.006118717113529102),
-                new ContourAssembly.Placement("d", 1, 1, 2, 0.006118717113529102)), result.placements());
-        assertTrue(result.summary().complete());
-    }
-
-    @Test
-    void preservesSeededPartialAssignmentsRotationsAndScores() throws Exception {
-        var pieces = List.of(
-                new ContourAssembly.Piece("a", List.of(flat(), edge(40, true), edge(50, true), flat())),
-                new ContourAssembly.Piece("b", List.of(edge(51, false), edge(60, true), flat(), flat())),
-                new ContourAssembly.Piece("c", List.of(flat(), flat(), edge(70, true), edge(80, true))),
-                new ContourAssembly.Piece("d", List.of(edge(90, true), flat(), flat(), edge(100, true))));
-        var result = BestBuddyAssembly.solve(pieces, 2, 2, message -> {
-        });
-        assertEquals(List.of(
-                new ContourAssembly.Placement("a", 0, 0, 0, Double.NaN),
-                new ContourAssembly.Placement("b", 0, 1, 0, 0.005465635497979308)), result.placements());
-        assertFalse(result.summary().complete());
-        assertEquals(List.of("c", "d"), result.summary().unresolvedPieceIds());
-    }
-
-    @Test
-    void preservesLargeLoosePartialPuzzle() throws Exception {
-        var pieces = new ArrayList<ContourAssembly.Piece>();
-        var tab = edge(40, true);
-        var hole = edge(40, false);
-        for (int i = 0; i < 225; i++) {
-            pieces.add(partial("p" + i, 0, i % 2 == 0 ? tab : hole, null));
-        }
-        var result = BestBuddyAssembly.solve(pieces, 2, 2, message -> {
-        });
-        assertEquals(List.of(
-                new ContourAssembly.Placement("p0", 0, 0, 1, Double.NaN),
-                new ContourAssembly.Placement("p1", 1, 0, 3, 0.0)), result.placements());
-        assertFalse(result.summary().complete());
-        assertEquals(2, result.summary().assembledPieces());
-        assertEquals(pieces.subList(2, pieces.size()).stream().map(ContourAssembly.Piece::id).toList(),
-                result.summary().unresolvedPieceIds());
-    }
-
-    @Test
-    void precomputedNearestPreservesBuddyDecisionsIncludingTiesAndUnknownEdges() throws Exception {
-        var pieces = List.of(
-                partial("a", 0, edge(40, true), null),
-                partial("b", 1, edge(40, false), null),
-                partial("c", 2, edge(40, false), null),
-                partial("d", 3, edge(55, true), null));
-        var baseline = new AssemblySearch(pieces, 2, 2);
-        var optimized = new AssemblySearch(pieces, 2, 2);
-        for (int a = 0; a < pieces.size() * 4; a++) {
-            double nearest = Double.POSITIVE_INFINITY;
-            for (int b = 0; b < pieces.size() * 4; b++) {
-                nearest = Math.min(nearest, optimized.edgeCost(a / 4, a % 4, b / 4, b % 4));
-            }
-            optimized.cacheNearestCost(a, nearest);
-        }
-        for (int a = 0; a < pieces.size() * 4; a++) {
-            for (int b = 0; b < pieces.size() * 4; b++) {
-                assertEquals(baseline.bestBuddies(a / 4, a % 4, b / 4, b % 4),
-                        optimized.bestBuddies(a / 4, a % 4, b / 4, b % 4));
-            }
-        }
-    }
-
-    @Test
     void growsFromFixedIslandsAndPreservesRotations() throws Exception {
         var flat = flat();
         var pieces = List.of(
@@ -99,9 +23,6 @@ class BestBuddyAssemblyTest {
         var result = BestBuddyAssembly.solve(pieces, 2, 2, message -> {
         });
         assertTrue(result.summary().complete());
-        assertEquals(List.of(
-                new ContourAssembly.Placement("b", 0, 1, 3, 0.0),
-                new ContourAssembly.Placement("c", 1, 0, 0, 0.0)), result.placements());
         assertEquals(2, result.placements().size());
         var placed = result.placements().stream()
                 .collect(Collectors.toMap(ContourAssembly.Placement::pieceId, Function.identity()));

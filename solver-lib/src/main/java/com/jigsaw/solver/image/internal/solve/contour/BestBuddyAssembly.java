@@ -95,13 +95,11 @@ public final class BestBuddyAssembly {
         java.util.Arrays.fill(first, Double.POSITIVE_INFINITY);
         java.util.Arrays.fill(second, Double.POSITIVE_INFINITY);
         for (int a = 0; a < n * 4; a++) {
-            double nearest = Double.POSITIVE_INFINITY;
             for (int b = 0; b < n * 4; b++) {
                 if (a / 4 == b / 4) {
                     continue;
                 }
                 double cost = search.edgeCost(a / 4, a % 4, b / 4, b % 4);
-                nearest = Math.min(nearest, cost);
                 if (cost < first[a]) {
                     second[a] = first[a];
                     first[a] = cost;
@@ -109,8 +107,6 @@ public final class BestBuddyAssembly {
                     second[a] = cost;
                 }
             }
-            // Math.min deliberately matches nearestCost for NaN and signed zero.
-            search.cacheNearestCost(a, nearest);
         }
 
         Map<Pose, AssemblySearch.Move> poses = new HashMap<>();
