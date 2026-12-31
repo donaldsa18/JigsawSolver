@@ -12,7 +12,10 @@ import org.opencv.core.Scalar;
 import org.opencv.core.Size;
 import org.opencv.imgproc.Imgproc;
 
+import com.jigsaw.solver.image.internal.ImmutableJsonValues;
 import com.jigsaw.solver.image.internal.opencv.ParallelBlur;
+
+import edu.umd.cs.findbugs.annotations.SuppressFBWarnings;
 
 /**
  * Aligns the reference artwork to the board (homography, then optical flow), matches its Lab color distribution
@@ -170,8 +173,8 @@ public final class BoardReferenceCalibration {
         int count = 0;
         for (int i = 0; i < samples.count(); i++) {
             int position = samples.positions()[i];
-            int x = (position % width) * 8 / width;
-            int y = (position / width) * 8 / height;
+            int x = (int) ((long) (position % width) * 8 / width);
+            int y = (int) ((long) (position / width) * 8 / height);
             if (((x + 2 * y) % 4 == 0) != heldOut) {
                 continue;
             }
@@ -186,7 +189,9 @@ public final class BoardReferenceCalibration {
         boolean[] occupied = new boolean[64];
         for (int i = 0; i < samples.count(); i++) {
             int position = samples.positions()[i];
-            occupied[(position / width * 8 / height) * 8 + (position % width * 8 / width)] = true;
+            int row = (int) ((long) (position / width) * 8 / height);
+            int column = (int) ((long) (position % width) * 8 / width);
+            occupied[row * 8 + column] = true;
         }
         int count = 0;
         for (boolean cell : occupied) {
@@ -201,7 +206,9 @@ public final class BoardReferenceCalibration {
         boolean[] occupied = new boolean[8];
         for (int i = 0; i < samples.count(); i++) {
             int position = samples.positions()[i];
-            occupied[columns ? position % width * 8 / width : position / width * 8 / height] = true;
+            occupied[columns
+                    ? (int) ((long) (position % width) * 8 / width)
+                    : (int) ((long) (position / width) * 8 / height)] = true;
         }
         int count = 0;
         for (boolean value : occupied) {
@@ -436,7 +443,7 @@ public final class BoardReferenceCalibration {
             }
             int distinct = 0;
             for (int index = 0; index < numbers; index++) {
-                if (index == 0 || source[index] != source[index - 1]) {
+                if (index == 0 || !sameFloat(source[index], source[index - 1])) {
                     distinct++;
                 }
             }
@@ -446,7 +453,7 @@ public final class BoardReferenceCalibration {
             int start = 0;
             for (int index = 0; index < distinct; index++) {
                 int end = start + 1;
-                while (end < numbers && source[end] == source[start]) {
+                while (end < numbers && sameFloat(source[end], source[start])) {
                     end++;
                 }
                 values[index] = source[start];
@@ -479,7 +486,14 @@ public final class BoardReferenceCalibration {
                     high = middle;
                 }
             }
-            return values[low] == value ? atValue[low] : between[low];
+            return sameFloat(values[low], value) ? atValue[low] : between[low];
+        }
+
+        private static boolean sameFloat(float first, float second) {
+            int firstBits = Float.floatToIntBits(first);
+            int secondBits = Float.floatToIntBits(second);
+            return firstBits == secondBits
+                    || ((firstBits & 0x7fffffff) == 0 && (secondBits & 0x7fffffff) == 0);
         }
 
         private int bucket(float value) {
@@ -488,5 +502,21 @@ public final class BoardReferenceCalibration {
     }
 
     public record Result(boolean reliable, Mat correctedReference, String note, Map<String, Object> metrics) {
+        @SuppressFBWarnings(value = "EI_EXPOSE_REP2", justification = "The corrected native Mat is transferred to the result's caller, which owns and releases it.")
+        public Result {
+            metrics = ImmutableJsonValues.copyMap(metrics);
+        }
+
+        @Override
+        @SuppressFBWarnings(value = "EI_EXPOSE_REP", justification = "The corrected native Mat is transferred to the result's caller, which must release it.")
+        public Mat correctedReference() {
+            return correctedReference;
+        }
+
+        @Override
+        @SuppressFBWarnings(value = "EI_EXPOSE_REP", justification = "The constructor recursively copies metric maps and lists into immutable values.")
+        public Map<String, Object> metrics() {
+            return metrics;
+        }
     }
 }

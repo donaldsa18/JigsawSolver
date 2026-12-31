@@ -24,6 +24,11 @@ public final class ContourAssembly {
             knownEdges = knownEdges.clone();
         }
 
+        @Override
+        public boolean[] knownEdges() {
+            return knownEdges.clone();
+        }
+
         public Piece(String id, List<ContourEdge> edges) {
             this(id, edges, null, new boolean[]{true, true, true, true});
         }

@@ -52,7 +52,11 @@ public final class SceneAnnotationEvaluation {
                 || !truth.path("photoFingerprint").isTextual()) {
             throw new IOException("Invalid scene ground truth.");
         }
-        Path photo = groundTruth.toAbsolutePath().normalize().getParent().resolve("scene.png");
+        Path directory = groundTruth.toAbsolutePath().normalize().getParent();
+        if (directory == null) {
+            throw new IOException("Scene ground truth must be inside a directory.");
+        }
+        Path photo = directory.resolve("scene.png");
         if (!truth.path("photoFingerprint").asText().equals(RunCache.fileFingerprint(photo))) {
             throw new IOException("Scene image does not match the ground truth.");
         }

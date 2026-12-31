@@ -95,13 +95,20 @@ public final class RunPublication implements AutoCloseable {
                     ? "." + kind + identity + "-" + TIMESTAMP.format(timestamp) + "-"
                     : "." + kind + "-" + annotationTimestamp + identity + "-";
             temporaryDirectory = Files.createTempDirectory(runs, prefix);
-            completedDirectory = temporaryDirectory.resolveSibling(
-                    temporaryDirectory.getFileName().toString().substring(1));
+            Path temporaryName = temporaryDirectory.getFileName();
+            if (temporaryName == null) {
+                throw new IOException("Could not determine the name of the temporary run directory.");
+            }
+            completedDirectory = temporaryDirectory.resolveSibling(temporaryName.toString().substring(1));
         }
     }
 
     static RunPublication forSolve(Path root, Path annotationDirectory, Consumer<String> progress) throws IOException {
-        Optional<String> timestamp = annotationTimestamp(annotationDirectory.getFileName().toString());
+        Path name = annotationDirectory.getFileName();
+        if (name == null) {
+            throw new IOException("Annotation run directory must have a file name: " + annotationDirectory);
+        }
+        Optional<String> timestamp = annotationTimestamp(name.toString());
         if (timestamp.isEmpty()) {
             progress.accept("The annotation run has no recognizable timestamp; "
                     + "the solve run will use its own timestamp.");

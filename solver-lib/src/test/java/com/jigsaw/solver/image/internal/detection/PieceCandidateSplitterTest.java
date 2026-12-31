@@ -46,6 +46,9 @@ class PieceCandidateSplitterTest {
             assertEquals("piece-0001-part-02", split.get(1).piece().id());
             assertTrue(split.get(0).pixelBounds().x < split.get(1).pixelBounds().x);
             assertTrue(split.stream().allMatch(piece -> piece.pixelBounds().width >= 40));
+            Rect exposedBounds = split.get(0).pixelBounds();
+            exposedBounds.x = -1;
+            assertTrue(split.get(0).pixelBounds().x >= 0);
         } finally {
             split.forEach(PieceCandidate::close);
             source.close();

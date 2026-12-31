@@ -14,6 +14,8 @@ import com.fasterxml.jackson.annotation.JsonValue;
 import com.jigsaw.solver.image.internal.synthetic.SceneAnnotationEvaluation;
 import com.jigsaw.solver.image.internal.synthetic.SyntheticPuzzleGenerator;
 
+import edu.umd.cs.findbugs.annotations.SuppressFBWarnings;
+
 /** Reproducible synthetic puzzle generation and scene evaluation. */
 public final class SyntheticPuzzle {
     private static final int TILE = 64;
@@ -46,11 +48,13 @@ public final class SyntheticPuzzle {
                     + " (choose random, classic, jittered-grid, or rounded)");
         }
 
+        @SuppressFBWarnings(value = "DMI_RANDOM_USED_ONLY_ONCE", justification = "A single seeded draw intentionally provides reproducible style selection.")
         public CutStyle resolve(long seed) {
             if (this != RANDOM) {
                 return this;
             }
-            return switch (new Random(seed).nextInt(3)) {
+            Random random = new Random(seed);
+            return switch (random.nextInt(3)) {
                 case 0 -> CLASSIC;
                 case 1 -> JITTERED_GRID;
                 default -> ROUNDED;

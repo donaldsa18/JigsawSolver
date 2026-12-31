@@ -12,6 +12,8 @@ import org.opencv.core.Rect;
 import org.opencv.core.Scalar;
 import org.opencv.imgproc.Imgproc;
 
+import edu.umd.cs.findbugs.annotations.SuppressFBWarnings;
+
 public final class BoardGridSlots {
     private static final int MAXIMUM_DIMENSION = 2000;
 
@@ -186,6 +188,16 @@ public final class BoardGridSlots {
     }
 
     public record GapMask(Mat pixels, double scaleX, double scaleY) implements AutoCloseable {
+        @SuppressFBWarnings(value = "EI_EXPOSE_REP2", justification = "GapMask takes ownership of this native Mat and releases it on close.")
+        public GapMask {
+        }
+
+        @Override
+        @SuppressFBWarnings(value = "EI_EXPOSE_REP", justification = "GapMask owns this native Mat and releases it on close.")
+        public Mat pixels() {
+            return pixels;
+        }
+
         @Override
         public void close() {
             pixels.release();
