@@ -172,7 +172,7 @@ class JigsawSolverCliTest {
             assertEquals(0, JigsawSolverCli.run(new String[] {"solve", puzzle.toString(), "-gif"}));
             var report = json.readTree(puzzle.resolve("matches.json").toFile());
             assertEquals(completion == 0 ? 4 : 0, report.path("boardSlotSuggestions").size());
-            assertEquals("genetic", report.path("algorithm").asText());
+            assertEquals("best-buddy", report.path("algorithm").asText());
         }
     }
 
@@ -436,7 +436,7 @@ class JigsawSolverCliTest {
 
         var report = new com.fasterxml.jackson.databind.ObjectMapper()
                 .readTree(puzzle.resolve("matches.json").toFile());
-        assertEquals("genetic", report.path("algorithm").asText());
+        assertEquals("best-buddy", report.path("algorithm").asText());
         assertEquals(annotationRun, report.path("annotationArtifacts").asText());
         assertTrue(report.path("boardSlotReport").path("slotCount").asInt() > 0, console.toString());
         assertTrue(report.path("boardSlotSuggestions").size() > 0, console.toString());
@@ -549,13 +549,13 @@ class JigsawSolverCliTest {
         var json = new com.fasterxml.jackson.databind.ObjectMapper();
         assertEquals(0, JigsawSolverCli.run(new String[] {"solve", puzzle.toString(), "-gif"}));
         var first = json.readTree(puzzle.resolve("matches.json").toFile());
-        assertEquals("genetic", first.path("algorithm").asText());
+        assertEquals("best-buddy", first.path("algorithm").asText());
         String firstAnimation = first.path("animation").asText();
-        assertEquals(0, JigsawSolverCli.run(new String[] {"solve", puzzle.toString(), "-gif", "-algorithm", "genetic"}));
-        assertEquals(firstAnimation, json.readTree(puzzle.resolve("matches.json").toFile()).path("animation").asText());
         assertEquals(0, JigsawSolverCli.run(new String[] {"solve", puzzle.toString(), "-gif", "-algorithm", "best-buddy"}));
+        assertEquals(firstAnimation, json.readTree(puzzle.resolve("matches.json").toFile()).path("animation").asText());
+        assertEquals(0, JigsawSolverCli.run(new String[] {"solve", puzzle.toString(), "-gif", "-algorithm", "genetic"}));
         var second = json.readTree(puzzle.resolve("matches.json").toFile());
-        assertEquals("best-buddy", second.path("algorithm").asText());
+        assertEquals("genetic", second.path("algorithm").asText());
         assertNotEquals(firstAnimation, second.path("animation").asText());
     }
 

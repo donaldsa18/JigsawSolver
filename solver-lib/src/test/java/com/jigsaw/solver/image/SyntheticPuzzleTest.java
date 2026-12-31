@@ -793,7 +793,7 @@ class SyntheticPuzzleTest {
         assertFalse(without.colorAvailable());
         assertFalse(without.candidates().isEmpty());
         assertTrue(without.candidates().stream().allMatch(match -> match.colorSimilarity() == null));
-        assertTrue(without.note().contains("Algorithm: genetic"));
+        assertTrue(without.note().contains("Algorithm: best-buddy"));
         service.solve(puzzle, options);
         service.solve(puzzle, options);
         assertEquals(1, rendererCount.get());

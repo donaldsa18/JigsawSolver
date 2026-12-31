@@ -417,7 +417,7 @@ public final class JigsawSolverCli {
                     Assemble pieces and create an MP4 of unconfirmed suggestions.
                     -gif creates a GIF instead of an MP4.
                     -no-flip, -min-score, and -min-margin are accepted for compatibility but ignored.
-                    -algorithm selects the solver (default: genetic); zolver requires an unstarted puzzle.
+                    -algorithm selects the solver (default: best-buddy); zolver requires an unstarted puzzle.
                     Names: zolver, puzzlesolver, best-buddy, loop-constraints, genetic.
                     The contour assemblers support unstarted and partially assembled puzzles; existing pieces remain fixed.
                   java -jar jigsaw-solver.jar evaluate puzzle|scene [output-directory]

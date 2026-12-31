@@ -642,7 +642,7 @@ public final class JigsawImageService {
 
         public SolveOptions(Path referenceImage, boolean gif, boolean allowFlipped,
                 double minimumScore, double minimumMargin) {
-            this(referenceImage, gif, allowFlipped, minimumScore, minimumMargin, SolveAlgorithm.GENETIC);
+            this(referenceImage, gif, allowFlipped, minimumScore, minimumMargin, SolveAlgorithm.BEST_BUDDY);
         }
 
         public static SolveOptions defaults() {

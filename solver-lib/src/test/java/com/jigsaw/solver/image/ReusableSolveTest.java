@@ -39,12 +39,12 @@ class ReusableSolveTest {
         SyntheticPuzzle.generate(puzzle, new SyntheticPuzzle.Options(2, 2, 42, null, 50));
         JigsawImageService service = new JigsawImageService();
         var defaults = JigsawImageService.SolveOptions.defaults();
-        assertEquals(JigsawImageService.SolveAlgorithm.GENETIC, defaults.algorithm());
+        assertEquals(JigsawImageService.SolveAlgorithm.BEST_BUDDY, defaults.algorithm());
         assertEquals(defaults.algorithm(), new JigsawImageService.SolveOptions(null, false, false, 0, 0).algorithm());
         var result = service.solveWithoutPublishing(puzzle, defaults);
         assertEquals(2, result.detectedPieces().size());
         assertEquals(2, result.suggestions().size());
-        assertTrue(result.note().contains("Algorithm: genetic"));
+        assertTrue(result.note().contains("Algorithm: best-buddy"));
         assertEquals(2, result.validation().placements().size());
         assertTrue(result.validation().note().contains("not proof"));
         assertFalse(Files.exists(puzzle.resolve("matches.json")));
