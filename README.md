@@ -305,6 +305,10 @@ The camera is 105 cm above the desktop and 20 cm back from its near edge, lookin
 
 Procedural planks, a wall and baseboard furnish the background. The box has full-bleed artwork and generic printed identification; the undistorted reference remains inside its recorded bounds.
 
+Piece faces have a light- and camera-dependent glossy reflection, with independently seeded microscopic tilt per piece. This is an approximate specular lobe rather than a measured coating or reflected environment.
+
+Assembled joins use a narrow dark groove and light-facing highlight; printed faces also receive subtle seeded grain, per-piece shading and an inset bevel. These are raster appearance effects, not cut geometry or a calibrated print model, and may soften at low resolution.
+
 The landscape photo defaults to 12 megapixels (4000 × 3000). Set `-megapixels` to a number from 0.1 to 48 to change its approximate pixel count; dimensions are rounded to retain a 4:3 aspect ratio. Larger scenes need substantially more native memory, time and disk space. Scene artwork is sampled from the original image at the rendering-plane resolution, including rotated loose pieces; the solve-ready puzzle assets retain their existing resolution. The silhouette edges still originate from the lower-resolution puzzle masks. If local artwork is too small for the rendering plane, a warning is printed and generation continues, but fine detail can be blurred. Automatic Met selection instead skips images too small for a conservative estimate of the scene's required artwork size; a bounded search can fail even if another suitable image exists.
 
 The loose pieces surround the box, so `loosePieceRegion` covers the whole usable desktop, including the puzzle and box. Annotation excludes the selected artwork and an approximate lid margin, but any remaining lid outside that margin can still affect loose-piece detection.

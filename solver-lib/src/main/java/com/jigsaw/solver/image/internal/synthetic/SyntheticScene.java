@@ -131,8 +131,11 @@ final class SyntheticScene {
             }
             drawPieceShadow(scene, silhouettes, light, SceneDimensions.PIECE_THICKNESS * ppc, 2.2 * scale);
             drawCardboardEdges(scene, silhouettes, scale);
-            List<PieceOutline> placed = drawBoard(scene, sceneReference, labels, missing, board, scale);
-            List<PieceOutline> loose = drawLoosePieces(scene, output, scenePlacements, sceneReference, scale);
+            Point3 eye = cameraPosition(table, ppc);
+            List<PieceOutline> placed = drawBoard(scene, sceneReference, labels, missing, board, scale, light, eye,
+                    seed);
+            List<PieceOutline> loose = drawLoosePieces(scene, output, scenePlacements, sceneReference, scale,
+                    light, eye, seed);
             applyIllumination(scene, light, 0, 0, 0);
 
             List<Point> outline = deskOutline(table, ppc);
@@ -1464,13 +1467,12 @@ final class SyntheticScene {
     }
 
     private static List<PieceOutline> drawBoard(Mat scene, Mat reference, Mat labels,
-            Set<Integer> missing, Rect board, int scale) throws IOException {
+            Set<Integer> missing, Rect board, int scale, PointLight light, Point3 eye, long seed) throws IOException {
         List<PieceOutline> outlines = new ArrayList<>();
         Mat destination = scene.submat(board);
         Mat mask = new Mat();
         Mat foreground = Mat.zeros(board.height, board.width, CvType.CV_8UC1);
         Mat seams = Mat.zeros(board.height, board.width, CvType.CV_8UC1);
-        Mat darkened = new Mat();
         try {
             int total = labels.rows() / 64 * (labels.cols() / 64);
             for (int id = 1; id <= total; id++) {
@@ -1481,6 +1483,9 @@ final class SyntheticScene {
                 Mat largeMask = scaledMask(mask, scale);
                 try {
                     Core.bitwise_or(foreground, largeMask, foreground);
+                    reference.copyTo(destination, largeMask);
+                    SceneSurface.paint(destination, largeMask, light, eye, board.x, board.y, seed,
+                            String.format("cell-%04d", id), scale, true, true);
                     Point[] points = contour(largeMask);
                     MatOfPoint edge = new MatOfPoint(points);
                     try {
@@ -1495,17 +1500,15 @@ final class SyntheticScene {
                     largeMask.release();
                 }
             }
-            reference.copyTo(destination, foreground);
             restrictSeamsToInterior(foreground, seams, scale);
-            destination.convertTo(darkened, -1, 0.78);
-            darkened.copyTo(destination, seams);
+            SceneSurface.seams(destination, foreground, seams, scale,
+                    new PointLight(light.x() - board.x, light.y() - board.y, light.height()));
             return outlines;
         } finally {
             destination.release();
             mask.release();
             foreground.release();
             seams.release();
-            darkened.release();
         }
     }
 
@@ -1527,7 +1530,7 @@ final class SyntheticScene {
     }
 
     private static List<PieceOutline> drawLoosePieces(Mat scene, Path output, List<ScenePlacement> placements,
-            Mat reference, int scale) throws IOException {
+            Mat reference, int scale, PointLight light, Point3 eye, long seed) throws IOException {
         List<PieceOutline> outlines = new ArrayList<>();
         for (ScenePlacement placement : placements) {
             Mat piece = scenePiece(output, placement.source(), reference, scale);
@@ -1540,6 +1543,8 @@ final class SyntheticScene {
                 Core.extractChannel(piece, alpha, 3);
                 Imgproc.cvtColor(piece, color, Imgproc.COLOR_BGRA2BGR);
                 color.copyTo(destination, alpha);
+                SceneSurface.paint(destination, alpha, light, eye, x, y, seed, placement.source().pieceId(),
+                        scale, true, true);
                 Point[] points = contour(alpha);
                 outlines.add(new PieceOutline(placement.source().pieceId(), translated(points, x, y), null));
             } finally {
