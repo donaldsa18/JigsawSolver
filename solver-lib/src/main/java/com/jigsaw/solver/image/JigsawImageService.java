@@ -40,6 +40,7 @@ import com.jigsaw.solver.image.internal.solve.ComputedSolve;
 import com.jigsaw.solver.image.internal.solve.PreparedPuzzle;
 import com.jigsaw.solver.image.internal.solve.ReadinessView;
 import com.jigsaw.solver.image.internal.solve.SolveInputs;
+import com.jigsaw.solver.image.internal.solve.pipeline.SolverDispatcher;
 
 public final class JigsawImageService {
     private static final ObjectMapper JSON = new ObjectMapper().enable(SerializationFeature.INDENT_OUTPUT);
@@ -390,7 +391,7 @@ public final class JigsawImageService {
             }
 
             stages.accept(ProcessingStage.MATCH_SLOTS);
-            BoardMatchingStage.Result boardSlots = BoardMatchingStage.process(assets.input, assets.prepared, progress);
+            BoardMatchingStage.Result boardSlots = SolverDispatcher.process(assets.input, assets.prepared, progress);
             BoardSlotReport boardSlotReport = boardSlots.report();
             List<BoardSlotMatch> boardSlotSuggestions = boardSlots.suggestions();
             SolveData data = new SolveData(inputs.annotationDirectory(), workspacePath,

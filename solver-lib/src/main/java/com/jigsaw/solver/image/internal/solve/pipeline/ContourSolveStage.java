@@ -1,4 +1,4 @@
-package com.jigsaw.solver.image.internal.solve.contour;
+package com.jigsaw.solver.image.internal.solve.pipeline;
 
 import java.io.IOException;
 import java.util.ArrayList;
@@ -26,6 +26,11 @@ import com.jigsaw.solver.image.internal.solve.BoardSlotMatch;
 import com.jigsaw.solver.image.internal.solve.BoardSlotReport;
 import com.jigsaw.solver.image.internal.solve.BoardTraceStage;
 import com.jigsaw.solver.image.internal.solve.PreparedPuzzle;
+import com.jigsaw.solver.image.internal.solve.bestbuddy.BestBuddyAssembly;
+import com.jigsaw.solver.image.internal.solve.contour.ContourAssembly;
+import com.jigsaw.solver.image.internal.solve.contour.ContourExtractor;
+import com.jigsaw.solver.image.internal.solve.genetic.GeneticAssembly;
+import com.jigsaw.solver.image.internal.solve.loop.LoopAssembly;
 import com.jigsaw.solver.image.internal.solve.puzzlesolver.PuzzleSolverAssembly;
 
 /** Adapts saved cutouts and fixed board silhouettes to the contour assemblers. */
@@ -38,7 +43,7 @@ public final class ContourSolveStage {
         if (!input.algorithm().isContourAssembly()) {
             throw new IOException("Prepared puzzle algorithm does not match the contour assembler.");
         }
-        return BoardMatchingStage.process(input, board, progress);
+        return SolverDispatcher.process(input, board, progress);
     }
 
     public static BoardMatchingStage.Result process(BoardMatchingStage.Input input, PreparedPuzzle prepared,
