@@ -23,6 +23,8 @@ final class ReferenceFlowAligner {
     }
 
     /**
+     * Warps the reference to follow the board.
+     *
      * @param boardSample color board, downscaled for flow estimation
      * @param foregroundSample mask of visible puzzle pixels, same size as {@code boardSample}
      * @param reference homography-aligned reference at full board resolution

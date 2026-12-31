@@ -607,7 +607,7 @@ final class SceneSolveEvaluation {
         Integer columns = progress.path("columns").canConvertToInt()
                 ? progress.path("columns").asInt()
                 : null;
-        Boolean correct = rows == null || columns == null
+        Boolean correct = (rows == null || columns == null)
                 ? null
                 : rows == expectedRows && columns == expectedColumns;
         return new GridInference(expectedRows, expectedColumns, rows, columns, correct);
