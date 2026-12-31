@@ -13,6 +13,7 @@ import org.opencv.core.Core;
 import org.opencv.core.CvType;
 import org.opencv.core.Mat;
 import org.opencv.core.MatOfPoint;
+import org.opencv.core.MatOfPoint2f;
 import org.opencv.core.Point;
 import org.opencv.core.Rect;
 import org.opencv.core.Scalar;
@@ -30,13 +31,15 @@ import com.jigsaw.solver.image.AnnotationPipelineEvaluation.Stage;
 import com.jigsaw.solver.image.AnnotationPipelineEvaluation.StageResult;
 import com.jigsaw.solver.image.AnnotationPipelineEvaluation.Status;
 import com.jigsaw.solver.image.CoordinateTransform;
+import com.jigsaw.solver.image.JigsawImageService.AnnotationAlgorithm;
 import com.jigsaw.solver.image.SyntheticPuzzle.DetectionEvaluation;
+import com.jigsaw.solver.image.internal.annotation.AnnotationStrategy;
+import com.jigsaw.solver.image.internal.annotation.DatasetAnnotationTool;
 import com.jigsaw.solver.image.internal.board.BoardBackgroundRemover;
 import com.jigsaw.solver.image.internal.board.BoardForegroundRefiner;
 import com.jigsaw.solver.image.internal.board.BoardPieceTracer;
 import com.jigsaw.solver.image.internal.board.GridOccupancy;
 import com.jigsaw.solver.image.internal.board.PlacedPieceOutliner;
-import com.jigsaw.solver.image.internal.detection.GrabCutPieceSlicer;
 import com.jigsaw.solver.image.internal.detection.LoosePieceDetectionPipeline;
 import com.jigsaw.solver.image.internal.detection.PieceCandidate;
 import com.jigsaw.solver.image.internal.detection.PieceCandidateSplitter;
@@ -141,41 +144,60 @@ public final class ScenePipelineEvaluation {
                 "Photo-to-board projection versus the renderer's independent plane transform; includes rounded corners.");
     }
 
-    private static Measurement detection(InputsScope input, AnnotationData.Annotations actual) {
+    private static Measurement detection(InputsScope input, AnnotationData.Annotations actual) throws IOException {
+        MatOfPoint2f board = new MatOfPoint2f(input.boardCorners);
+        try {
+            if (input.loose.stream().anyMatch(piece -> Imgproc.pointPolygonTest(board,
+                    new Point(piece.bounds().x + piece.bounds().width / 2.0,
+                            piece.bounds().y + piece.bounds().height / 2.0),
+                    false) >= 0)) {
+                return unavailable("Outside-board detection is not scored when loose-piece truth includes "
+                        + "pieces on the board; use cumulative detection metrics.");
+            }
+        } finally {
+            board.release();
+        }
+        if (actual.annotationAlgorithm() == null) {
+            return unavailable("The saved annotation does not identify its loose-piece algorithm.");
+        }
+        AnnotationAlgorithm algorithm;
+        try {
+            algorithm = AnnotationAlgorithm.fromCliName(actual.annotationAlgorithm());
+        } catch (IllegalArgumentException exception) {
+            return unavailable("The saved annotation identifies an unknown loose-piece algorithm: "
+                    + actual.annotationAlgorithm());
+        }
+        Point[] referenceExclusion = DatasetAnnotationTool.referenceExclusion(Arrays.stream(input.referenceCorners)
+                .map(point -> new AnnotationData.PixelPoint((int) point.x, (int) point.y)).toList());
         List<Shape> predicted = new ArrayList<>();
-        if (!"threshold".equals(actual.annotationAlgorithm())) {
-            var outlines = GrabCutPieceSlicer.slice(input.photo, input.workspaceCorners, input.boardCorners,
-                    input.photoPieceSize, input.referenceCorners);
-            if (outlines.isPresent()) {
-                try {
-                    for (MatOfPoint outline : outlines.get()) {
-                        predicted.add(shape("detected-" + predicted.size(), outline.toArray()));
-                    }
-                    return detected(input.loose, predicted,
-                            "Warm-table detection with true piece scale; source-photo pixels.");
-                } finally {
-                    outlines.get().forEach(MatOfPoint::release);
+        var result = AnnotationStrategy.forAlgorithm(algorithm).detect(input.photo, input.workspaceCorners,
+                input.boardCorners, input.photoPieceSize, referenceExclusion);
+        String note = "Selected algorithm: " + algorithm.cliName() + ". Actual method: " + result.method()
+                + ". Oracle piece scale; outside-board detection only; source-photo pixels."
+                + (result.fallbackReason() == null ? "" : " Fallback: " + result.fallbackReason());
+        if (result.outlines().isPresent()) {
+            try {
+                for (MatOfPoint outline : result.outlines().get()) {
+                    predicted.add(shape("detected-" + predicted.size(), outline.toArray()));
                 }
+                return detected(input.loose, predicted, note);
+            } finally {
+                result.outlines().get().forEach(MatOfPoint::release);
             }
         }
         try (var rectified = PerspectiveCropper.rectifyRegion(input.photo, input.boardCorners,
                 input.workspaceCorners)) {
-            Point[] reference = mapped(input.referenceCorners, rectified.photoToWorkspace());
+            Point[] reference = mapped(referenceExclusion, rectified.photoToWorkspace());
             int width = Math.max(1, (int) Math.round(input.boardPieceSize.width() * rectified.scale()));
             int height = Math.max(1, (int) Math.round(input.boardPieceSize.height() * rectified.scale()));
             var size = new LoosePieceDetectionPipeline.PieceSizeEstimate(width, height);
             try (var outside = new LoosePieceDetectionPipeline().detect(rectified.image(), rectified.excludedPolygon(),
-                    rectified.includedPolygon(), size, reference);
-                    var inside = new LoosePieceDetectionPipeline().detect(rectified.image(), null,
-                            rectified.excludedPolygon(), size, reference)) {
-                for (var pass : List.of(outside, inside)) {
-                    for (PieceCandidate candidate : pass.candidates()) {
-                        predicted.add(shape("detected-" + predicted.size(), mapped(candidate.contour().toArray(),
-                                rectified.photoToWorkspace().inverse())));
-                    }
+                    rectified.includedPolygon(), size, reference)) {
+                for (PieceCandidate candidate : outside.candidates()) {
+                    predicted.add(shape("detected-" + predicted.size(), mapped(candidate.contour().toArray(),
+                            rectified.photoToWorkspace().inverse())));
                 }
-                return detected(input.loose, predicted,
-                        "Threshold detection with true piece scale, before the candidate splitter; source-photo pixels.");
+                return detected(input.loose, predicted, note + " Before candidate splitting.");
             }
         }
     }

@@ -31,6 +31,13 @@ class AnnotationPipelineEvaluationTest {
         byte[] before = java.nio.file.Files.readAllBytes(annotation.resolve("annotations.json"));
         var report = SyntheticPuzzle.evaluateAnnotationStages(truth, annotation.resolve("annotations.json"));
         assertEquals(10, report.stages().size());
+        var looseDetection = report.stages().stream()
+                .filter(stage -> stage.stage() == AnnotationPipelineEvaluation.Stage.LOOSE_DETECTION).findFirst()
+                .orElseThrow();
+        assertTrue(looseDetection.notes().stream().anyMatch(note -> note.contains("Selected algorithm: grabcut")),
+                looseDetection.toString());
+        assertTrue(looseDetection.notes().stream().anyMatch(note -> note.contains("Actual method:")),
+                looseDetection.toString());
         assertTrue(report.stages().stream()
                 .anyMatch(stage -> stage.stage() == AnnotationPipelineEvaluation.Stage.TOUCHING_SPLIT));
         assertTrue(report.stages().stream()
@@ -44,6 +51,30 @@ class AnnotationPipelineEvaluationTest {
                 .anyMatch(stage -> stage.status() == AnnotationPipelineEvaluation.Status.FAILED));
         org.junit.jupiter.api.Assertions.assertArrayEquals(before,
                 java.nio.file.Files.readAllBytes(annotation.resolve("annotations.json")));
+        var mapper = new com.fasterxml.jackson.databind.ObjectMapper();
+        var altered = (com.fasterxml.jackson.databind.node.ObjectNode) mapper.readTree(before);
+        for (String algorithm : java.util.List.of("auto", "threshold")) {
+            altered.put("annotationAlgorithm", algorithm);
+            mapper.writeValue(annotation.resolve("annotations.json").toFile(), altered);
+            var stage = SyntheticPuzzle.evaluateAnnotationStages(truth, annotation.resolve("annotations.json"),
+                    java.util.List.of(AnnotationPipelineEvaluation.Stage.LOOSE_DETECTION)).stages().get(0);
+            assertEquals(AnnotationPipelineEvaluation.Status.MEASURED, stage.status());
+            assertTrue(stage.notes().stream().anyMatch(note -> note.contains("Selected algorithm: " + algorithm)));
+            if ("threshold".equals(algorithm)) {
+                assertTrue(stage.notes().stream().anyMatch(note -> note.contains("Actual method: threshold")));
+            }
+        }
+        altered.remove("annotationAlgorithm");
+        mapper.writeValue(annotation.resolve("annotations.json").toFile(), altered);
+        var legacy = SyntheticPuzzle.evaluateAnnotationStages(truth, annotation.resolve("annotations.json"),
+                java.util.List.of(AnnotationPipelineEvaluation.Stage.LOOSE_DETECTION)).stages().get(0);
+        assertEquals(AnnotationPipelineEvaluation.Status.UNAVAILABLE, legacy.status());
+        altered.put("annotationAlgorithm", "unknown");
+        mapper.writeValue(annotation.resolve("annotations.json").toFile(), altered);
+        var unknown = SyntheticPuzzle.evaluateAnnotationStages(truth, annotation.resolve("annotations.json"),
+                java.util.List.of(AnnotationPipelineEvaluation.Stage.LOOSE_DETECTION)).stages().get(0);
+        assertEquals(AnnotationPipelineEvaluation.Status.UNAVAILABLE, unknown.status());
+        java.nio.file.Files.write(annotation.resolve("annotations.json"), before);
         var saved = new com.fasterxml.jackson.databind.ObjectMapper().readTree(before);
         java.nio.file.Files.writeString(annotation.resolve(saved.path("artifactDirectory").asText())
                 .resolve("board-region-background-removed.png"), "not an image");
@@ -58,6 +89,23 @@ class AnnotationPipelineEvaluationTest {
                 () -> SyntheticPuzzle.evaluateAnnotationStages(truth, annotation.resolve("annotations.json"),
                         java.util.List.of(AnnotationPipelineEvaluation.Stage.OCCUPANCY)));
         assertTrue(invalid.getMessage().contains("ground-truth.json"));
+    }
+
+    @Test
+    void doesNotScoreOutsideDetectionWhenTruthIncludesPiecesOnBoard(@TempDir Path directory) throws Exception {
+        Path puzzle = directory.resolve("puzzle");
+        SyntheticPuzzle.generate(puzzle,
+                new SyntheticPuzzle.Options(4, 4, 42, null, 50, true, SyntheticPuzzle.CutStyle.CLASSIC, 0.3,
+                        SyntheticPuzzle.SceneArrangement.SPACED, true));
+        Path truth = puzzle.resolve(SyntheticPuzzle.readGenerated(puzzle).annotationArtifacts())
+                .resolve("scene-ground-truth.json");
+        Path annotation = directory.resolve("annotation");
+        SyntheticPuzzle.annotateScene(truth, annotation);
+        var report = SyntheticPuzzle.evaluateAnnotationStages(truth, annotation.resolve("annotations.json"),
+                java.util.List.of(AnnotationPipelineEvaluation.Stage.LOOSE_DETECTION));
+        var stage = report.stages().get(0);
+        assertEquals(AnnotationPipelineEvaluation.Status.UNAVAILABLE, stage.status());
+        assertTrue(stage.notes().stream().anyMatch(note -> note.contains("pieces on the board")));
     }
 
     @Test
