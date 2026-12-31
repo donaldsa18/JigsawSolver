@@ -468,6 +468,20 @@ run the CLI tests. CI uploads test/coverage reports and the Windows CLI JAR as w
 The Maven quality gates include Spotless, PMD/CPD and Error Prone; JaCoCo reports coverage but does
 not currently enforce a minimum. CI also compiles the optional benchmark sources in each job's scope.
 
+On pushes to `main` and same-repository pull requests, CI first runs `spotless:apply` and
+`spotless:check`, committing and pushing Java formatting fixes only when needed. Fork PRs remain
+check-only, without write credentials. Other analyzer findings require manual
+fixes; the formatter does not suppress them. Pushes are never forced: a newer branch commit or a
+branch rule blocking the bot's push fails the job explicitly.
+
+The built-in GitHub token does not automatically run another workflow for its formatting commit
+(a follow-up PR run may require approval). This run
+therefore verifies the formatted SHA itself (merged with the PR base for PRs) and publishes
+`CI / formatted commit` on that SHA. Use that status as the required check for auto-formatted branches,
+and allow the Actions bot to push if repository branch rules would otherwise block it. No additional
+token is required. The formatting script's regression tests run with
+`node --test .github/scripts/format-and-push.test.cjs`.
+
 The image-library coverage report is written to `solver-lib\target\site\jacoco\index.html`; the CLI report is in `solver-cli\target\site\jacoco\index.html`. Swing selection behavior is tested through its panels; dialog-launch tests are skipped when running without a desktop.
 
 `mvn clean verify` also runs PMD and its duplicate detector (CPD) and fails on violations of [config/pmd/ruleset.xml](config/pmd/ruleset.xml); see [REQUIREMENTS.md §0.3](REQUIREMENTS.md#03-quality-gates-linting-and-coverage). To run only those checks, use `mvn test-compile pmd:check@pmd-check pmd:cpd-check@cpd-check`.

@@ -166,17 +166,15 @@ public final class LoosePieceDetectionPipeline {
     }
 
     private static List<MatOfPoint> findContours(Mat mask) {
-        Mat working = mask.clone();
         Mat hierarchy = new Mat();
         List<MatOfPoint> contours = new ArrayList<>();
         try {
-            Imgproc.findContours(working, contours, hierarchy, Imgproc.RETR_EXTERNAL, Imgproc.CHAIN_APPROX_SIMPLE);
+            Imgproc.findContours(mask, contours, hierarchy, Imgproc.RETR_EXTERNAL, Imgproc.CHAIN_APPROX_SIMPLE);
             return contours;
         } catch (RuntimeException | Error exception) {
             contours.forEach(MatOfPoint::release);
             throw exception;
         } finally {
-            working.release();
             hierarchy.release();
         }
     }
