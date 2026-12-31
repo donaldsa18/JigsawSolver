@@ -301,13 +301,19 @@ The printed picture is at most 65% of the finished puzzle. Puzzles under 100 pie
 
 Board placement is off by default because the current algorithms do not handle pieces on the board reliably. With `-board-pieces`, it targets about 10% of loose pieces, at least one and at most eight, while leaving at least one on the desk. It may place fewer or none on the board if gaps are too small. Both board and desk placements remain loose pieces in scene ground truth; the separate solve-ready artifacts are unchanged. The photo annotation heuristics may miss pieces on the board, so review their detections.
 
-The camera is 90 cm above the desktop and 30 cm back from its near edge, looking down, with the desk filling the width of the 4:3 photograph. The photo is tilt-corrected, so vertical edges stay vertical. From this position the desktop hides the two far legs, and the near legs may run out of the frame. A seeded point light above the far-left of the desk supplies shadow geometry; an area-light approximation softens face illumination. The scene adds contact shadows, textured cardboard edges, tabletop microdetail, subtle box and desk shading, and a camera finish with seeded noise, vignetting and JPEG quantization. Loose-piece packing is also varied by the seed. These are appearance approximations, not measured physical materials; box folds are simulated by shading, not geometry. The scene is separate from the existing solve-ready artifacts. Source artwork is used as supplied, so dark scan margins should be cropped first or they appear as an outline around the puzzle.
+The camera is 105 cm above the desktop and 20 cm back from its near edge, looking down, with the desk filling the width of the 4:3 photograph. A small seed-dependent roll and a pinhole projection give a handheld viewpoint with converging verticals. From this position the desktop hides the two far legs, and the near legs may run out of the frame. A seeded point light above the far-left of the desk supplies shadow geometry; an area-light approximation softens face illumination. The scene adds contact shadows, textured cardboard edges, tabletop microdetail, subtle box and desk shading, and a camera finish with seeded noise, vignetting and JPEG quantization. Loose-piece packing is also varied by the seed. These are appearance approximations, not measured physical materials; box folds are simulated by shading, not geometry. The scene is separate from the existing solve-ready artifacts. Scene generation trims narrow black scan margins before sampling both clean puzzle artwork and high-resolution scene artwork. Detection requires an almost-black outer edge and a broadly bright transition within 5% of the image dimension, tolerating small JPEG artifacts and skew. Wider, fading or ambiguous borders remain unchanged and may require manual cropping; a deliberately black frame can resemble a scan border. Source files are never modified. Clean `generate puzzle` retains its previous center-crop behavior.
+
+Procedural planks, a wall and baseboard furnish the background. The box has full-bleed artwork and generic printed identification; the undistorted reference remains inside its recorded bounds.
+
+Piece faces have a light- and camera-dependent glossy reflection, with independently seeded microscopic tilt per piece. This is an approximate specular lobe rather than a measured coating or reflected environment.
+
+Assembled joins use a narrow dark groove and light-facing highlight; printed faces also receive subtle seeded grain, per-piece shading and an inset bevel. These are raster appearance effects, not cut geometry or a calibrated print model, and may soften at low resolution.
 
 The landscape photo defaults to 12 megapixels (4000 × 3000). Set `-megapixels` to a number from 0.1 to 48 to change its approximate pixel count; dimensions are rounded to retain a 4:3 aspect ratio. Larger scenes need substantially more native memory, time and disk space. Scene artwork is sampled from the original image at the rendering-plane resolution, including rotated loose pieces; the solve-ready puzzle assets retain their existing resolution. The silhouette edges still originate from the lower-resolution puzzle masks. If local artwork is too small for the rendering plane, a warning is printed and generation continues, but fine detail can be blurred. Automatic Met selection instead skips images too small for a conservative estimate of the scene's required artwork size; a bounded search can fail even if another suitable image exists.
 
 The loose pieces surround the box, so `loosePieceRegion` covers the whole usable desktop, including the puzzle and box. Annotation excludes the selected artwork and an approximate lid margin, but any remaining lid outside that margin can still affect loose-piece detection.
 
-Scene ground truth format 2 retains photo-space `board`, `reference`, `loosePieceRegion`, and piece polygons. `planeToPhoto` and the corresponding board, workspace and piece plane coordinates describe the tabletop; `table` and `tablePlane` give the corners of the desk rectangle (the drawn corners are rounded). `referencePlane` and the legacy-named `paperPlane` give the printed image and outer box coordinates in the parallel box-top plane, using the same x/y coordinates as their vertical footprints; use **`boxTopToPhoto`**, not `planeToPhoto`, to project them. `reference` bounds the printed image; legacy-named `paper` bounds the outer box top, and `boxBase` its tabletop footprint. `boxHeight` is in the same units as plane coordinates. Both transforms come from one tilt-corrected camera model and differ only in the vertical offset. Pixel points are rounded after projection; shadows and side faces are excluded. The light is an approximation: ambient fill, artistic highlight compression and blurred shadows soften the point-source shadow model; piece faces remain on the annotated tabletop plane with a thin simulated edge rather than a 3D extrusion. The table texture retains its original baked-in lighting. `generate scene` and `evaluate scene` supply the exact generated regions to the normal annotation pipeline; they do **not** evaluate automatic region selection.
+Scene ground truth format 2 retains photo-space `board`, `reference`, `loosePieceRegion`, and piece polygons. `planeToPhoto` and the corresponding board, workspace and piece plane coordinates describe the tabletop; `table` and `tablePlane` give the corners of the desk rectangle (the drawn corners are rounded). `referencePlane` and the legacy-named `paperPlane` give the printed image and outer box coordinates in the parallel box-top plane, using the same x/y coordinates as their vertical footprints; use **`boxTopToPhoto`**, not `planeToPhoto`, to project them. `reference` bounds the printed image; legacy-named `paper` bounds the outer box top, and `boxBase` its tabletop footprint. `boxHeight` is in the same units as plane coordinates. Both transforms come from the same rolled pinhole camera, with elevation affecting both perspective depth and vertical position. Pixel points are rounded after projection; shadows and side faces are excluded. The light is an approximation: ambient fill, artistic highlight compression and blurred shadows soften the point-source shadow model; piece faces remain on the annotated tabletop plane with a thin simulated edge rather than a 3D extrusion. The table texture retains its original baked-in lighting. `generate scene` and `evaluate scene` supply the exact generated regions to the normal annotation pipeline; they do **not** evaluate automatic region selection.
 
 These are stylized scenes, not photorealistic or validated substitutes for real photos: they use a small set of table textures, one camera transform, simple piece shapes and lighting, and no glare or occlusions. Results measure these fixtures only. The selected 8K texture ([Oak Wood Planks](https://polyhaven.com/a/oak_wood_planks), [American Walnut Veneer](https://polyhaven.com/a/american_walnut_veneer), or [Coated Pine](https://polyhaven.com/a/coated_pine), all [CC0](https://polyhaven.com/license)) is downloaded from Poly Haven into the user's `JigsawSolver/scene-textures` cache when needed. Subsequent runs selecting that texture reuse it offline; generation fails if it cannot be downloaded and no valid cached copy exists.
 
@@ -347,10 +353,34 @@ Omit `-stage` for all stages. Names are `rectification`, `loose-detection`, `tou
 Library callers use `SyntheticPuzzle.evaluateAnnotationStages(truth, annotations[, stages])` and receive an
 immutable native-free `AnnotationPipelineEvaluation`.
 
-Scene generation and evaluation accept `-arrangement spaced|touching` (default `spaced`). Touching deliberately
+Scene generation and evaluation accept `-arrangement spaced|touching|clustered` (default `spaced`). Touching deliberately
 brings a loose-piece pair into silhouette contact, retains separate truth polygons, and records contact evidence.
 It fails if contact cannot be created safely or fewer than two loose pieces remain. This is a contact fixture,
 not a model of stacked/occluded pieces.
+
+`clustered` is opt-in **natural scatter**: seeded irregular clumps of 2–4 pieces, with silhouette contact
+and a few mild partial overlaps. Unattached pieces retain their spaced positions. Pieces stay off the box
+and board unless `-board-pieces` explicitly places some on the unfinished puzzle; those board pieces are
+not moved into desk clumps. The layout caps the sum of pairwise overlap at 15% of each full piece area,
+so no piece is fully hidden and at least 85% remains visible. Impossible layouts and fewer than two loose
+pieces fail explicitly. Orientations and rendering order are unchanged.
+
+```powershell
+java -jar solver-cli\target\solver-cli-0.1.0-SNAPSHOT.jar generate scene natural-scatter -image artwork.jpg -pieces 300 -seed 42 -completion 50 -megapixels 1 -arrangement clustered
+```
+
+`scene-ground-truth.json` retains **full**, not visibility-clipped, plane/photo silhouettes. `clusters`
+lists clump IDs; `occlusions` records each piece's zero-based `drawOrder` (later pieces draw on top),
+`fullAreaPixels`, union `occludedPixels`, `visiblePixels`, and `occludingPieceIds`. Counts are binary
+desk-plane silhouette pixels before projection/camera processing, not photo-pixel estimates.
+Existing IoU/boundary evaluation still compares full silhouettes; occluded regions can therefore lower
+scores even when visible segmentation is correct. No visible-mask correctness or physical stacking claim
+is made. This mode changes only loose-piece placement, not the renderer, artwork, or oracle solve data.
+
+Example comparison with the same artwork, seed 42, 300 pieces, 50% completion, and 1 MP:
+149 of 150 loose pieces formed 52 clumps; 18 pieces had partial occlusion, with at least 96.59% visible.
+Board, box, camera transforms, placed-piece truth, and loose ID/draw order were unchanged. These are
+layout observations for one synthetic scene, not detection-accuracy measurements.
 
 For a repeatable tuning/holdout matrix:
 
@@ -359,6 +389,7 @@ java -jar solver-cli\target\solver-cli-0.1.0-SNAPSHOT.jar evaluate annotation-su
 ```
 
 The suite runs three consecutive seeds across all three cut styles and spaced/touching arrangements (18 scenes).
+It deliberately excludes clustered occlusion cases; evaluate those separately with `evaluate annotation -arrangement clustered`.
 The first two seeds are tuning cases; the third is a held-out check. It saves every scene, annotation and stage
 report plus `annotation-suite.json`, retaining failed cases explicitly. Repeat with different sizes, completion
 levels, resolutions and `-image` artwork; compare `-annotation-algorithm auto` and `threshold` on the same matrix.
@@ -433,7 +464,7 @@ The report separates detection precision/recall, matched-pair IoU and boundary F
 
 Detected-to-truth IDs and scene geometry are used only for scoring. Positions use the actual annotated board dimensions, and pose scoring accounts for canonical cutout orientation and saved coordinate transforms. Unavailable orientation evidence produces null pose metrics, not invented rotations. Completion, truth-correctness and geometric consistency remain separate. Like `evaluate puzzle`, each applicable solver receives a warmup and 1-10 measured repetitions (`-repeat`); unsupported algorithms are identified, and processing failures produce a nonzero exit status. Timing excludes publication and animation; preflight and annotation remain visible in total runtime.
 
-Table variation, deliberately touching pieces and held-out real photographs remain unverified. On Windows, use reasonably short output and temporary paths because native image codecs can fail on long filenames.
+Real-world table variation, clustered-piece detection accuracy and held-out real photographs remain unverified. On Windows, use reasonably short output and temporary paths because native image codecs can fail on long filenames.
 
 By default, `solve` uses `reference-image-board-corrected.jpg` when `annotate` produced it, otherwise it uses `reference-image.jpg`; pass a different reference-image path or `choose` to select another. It loads `annotations.json`, the rectified workspace, and the canonical piece cutouts, then writes `matches.json` back into the annotation folder. `boardSlotSuggestions` and `boardSlotReport` contain selected assembly placements, not ranked alternatives. The saved grid and board foreground mask are required; missing or inconsistent inputs cause an error. The foreground mask is approximate and may include stray pieces. Placements are experimental and unconfirmed, and scores are not calibrated probabilities. Annotations in the previous format are not supported.
 

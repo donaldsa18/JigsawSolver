@@ -31,6 +31,14 @@ class PackagedJarVerifierTest {
     }
 
     @Test
+    void drainsExpandedCliHelpBeforeWaitingForExit() throws IOException, InterruptedException {
+        Path java = Path.of(System.getProperty("java.home"), "bin",
+                System.getProperty("os.name").startsWith("Windows") ? "java.exe" : "java");
+        PackagedJarVerifier.smoke(java.toString(), "-cp", System.getProperty("java.class.path"),
+                JigsawSolverCli.class.getName(), "help");
+    }
+
+    @Test
     void rejectsEclipseCompilationErrorStub(@TempDir Path directory) throws IOException {
         Path jar = directory.resolve("broken.jar");
         Manifest manifest = new Manifest();

@@ -39,8 +39,8 @@ class SceneBoxAppearanceTest {
             assertTrue(range(photo, new Rect(55, 55, 90, 70)) >= 3, "print should vary");
             assertTrue(range(photo, new Rect(24, 24, 170, 20)) >= 3, "paper should vary");
             assertTrue(range(photo, new Rect(55, 55, 90, 70)) < 25, "variation should be subtle");
-            assertTrue(photo.get(80, 49)[0] > photo.get(80, 50)[0] + 30);
-            assertTrue(photo.get(80, 150)[0] > photo.get(80, 149)[0] + 30);
+            assertTrue(photo.get(80, 49)[0] < 150);
+            assertTrue(photo.get(80, 150)[0] < 150);
             assertEquals(0, photo.get(80, 19)[0]);
             assertEquals(0, photo.get(80, 200)[0]);
         } finally {

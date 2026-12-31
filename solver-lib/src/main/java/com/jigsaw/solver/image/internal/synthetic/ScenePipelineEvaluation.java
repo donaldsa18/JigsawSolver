@@ -93,6 +93,7 @@ public final class ScenePipelineEvaluation {
                     "CUMULATIVE scores use actual saved outputs; no truth is injected into annotation or solving.",
                     "Region selection is supplied, not scored. Synthetic accuracy does not establish real-photo accuracy.",
                     "Mask boundary tolerance is two pixels in the stage's stated image space.",
+                    "Metrics and oracle masks use full silhouettes, not visibility-clipped masks; clustered occlusions remain explicit in scene truth.",
                     "Refinement checks exact, dilated and eroded masks; these controlled errors do not model every segmentation failure.",
                     "No single combined correctness score is computed; unavailable stages and missing denominators stay explicit."));
         }
