@@ -44,7 +44,7 @@ Each feature is complete only when its acceptance criteria are testable, relevan
 | Checkstyle | Naming and style rules from §0.1. |
 | SpotBugs | Bytecode analysis for likely bugs, including resource and null-handling errors. |
 | PMD | Unused code, duplication (CPD), and overly complex methods. |
-| Error Prone | Compile-time detection of common Java mistakes, with its errors failing the build. |
+| Error Prone | Compile-time detection of common Java mistakes. Compilation uses `-Werror`, so Error Prone and javac warnings fail the build as well as errors. |
 | JaCoCo | Test coverage of at least **80% of lines and 70% of branches**. |
 
 - Keep tool versions and rule sets in version control, wired into Maven.
@@ -56,8 +56,10 @@ Spotless MUST format production, test, and benchmark Java sources with the check
 and order imports consistently. Run `mvn spotless:apply` before `mvn spotless:check` or `mvn verify`.
 
 Error Prone 2.42.0 MUST run during production and test compilation, including with the benchmark
-profile. Its default error-level findings fail compilation; warning-level findings are reported
-without failing the build. Investigate findings and narrowly document any necessary suppressions.
+profile. Compilation uses `-Werror`, so warnings fail it as well as errors. `ArrayRecordComponent` is the only
+disabled check (records carry pixel buffers and lookup tables and are never compared by value), and generated
+sources are excluded. Any other suppression MUST be `@SuppressWarnings("CheckName")` on the smallest
+declaration, with a comment explaining why.
 
 PMD is the coding standard check. [config/pmd/ruleset.xml](config/pmd/ruleset.xml) is its only rule set:
 

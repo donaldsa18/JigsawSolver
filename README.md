@@ -20,8 +20,8 @@ Java sources, tests, and benchmarks use the checked-in Eclipse formatter and ord
 The check also runs during `mvn verify`.
 
 Error Prone 2.42.0 runs during Java compilation, including test and benchmark-profile compilation.
-It has been checked with JDK 17 and 21. Its default error-level findings fail the build; warning-level
-findings are reported but do not fail it. Run `mvn clean test-compile` to check production and test sources.
+It has been checked with JDK 17 and 21. Compilation uses `-Werror`, so any Error Prone or javac warning fails
+the build. Run `mvn clean test-compile` to check production and test sources.
 
 The Maven reactor has two modules: `solver-lib` owns image processing, the public `JigsawImageService` API, and the file-backed run adapter; `solver-cli` owns command parsing, desktop selection and animation adapters, the desktop OpenCV runtime, and the shaded executable. The library uses OpenCV as a provided dependency; clients supply a compatible OpenCV Java binding and native runtime.
 

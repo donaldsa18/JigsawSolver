@@ -10,6 +10,7 @@ import static org.junit.jupiter.api.Assertions.assertTrue;
 
 class BoundedPieceWorkTest {
     @Test
+    @SuppressWarnings("ThreadPriorityCheck") // yield encourages overlapping work
     void boundsConcurrentWorkAndCompletesAllItems() {
         AtomicInteger active = new AtomicInteger();
         AtomicInteger peak = new AtomicInteger();
@@ -32,6 +33,7 @@ class BoundedPieceWorkTest {
     }
 
     @Test
+    @SuppressWarnings("ThreadPriorityCheck") // yield encourages overlapping work
     void propagatesFailuresAfterWorkersFinish() {
         AtomicInteger active = new AtomicInteger();
         IllegalStateException failure = assertThrows(IllegalStateException.class,

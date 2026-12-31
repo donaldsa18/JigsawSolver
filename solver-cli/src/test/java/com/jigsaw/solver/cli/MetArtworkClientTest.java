@@ -33,7 +33,7 @@ class MetArtworkClientTest {
         var client = new MetArtworkClient((uri, maximum) -> {
             requests.add(uri);
             if (uri.getPath().endsWith("/search")) {
-                int offset = Integer.parseInt(uri.getQuery().split("offset=")[1]);
+                int offset = Integer.parseInt(uri.getQuery().split("offset=", -1)[1]);
                 return bytes("{\"total\":3,\"objectIDs\":[" + (offset + 1) + "]}");
             }
             if (uri.getPath().contains("/objects/")) {
@@ -94,7 +94,7 @@ class MetArtworkClientTest {
         AtomicInteger downloads = new AtomicInteger();
         var client = new MetArtworkClient((uri, maximum) -> {
             if (uri.getPath().endsWith("/search")) {
-                int offset = Integer.parseInt(uri.getQuery().split("offset=")[1]);
+                int offset = Integer.parseInt(uri.getQuery().split("offset=", -1)[1]);
                 return bytes("{\"total\":3,\"objectIDs\":[" + (offset + 1) + "]}");
             }
             if (uri.getPath().contains("/objects/")) {
@@ -130,7 +130,7 @@ class MetArtworkClientTest {
         AtomicInteger downloads = new AtomicInteger();
         var client = new MetArtworkClient((uri, maximum) -> {
             if (uri.getPath().endsWith("/search")) {
-                int offset = Integer.parseInt(uri.getQuery().split("offset=")[1]);
+                int offset = Integer.parseInt(uri.getQuery().split("offset=", -1)[1]);
                 return bytes("{\"total\":3,\"objectIDs\":[" + (offset + 1) + "]}");
             }
             if (uri.getPath().contains("/objects/")) {

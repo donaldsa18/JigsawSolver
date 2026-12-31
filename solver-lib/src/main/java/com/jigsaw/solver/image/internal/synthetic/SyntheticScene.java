@@ -1097,7 +1097,7 @@ final class SyntheticScene {
             for (int row = 0; row < mask.length; row++) {
                 long[] line = occupied[y + row];
                 if ((line[word] & mask[row] << shift) != 0
-                        || shift > 0 && (line[word + 1] & mask[row] >>> 64 - shift) != 0) {
+                        || (shift > 0 && (line[word + 1] & mask[row] >>> (64 - shift)) != 0)) {
                     return false;
                 }
             }
@@ -1110,7 +1110,7 @@ final class SyntheticScene {
             for (int row = 0; row < mask.length; row++) {
                 occupied[y + row][word] |= mask[row] << shift;
                 if (shift > 0) {
-                    occupied[y + row][word + 1] |= mask[row] >>> 64 - shift;
+                    occupied[y + row][word + 1] |= mask[row] >>> (64 - shift);
                 }
             }
         }

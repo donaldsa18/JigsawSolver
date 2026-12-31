@@ -102,8 +102,8 @@ public final class PuzzleSolverAssembly {
                 continue;
             }
             List<Pose> candidate = fitted(clusters.get(index), anchored[index]);
-            if (candidate != null && (finalPoses == null || anchored[index] && !selectedAnchored
-                    || anchored[index] == selectedAnchored && candidate.size() > finalPoses.size())) {
+            if (candidate != null && (finalPoses == null || (anchored[index] && !selectedAnchored)
+                    || (anchored[index] == selectedAnchored && candidate.size() > finalPoses.size()))) {
                 finalPoses = candidate;
                 selectedAnchored = anchored[index];
             }
@@ -317,7 +317,7 @@ public final class PuzzleSolverAssembly {
             int maxX = bounds.maxX;
             int minY = bounds.minY;
             int maxY = bounds.maxY;
-            if (minX <= maxX && minY <= maxY && (!fixed || minX <= 0 && maxX >= 0 && minY <= 0 && maxY >= 0)) {
+            if (minX <= maxX && minY <= maxY && (!fixed || (minX <= 0 && maxX >= 0 && minY <= 0 && maxY >= 0))) {
                 int offsetX = fixed ? 0 : minX;
                 int offsetY = fixed ? 0 : minY;
                 return rotated.stream().map(pose -> new Pose(pose.piece(),
@@ -377,7 +377,7 @@ public final class PuzzleSolverAssembly {
     }
 
     private static long key(int x, int y) {
-        return (long) x << 32 | y & 0xffffffffL;
+        return (long) x << 32 | (y & 0xffffffffL);
     }
 
     private static final class MatchHeap {
@@ -394,7 +394,7 @@ public final class PuzzleSolverAssembly {
         }
 
         void add(int first, int second, double cost) {
-            pairs[size] = (long) first << 32 | second & 0xffffffffL;
+            pairs[size] = (long) first << 32 | (second & 0xffffffffL);
             costs[size] = cost;
             heap[size] = size;
             size++;
@@ -422,7 +422,7 @@ public final class PuzzleSolverAssembly {
 
         private boolean less(int first, int second) {
             int comparison = Double.compare(costs[heap[first]], costs[heap[second]]);
-            return comparison < 0 || comparison == 0 && pairs[heap[first]] < pairs[heap[second]];
+            return comparison < 0 || (comparison == 0 && pairs[heap[first]] < pairs[heap[second]]);
         }
 
         private void down(int index) {
