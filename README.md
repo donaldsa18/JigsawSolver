@@ -19,6 +19,10 @@ Java sources, tests, and benchmarks use the checked-in Eclipse formatter and ord
 `mvn spotless:apply` from the repository root to format them, or `mvn spotless:check` to verify them.
 The check also runs during `mvn verify`.
 
+Error Prone 2.42.0 runs during Java compilation, including test and benchmark-profile compilation.
+It has been checked with JDK 17 and 21. Its default error-level findings fail the build; warning-level
+findings are reported but do not fail it. Run `mvn clean test-compile` to check production and test sources.
+
 The Maven reactor has two modules: `solver-lib` owns image processing, the public `JigsawImageService` API, and the file-backed run adapter; `solver-cli` owns command parsing, desktop selection and animation adapters, the desktop OpenCV runtime, and the shaded executable. The library uses OpenCV as a provided dependency; clients supply a compatible OpenCV Java binding and native runtime.
 
 The public library entry points remain in `com.jigsaw.solver.image`; Java-only domain types remain in `com.jigsaw.solver.core`. Implementation code lives under `com.jigsaw.solver.image.internal`:
