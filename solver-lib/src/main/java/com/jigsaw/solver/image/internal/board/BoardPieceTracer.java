@@ -17,6 +17,8 @@ import org.opencv.imgproc.Imgproc;
 
 import com.jigsaw.solver.image.internal.detection.LoosePieceDetectionPipeline;
 
+import edu.umd.cs.findbugs.annotations.SuppressFBWarnings;
+
 import static com.jigsaw.solver.image.internal.geometry.RectangleOverlap.intersectionOverUnion;
 
 public final class BoardPieceTracer {
@@ -27,6 +29,7 @@ public final class BoardPieceTracer {
     private static final int CONTOUR_FRACTION_BITS = 2;
     private static final int GRID_GUIDE_ALPHA = 120;
 
+    @SuppressFBWarnings(value = "RV_RETURN_VALUE_IGNORED_INFERRED", justification = "OpenCV Mat.setTo mutates the receiver; its returned Mat is the same object.")
     public TraceResult trace(
             Mat board, Mat foregroundMask, LoosePieceDetectionPipeline.PieceSizeEstimate pieceSize) {
         if (board.empty() || board.channels() != 3
@@ -450,6 +453,7 @@ public final class BoardPieceTracer {
         }
     }
 
+    @SuppressFBWarnings(value = "RV_RETURN_VALUE_IGNORED_INFERRED", justification = "OpenCV Mat.setTo mutates the receiver; its returned Mat is the same object.")
     private static List<BoundaryTrace> findInternalGaps(
             Mat analysisForeground,
             Mat sourceForeground,
@@ -586,18 +590,18 @@ public final class BoardPieceTracer {
             int top = Math.max(y, centerY - radius);
             int bottom = Math.min(y + height - 1, centerY + radius);
             for (int searchX = left; searchX <= right; searchX++) {
-                if (labels.get(top, searchX)[0] == component) {
+                if ((int) labels.get(top, searchX)[0] == component) {
                     return new Point(searchX, top);
                 }
-                if (bottom != top && labels.get(bottom, searchX)[0] == component) {
+                if (bottom != top && (int) labels.get(bottom, searchX)[0] == component) {
                     return new Point(searchX, bottom);
                 }
             }
             for (int searchY = top + 1; searchY < bottom; searchY++) {
-                if (labels.get(searchY, left)[0] == component) {
+                if ((int) labels.get(searchY, left)[0] == component) {
                     return new Point(left, searchY);
                 }
-                if (right != left && labels.get(searchY, right)[0] == component) {
+                if (right != left && (int) labels.get(searchY, right)[0] == component) {
                     return new Point(right, searchY);
                 }
             }
@@ -654,11 +658,17 @@ public final class BoardPieceTracer {
     public record BoundaryTrace(Point[] polygon, org.opencv.core.Rect bounds, double confidence) {
         public BoundaryTrace {
             polygon = copyPoints(polygon);
+            bounds = copyRect(bounds);
         }
 
         @Override
         public Point[] polygon() {
             return copyPoints(polygon);
+        }
+
+        @Override
+        public org.opencv.core.Rect bounds() {
+            return copyRect(bounds);
         }
 
         private static Point[] copyPoints(Point[] points) {
@@ -667,6 +677,10 @@ public final class BoardPieceTracer {
                 copy[index] = new Point(points[index].x, points[index].y);
             }
             return copy;
+        }
+
+        private static org.opencv.core.Rect copyRect(org.opencv.core.Rect rect) {
+            return new org.opencv.core.Rect(rect.x, rect.y, rect.width, rect.height);
         }
     }
 

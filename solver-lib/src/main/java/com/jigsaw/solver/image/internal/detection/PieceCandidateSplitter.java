@@ -16,6 +16,8 @@ import org.opencv.imgproc.Imgproc;
 import com.jigsaw.solver.core.NormalizedBounds;
 import com.jigsaw.solver.core.PuzzlePiece;
 
+import edu.umd.cs.findbugs.annotations.SuppressFBWarnings;
+
 public final class PieceCandidateSplitter {
     private static final int MAXIMUM_PARTS = 6;
     private static final double EXPECTED_PIECE_AREA_RATIO = 0.5;
@@ -24,6 +26,7 @@ public final class PieceCandidateSplitter {
     private static final double SEED_RADIUS_RATIO = 0.08;
     private static final double MINIMUM_MASK_COVERAGE = 0.7;
 
+    @SuppressFBWarnings(value = "RV_RETURN_VALUE_IGNORED_INFERRED", justification = "OpenCV Mat.setTo mutates the receiver; its returned Mat is the same object.")
     public List<PieceCandidate> split(
             Mat workspace,
             PieceCandidate candidate,
