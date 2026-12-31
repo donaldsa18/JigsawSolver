@@ -1,0 +1,58 @@
+package com.jigsaw.solver.cli;
+
+import com.fasterxml.jackson.databind.ObjectMapper;
+import org.junit.jupiter.api.Test;
+import org.junit.jupiter.api.io.TempDir;
+
+import java.io.ByteArrayOutputStream;
+import java.io.PrintStream;
+import java.nio.file.Files;
+import java.nio.file.Path;
+
+import static org.junit.jupiter.api.Assertions.assertEquals;
+import static org.junit.jupiter.api.Assertions.assertFalse;
+import static org.junit.jupiter.api.Assertions.assertTrue;
+
+class AnnotationEvaluationTest {
+    @Test
+    void evaluatesSceneAnnotationWithoutRunningSolvers(@TempDir Path directory) throws Exception {
+        Path outputDirectory = directory.resolve("evaluation");
+        var output = new ByteArrayOutputStream();
+        PrintStream original = System.out;
+        int exit;
+        try {
+            System.setOut(new PrintStream(output, true));
+            exit = JigsawSolverCli.run(new String[] {"evaluate", "annotation", outputDirectory.toString(),
+                    "-white", "-pieces", "16", "-seed", "42", "-completion", "50", "-megapixels", "1", "-json"});
+        } finally {
+            System.setOut(original);
+        }
+        assertEquals(0, exit);
+        var mapper = new ObjectMapper();
+        var report = mapper.readTree(output.toByteArray());
+        assertEquals(report, mapper.readTree(outputDirectory.resolve("annotation-evaluation.json").toFile()));
+        assertEquals(42, report.path("seed").asInt());
+        var annotations = mapper.readTree(outputDirectory.resolve("annotations.json").toFile());
+        int width = report.path("sceneWidth").asInt();
+        int height = report.path("sceneHeight").asInt();
+        assertEquals(annotations.path("imageWidth").asInt(), width);
+        assertEquals(annotations.path("imageHeight").asInt(), height);
+        assertTrue(Math.abs((long) width * height - 1_000_000) < 20_000);
+        assertTrue(report.path("artifactsRetained").asBoolean());
+        assertEquals("known-scene-regions", report.path("regionSelection").asText());
+        assertTrue(Files.isRegularFile(Path.of(report.path("sceneImage").asText())));
+        assertTrue(Files.isRegularFile(outputDirectory.resolve("annotations.json")));
+        assertFalse(report.has("solvers"));
+        assertFalse(Files.exists(outputDirectory.resolve("solve-suggestions.mp4")));
+        var detection = report.path("detection");
+        var metrics = detection.path("metrics");
+        assertEquals(8, metrics.path("expectedPieces").asInt());
+        assertEquals(metrics.path("matchedPieces").asInt(), detection.path("matches").size());
+        assertEquals(metrics.path("expectedPieces").asInt() - metrics.path("matchedPieces").asInt(),
+                detection.path("missedPieceIds").size());
+        assertEquals(metrics.path("detectedPieces").asInt() - metrics.path("matchedPieces").asInt(),
+                detection.path("extraDetectionIds").size());
+        assertTrue(report.path("gridInference").path("correct").isBoolean()
+                || report.path("gridInference").path("correct").isNull());
+    }
+}

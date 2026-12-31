@@ -180,15 +180,29 @@ public final class SyntheticPuzzle {
             double meanBoardCornerErrorPixels) {
     }
 
+    /** Evaluation-only overlap and boundary quality for one matched detected piece. */
+    public record DetectionMatch(String detectedId, String expectedId, double intersectionOverUnion,
+            Double boundaryPrecision, Double boundaryRecall, Double boundaryF1) {
+    }
+
     /** Detection metrics and evaluation-only mapping from detected IDs to ground-truth IDs. */
     public record DetectionEvaluation(SceneEvaluation metrics, Map<String, String> detectedToExpected,
             List<String> missedPieceIds, List<String> extraDetectionIds,
             double matchIouThreshold, int boundaryTolerancePixels,
-            Double boundaryPrecision, Double boundaryRecall, Double boundaryF1) {
+            Double boundaryPrecision, Double boundaryRecall, Double boundaryF1, List<DetectionMatch> matches) {
+        public DetectionEvaluation(SceneEvaluation metrics, Map<String, String> detectedToExpected,
+                List<String> missedPieceIds, List<String> extraDetectionIds,
+                double matchIouThreshold, int boundaryTolerancePixels,
+                Double boundaryPrecision, Double boundaryRecall, Double boundaryF1) {
+            this(metrics, detectedToExpected, missedPieceIds, extraDetectionIds, matchIouThreshold,
+                    boundaryTolerancePixels, boundaryPrecision, boundaryRecall, boundaryF1, List.of());
+        }
+
         public DetectionEvaluation {
             detectedToExpected = Map.copyOf(detectedToExpected);
             missedPieceIds = List.copyOf(missedPieceIds);
             extraDetectionIds = List.copyOf(extraDetectionIds);
+            matches = List.copyOf(matches);
         }
     }
 

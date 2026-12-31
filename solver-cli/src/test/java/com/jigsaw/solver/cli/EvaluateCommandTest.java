@@ -43,21 +43,35 @@ class EvaluateCommandTest {
                 "evaluate", "scene", "-white", "-megapixels", "24"
         });
         assertEquals(24, arguments.generate().options().sceneMegapixels());
+        var annotation = EvaluateCommand.parse(new String[] {
+                "evaluate", "annotation", "-white", "-megapixels", "24"
+        });
+        assertEquals(24, annotation.generate().options().sceneMegapixels());
         expect("Unknown evaluate option: -megapixels", "puzzle", "-megapixels", "24");
     }
 
     @Test
     void rejectsInvalidArgumentsAndRemovedCommands() {
-        expect("evaluate expects puzzle or scene");
+        expect("evaluate expects puzzle, scene, or annotation");
         for (String removed : new String[] {"solve", "scene-solve", "scene-suite"}) {
-            expect("evaluate expects puzzle or scene", removed);
+            expect("evaluate expects puzzle, scene, or annotation", removed);
         }
         expect("-repeat must be an integer from 1 to 10", "puzzle", "-repeat", "0");
         expect("evaluate accepts -json only once", "puzzle", "-json", "-json");
         expect("Unknown evaluate option: -unknown", "puzzle", "-unknown");
         expect("evaluate needs loose pieces; use a -completion below 100", "scene", "-completion", "100");
+        expect("-algorithm applies only to solver evaluation", "annotation", "-algorithm", "genetic");
+        expect("-repeat applies only to solver evaluation", "annotation", "-repeat", "2");
         assertThrows(IllegalArgumentException.class,
                 () -> JigsawSolverCli.run(new String[] {"annotate-scene", "truth.json", "out"}));
+    }
+
+    @Test
+    void annotationModeGeneratesAScene() {
+        var arguments = EvaluateCommand.parse(new String[] {"evaluate", "annotation", "-white", "-seed", "42"});
+        assertTrue(arguments.scene());
+        assertTrue(arguments.annotation());
+        assertTrue(arguments.generate().options().scene());
     }
 
     private static void expect(String message, String... rest) {
