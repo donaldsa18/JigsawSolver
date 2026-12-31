@@ -496,7 +496,7 @@ class SyntheticPuzzleTest {
                     Imgproc.INTER_LINEAR | Imgproc.WARP_INVERSE_MAP);
             int px = (paper.get(0).path("x").asInt() + reference.get(0).path("x").asInt()) / 2;
             int py = (reference.get(0).path("y").asInt() + reference.get(2).path("y").asInt()) / 2;
-            assertTrue(plane.get(py, px)[0] > 210, "off-white box border");
+            assertTrue(plane.get(py, px)[0] < 150, "full-bleed artwork beyond the reference");
             int ix = reference.get(0).path("x").asInt() + 4;
             int iy = reference.get(0).path("y").asInt() + 4;
             assertTrue(plane.get(iy, ix)[0] < 130, "artwork begins inside annotated image");
@@ -511,8 +511,8 @@ class SyntheticPuzzleTest {
             for (int[] sample : new int[][]{
                     {imageBounds.x - 2, midY}, {imageBounds.x + imageBounds.width + 1, midY},
                     {midX, imageBounds.y - 2}, {midX, imageBounds.y + imageBounds.height + 1}}) {
-                assertTrue(plane.get(sample[1], sample[0])[0] > 170,
-                        "outside printed image at " + sample[0] + "," + sample[1]
+                assertTrue(plane.get(sample[1], sample[0])[0] < 75,
+                        "border outside reference image at " + sample[0] + "," + sample[1]
                                 + ": " + plane.get(sample[1], sample[0])[0]);
             }
             for (int row = 0; row < 3; row++) {
