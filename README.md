@@ -301,13 +301,19 @@ The printed picture is at most 65% of the finished puzzle. Puzzles under 100 pie
 
 Board placement is off by default because the current algorithms do not handle pieces on the board reliably. With `-board-pieces`, it targets about 10% of loose pieces, at least one and at most eight, while leaving at least one on the desk. It may place fewer or none on the board if gaps are too small. Both board and desk placements remain loose pieces in scene ground truth; the separate solve-ready artifacts are unchanged. The photo annotation heuristics may miss pieces on the board, so review their detections.
 
-The camera is 90 cm above the desktop and 30 cm back from its near edge, looking down, with the desk filling the width of the 4:3 photograph. The photo is tilt-corrected, so vertical edges stay vertical. From this position the desktop hides the two far legs, and the near legs may run out of the frame. A seeded point light above the far-left of the desk supplies position-dependent shadows and brightness, and box-face shading. The scene is separate from the existing solve-ready artifacts. Source artwork is used as supplied, so dark scan margins should be cropped first or they appear as an outline around the puzzle.
+The camera is 105 cm above the desktop and 20 cm back from its near edge, looking down, with the desk filling the width of the 4:3 photograph. A small seed-dependent roll and a pinhole projection give a handheld viewpoint with converging verticals. From this position the desktop hides the two far legs, and the near legs may run out of the frame. A seeded point light above the far-left of the desk supplies shadow geometry; an area-light approximation softens face illumination. The scene adds contact shadows, textured cardboard edges, tabletop microdetail, subtle box and desk shading, and a camera finish with seeded noise, vignetting and JPEG quantization. Loose-piece packing is also varied by the seed. These are appearance approximations, not measured physical materials; box folds are simulated by shading, not geometry. The scene is separate from the existing solve-ready artifacts. Scene generation trims narrow black scan margins before sampling both clean puzzle artwork and high-resolution scene artwork. Detection requires an almost-black outer edge and a broadly bright transition within 5% of the image dimension, tolerating small JPEG artifacts and skew. Wider, fading or ambiguous borders remain unchanged and may require manual cropping; a deliberately black frame can resemble a scan border. Source files are never modified. Clean `generate puzzle` retains its previous center-crop behavior.
+
+Procedural planks, a wall and baseboard furnish the background. The box has full-bleed artwork and generic printed identification; the undistorted reference remains inside its recorded bounds.
+
+Piece faces have a light- and camera-dependent glossy reflection, with independently seeded microscopic tilt per piece. This is an approximate specular lobe rather than a measured coating or reflected environment.
+
+Assembled joins use a narrow dark groove and light-facing highlight; printed faces also receive subtle seeded grain, per-piece shading and an inset bevel. These are raster appearance effects, not cut geometry or a calibrated print model, and may soften at low resolution.
 
 The landscape photo defaults to 12 megapixels (4000 × 3000). Set `-megapixels` to a number from 0.1 to 48 to change its approximate pixel count; dimensions are rounded to retain a 4:3 aspect ratio. Larger scenes need substantially more native memory, time and disk space. Scene artwork is sampled from the original image at the rendering-plane resolution, including rotated loose pieces; the solve-ready puzzle assets retain their existing resolution. The silhouette edges still originate from the lower-resolution puzzle masks. If local artwork is too small for the rendering plane, a warning is printed and generation continues, but fine detail can be blurred. Automatic Met selection instead skips images too small for a conservative estimate of the scene's required artwork size; a bounded search can fail even if another suitable image exists.
 
 The loose pieces surround the box, so `loosePieceRegion` covers the whole usable desktop, including the puzzle and box. Annotation excludes the selected artwork and an approximate lid margin, but any remaining lid outside that margin can still affect loose-piece detection.
 
-Scene ground truth format 2 retains photo-space `board`, `reference`, `loosePieceRegion`, and piece polygons. `planeToPhoto` and the corresponding board, workspace and piece plane coordinates describe the tabletop; `table` and `tablePlane` give the corners of the desk rectangle (the drawn corners are rounded). `referencePlane` and the legacy-named `paperPlane` give the printed image and outer box coordinates in the parallel box-top plane, using the same x/y coordinates as their vertical footprints; use **`boxTopToPhoto`**, not `planeToPhoto`, to project them. `reference` bounds the printed image; legacy-named `paper` bounds the outer box top, and `boxBase` its tabletop footprint. `boxHeight` is in the same units as plane coordinates. Both transforms come from one tilt-corrected camera model and differ only in the vertical offset. Pixel points are rounded after projection; shadows and side faces are excluded. The light is an approximation: ambient fill, artistic highlight compression and blurred shadows soften the ideal point source; piece faces remain on the annotated tabletop plane with a thin simulated edge rather than a 3D extrusion. The table texture retains its original baked-in lighting, and the floor and legs are plain. `generate scene` and `evaluate scene` supply the exact generated regions to the normal annotation pipeline; they do **not** evaluate automatic region selection.
+Scene ground truth format 2 retains photo-space `board`, `reference`, `loosePieceRegion`, and piece polygons. `planeToPhoto` and the corresponding board, workspace and piece plane coordinates describe the tabletop; `table` and `tablePlane` give the corners of the desk rectangle (the drawn corners are rounded). `referencePlane` and the legacy-named `paperPlane` give the printed image and outer box coordinates in the parallel box-top plane, using the same x/y coordinates as their vertical footprints; use **`boxTopToPhoto`**, not `planeToPhoto`, to project them. `reference` bounds the printed image; legacy-named `paper` bounds the outer box top, and `boxBase` its tabletop footprint. `boxHeight` is in the same units as plane coordinates. Both transforms come from the same rolled pinhole camera, with elevation affecting both perspective depth and vertical position. Pixel points are rounded after projection; shadows and side faces are excluded. The light is an approximation: ambient fill, artistic highlight compression and blurred shadows soften the point-source shadow model; piece faces remain on the annotated tabletop plane with a thin simulated edge rather than a 3D extrusion. The table texture retains its original baked-in lighting. `generate scene` and `evaluate scene` supply the exact generated regions to the normal annotation pipeline; they do **not** evaluate automatic region selection.
 
 These are stylized scenes, not photorealistic or validated substitutes for real photos: they use a small set of table textures, one camera transform, simple piece shapes and lighting, and no glare or occlusions. Results measure these fixtures only. The selected 8K texture ([Oak Wood Planks](https://polyhaven.com/a/oak_wood_planks), [American Walnut Veneer](https://polyhaven.com/a/american_walnut_veneer), or [Coated Pine](https://polyhaven.com/a/coated_pine), all [CC0](https://polyhaven.com/license)) is downloaded from Poly Haven into the user's `JigsawSolver/scene-textures` cache when needed. Subsequent runs selecting that texture reuse it offline; generation fails if it cannot be downloaded and no valid cached copy exists.
 
@@ -355,10 +361,34 @@ Omit `-stage` for all stages. Names are `rectification`, `loose-detection`, `tou
 Library callers use `SyntheticPuzzle.evaluateAnnotationStages(truth, annotations[, stages])` and receive an
 immutable native-free `AnnotationPipelineEvaluation`.
 
-Scene generation and evaluation accept `-arrangement spaced|touching` (default `spaced`). Touching deliberately
+Scene generation and evaluation accept `-arrangement spaced|touching|clustered` (default `spaced`). Touching deliberately
 brings a loose-piece pair into silhouette contact, retains separate truth polygons, and records contact evidence.
 It fails if contact cannot be created safely or fewer than two loose pieces remain. This is a contact fixture,
 not a model of stacked/occluded pieces.
+
+`clustered` is opt-in **natural scatter**: seeded irregular clumps of 2–4 pieces, with silhouette contact
+and a few mild partial overlaps. Unattached pieces retain their spaced positions. Pieces stay off the box
+and board unless `-board-pieces` explicitly places some on the unfinished puzzle; those board pieces are
+not moved into desk clumps. The layout caps the sum of pairwise overlap at 15% of each full piece area,
+so no piece is fully hidden and at least 85% remains visible. Impossible layouts and fewer than two loose
+pieces fail explicitly. Orientations and rendering order are unchanged.
+
+```powershell
+java -jar solver-cli\target\solver-cli-0.1.0-SNAPSHOT.jar generate scene natural-scatter -image artwork.jpg -pieces 300 -seed 42 -completion 50 -megapixels 1 -arrangement clustered
+```
+
+`scene-ground-truth.json` retains **full**, not visibility-clipped, plane/photo silhouettes. `clusters`
+lists clump IDs; `occlusions` records each piece's zero-based `drawOrder` (later pieces draw on top),
+`fullAreaPixels`, union `occludedPixels`, `visiblePixels`, and `occludingPieceIds`. Counts are binary
+desk-plane silhouette pixels before projection/camera processing, not photo-pixel estimates.
+Existing IoU/boundary evaluation still compares full silhouettes; occluded regions can therefore lower
+scores even when visible segmentation is correct. No visible-mask correctness or physical stacking claim
+is made. This mode changes only loose-piece placement, not the renderer, artwork, or oracle solve data.
+
+Example comparison with the same artwork, seed 42, 300 pieces, 50% completion, and 1 MP:
+149 of 150 loose pieces formed 52 clumps; 18 pieces had partial occlusion, with at least 96.59% visible.
+Board, box, camera transforms, placed-piece truth, and loose ID/draw order were unchanged. These are
+layout observations for one synthetic scene, not detection-accuracy measurements.
 
 For a repeatable tuning/holdout matrix:
 
@@ -367,6 +397,7 @@ java -jar solver-cli\target\solver-cli-0.1.0-SNAPSHOT.jar evaluate annotation-su
 ```
 
 The suite runs three consecutive seeds across all three cut styles and spaced/touching arrangements (18 scenes).
+It deliberately excludes clustered occlusion cases; evaluate those separately with `evaluate annotation -arrangement clustered`.
 The first two seeds are tuning cases; the third is a held-out check. It saves every scene, annotation and stage
 report plus `annotation-suite.json`, retaining failed cases explicitly. Repeat with different sizes, completion
 levels, resolutions and `-image` artwork; compare `-annotation-algorithm auto` and `threshold` on the same matrix.
@@ -385,9 +416,36 @@ The held-out seed's six grids were correct after tuning in each mode. Cumulative
 improved (white: 0.8633 → 0.8828; artwork: 0.8859 → 0.9048), while detection precision/recall and board
 mask IoU were unchanged. An additional 18 white scenes with 36 pieces, 75% completion, 0.6 MP and
 seeds 100–102 produced 18 correct oracle grids; these are a generalization check, not another
-before/after comparison. Low-resolution white-board segmentation remains weak, and reference refinement
+before/after comparison. In that run, low-resolution white-board segmentation was weak, and reference refinement
 was unavailable throughout the 36 compared scenes. This is an initial tuning pass, not an optimum
 for every stage or evidence of real-photo accuracy.
+
+For low-resolution board crops, GrabCut now upscales the context when its shortest dimension is below
+100 pixels, by at most 3x and without exceeding 1600 pixels on the longest side. It uses linear
+interpolation for upsampling and maps the mask back to board coordinates. This compensates for
+GrabCut's tendency to absorb small table gaps into foreground; it does not restore lost image detail.
+
+An evaluation against the seeded-table renderer used 16 pieces and 50% completion, with loose pieces
+on the board enabled (now `-board-pieces`). It predates the selectable annotation detectors, so
+cumulative results describe the earlier pipeline. Each row contains 18 paired, byte-identical
+scene/truth inputs over three cuts and both arrangements. The last seed in each row is held out:
+
+| Scene | Seeds | Oracle board IoU, all | Oracle board IoU, held out | Cumulative board IoU, all |
+| --- | --- | --- | --- | --- |
+| White, 0.3 MP | 42–44 | 0.7871 → 0.9031 | 0.9257 → 0.9683 | 0.7538 → 0.8585 |
+| Generated artwork, 0.3 MP | 100–102 | 0.6439 → 0.8395 | 0.6689 → 0.8587 | 0.5801 → 0.8147 |
+| Same artwork, 1 MP | 42–44 | 0.8830 → 0.8830 | 0.9285 → 0.9285 | 0.8507 → 0.8507 |
+
+Both low-resolution groups improved in 17/18 cases; the other cases regressed by 0.0023 and 0.0024
+IoU respectively. Artwork 0.3 MP mean oracle recall fell from 0.9468 to 0.9137 even as precision rose
+from 0.6792 to 0.9223. Average isolated segmentation time increased from about 0.12–0.14 s to
+0.95–0.96 s on this machine, under concurrent benchmark load; these are indicative, not a controlled
+performance benchmark. White seed 44 still detected no loose pieces, and touching, textured and
+real-photo failure modes remain. GrabCut's random initialization also affects results: a full test
+run scored the white seed 42 classic fixture at 0.571 IoU despite upsampling. The regression test
+fixes the OpenCV random seed to check one reproducible initialization; these aggregate results do not
+measure variation across random initializations. The local artwork is a generated 1024×1024 colored-ellipse image
+(SHA-256 `f101122b30b15e44e49d787d254dfc0d6e18a9aea091937cc8651d68df4e2fba`).
 
 ```powershell
 java -jar solver-cli\target\solver-cli-0.1.0-SNAPSHOT.jar evaluate annotation annotation-eval -white -pieces 16 -seed 42 -completion 50
@@ -414,7 +472,7 @@ The report separates detection precision/recall, matched-pair IoU and boundary F
 
 Detected-to-truth IDs and scene geometry are used only for scoring. Positions use the actual annotated board dimensions, and pose scoring accounts for canonical cutout orientation and saved coordinate transforms. Unavailable orientation evidence produces null pose metrics, not invented rotations. Completion, truth-correctness and geometric consistency remain separate. Like `evaluate puzzle`, each applicable solver receives a warmup and 1-10 measured repetitions (`-repeat`); unsupported algorithms are identified, and processing failures produce a nonzero exit status. Timing excludes publication and animation; preflight and annotation remain visible in total runtime.
 
-Table variation, deliberately touching pieces and held-out real photographs remain unverified. On Windows, use reasonably short output and temporary paths because native image codecs can fail on long filenames.
+Real-world table variation, clustered-piece detection accuracy and held-out real photographs remain unverified. On Windows, use reasonably short output and temporary paths because native image codecs can fail on long filenames.
 
 By default, `solve` uses `reference-image-board-corrected.jpg` when `annotate` produced it, otherwise it uses `reference-image.jpg`; pass a different reference-image path or `choose` to select another. It loads `annotations.json`, the rectified workspace, and the canonical piece cutouts, then writes `matches.json` back into the annotation folder. `boardSlotSuggestions` and `boardSlotReport` contain selected assembly placements, not ranked alternatives. The saved grid and board foreground mask are required; missing or inconsistent inputs cause an error. The foreground mask is approximate and may include stray pieces. Placements are experimental and unconfirmed, and scores are not calibrated probabilities. Annotations in the previous format are not supported.
 
@@ -497,15 +555,16 @@ The image-library coverage report is written to `solver-lib\target\site\jacoco\i
 The optional JMH benchmarks use deterministic synthetic workspaces with 80 and 900 piece-shaped contours. Their setup checks candidate counts before timing:
 
 ```powershell
-mvn -pl solver-lib -am -Pbenchmarks install
-mvn -f solver-lib\pom.xml -Pbenchmarks exec:exec "-Dexec.executable=java" "-Dexec.args=-classpath %classpath org.openjdk.jmh.Main PieceDetectorBenchmark -wi 3 -i 5 -f 2"
-mvn -f solver-lib\pom.xml -Pbenchmarks exec:exec "-Dexec.executable=java" "-Dexec.args=-classpath %classpath org.openjdk.jmh.Main LoosePieceDetectionBenchmark -wi 3 -i 5 -f 2"
+mvn -Pbenchmarks '-DskipTests' package
+$jar = "solver-cli\target\solver-cli-0.1.0-SNAPSHOT.jar"
+java -cp $jar org.openjdk.jmh.Main PieceDetectorBenchmark -wi 3 -i 5 -f 2
+java -cp $jar org.openjdk.jmh.Main LoosePieceDetectionBenchmark -wi 3 -i 5 -f 2
 ```
 
 `BoardRefinementBenchmark`, `BoardSlotMatcherBenchmark`, and `FillHolesBenchmark` cover image-library operations and run the same way.
 `FillHolesBenchmark` compares the original and optimized contour drawing on synthetic masks with 100 and 900 holes.
 
-`EndToEndBenchmark` times `annotate -silent` and `solve` on a real photo with saved selections, and records a hash of every output file and each console line. For MP4 output it hashes only the decoded last frame. Pass an earlier manifest as the last argument to fail if the output changed:
+`EndToEndBenchmark` times `annotate -silent` and `solve` on a photo with saved selections, and records a hash of every output file and each console line. Use `-` instead of the photo path for solve-only trials on a saved generated puzzle; the harness copies the referenced annotation-history reports and artifact run into its disposable output, leaving the input puzzle untouched. For MP4 output it hashes only the decoded last frame. It normalizes only run paths and cache fingerprints in JSON; report fields and non-JSON artifacts remain part of the comparison. Pass an earlier manifest as the last argument to fail if the output changed:
 
 The saved annotations must use the current format. The consolidated JSON and run folders intentionally differ from the old output format, so create a new baseline after upgrading.
 
@@ -515,7 +574,48 @@ java -cp solver-cli\target\solver-cli-0.1.0-SNAPSHOT.jar com.jigsaw.solver.cli.E
 java -cp solver-cli\target\solver-cli-0.1.0-SNAPSHOT.jar com.jigsaw.solver.cli.EndToEndBenchmark photo.jpg puzzle-data\annotations.json work after.txt before.txt
 ```
 
+The default OpenCV thread count is unchanged unless `-Dbenchmark.opencv.threads=N` is explicitly passed; an override is restored after the trial. Use a separate JVM to compare settings serially. `-XX:ActiveProcessorCount=N` is a JVM-level control for Java worker pools that size themselves from `Runtime.availableProcessors()`; it is independent of the benchmark-only OpenCV override:
+
+```powershell
+$jar = "solver-cli\target\solver-cli-0.1.0-SNAPSHOT.jar"
+$small = "data-9\annotations.json"
+$annotations = "data-500\annotations.json"
+$work = "thread-bench"
+java -jar $jar generate puzzle data-9 -white -pieces 9 -seed 42 -completion 50
+java -cp $jar com.jigsaw.solver.cli.EndToEndBenchmark - $small $work $work\small-default-a.txt
+java -cp $jar com.jigsaw.solver.cli.EndToEndBenchmark - $small $work $work\small-default-b.txt $work\small-default-a.txt
+java -jar $jar generate puzzle data-500 -white -pieces 500 -seed 42 -completion 50
+java -cp $jar com.jigsaw.solver.cli.EndToEndBenchmark - $annotations $work $work\default.txt
+java -Dbenchmark.opencv.threads=1 -cp $jar com.jigsaw.solver.cli.EndToEndBenchmark - $annotations $work $work\native-1.txt $work\default.txt
+java -Dbenchmark.opencv.threads=4 -cp $jar com.jigsaw.solver.cli.EndToEndBenchmark - $annotations $work $work\native-4.txt $work\default.txt
+java -XX:ActiveProcessorCount=4 -Dbenchmark.opencv.threads=4 -cp $jar com.jigsaw.solver.cli.EndToEndBenchmark - $annotations $work $work\java-workers-4.txt $work\default.txt
+```
+
+The 9-piece case is a quick full-output identity preflight. The 500-piece generated puzzle has 506 pieces and about 253 loose pieces at 50% completion; use it for the serialized larger-scale stage/timing trial, with an explicit stop budget. Do not run 1023-piece solves unbounded. Run one case at a time on the same machine/JDK. A thread-count comparison that changes numerical image-processing results is an output difference, not something to normalize away.
+
 Use the same JDK, benchmark parameters, and machine when comparing revisions; performance on synthetic images may not predict end-to-end photo-processing time. Add `-prof gc` to either JMH command to report allocation rates alongside throughput.
+
+For the issue #6 stage comparisons, put an unchanged baseline **library** first on
+the classpath, followed by the candidate benchmark-profile CLI JAR. This runs identical
+benchmark code against different production code. Use a baseline with the current
+`solve.search` package (the recorded baseline is `9e55e9c`), not an older package layout:
+
+```powershell
+$baselineLib = "C:\bench\baseline\solver-lib\target\solver-lib-0.1.0-SNAPSHOT.jar"
+$jar = "solver-cli\target\solver-cli-0.1.0-SNAPSHOT.jar"
+java -Xmx4g -cp "$baselineLib;$jar" org.openjdk.jmh.Main BestBuddyFrontierBenchmark.select -p side=32 -wi 0 -i 2 -f 1
+java -Xmx4g -cp $jar org.openjdk.jmh.Main BestBuddyFrontierBenchmark.select -p side=32 -wi 0 -i 2 -f 1
+java -Xmx4g -cp "$baselineLib;$jar" org.openjdk.jmh.Main BoardCutoutBenchmark.evidenceAndCutout -p size=7723x4900 -p refinedMask=false -wi 1 -w 1s -i 3 -r 1s -f 1
+java -Xmx4g -cp $jar org.openjdk.jmh.Main BoardCutoutBenchmark.evidenceAndCutout -p size=7723x4900 -p refinedMask=false -wi 1 -w 1s -i 3 -r 1s -f 1
+```
+
+Run serially, with short work/temp paths on Windows. The frontier excludes fixture
+construction; neither stage percentage is a whole-operation gain. See the
+[issue #6 results and limitations](REQUIREMENTS.md#issue-6-bounded-distance-cache-and-png-reuse),
+including the bounded large solve, unchanged-output checks and the current saved-photo
+baseline failure. Use normal `clean verify` for production quality gates and
+`-Pbenchmarks package` for the optional executable; full benchmark-profile `verify`
+still reports SpotBugs findings in generated/framework benchmark code.
 
 Optimizations tried and not adopted (measured with `EndToEndBenchmark` on one real photo, 14-core/28-thread machine):
 

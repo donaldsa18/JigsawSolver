@@ -185,6 +185,9 @@ An optional live-camera mode highlights a detected loose piece and draws a guide
 - Include loose pieces on the board in the unplaced-piece inventory.
 - When estimated pieces are under 40 px on their short side, the warm-table slicer MUST segment an enlarged crop (at most 3× and 24 megapixels) and map outlines back to photo coordinates.
 - The warm-table slicer MUST exclude the reference-artwork region from loose-piece detection.
+- The warm-table slicer rejects unusually slender candidate outlines close to the reference relative to the estimated
+  piece aspect ratio, reducing false detections from box sides. This heuristic can miss unusually slender nearby pieces
+  when the estimate is inaccurate; real-photo accuracy remains unverified.
 - A candidate on the board MUST be removed from board occupancy as a stray piece only when it differs from the reference artwork at that position. Without a reference, board occupancy is left unchanged.
 - Avoid classifying artwork texture or internal printing as a piece boundary without supporting shape/seam evidence.
 
@@ -278,8 +281,21 @@ Contour edges MUST include both snapped corner endpoints when calculating their 
 - **Generated cut styles:** `generate` MUST accept `-cut random|classic|jittered-grid|rounded`, defaulting to a seeded `random` choice among the other three. Save and print the resolved style. Treat older puzzles without one as `rounded`. The same seed, dimensions, completion setting and cut style MUST produce the same geometry. Include attribution for the adapted CC0 cutting code.
 - **Annotation-only evaluation:** `evaluate annotation` MUST generate a seeded scene, run normal annotation using its known regions and score it without invoking a solver. Report detection precision/recall, matched-pair IoU and boundary scores, per-match IDs and quality, missing and extra IDs, inferred-grid accuracy and timing. Disclose that known regions and synthetic scenes do not measure automatic region selection or establish real-photo accuracy. Support JSON and retain the scene, annotations and JSON report when an output directory is supplied.
 - **Generated synthetic benchmark:** `generate` MUST create a seeded puzzle in white or image mode, with transparent loose pieces, saved ground truth, and annotation artifacts that let the generated folder be processed directly by the `solve` CLI. Publish the annotation report, history, and timestamped run using the same folder structure as `annotate`; keep synthetic benchmark artifacts in that run. Regenerating into an existing generated-puzzle directory MUST publish a new run while preserving prior runs and reports; unrelated existing directories MUST NOT be overwritten. The optional `-pieces` count defaults to 1000; select a near-square grid of at least the requested count, or with a supplied image a grid following its shape with close to that count, and report its actual dimensions and count. Do not impose an arbitrary puzzle-size cap, though integer, image-format, memory, and disk limits apply. It MUST support an optional integer completion percentage from 0 to 100, round the placed-piece count to the nearest whole piece (halves up), and print the actual count; without the option generate an approximately half-complete puzzle. Place the border first, or a partial border if the requested count is smaller; then grow a seeded, connected interior shape. Zero completion has no placed pieces, and 100 has no loose pieces. Matching dimensions, seed, and completion setting MUST yield matching geometry, placement, and rotation in both modes. Generated evaluation requires at least one loose piece and MUST NOT be presented as real-photo accuracy.
-- **Generated annotation scenes:** `generate puzzle` creates the existing puzzle dataset; opt-in `generate scene` MUST publish the same solve artifacts under `<output>/synthetic`, plus a seeded scene with a licensed table texture, a smaller reference printed on a box, placed and loose pieces, shadows, perspective, and photo-space ground-truth regions and piece polygons. The finite desk plane MUST represent a standard rectangular desktop: the smallest of 120 × 60, 140 × 70, 160 × 80, 180 × 80 or 200 × 80 cm that fits. Puzzle, pieces, box, desk and legs MUST be sized from the scene size guidelines below, vertical edges MUST stay vertical, and the box MUST remain clear of the puzzle and loose pieces. By default, every loose piece MUST stay off the puzzle board, because the current algorithms do not reliably handle pieces on it. The opt-in `-board-pieces` scene option MUST place some loose pieces near the board centre within empty puzzle space when they fit, without overlapping assembled or other loose pieces, and keep at least one loose piece on the desktop when any exist. Place loose pieces on the desktop away from its edges. Shadows and face shading MUST follow one point light, with equal piece heights for placed and loose pieces and a larger box height. Tabletop objects MUST share a front-facing standing-camera table-plane-to-photo perspective; save that homography and the corresponding unwarped points for verification. The raised reference MUST use a camera-consistent projection with its own saved top-plane homography and an accurately bounded printed image. `generate scene` MUST then annotate the scene with its known regions, without a selection window, into `<output>` using the same folder layout as `annotate`. Scene evaluation verifies image identity and reports loose-piece precision, recall and matched IoU at a 0.5 threshold using deterministic greedy one-to-one pairing, plus mean board-corner error. Undefined metrics are reported as unavailable. Known-region runs do not evaluate region selection. Generated scenes are stylized and MUST NOT be presented as validated real-photo accuracy.
-- **Scene texture variation:** generated scenes MUST select a table texture deterministically from the seed, use the texture's physical scale, and cache and validate each downloaded texture independently.
+- **Generated annotation scenes:** `generate puzzle` creates the existing puzzle dataset; opt-in `generate scene` MUST publish the same solve artifacts under `<output>/synthetic`, plus a seeded scene with a licensed table texture, a smaller reference printed on a box, placed and loose pieces, shadows, perspective, and photo-space ground-truth regions and piece polygons. The finite desk plane MUST represent a standard rectangular desktop: the smallest of 120 × 60, 140 × 70, 160 × 80, 180 × 80 or 200 × 80 cm that fits. Puzzle, pieces, box, desk and legs MUST be sized from the scene size guidelines below, vertical edges MUST follow the same camera projection as the horizontal planes, and the box MUST remain clear of the puzzle and loose pieces. By default, every loose piece MUST stay off the puzzle board, because the current algorithms do not reliably handle pieces on it. The opt-in `-board-pieces` scene option MUST place some loose pieces near the board centre within empty puzzle space when they fit, without overlapping assembled or other loose pieces, and keep at least one loose piece on the desktop when any exist. Place loose pieces on the desktop away from its edges. Shadow geometry MUST follow one point light, with equal piece heights for placed and loose pieces and a larger box height; face shading uses the area-light approximation described below. Tabletop objects MUST share a front-facing standing-camera table-plane-to-photo perspective; save that homography and the corresponding unwarped points for verification. The raised reference MUST use a camera-consistent projection with its own saved top-plane homography and an accurately bounded printed image. `generate scene` MUST then annotate the scene with its known regions, without a selection window, into `<output>` using the same folder layout as `annotate`. Scene evaluation verifies image identity and reports loose-piece precision, recall and matched IoU at a 0.5 threshold using deterministic greedy one-to-one pairing, plus mean board-corner error. Undefined metrics are reported as unavailable. Known-region runs do not evaluate region selection. Generated scenes are stylized and MUST NOT be presented as validated real-photo accuracy.
+- **Cardboard material:** Scene piece edges MUST show subtle thickness, warm cut-edge tint, fine texture and fiber-like variation, confined to the existing rendered edge band so silhouettes, ground-truth geometry and solve artifacts remain unchanged.
+- **Scene texture variation:** generated scenes MUST select a table texture deterministically from the seed, use the texture's physical scale, and cache and validate each downloaded texture independently. Add subtle seed-dependent, physically scaled directional grain, pores and scratches, and anisotropic highlight variation over the selected texture without changing texture selection or scene geometry. The microdetail is procedural rather than evidence of a specific measured material, and preserves black and white texture endpoints.
+- **Scene camera finish:** the generated photo MUST use seed-deterministic mild vignette and sensor noise followed by high-quality JPEG quantization, while retaining PNG output and unchanged geometric truth coordinates. No lens distortion is applied so the saved homographies remain valid.
+- **Handheld scene viewpoint:** frame the desk from 105 cm above its surface and 20 cm behind its near edge, with small seed-dependent roll and a true pinhole projection rather than forced vertical alignment. Rendering and truth MUST use the same elevation-aware homographies; box occlusion footprints MUST follow the same camera rays. The closer, higher view is a reproducible fixture, not a calibrated phone-camera model.
+- **Scene artwork scan margins:** conservatively trim narrow near-black scan borders before both puzzle and high-resolution scene sampling, without changing source files or non-scene generation. Require a near-black outer edge and a bright transition within 5% of that dimension. Log accepted crops; retain ambiguous or wide borders. Deliberately black frames may resemble scans, so this heuristic does not establish artwork fidelity.
+- **Scene contact shadows:** placed pieces, loose pieces, and the box MUST have soft, footprint-adjacent contact darkening in addition to their light-directed shadows, attenuating the underlying surface brightness.
+- **Loose-piece layout variation:** offset the target for loose pieces on the board slightly from its centre and perturb desktop packing positions by a small seeded amount, checking the same widened silhouettes against obstacles and other pieces. Retry without perturbation if the irregular packing cannot fit. This breaks up aligned packing rows without changing the piece inventory, original seeded rotations, physical piece heights, or ground-truth silhouettes.
+- **Box lid appearance:** render subtle, deterministic fold and paper/print variation in lid-plane coordinates before camera projection. Use shading to suggest shallow warping rather than displacing the surface: this preserves the exact printed-image bounds and the saved top-plane homography and ground truth. These are appearance cues, not a physical deformation model.
+- **Desk environment finish:** use subtle, seeded, physically scaled variation in the desktop side finish and shade the floor according to its projected room coordinates and the shared point light. These are appearance-only changes: desk and leg dimensions, camera projection, and ground-truth geometry remain unchanged. A smooth finish variation avoids the visible segment bands caused by independently sampled rim colours; the floor uses ambient fill to avoid implausibly black distant areas. Visual realism remains unvalidated against real photographs.
+- **Room and printed packaging:** render a seeded wood-plank floor in projected physical coordinates with a plain wall and baseboard behind the desk. Fill the box lid with artwork, retaining the complete undistorted reference in its saved bounds and placing any generic title and piece count outside those bounds; print generic identification on visible sides. These procedural finishes require no external furniture assets and do not alter camera or truth geometry. Visual realism remains unvalidated against real photographs.
+
+- **Glossy piece faces:** render a light- and camera-dependent specular response on assembled and loose faces, with independently seeded per-piece surface tilt. The approximation does not model reflected surroundings or measured coating properties and must not change geometry or the existing random stream.
+
+- **Printed faces and seams:** add a crisp recessed groove with a light-facing highlight to assembled interior joins and subtle seeded print grain, per-piece shading and an inset face bevel. These are raster appearance approximations, not changes to piece silhouettes or calibrated physical printing, and can be softened by downsampling.
 - **Scene size guidelines:** generated scenes MUST use these real-world sizes.
 
   | Item | Size (cm) |
@@ -292,6 +308,7 @@ Contour edges MUST include both snapped corner endpoints when calculating their 
 
 - **Generated artifacts and image input:** Include `board-region-background-removed.png` with transparent gaps derived from the exact generated piece masks. Image mode center-crops to the board aspect ratio. For puzzle generation, the cropped image must be at least 64 pixels per column by 64 pixels per row. Scene generation MUST warn and continue if local artwork is too small for its rendering plane. Do not modify the source image.
 - **Scene resolution and detail:** Generate a 4:3 landscape photo at approximately 12 megapixels by default, with a scene-only `-megapixels` option from 0.1 to 48. Render scene artwork from the original source at the scene-plane resolution, including rotated loose pieces, rather than enlarging the solve-ready reference. Preserve solve-ready artifact behavior and ground-truth alignment. Scene masks originate at solve-ready resolution, and larger outputs require more resources.
+- **Scene lighting variation:** Add soft area-light illumination around the existing point light for smooth highlight falloff, with seed-deterministic exposure and white-balance variation applied across the final photo. Keep point-light shadow geometry and ground truth unchanged.
 - **Met artwork generation:** When CLI `generate` omits both `-white` and `-image`, retrieve a public-domain highlighted painting from the Metropolitan Museum of Art Collection API. Validate the image and its size; for scenes, use a conservative estimate based on the requested resolution. Fail explicitly if the service or a suitable image is unavailable within the bounded search. Save the original image and artwork provenance in the published run. `-white` and `-image` avoid the Met lookup; scene generation may still need the table-texture download. The seed controls selection against the current search results, which may change.
 - **Synthetic artwork scoring:** Generated annotations MUST record artwork availability. Solvers that use artwork MUST disable artwork scoring for white puzzles; older generated annotations without that field use their ground-truth mode.
 - **Privacy:** image processing remains local. The CLI's default artwork generation contacts the Met without uploading local images; `-white` and `-image` avoid that lookup. Scene generation downloads its seed-selected CC0 table texture from Poly Haven when a validated local cached copy is unavailable; it must fail clearly if the download fails. Any other network-backed reference lookup or cloud processing requires an explicit product decision, disclosure, and user control.
@@ -316,6 +333,12 @@ Contour edges MUST include both snapped corner endpoints when calculating their 
 10. **Feedback/update:** apply user confirmation or correction, persist it, and rerun only dependent stages.
 
 Each stage must be callable independently for tests and diagnostics.
+
+For board-background removal, a rectified context whose shortest side is below 100 pixels MUST be
+upsampled by at most 3x, subject to the 1600-pixel longest-side bound, before GrabCut. Use linear
+interpolation for upsampling and map the segmentation back to board coordinates. This is a bounded
+small-crop adjustment; it MUST NOT change the processing scale of larger contexts. The README records
+paired synthetic improvements, the observed recall and timing tradeoffs, and remaining limitations.
 
 **Isolated annotation evaluation:** `evaluate annotation` MUST include individually timed correctness measurements
 for rectification, loose detection, touching-component splitting, cutout export, board segmentation, reference
@@ -378,12 +401,32 @@ known regions, two cut styles and one resolution; additional seeds, artwork, siz
 holdouts are needed. No complete pipeline rebuild, comprehensive parameter optimum, or real-photo accuracy is
 established by these measurements.
 
-Scene inputs MUST support opt-in `-arrangement spaced|touching`, preserving default spaced behavior. Touching
+Scene inputs MUST support opt-in `-arrangement spaced|touching|clustered`, preserving default spaced behavior. Touching
 fixtures MUST verify silhouette contact, retain per-piece truth and contact evidence, avoid meaningful occlusion
 or collisions with the board/box/other pieces, and fail explicitly if impossible. `evaluate annotation-suite`
 MUST run a repeatable matrix of three consecutive seeds, three cut styles and both arrangements, retaining
 per-case stage reports and errors. The first two seeds are tuning cases and the third a held-out check; synthetic
 holdout results MUST NOT be represented as independently validated real-photo performance.
+
+**Natural scatter:** `clustered` MUST deterministically form dense irregular small groups of 2–4 loose pieces,
+including contact and a few mild overlaps, without changing artwork, orientation, draw order, or oracle solve
+data. Unattached pieces MAY retain their spaced layout. Pieces MUST clear the box and board; existing
+`-board-pieces` remains the only explicit board-placement control, and its placements MUST be retained.
+The sum of pairwise overlaps MUST NOT exceed 15% of any piece's binary full desk-plane area; this conservative
+budget also bounds union occlusion and prevents fully hidden pieces. Fail explicitly if no group fits or fewer
+than two loose pieces remain. Persist group membership and per-piece full/visible/union-occluded pixel counts,
+occluder IDs, and zero-based draw order. Preserve full silhouette truth in plane/photo space, not clipped
+visible polygons. Existing evaluation MUST continue scoring full silhouettes, with this limitation disclosed;
+visible-mask correctness MUST NOT be inferred. The fixed 18-case annotation suite retains spaced/touching
+only, so occlusion does not silently change its established benchmark. Decision: relocating clumps within the
+existing safe layout isolates natural scatter from camera/material realism and preserves default render output.
+Measured same-artwork comparison (seed 42, 300 pieces, 50% completion, 1 MP): 149/150 loose pieces in
+52 groups, 18 partially occluded, maximum union occlusion 3.413% of full plane area. Board/box geometry,
+camera transforms, placed-piece truth and loose-piece ID/draw order matched the spaced base. This supports
+the conservative overlap budget for this fixture only; it is not evidence of segmentation accuracy.
+The expanded CLI help exceeded the Windows subprocess pipe buffer during packaged verification. Smoke
+verification MUST drain child output concurrently while retaining bounded waits; its focused regression
+uses the actual expanded help rather than suppressing output or reducing documented options.
 
 Evaluation-driven tuning MUST compare unchanged scene inputs and report tuning and held-out results separately.
 Cutout-mask supersampling MUST use pixel-center coordinates consistent with resizing, with regressions for
@@ -453,7 +496,19 @@ Measure each stage separately:
 
 Release gates and numeric targets should be set from a representative labeled dataset, not guessed from one sample image. Include regressions for perspective, uneven light, glare, shadows, textured artwork, touching pieces, pieces on the board, missing border pieces, and low-texture/ambiguous art.
 
-Performance benchmarks SHOULD isolate expensive stages, use repeatable inputs, and record the JDK, machine, and benchmark parameters. Where an optimization is intended to preserve behavior, tests or end-to-end comparisons MUST verify the relevant output equivalence; report performance measurements separately from accuracy evidence. Optimizations MUST leave `annotate` and `solve` output unchanged; for animations, comparing the last frame is sufficient.
+Performance benchmarks SHOULD isolate expensive stages, use repeatable inputs, and record the JDK, machine, and benchmark parameters. Where an optimization is intended to preserve behavior, tests or end-to-end comparisons MUST verify the relevant output equivalence; report performance measurements separately from accuracy evidence. Optimizations MUST leave `annotate` and `solve` output unchanged; for animations, comparing the last frame is sufficient. The end-to-end benchmark MAY set OpenCV thread counts only in its isolated benchmark process, and MUST restore an explicitly overridden count after the trial; production code MUST NOT change OpenCV's process-global thread setting without evidence that concurrent ownership is safe. Java worker-pool trials SHOULD use JVM-level `-XX:ActiveProcessorCount` limits separately from explicit benchmark-only OpenCV controls. Threading timings MUST be serialized on the same machine and JDK, and numerical output differences from native parallel image processing MUST be reported rather than normalized away. Artifact equivalence MUST preserve substantive JSON fields and image bytes, and compare animations by decoded final-frame dimensions and pixels; only ephemeral run paths and cache fingerprints may be normalized. Normalizing all JSON strings or treating encoded MP4 bytes as stable was rejected because it either hides report changes or is codec-dependent. Concurrent benchmark runs are not accepted as timing evidence because they compete for shared CPU and memory. On Windows, use short fixture/work paths for native OpenCV image writes; deeply nested synthetic-run paths can exceed native path limits and fail even when Java path handling succeeds.
+
+Issue #6 contour trial was not adopted: caching immutable edge flags and sharing the seed's nearest-cost scan did not address distance-cache eviction. Serial nearest-scan measurements at 256 pieces were 7165.584 ms/op baseline versus 8993.704 ms/op candidate; cold frontier selection with 512 loose pieces was 35033.771 ms baseline versus 39146.244 ms candidate. These short synthetic measurements establish no speedup, so the production changes were removed from the proposed integration.
+
+The earlier unvalidated trial copied the entire nearest-cost array after every edge; it was rejected in favor of one write per edge, avoiding O(n²) array copying. An unbounded all-edge-pair distance table was also rejected without timing because its O(n²) memory grows with puzzle size; stopping at the first equally good seed was rejected because it can change ties. The initial proposed 225-piece test expectation of no placements failed against baseline: it actually places two pieces; the committed golden records the observed placements and unresolved IDs. This intentionally partial, synthetic contour fixture is not evidence of full-puzzle speed or accuracy. The subject-package JMH benchmark compares only seed nearest-edge scans, not complete solves. The initial generated-source PMD/CPD failures are resolved by excluding only generated JMH roots; handwritten benchmarks remain checked. Final measurements, output checks and the separate SpotBugs benchmark-profile limitation are recorded below.
+
+On the original 1023-piece, 511-loose white fixture, baseline `4fa7c9d` was stopped after about 24 minutes with 464 loose pieces remaining; its approximately 1400 seconds of main-thread CPU time is not a completion time. A smaller 81-piece, 50%-complete white-fixture runner compares detailed ordered assignments, scores, summaries and validation in separate baseline/candidate JVMs with a shared process-time budget; it excludes runtime paths and metadata from its checksum. A separate cold frontier-selection JMH fixture models 128 or 512 loose pieces with fixed anchors. The final comparisons below use published main `9e55e9c`, including the independently merged PR #11, rather than treating the old baseline as current.
+
+The stopped baseline's CPU recording reported 52,698 leaf samples in contour nearest-point distance, versus 3,560 in `HashMap.computeIfAbsent`, 1,817 in `removeNode`, and 865 in `AssemblySearch.edgeCost`; stacks included candidate/frontier generation and buddy contacts. The 200,000-entry cache can be overwhelmed by potential edge pairs; the seed-only reuse does not apply to a fixed-anchor board. An unimplemented alternative is to accumulate partial nearest minima for both endpoints during each lazily requested edge scan, marking completed scans and skipping pairs already covered by a completed endpoint. It uses O(n) extra state and may avoid duplicate nearest-scan pair evaluations, but it does not eliminate the quadratic pair space or prevent candidate-cost eviction. Its floating-point, NaN, tie and query-order equivalence and actual performance require tests and serial measurement before adoption.
+
+**Decision (issue #6): reuse identical board-cutout PNGs.** The annotation stage encoded the same full-board RGBA pixels up to three times: `board-reference-refined.png` and `board-region-background-removed.png` always matched after reference refinement, and `board-reference-original.png` matched both when refinement produced no mask. The stage now copies the already written file, saving one full-board PNG encode (two, plus a full-board copy, without a mask) with byte-identical files. `BoardReferenceEvidenceTest` checks the bytes against direct encoding; `BoardCutoutBenchmark` measures the stage. The gain is limited to this output step and is not an end-to-end claim.
+
+Alternatives not adopted: building the transparent loose-piece image with `cvtColor` and `insertChannel` instead of split/merge (prior draft; not ported or measured, so no benefit is claimed); changing PNG compression (rejected without trial because output bytes would differ); reusing the in-memory board instead of re-reading `board-region.jpg` and `reference-image.jpg` (rejected without trial because refinement consumes the JPEG-decoded pixels, so output could change).
 
 ## 9. Delivery phases
 
@@ -472,6 +527,15 @@ The current Java/OpenCV prototype is split into the `solver-lib` library and a `
 Board outputs include approximate grid guides, foreground/gap outlines, and experimental traces. Grid guides indicate estimated cells only; they are not confirmed piece boundaries. Reference-based cleanup and seam tracing can be inaccurate, particularly with poor alignment, shadows, glare, or textured artwork.
 
 Generated scenes include seeded clustered loose-piece layouts, simulated cardboard edges, a paper border around the reference and gently uneven illumination. They remain stylized fixtures, not validated substitutes for real photos; known-region annotation does not measure automatic region detection.
+
+The scene-realism comparison used seed 42, a 15-by-20 rounded-cut puzzle at 50% completion, approximately
+1 megapixel, and the same 3867-by-3020 public-domain image of Millet's *Haystacks: Autumn* (Met object 437097).
+With `grabcut` annotation, the existing appearance baseline had precision/recall 0.473/0.287, the combined
+spaced scene 0.442/0.253, and the combined clustered scene 0.405/0.200. Matched IoU was 0.741, 0.788 and
+0.749 respectively; boundary F1 was 0.877, 0.912 and 0.854. Grid inference was unavailable for the baseline
+and incorrect for both combined cases. These single-fixture results support keeping clustering opt-in:
+the rendering changes create harder evaluation inputs, not a demonstrated detector or solver improvement.
+Compare additional seeds, resolutions, artworks and independently labelled real photos before setting accuracy targets.
 
 The experimental `best-buddy` contour assembler is the default. The `genetic`, `loop-constraints`, and `puzzlesolver` assemblers also support partial boards; the experimental `zolver` assembler starts with loose pieces and places the border first. These solvers produce uncalibrated heuristic suggestions. Generated puzzles offer selectable cut styles, and `evaluate` compares solvers against their ground truth and scores annotation on generated scenes.
 
@@ -654,7 +718,7 @@ not rerun in the 2026-12-31 experiments.
 | Concurrent refinement evidence blurs | Previously rejected: microbenchmark improvement did not improve end-to-end time. |
 | One blurred weight channel instead of three | Previously rejected: output was not bit-identical. |
 | Reusing decoded photos or skipping intermediate JPEG round trips | Previously rejected: the large photo is already decoded once; removing JPEG round trips changes pixels. |
-| Benchmark-profile install/verification | Generated JMH harnesses triggered PMD findings. Compile benchmark sources with `test-compile`; validate production separately with normal `clean verify`, without bypassing quality gates. |
+| Benchmark-profile install/verification | Historically generated JMH harnesses triggered PMD findings. Issue #6 now excludes their generated roots from PMD/CPD, not handwritten sources. SpotBugs still reports generated/framework benchmark findings; compile/package benchmarks and validate production separately with normal `clean verify`, without bypass flags. |
 
 The three current experiments were developed independently from local main `0dc5577`.
 Integration uses the newer main containing the solver-package reorganization and optional
@@ -676,4 +740,93 @@ Error Prone compilation, PMD/CPD and SpotBugs without bypass flags; SpotBugs aga
 reported zero findings. Review of the combined production diff confirmed unchanged
 scoring arithmetic and tie ordering, private immutable edge-mask snapshots, unchanged
 contour extraction parameters, and release of the shared Lab image on success and failure.
+
+## Issue #6: bounded distance cache and PNG reuse
+
+These are additional changes beyond merged PR #11. Three isolated agents tested PNG
+reuse, seed/edge-flag reuse, and the comparison/thread-control harness; a separate
+bounded dense-cache trial followed the regressing seed trial. No production thread
+count, algorithm, score arithmetic, pruning threshold or tie ordering is changed.
+
+Final comparison baseline: published main `9e55e9c`. The candidate includes that
+main and the isolated changes. Later, unpublished local-main scene changes were
+not folded into this comparison or the PR. Hardware: Intel i9-9940X, 14 cores / 28
+logical processors, 63.7 GiB RAM; runtime Zulu OpenJDK 17.0.14, OpenCV 4.9.0,
+JMH 1.37. Maven compilation used JDK 21 with Java 17 release output. Runs were
+serial, baseline first, on a shared Windows machine; unrelated machine activity
+cannot be excluded. Short samples are preliminary evidence, not release targets.
+
+| Trial and measured scope | Baseline mean (range), ms | Candidate mean (range), ms | Decision |
+| --- | ---: | ---: | --- |
+| Cold anchored frontier, 1,024 total / 512 loose pieces | 12,609.129 (11,462.907–13,755.352) | 984.433 (982.441–986.424) | Adopt packed distance cache: 92.2% lower stage mean. |
+| Evidence plus final PNG, 7,723×4,900 RGBA, no refinement mask | 6,381.285 (6,302.840–6,532.981) | 2,492.653 (2,415.754–2,638.115) | Adopt PNG reuse: 60.9% lower stage mean. |
+| OpenCV native-1, full 81-piece solve | 6.5 seconds, default native threads | 6.5 seconds, native-1 | Inconclusive small-puzzle timing; do not change production threads. |
+
+The frontier used one fork, no warmups and two single-shot measurements, excluding
+fixture/search construction. The PNG case used one fork, one one-second warmup
+and three one-second measurement iterations; each operation exceeded the requested
+iteration duration. No confidence or end-to-end percentage is inferred from these
+small stage samples, and gains across stages must not be added.
+
+**Large-run check:** seed 42, 50%-complete white puzzle, 31×33 cells, 1,023 pieces
+and 511 loose. The candidate finished `solve`, including MP4 rendering and publication,
+in 67.5 seconds: 495 suggestions, a PARTIAL 1,007/1,023 assembly and 16 unresolved
+pieces. This is a completed operation, not a complete or accurate puzzle solution.
+The unchanged current-baseline JVM did not finish within its 180-second process
+budget; its last progress message had 504 pieces remaining. There is no completed
+baseline latency or full-output comparison for this large fixture, so no whole-solve
+percentage or large-fixture equivalence claim is made.
+
+**Output checks:** independent baseline/candidate 81-piece solves had identical
+71-entry manifests, including every substantive JSON value, ordered placements,
+scores, other artifact bytes and the decoded final MP4 frame's dimensions/pixels.
+Both returned the same partial 75/81 assembly and 34 suggestions. Native-1 also
+matched all 71 entries. JSON object keys are canonicalized; arrays, values and image
+names are not. Only ephemeral run paths and cache fingerprints are normalized.
+Image-path fields are normalized only when inside the disposable run, not for
+external photos/references. A failing regression exposed the missing image-path
+handling before it was fixed; changed scores, image names, external paths and image
+bytes still fail comparison.
+
+**Annotation evidence and blocker:** the original isolated `4fa7c9d` real-photo trial
+was 174.406 seconds versus 146.537 seconds (16.0% lower), with 276 equivalent artifact
+entries and byte-identical non-JSON files. That is historical, single-pair evidence,
+not a measurement of current main. Repeating the saved 16,320×12,240 photo on unchanged
+`9e55e9c` failed during piece export, before the changed board-writing stage:
+`NormalizedBounds` rejected a candidate in `DatasetAnnotationTool.workspaceCandidate`
+("Bounds must be finite and fit inside the normalized image"). The candidate photo
+timing was not run after this control failure. Do not claim a current whole-photo
+speedup; the byte-equivalence tests and current PNG-stage measurements are the
+evidence for PNG reuse.
+
+**Cache decision:** store symmetric edge distances as original `double` results
+in a packed triangular array, with a separate computed `BitSet` so zero, infinity
+and NaN do not act as missing-value sentinels. Search copies share the cache, just
+as they shared the original map. A conservative nine-byte-per-pair budget caps
+allocation at 128 MiB; the 1,023-piece table plus computed bits is about 64.9 MiB,
+not measured peak process memory. Above roughly 1,365 total pieces, retain the
+existing 200,000-entry bounded map. This is not a puzzle-size rejection, but the
+dense-cache speed benefit is not established beyond that threshold.
+
+**Do not repeat without new evidence:** seed/edge-flag reuse on the original baseline
+regressed the 256-piece nearest scan by 25.5% and the 512-loose frontier by 11.7%;
+those trial production changes were removed. PR #11's independently measured
+immutable edge snapshots remain in main. Unbounded pair tables, early tie exits,
+PNG compression changes and skipped JPEG round trips were rejected without trials
+for memory/output reasons. Partial-nearest accumulation and larger native/Java
+thread budgets remain unmeasured hypotheses, not failed or successful optimizations.
+The small native-1 result does not justify a global native setting or new concurrency.
+
+**Validation:** 315 library tests passed their suite (six skipped); all CLI tests
+passed production validation, and eight benchmark-harness tests passed after the
+path regression fix (aggregate CLI reports: 121 tests, two skipped). Five Python
+runner tests passed. Production headless `clean verify` with CLI selectors passed
+Spotless, Error Prone with `-Werror`, PMD/CPD, SpotBugs and package/native smoke checks,
+reusing the already successful unchanged library suite. Benchmark-profile package,
+Spotless, Error Prone and PMD/CPD also passed. Full benchmark-profile `verify` still
+fails SpotBugs on generated JMH padding/harness and benchmark-framework/fixture
+findings; no SpotBugs rules were weakened or bypassed to make it pass. Shared circle
+fixture drawing removes the handwritten CPD duplication without changing layouts,
+backgrounds or colors; both detector setups still verified their 80/900-piece counts.
+Changes remain on the isolated topic branch pending review.
 

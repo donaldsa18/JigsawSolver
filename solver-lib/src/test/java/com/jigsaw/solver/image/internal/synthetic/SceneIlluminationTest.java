@@ -123,6 +123,52 @@ class SceneIlluminationTest {
     }
 
     @Test
+    void pieceContactShadowsHugBothSilhouettesAndScaleWithSurfaceBrightness() {
+        var light = new SyntheticScene.PointLight(0, 50, 100);
+        Mat bright = new Mat(100, 200, CvType.CV_8UC3, new Scalar(200, 200, 200));
+        Mat dim = new Mat(100, 200, CvType.CV_8UC3, new Scalar(100, 100, 100));
+        Mat repeat = bright.clone();
+        Mat silhouettes = Mat.zeros(bright.size(), CvType.CV_8UC1);
+        try {
+            Imgproc.rectangle(silhouettes, new Rect(50, 40, 20, 20), new Scalar(255), Imgproc.FILLED);
+            Imgproc.rectangle(silhouettes, new Rect(140, 40, 20, 20), new Scalar(255), Imgproc.FILLED);
+            SyntheticScene.drawPieceShadow(bright, silhouettes, light);
+            SyntheticScene.drawPieceShadow(dim, silhouettes, light);
+            SyntheticScene.drawPieceShadow(repeat, silhouettes, light);
+            assertTrue(bright.get(50, 49)[0] < 176);
+            assertTrue(bright.get(50, 139)[0] < 176);
+            assertTrue(bright.get(50, 49)[0] < bright.get(50, 46)[0]);
+            assertEquals(200, bright.get(50, 35)[0]);
+            assertEquals(bright.get(50, 49)[0], 2 * dim.get(50, 49)[0], 2);
+            assertEquals(0, Core.norm(bright, repeat, Core.NORM_INF));
+        } finally {
+            bright.release();
+            dim.release();
+            repeat.release();
+            silhouettes.release();
+        }
+    }
+
+    @Test
+    void boxContactShadowHugsFootprintEvenOnLightFacingSide() {
+        var light = new SyntheticScene.PointLight(0, 100, 200);
+        Mat bright = new Mat(200, 200, CvType.CV_8UC3, new Scalar(200, 200, 200));
+        Mat dim = new Mat(200, 200, CvType.CV_8UC3, new Scalar(100, 100, 100));
+        try {
+            Rect box = new Rect(80, 80, 40, 40);
+            SyntheticScene.drawBoxShadow(bright, box, 30, light);
+            SyntheticScene.drawBoxShadow(dim, box, 30, light);
+            assertTrue(bright.get(100, 79)[0] < 170);
+            assertTrue(bright.get(100, 79)[0] < bright.get(100, 74)[0]);
+            assertEquals(200, bright.get(100, 50)[0]);
+            assertEquals(bright.get(100, 79)[0], 2 * dim.get(100, 79)[0], 2);
+        } finally {
+            bright.release();
+            dim.release();
+        }
+    }
+
+    @Test
     void illuminationAndBoxFaceShadingUseSameSeededLight() {
         var light = SyntheticScene.pointLight(151, 101, 42);
         assertEquals(light, SyntheticScene.pointLight(151, 101, 42));
@@ -147,6 +193,65 @@ class SceneIlluminationTest {
             repeat.release();
             other.release();
             original.release();
+        }
+    }
+
+    @Test
+    void seededAreaLightSoftensSideAndHorizontalFalloff() {
+        var light = SyntheticScene.pointLight(400, 300, 42);
+        assertTrue(light.sideBrightness(light.x(), light.y(), 0, 1, 0) > 0.68);
+        assertTrue(light.softIrradiance(light.x(), light.y(), 0, 0, 0, 1) < light.irradiance(light.x(), light.y(), 0, 0,
+                0, 1));
+        Mat image = new Mat(1, 301, CvType.CV_8UC3, new Scalar(128, 128, 128));
+        try {
+            SyntheticScene.applyIllumination(image, light, 0, (int) light.x(), (int) light.y());
+            double centre = image.get(0, 0)[1];
+            double middle = image.get(0, 150)[1];
+            double edge = image.get(0, 300)[1];
+            assertTrue(centre > middle && middle > edge);
+            assertTrue(centre - middle < middle - edge);
+        } finally {
+            image.release();
+        }
+    }
+
+    @Test
+    void cameraExposureAndWhiteBalanceAreSeededAndBounded() {
+        Mat first = new Mat(1, 3, CvType.CV_8UC3, new Scalar(128, 128, 128));
+        Mat repeat = first.clone();
+        Mat other = first.clone();
+        try {
+            first.put(0, 0, new byte[]{0, 0, 0});
+            repeat.put(0, 0, new byte[]{0, 0, 0});
+            other.put(0, 0, new byte[]{0, 0, 0});
+            first.put(0, 2, new byte[]{-1, -1, -1});
+            repeat.put(0, 2, new byte[]{-1, -1, -1});
+            other.put(0, 2, new byte[]{-1, -1, -1});
+            SyntheticScene.applyCameraResponse(first, SyntheticScene.pointLight(400, 300, 42));
+            SyntheticScene.applyCameraResponse(repeat, SyntheticScene.pointLight(400, 300, 42));
+            assertEquals(0, Core.norm(first, repeat, Core.NORM_INF));
+            int minGreen = 255;
+            int maxGreen = 0;
+            int minBalance = 255;
+            int maxBalance = -255;
+            for (int seed = 0; seed < 16; seed++) {
+                other.put(0, 1, new byte[]{-128, -128, -128});
+                SyntheticScene.applyCameraResponse(other, SyntheticScene.pointLight(400, 300, seed));
+                double[] pixel = other.get(0, 1);
+                minGreen = Math.min(minGreen, (int) pixel[1]);
+                maxGreen = Math.max(maxGreen, (int) pixel[1]);
+                int balance = (int) (pixel[2] - pixel[0]);
+                minBalance = Math.min(minBalance, balance);
+                maxBalance = Math.max(maxBalance, balance);
+            }
+            assertTrue(maxGreen - minGreen >= 3);
+            assertTrue(maxBalance - minBalance >= 3);
+            assertEquals(0, first.get(0, 0)[0]);
+            assertEquals(255, first.get(0, 2)[2]);
+        } finally {
+            first.release();
+            repeat.release();
+            other.release();
         }
     }
 

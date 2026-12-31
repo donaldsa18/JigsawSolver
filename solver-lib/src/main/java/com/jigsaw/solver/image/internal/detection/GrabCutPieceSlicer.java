@@ -195,9 +195,9 @@ public final class GrabCutPieceSlicer {
         Point[] localRegion = shift(region, area);
         Mat regionMask = polygonMask(image.size(), localRegion);
         Mat boardMask = polygonMask(image.size(), shift(board, area));
-        Mat referenceMask = referenceExclusion == null
-                ? null
-                : polygonMask(image.size(), shift(referenceExclusion, area));
+        Point[] localReference = referenceExclusion == null ? null : shift(referenceExclusion, area);
+        Mat referenceMask = localReference == null ? null : polygonMask(image.size(), localReference);
+        MatOfPoint2f referenceShape = localReference == null ? null : new MatOfPoint2f(localReference);
         Mat tableRegion = new Mat();
         Mat lab = new Mat();
         Mat warmth = null;
@@ -257,7 +257,8 @@ public final class GrabCutPieceSlicer {
                     if (isWithin(outline, localRegion)
                             && (includeBoard || !overlaps(outline, boardMask))
                             && (includeOutside || isCenteredWithin(outline, shift(board, area)))
-                            && (referenceMask == null || !overlaps(outline, referenceMask))) {
+                            && (referenceMask == null || (!overlaps(outline, referenceMask)
+                                    && !isNarrowNearReference(outline, referenceShape)))) {
                         translated.add(translate(outline, offset));
                     }
                 }
@@ -273,6 +274,9 @@ public final class GrabCutPieceSlicer {
             boardMask.release();
             if (referenceMask != null) {
                 referenceMask.release();
+            }
+            if (referenceShape != null) {
+                referenceShape.release();
             }
             tableRegion.release();
             if (lab != null) {
@@ -913,6 +917,29 @@ public final class GrabCutPieceSlicer {
             points.release();
             hullIndexes.release();
             hull.release();
+        }
+    }
+
+    private boolean isNarrowNearReference(MatOfPoint outline, MatOfPoint2f reference) {
+        MatOfPoint2f points = new MatOfPoint2f(outline.toArray());
+        try {
+            RotatedRect box = Imgproc.minAreaRect(points);
+            double longerSide = Math.max(box.size.width, box.size.height);
+            double shorterSide = Math.min(box.size.width, box.size.height);
+            double minimumAspect = Math.min(0.4,
+                    0.8 * Math.min(pieceWidth, pieceHeight) / Math.max(pieceWidth, pieceHeight));
+            if (shorterSide >= minimumAspect * longerSide) {
+                return false;
+            }
+            double maxDistance = 0.25 * Math.min(pieceWidth, pieceHeight);
+            for (Point point : points.toArray()) {
+                if (Imgproc.pointPolygonTest(reference, point, true) >= -maxDistance) {
+                    return true;
+                }
+            }
+            return false;
+        } finally {
+            points.release();
         }
     }
 

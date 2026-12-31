@@ -530,6 +530,50 @@ class GrabCutPieceSlicerTest {
     }
 
     @Test
+    void ignoresNarrowBoxSideWithoutDiscardingNearbyPiece() {
+        Mat photo = table(WOOD);
+        List<MatOfPoint> pieces = List.of();
+        try {
+            Imgproc.rectangle(photo, new Point(220, 40), new Point(630, 140), PALE, Imgproc.FILLED);
+            Imgproc.rectangle(photo, new Point(220, 150), new Point(440, 200), PALE, Imgproc.FILLED);
+            Imgproc.rectangle(photo, new Point(445, 150), new Point(590, 200), PALE, Imgproc.FILLED);
+            drawPiece(photo, 620, 150);
+            pieces = GrabCutPieceSlicer.slice(photo, REGION, BOARD,
+                    new LoosePieceDetectionPipeline.PieceSizeEstimate(100, 100),
+                    corners(220, 40, 630, 140)).orElseThrow();
+            assertEquals(1, pieces.size());
+            assertTrue(Imgproc.boundingRect(pieces.get(0)).contains(new Point(670, 190)));
+        } finally {
+            pieces.forEach(MatOfPoint::release);
+            photo.release();
+        }
+    }
+
+    @Test
+    void retainsLongPiecesWhenTheEstimatedPieceSizeIsLong() {
+        Mat photo = table(WOOD);
+        List<MatOfPoint> pieces = List.of();
+        List<MatOfPoint> away = List.of();
+        try {
+            Imgproc.rectangle(photo, new Point(80, 100), new Point(229, 154), PALE, Imgproc.FILLED);
+            pieces = GrabCutPieceSlicer.slice(photo, REGION, BOARD,
+                    new LoosePieceDetectionPipeline.PieceSizeEstimate(150, 55),
+                    corners(70, 20, 240, 90)).orElseThrow();
+            assertEquals(1, pieces.size());
+            assertTrue(Imgproc.boundingRect(pieces.get(0)).contains(new Point(150, 125)));
+            away = GrabCutPieceSlicer.slice(photo, REGION, BOARD,
+                    new LoosePieceDetectionPipeline.PieceSizeEstimate(100, 100),
+                    corners(350, 20, 520, 90)).orElseThrow();
+            assertEquals(1, away.size());
+            assertTrue(Imgproc.boundingRect(away.get(0)).contains(new Point(150, 125)));
+        } finally {
+            pieces.forEach(MatOfPoint::release);
+            away.forEach(MatOfPoint::release);
+            photo.release();
+        }
+    }
+
+    @Test
     void excludesReferenceFromWarmTableEstimate() {
         Mat photo = table(new Scalar(180, 90, 40));
         Imgproc.rectangle(photo, new Point(5, 5), new Point(895, 315), WOOD, Imgproc.FILLED);

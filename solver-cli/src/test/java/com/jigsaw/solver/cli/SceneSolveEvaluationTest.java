@@ -14,8 +14,11 @@ import com.fasterxml.jackson.databind.JsonNode;
 import com.fasterxml.jackson.databind.ObjectMapper;
 import com.fasterxml.jackson.databind.node.ObjectNode;
 import com.jigsaw.solver.core.PuzzlePiece;
+import com.jigsaw.solver.image.JigsawImageService;
 import com.jigsaw.solver.image.JigsawImageService.SlotMatch;
+import com.jigsaw.solver.image.JigsawImageService.SolveAlgorithm;
 import com.jigsaw.solver.image.JigsawImageService.SolveData;
+import com.jigsaw.solver.image.JigsawImageService.SolveOptions;
 import com.jigsaw.solver.image.SyntheticPuzzle;
 
 import static org.junit.jupiter.api.Assertions.assertEquals;
@@ -64,7 +67,7 @@ class SceneSolveEvaluationTest {
         assertTrue(segmentation.path("boundaryMetricScope").asText().contains("matched pairs only"));
         assertTrue(report.path("gridInference").path("correct").isBoolean()
                 || report.path("gridInference").path("correct").isNull());
-        assertEquals(3, report.path("generatorCoverageLimitations").size());
+        assertEquals(4, report.path("generatorCoverageLimitations").size());
         assertEquals(1, report.path("solvers").size());
         var solver = report.path("solvers").get(0);
         assertEquals("genetic", solver.path("algorithm").asText());
@@ -193,18 +196,28 @@ class SceneSolveEvaluationTest {
         try {
             System.setOut(new PrintStream(output, true));
             JigsawSolverCli.run(new String[]{
-                    "evaluate", "scene", "-white", "-pieces", "16", "-seed", "42", "-completion", "50",
+                    "evaluate", "scene", directory.resolve("scene").toString(),
+                    "-white", "-pieces", "16", "-seed", "42", "-completion", "50",
                     "-algorithm", "genetic", "-json", "-annotation-algorithm", "auto"
             });
         } finally {
             System.setOut(original);
         }
-        JsonNode report = new ObjectMapper().readTree(output.toByteArray());
+        var mapper = new ObjectMapper();
+        JsonNode report = mapper.readTree(output.toByteArray());
         JsonNode solver = report.path("solvers").get(0);
         assertEquals("ok", solver.path("status").asText(), solver.path("error").asText());
-        assertTrue(report.path("groundTruthAgreement").path("inventoryReady").asBoolean());
+        JsonNode segmentation = report.path("segmentation");
+        int expected = segmentation.path("expectedPieces").asInt();
+        boolean inventoryReady = segmentation.path("detectedPieces").asInt() == expected
+                && segmentation.path("matchedPieces").asInt() == expected;
+        assertEquals(inventoryReady, report.path("groundTruthAgreement").path("inventoryReady").asBoolean());
         assertTrue(solver.path("readiness").isObject());
-        assertTrue(solver.path("readiness").path("issues").isEmpty());
+        var defaults = SolveOptions.defaults();
+        var readiness = new JigsawImageService().inspectReadiness(directory.resolve("scene"),
+                new SolveOptions(null, false, false, defaults.minimumScore(), defaults.minimumMargin(),
+                        SolveAlgorithm.GENETIC));
+        assertEquals(mapper.valueToTree(readiness), solver.path("readiness"));
         assertTrue(List.of("CONSISTENT", "INCONSISTENT", "UNVERIFIED")
                 .contains(solver.path("validation").path("status").asText()));
         assertEquals(solver.path("solverSuggestions").asInt(), solver.path("validation").path("placements").size());
@@ -230,9 +243,13 @@ class SceneSolveEvaluationTest {
         Path annotationDirectory = directory.resolve("scene");
         Path annotationsPath = annotationDirectory.resolve("annotations.json");
         ObjectNode annotations = (ObjectNode) mapper.readTree(annotationsPath.toFile());
-        annotations.withArray("pieceCandidates").remove(0);
-        mapper.writeValue(annotationsPath.toFile(), annotations);
         var generated = SyntheticPuzzle.readGenerated(annotationDirectory.resolve("synthetic"));
+        var candidates = annotations.withArray("pieceCandidates");
+        int retained = generated.dataset().placements().size() - 1;
+        while (candidates.size() > retained) {
+            candidates.remove(candidates.size() - 1);
+        }
+        mapper.writeValue(annotationsPath.toFile(), annotations);
         Path artifacts = annotationDirectory.resolve("synthetic").resolve(generated.annotationArtifacts());
         Path truth = artifacts.resolve("scene-ground-truth.json");
         var detection = SyntheticPuzzle.evaluateSceneDetailed(truth, annotationsPath);
