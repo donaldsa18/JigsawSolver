@@ -8,6 +8,7 @@ import java.util.ArrayList;
 import java.util.List;
 
 import com.jigsaw.solver.image.JigsawImageService.AnnotationAlgorithm;
+import com.jigsaw.solver.image.JigsawImageService.BoardAnnotationAlgorithm;
 import com.jigsaw.solver.image.JigsawImageService.SolveAlgorithm;
 
 /** Generates an input and evaluates either its annotation or its solvers. */
@@ -15,9 +16,10 @@ final class EvaluateCommand {
     static final int DEFAULT_PIECES = 300;
     static final int DEFAULT_COMPLETION = 80;
 
-    record Settings(int repetitions, boolean json, SolveAlgorithm only, AnnotationAlgorithm annotationAlgorithm) {
+    record Settings(int repetitions, boolean json, SolveAlgorithm only, AnnotationAlgorithm annotationAlgorithm,
+            BoardAnnotationAlgorithm boardAlgorithm) {
         Settings(int repetitions, boolean json, SolveAlgorithm only) {
-            this(repetitions, json, only, AnnotationAlgorithm.AUTO);
+            this(repetitions, json, only, AnnotationAlgorithm.GRABCUT, BoardAnnotationAlgorithm.NONE);
         }
     }
 
@@ -63,7 +65,7 @@ final class EvaluateCommand {
             JigsawSolverCli.generateDataset(synthetic, arguments.generate(), downloader, log);
             if (arguments.annotation()) {
                 return AnnotationEvaluation.run(synthetic, folder, arguments.settings().json(), keep,
-                        arguments.settings().annotationAlgorithm());
+                        arguments.settings().annotationAlgorithm(), arguments.settings().boardAlgorithm());
             }
             return SceneSolveEvaluation.run(synthetic, folder, arguments.settings());
         } finally {
@@ -124,7 +126,9 @@ final class EvaluateCommand {
             throw new IllegalArgumentException("evaluate needs loose pieces; use a -completion below 100");
         }
         return new Arguments(scene, annotation, folder,
-                new Settings(Math.max(1, repetitions), json, only, generate.annotationAlgorithm()), generate);
+                new Settings(Math.max(1, repetitions), json, only, generate.annotationAlgorithm(),
+                        generate.boardAlgorithm()),
+                generate);
     }
 
     private static int parseRepetitions(String value) {

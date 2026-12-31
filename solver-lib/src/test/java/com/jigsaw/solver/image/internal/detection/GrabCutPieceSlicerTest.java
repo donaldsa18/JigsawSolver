@@ -1,7 +1,10 @@
 package com.jigsaw.solver.image.internal.detection;
 
+import java.security.MessageDigest;
+import java.security.NoSuchAlgorithmException;
 import java.util.ArrayList;
 import java.util.Comparator;
+import java.util.HexFormat;
 import java.util.List;
 import java.util.Optional;
 import java.util.Random;
@@ -16,10 +19,12 @@ import org.opencv.core.MatOfPoint2f;
 import org.opencv.core.Point;
 import org.opencv.core.Rect;
 import org.opencv.core.Scalar;
+import org.opencv.core.Size;
 import org.opencv.imgproc.Imgproc;
 
 import nu.pattern.OpenCV;
 
+import static org.junit.jupiter.api.Assertions.assertArrayEquals;
 import static org.junit.jupiter.api.Assertions.assertEquals;
 import static org.junit.jupiter.api.Assertions.assertTrue;
 
@@ -140,6 +145,163 @@ class GrabCutPieceSlicerTest {
     }
 
     @Test
+    void preservesExactWarmTableContoursAndMask() throws NoSuchAlgorithmException {
+        Mat photo = table(WOOD);
+        List<MatOfPoint> pieces = List.of();
+        try {
+            drawPiece(photo, 80, 100);
+            drawPiece(photo, 350, 100);
+            pieces = slice(photo).orElseThrow();
+
+            assertEquals(2, pieces.size());
+            assertEquals(List.of(
+                    "27755a0b6377a26d4b693f202ce432a134f134e08dd2214c239e3f1725e8f6df",
+                    "1f8c022836b626f70b2abf0e0952c3f16ff09d112c2f9ca377eec0269ca70c29",
+                    "223bdb1d15c81980342b7e875933b5f1cb70ef248dfe171b648b1629c894f4da"),
+                    fingerprints(photo, pieces));
+        } finally {
+            pieces.forEach(MatOfPoint::release);
+            photo.release();
+        }
+    }
+
+    @Test
+    void sharedLabProducesByteIdenticalWarmthAndRidges() {
+        Mat photo = table(WOOD);
+        drawPiece(photo, 80, 100);
+        drawPiece(photo, 350, 100);
+        var size = new LoosePieceDetectionPipeline.PieceSizeEstimate(100, 100);
+        GrabCutPieceSlicer slicer = new GrabCutPieceSlicer(photo, size);
+        Mat originalWarmth = null;
+        Mat originalRidges = null;
+        Mat sharedLab = new Mat();
+        Mat sharedWarmth = null;
+        Mat sharedRidges = null;
+        try {
+            originalWarmth = originalWarmth(photo);
+            originalRidges = originalRidges(photo, size);
+            Imgproc.cvtColor(photo, sharedLab, Imgproc.COLOR_BGR2Lab);
+            sharedWarmth = GrabCutPieceSlicer.warmthFromLab(sharedLab);
+            sharedRidges = slicer.ridgesFromLab(sharedLab);
+
+            assertArrayEquals(floatBits(originalWarmth), floatBits(sharedWarmth));
+            assertArrayEquals(bytes(originalRidges), bytes(sharedRidges));
+        } finally {
+            photo.release();
+            if (originalWarmth != null) {
+                originalWarmth.release();
+            }
+            if (originalRidges != null) {
+                originalRidges.release();
+            }
+            sharedLab.release();
+            if (sharedWarmth != null) {
+                sharedWarmth.release();
+            }
+            if (sharedRidges != null) {
+                sharedRidges.release();
+            }
+        }
+    }
+
+    private static Mat originalWarmth(Mat image) {
+        Mat lab = new Mat();
+        Mat lightness = new Mat();
+        Mat yellowness = new Mat();
+        Mat warmth = new Mat();
+        try {
+            Imgproc.cvtColor(image, lab, Imgproc.COLOR_BGR2Lab);
+            Core.extractChannel(lab, lightness, 0);
+            Core.extractChannel(lab, yellowness, 2);
+            Core.max(lightness, new Scalar(50), lightness);
+            yellowness.convertTo(yellowness, CvType.CV_32F, 1, -128);
+            lightness.convertTo(lightness, CvType.CV_32F);
+            Core.divide(yellowness, lightness, warmth);
+            return warmth;
+        } catch (RuntimeException | Error exception) {
+            warmth.release();
+            throw exception;
+        } finally {
+            lab.release();
+            lightness.release();
+            yellowness.release();
+        }
+    }
+
+    private static Mat originalRidges(
+            Mat image, LoosePieceDetectionPipeline.PieceSizeEstimate size) {
+        Mat lab = new Mat();
+        Mat lightness = new Mat();
+        Mat kernel = null;
+        Mat ridges = new Mat();
+        try {
+            Imgproc.cvtColor(image, lab, Imgproc.COLOR_BGR2Lab);
+            Core.extractChannel(lab, lightness, 0);
+            int radius = Math.max(1, (int) Math.round(
+                    5 * Math.sqrt((double) size.width() * size.height() / (200.0 * 175))));
+            int kernelSize = 2 * radius + 1;
+            kernel = Imgproc.getStructuringElement(
+                    Imgproc.MORPH_ELLIPSE, new Size(kernelSize, kernelSize));
+            Imgproc.morphologyEx(lightness, lightness, Imgproc.MORPH_BLACKHAT, kernel);
+            lightness.convertTo(ridges, CvType.CV_8U, 3);
+            return ridges;
+        } catch (RuntimeException | Error exception) {
+            ridges.release();
+            throw exception;
+        } finally {
+            lab.release();
+            lightness.release();
+            if (kernel != null) {
+                kernel.release();
+            }
+        }
+    }
+
+    private static int[] floatBits(Mat image) {
+        float[] values = new float[(int) image.total()];
+        image.get(0, 0, values);
+        int[] bits = new int[values.length];
+        for (int index = 0; index < values.length; index++) {
+            bits[index] = Float.floatToRawIntBits(values[index]);
+        }
+        return bits;
+    }
+
+    private static byte[] bytes(Mat image) {
+        byte[] values = new byte[(int) image.total()];
+        image.get(0, 0, values);
+        return values;
+    }
+
+    private static List<String> fingerprints(Mat photo, List<MatOfPoint> pieces)
+            throws NoSuchAlgorithmException {
+        List<String> fingerprints = new ArrayList<>();
+        for (MatOfPoint piece : pieces) {
+            assertEquals(CvType.CV_32SC2, piece.type());
+            StringBuilder coordinates = new StringBuilder();
+            for (Point point : piece.toArray()) {
+                coordinates.append((int) point.x).append(',').append((int) point.y).append(';');
+            }
+            fingerprints.add(sha256(coordinates.toString().getBytes(java.nio.charset.StandardCharsets.UTF_8)));
+        }
+
+        Mat mask = Mat.zeros(photo.size(), CvType.CV_8UC1);
+        try {
+            Imgproc.fillPoly(mask, pieces, new Scalar(255));
+            byte[] pixels = new byte[(int) mask.total()];
+            mask.get(0, 0, pixels);
+            fingerprints.add(sha256(pixels));
+        } finally {
+            mask.release();
+        }
+        return fingerprints;
+    }
+
+    private static String sha256(byte[] input) throws NoSuchAlgorithmException {
+        return HexFormat.of().formatHex(MessageDigest.getInstance("SHA-256").digest(input));
+    }
+
+    @Test
     void removesShadedWoodFromSocketsWhereTheTableIsPalerThanElsewhere() {
         Mat photo = table(WOOD);
         try {
@@ -155,6 +317,25 @@ class GrabCutPieceSlicerTest {
             assertTrue(Imgproc.pointPolygonTest(outline, new Point(168, 145), false) < 0,
                     "the socket should not be part of the piece");
             outline.release();
+        } finally {
+            photo.release();
+        }
+    }
+
+    @Test
+    void boardOnlySlicingDoesNotReturnOutsidePieces() {
+        Mat photo = table(WOOD);
+        try {
+            drawPiece(photo, 80, 100);
+            drawPiece(photo, 730, 340);
+            var pieces = GrabCutPieceSlicer.sliceOnBoard(photo, REGION, BOARD,
+                    new LoosePieceDetectionPipeline.PieceSizeEstimate(100, 100), null).orElseThrow();
+            try {
+                assertEquals(1, pieces.size());
+                assertTrue(Imgproc.boundingRect(pieces.get(0)).x >= 700);
+            } finally {
+                pieces.forEach(MatOfPoint::release);
+            }
         } finally {
             photo.release();
         }
@@ -235,6 +416,7 @@ class GrabCutPieceSlicerTest {
             Imgproc.rectangle(photo, new Point(90, 90), new Point(114, 111), PALE, Imgproc.FILLED);
             Point[] region = corners(50, 50, 350, 210);
             Point[] board = corners(260, 140, 320, 200);
+            // A 22 px short side forces an enlarged crop; returned contours must map back to photo coordinates.
             List<MatOfPoint> pieces = GrabCutPieceSlicer.slice(photo, region, board,
                     new LoosePieceDetectionPipeline.PieceSizeEstimate(25, 22)).orElseThrow();
             try {
