@@ -10,10 +10,10 @@ This specification is the version-controlled source of truth for product behavio
 
 - **Stack:** Java 17 or newer, Maven, and OpenCV for image processing. Keep Java-only domain value types free of image dependencies; image processing and matching live in `solver-lib` behind its public service API. Platform-specific runtime and UI concerns require adapters.
 - **Current layout:** the Maven reactor contains `solver-lib` and `solver-cli`. `solver-lib` owns OpenCV-backed processing, the file-backed run adapter, and the public path-based `JigsawImageService` API; `solver-cli` owns argument parsing, console output, desktop selections, animation and native-runtime adapters, and the executable, and depends on the library. Keep Java-only domain types free of OpenCV imports. Do not create a third solver-core module unless a reviewed platform/dependency need justifies it.
-- **Coding style:** use explicit imports, standard Java naming, four-space indentation, and braces on the same line. Keep methods focused, prefer immutable value types (including records where appropriate), and keep implementation types no more visible than required. Keep tests and benchmarks in their subject's package, except external-client contract tests. Linting tools MUST enforce these conventions as described in §0.3.
+- **Coding style:** use explicit imports, standard Java naming, four-space indentation, and braces on the same line. Keep methods focused, prefer immutable value types (including records where appropriate), and keep implementation types no more visible than required. Do not expose mutable arrays, collections, or geometry objects: defensively copy them at API boundaries, including nested mutable elements. Keep tests and benchmarks in their subject's package, except external-client contract tests. Linting tools MUST enforce these conventions as described in §0.3.
 - **Types and boundaries:** represent domain concepts with meaningful types rather than loosely structured strings or positional values. Keep image coordinates and transforms explicit; do not mix source-photo, rectified-board, and reference-image coordinate spaces.
 - **Errors:** reject invalid inputs with actionable errors. Do not swallow exceptions, silently substitute invalid data, or report success after an incomplete operation. CLI failures must retain a nonzero exit status and useful stderr output.
-- **OpenCV ownership:** every native `Mat` and related native resource must have one clear owner and be released on every path. Use `try/finally` or an established ownership helper; document any ownership transfer.
+- **OpenCV ownership:** every native `Mat` and related native resource must have one clear owner and be released on every path. Use `try/finally` or an established ownership helper; document any ownership transfer. Any SpotBugs exception for exposing a native object MUST be narrowly scoped to the exact constructor or accessor and explain the ownership contract.
 - **Annotation algorithm selection:** `annotate`, `generate scene`, `evaluate annotation`, and `evaluate scene` MUST accept `-annotation-algorithm auto|threshold`, independently of the solver's `-algorithm`. Default `auto` MUST preserve the existing warm-table/threshold fallback; `threshold` MUST use the threshold pipeline. Unknown, missing, or duplicate choices MUST fail. New photo annotations and scene evaluation JSON MUST record the selected algorithm and the method actually used; old JSON remains readable. Annotation cache fingerprints MUST include the selection, and existing library overloads MUST retain their default behavior.
 - **Build isolation:** Eclipse/m2e output uses `target-ide`, separate from command-line Maven's `target`. Packaging must reject Eclipse compilation-error stubs and smoke-test the shaded CLI and its desktop adapters.
 - **Determinism:** keep processing repeatable for the same inputs and settings. Make tie-breaking stable, and do not describe heuristic scores as probabilities unless they have been calibrated.
@@ -42,13 +42,13 @@ Each feature is complete only when its acceptance criteria are testable, relevan
 | --- | --- |
 | Spotless | Consistent formatting and import order; `mvn spotless:apply` fixes violations. |
 | Checkstyle | Naming and style rules from §0.1. |
-| SpotBugs | Bytecode analysis for likely bugs, including resource and null-handling errors. |
+| SpotBugs | Max-effort, low-threshold bytecode analysis for likely bugs, including resource and null-handling errors; unsuppressed findings fail verification. |
 | PMD | Unused code, duplication (CPD), and overly complex methods. |
 | Error Prone | Compile-time detection of common Java mistakes, with its errors failing the build. |
 | JaCoCo | Test coverage of at least **80% of lines and 70% of branches**. |
 
-- Keep tool versions and rule sets in version control, wired into Maven.
-- Fix violations rather than disabling rules. A suppression MUST be as narrow as possible and state its reason.
+- Keep tool versions and rule sets in version control, wired into Maven. SpotBugs MUST analyze all production modules and fail `verify` on every unsuppressed finding.
+- Fix violations rather than disabling rules. A suppression MUST be as narrow as possible and state its reason; it MUST document an intentional API/ownership contract or a verified analyzer false positive, never conceal a real defect.
 - Do not exclude production code from coverage, or add assertion-free tests, to reach the minimum.
 - The default test run MUST meet the minimum on its own, without opt-in experiments or benchmarks.
 
@@ -59,7 +59,7 @@ PMD is the coding standard check. [config/pmd/ruleset.xml](config/pmd/ruleset.xm
 - CPD: production code MUST NOT contain duplicated blocks of 100 tokens or more. Test duplication MAY remain where sharing it would make a test harder to read.
 - Rules excluded from the whole rule set, each with its reason in the file, are the only blanket exceptions. Any other suppression MUST be `@SuppressWarnings("PMD.RuleName")` on the smallest declaration, with a comment explaining why.
 
-Status: PMD and CPD run in `mvn clean verify` and fail on violations. The other tools are not yet implemented, and JaCoCo generates reports without a minimum.
+Status: PMD, CPD, and SpotBugs run in `mvn clean verify` and fail on violations. Spotless, Checkstyle, and Error Prone are not yet implemented, and JaCoCo generates reports without a minimum.
 
 ### 0.4 Test-driven development
 
