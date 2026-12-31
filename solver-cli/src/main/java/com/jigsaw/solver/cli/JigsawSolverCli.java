@@ -15,6 +15,7 @@ import com.jigsaw.solver.cli.desktop.ReferenceImageChooser;
 import com.jigsaw.solver.image.JigsawImageService;
 import com.jigsaw.solver.image.JigsawImageService.AnnotationAlgorithm;
 import com.jigsaw.solver.image.JigsawImageService.AnnotationResult;
+import com.jigsaw.solver.image.JigsawImageService.BoardAnnotationAlgorithm;
 import com.jigsaw.solver.image.JigsawImageService.PieceSize;
 import com.jigsaw.solver.image.JigsawImageService.SolveAlgorithm;
 import com.jigsaw.solver.image.JigsawImageService.SolveOptions;
@@ -86,7 +87,8 @@ public final class JigsawSolverCli {
         return 0;
     }
 
-    record GenerateArguments(SyntheticPuzzle.Options options, boolean white, AnnotationAlgorithm annotationAlgorithm) {
+    record GenerateArguments(SyntheticPuzzle.Options options, boolean white, AnnotationAlgorithm annotationAlgorithm,
+            BoardAnnotationAlgorithm boardAlgorithm) {
     }
 
     static GenerateArguments parseGenerateOptions(String command, String[] args, int defaultPieces,
@@ -95,18 +97,22 @@ public final class JigsawSolverCli {
         long seed = ThreadLocalRandom.current().nextLong();
         Integer completion = defaultCompletion;
         boolean white = false;
+        boolean boardPieces = false;
         SyntheticPuzzle.CutStyle cutStyle = SyntheticPuzzle.CutStyle.RANDOM;
         double megapixels = SyntheticPuzzle.Options.DEFAULT_SCENE_MEGAPIXELS;
         SyntheticPuzzle.SceneArrangement arrangement = SyntheticPuzzle.SceneArrangement.SPACED;
         Path image = null;
-        AnnotationAlgorithm annotationAlgorithm = AnnotationAlgorithm.AUTO;
+        AnnotationAlgorithm annotationAlgorithm = AnnotationAlgorithm.GRABCUT;
+        BoardAnnotationAlgorithm boardAlgorithm = BoardAnnotationAlgorithm.NONE;
         Set<String> seen = new HashSet<>();
         for (int index = 0; index < args.length; index++) {
             String option = args[index];
             if (!Set.of("-white", "-image", "-pieces", "-seed", "-completion", "-cut", "-megapixels",
-                    "-annotation-algorithm", "-arrangement").contains(option)
+                    "-annotation-algorithm", "-board-annotation-algorithm", "-arrangement", "-board-pieces")
+                    .contains(option)
                     || ((option.equals("-megapixels") || option.equals("-annotation-algorithm")
-                            || option.equals("-arrangement")) && !scene)) {
+                            || option.equals("-board-annotation-algorithm")
+                            || option.equals("-arrangement") || option.equals("-board-pieces")) && !scene)) {
                 throw new IllegalArgumentException("Unknown " + command + " option: " + option);
             }
             if (!seen.add(option)) {
@@ -114,6 +120,10 @@ public final class JigsawSolverCli {
             }
             if (option.equals("-white")) {
                 white = true;
+                continue;
+            }
+            if (option.equals("-board-pieces")) {
+                boardPieces = true;
                 continue;
             }
             if (++index >= args.length) {
@@ -129,6 +139,7 @@ public final class JigsawSolverCli {
                     case "-cut" -> cutStyle = SyntheticPuzzle.CutStyle.fromCliName(value);
                     case "-megapixels" -> megapixels = Double.parseDouble(value);
                     case "-annotation-algorithm" -> annotationAlgorithm = AnnotationAlgorithm.fromCliName(value);
+                    case "-board-annotation-algorithm" -> boardAlgorithm = BoardAnnotationAlgorithm.fromCliName(value);
                     case "-arrangement" -> arrangement = SyntheticPuzzle.SceneArrangement.fromCliName(value);
                     default -> throw new IllegalArgumentException("Unknown generate option: " + option);
                 }
@@ -143,8 +154,9 @@ public final class JigsawSolverCli {
         }
         var options = SyntheticPuzzle.Options.forPieceCount(pieces, seed, image, completion);
         options = new SyntheticPuzzle.Options(
-                options.rows(), options.columns(), seed, image, completion, scene, cutStyle, megapixels, arrangement);
-        return new GenerateArguments(options, white, annotationAlgorithm);
+                options.rows(), options.columns(), seed, image, completion, scene, cutStyle, megapixels, arrangement,
+                boardPieces);
+        return new GenerateArguments(options, white, annotationAlgorithm, boardAlgorithm);
     }
 
     static void generateDataset(Path output, GenerateArguments generate, ArtworkDownloader downloader,
@@ -159,7 +171,7 @@ public final class JigsawSolverCli {
                 log.printf("Artwork: %s - %s. %s%n", source.artist(), source.title(), source.objectUrl());
                 var downloaded = new SyntheticPuzzle.Options(options.rows(), options.columns(), options.seed(),
                         artwork.image(), options.completionPercentage(), options.scene(), options.cutStyle(),
-                        options.sceneMegapixels(), options.sceneArrangement());
+                        options.sceneMegapixels(), options.sceneArrangement(), options.boardPieces());
                 dataset = SyntheticPuzzle.generate(output, downloaded, source);
             }
         } else {
@@ -192,7 +204,8 @@ public final class JigsawSolverCli {
             generateDataset(synthetic, generate, downloader, System.out);
             Path truth = synthetic.resolve(SyntheticPuzzle.readGenerated(synthetic).annotationArtifacts())
                     .resolve("scene-ground-truth.json");
-            var result = SyntheticPuzzle.annotateScene(truth, output, generate.annotationAlgorithm());
+            var result = SyntheticPuzzle.annotateScene(truth, output, generate.annotationAlgorithm(),
+                    generate.boardAlgorithm());
             System.out.printf(
                     "Annotated the scene using known regions; detected %d loose-piece candidates. Review %s%n",
                     result.pieceCandidateCount(), result.previewPath());
@@ -228,8 +241,10 @@ public final class JigsawSolverCli {
         boolean outputDirectorySpecified = false;
         boolean silent = false;
         boolean force = false;
-        AnnotationAlgorithm algorithm = AnnotationAlgorithm.AUTO;
+        AnnotationAlgorithm algorithm = AnnotationAlgorithm.GRABCUT;
         boolean algorithmSpecified = false;
+        BoardAnnotationAlgorithm boardAlgorithm = BoardAnnotationAlgorithm.NONE;
+        boolean boardAlgorithmSpecified = false;
         for (int index = 2; index < args.length; index++) {
             if (args[index].equals("-silent")) {
                 if (silent) {
@@ -247,6 +262,12 @@ public final class JigsawSolverCli {
                 }
                 algorithm = AnnotationAlgorithm.fromCliName(args[index]);
                 algorithmSpecified = true;
+            } else if (args[index].equals("-board-annotation-algorithm")) {
+                if (boardAlgorithmSpecified || ++index >= args.length) {
+                    throw new IllegalArgumentException("annotate accepts one -board-annotation-algorithm name");
+                }
+                boardAlgorithm = BoardAnnotationAlgorithm.fromCliName(args[index]);
+                boardAlgorithmSpecified = true;
             } else if (args[index].startsWith("-")) {
                 throw new IllegalArgumentException("Unknown annotate option: " + args[index]);
             } else if (outputDirectorySpecified) {
@@ -263,8 +284,9 @@ public final class JigsawSolverCli {
         boolean success = false;
         try {
             result = silent
-                    ? service.annotateSaved(photoPath, outputDirectory, force, algorithm)
-                    : service.annotate(photoPath, outputDirectory, new DesktopRegionSelector(), force, algorithm);
+                    ? service.annotateSaved(photoPath, outputDirectory, force, algorithm, boardAlgorithm)
+                    : service.annotate(photoPath, outputDirectory, new DesktopRegionSelector(), force, algorithm,
+                            boardAlgorithm);
             success = true;
         } finally {
             progress.finish(success);
@@ -436,11 +458,12 @@ public final class JigsawSolverCli {
                         Usage:
                           java -jar jigsaw-solver.jar help
                           java -jar jigsaw-solver.jar annotate <photo> [output-folder] [-silent] [-force]
-                            [-annotation-algorithm auto|threshold]
+                            [-annotation-algorithm grabcut|auto|threshold]
+                            [-board-annotation-algorithm threshold|shadow|reference|none]
                             Select image regions, detect pieces, and save polygons, cutouts, and rectified images.
                             The reference artwork selection can be skipped.
                             -silent reuses saved regions from annotations.json without opening selection windows.
-                            -annotation-algorithm selects the detector (default: auto).
+                            -annotation-algorithm selects the detector (default: grabcut).
                           java -jar jigsaw-solver.jar solve <annotation-folder> [reference-image|choose] [-gif] [-no-flip]
                             [-min-score 0..1] [-min-margin 0..1] [-algorithm <name>] [-color-check] [-force]
                             Assemble pieces and create an MP4 of unconfirmed suggestions.
@@ -454,8 +477,10 @@ public final class JigsawSolverCli {
                             [-algorithm <name>] [-repeat 1..10] [-json]
                             [-white | -image <path>] [-pieces <count>] [-seed <integer>] [-completion 0..100] [-cut <style>]
                             [-megapixels <0.1..48>] (scene or annotation)
-                            [-annotation-algorithm auto|threshold] (scene or annotation)
+                            [-annotation-algorithm grabcut|auto|threshold] (scene or annotation)
+                            [-board-annotation-algorithm threshold|shadow|reference|none] (scene or annotation)
                             [-arrangement spaced|touching] (scene or annotation)
+                            [-board-pieces] (scene or annotation)
                             Generate one input and evaluate its solvers or annotations.
                             puzzle solves the clean generated board and pieces.
                             scene renders the photo, annotates it using its known regions, then solves what was detected.
@@ -469,13 +494,16 @@ public final class JigsawSolverCli {
                             Re-score saved scene annotation stages independently; no production outputs are changed.
                           java -jar jigsaw-solver.jar evaluate annotation-suite <output-directory>
                             [-white | -image <path>] [-pieces <count>] [-seed <integer>] [-completion 0..99]
-                            [-megapixels <0.1..48>] [-annotation-algorithm auto|threshold] [-json]
+                            [-megapixels <0.1..48>] [-annotation-algorithm grabcut|auto|threshold]
+                            [-board-annotation-algorithm threshold|shadow|reference|none] [-board-pieces] [-json]
                             Run 18 scenes: three seeds, three cut styles, spaced/touching; third seed is held out.
                           java -jar jigsaw-solver.jar generate puzzle|scene <output-directory> [-white | -image <path>]
                             [-pieces <count>] [-seed <integer>] [-completion 0..100] [-cut <style>]
                             [-megapixels <0.1..48>]
-                            [-annotation-algorithm auto|threshold] (scene only)
+                            [-annotation-algorithm grabcut|auto|threshold] (scene only)
+                            [-board-annotation-algorithm threshold|shadow|reference|none] (scene only)
                             [-arrangement spaced|touching] (scene only)
+                            [-board-pieces] (scene only; also place some loose pieces on the unfinished puzzle)
                             Generate a seeded, solve-ready partial puzzle with transparent pieces and ground truth.
                             The scene form also draws an angled scene and annotates it using its known regions,
                             so the output folder can be solved like any annotate output. The exact puzzle and

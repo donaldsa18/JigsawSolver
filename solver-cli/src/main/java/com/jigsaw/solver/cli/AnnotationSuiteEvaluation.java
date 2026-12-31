@@ -57,16 +57,17 @@ final class AnnotationSuiteEvaluation {
                     Path directory = output.resolve(seedIndex + "-" + cut.cliName() + "-" + arrangement.cliName());
                     Files.createDirectories(directory);
                     var options = new SyntheticPuzzle.Options(base.rows(), base.columns(), seed, base.image(),
-                            base.completionPercentage(), true, cut, base.sceneMegapixels(), arrangement);
+                            base.completionPercentage(), true, cut, base.sceneMegapixels(), arrangement,
+                            base.boardPieces());
                     var generate = new JigsawSolverCli.GenerateArguments(options, arguments.generate().white(),
-                            arguments.settings().annotationAlgorithm());
+                            arguments.settings().annotationAlgorithm(), arguments.settings().boardAlgorithm());
                     AnnotationEvaluation.Report report = null;
                     String error = null;
                     try {
                         JigsawSolverCli.generateDataset(directory.resolve("synthetic"), generate, downloader, log);
                         Files.deleteIfExists(directory.resolve("annotations.json"));
                         report = AnnotationEvaluation.evaluate(directory.resolve("synthetic"), directory, true,
-                                arguments.settings().annotationAlgorithm());
+                                arguments.settings().annotationAlgorithm(), arguments.settings().boardAlgorithm());
                     } catch (IOException exception) {
                         error = exception.toString();
                         log.println("Failed suite case " + directory.getFileName() + ": " + error);

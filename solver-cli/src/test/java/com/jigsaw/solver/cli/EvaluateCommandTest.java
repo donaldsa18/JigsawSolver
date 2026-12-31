@@ -5,9 +5,11 @@ import java.nio.file.Path;
 import org.junit.jupiter.api.Test;
 
 import com.jigsaw.solver.image.JigsawImageService.AnnotationAlgorithm;
+import com.jigsaw.solver.image.JigsawImageService.BoardAnnotationAlgorithm;
 import com.jigsaw.solver.image.JigsawImageService.SolveAlgorithm;
 
 import static org.junit.jupiter.api.Assertions.assertEquals;
+import static org.junit.jupiter.api.Assertions.assertFalse;
 import static org.junit.jupiter.api.Assertions.assertNull;
 import static org.junit.jupiter.api.Assertions.assertThrows;
 import static org.junit.jupiter.api.Assertions.assertTrue;
@@ -23,6 +25,11 @@ class EvaluateCommandTest {
         assertTrue(options.scene());
         assertNull(arguments.folder());
         assertNull(arguments.settings().only());
+        assertEquals(BoardAnnotationAlgorithm.NONE, arguments.settings().boardAlgorithm());
+        assertEquals(BoardAnnotationAlgorithm.NONE,
+                EvaluateCommand.parse(new String[]{"evaluate", "annotation"}).settings().boardAlgorithm());
+        assertEquals(BoardAnnotationAlgorithm.NONE,
+                JigsawSolverCli.parseGenerateOptions("generate", new String[0], 16, 50, true).boardAlgorithm());
     }
 
     @Test
@@ -54,6 +61,15 @@ class EvaluateCommandTest {
     }
 
     @Test
+    void placesPiecesOnTheBoardOnlyWhenAskedForAScene() {
+        assertFalse(EvaluateCommand.parse(new String[]{"evaluate", "scene", "-white"})
+                .generate().options().boardPieces());
+        assertTrue(EvaluateCommand.parse(new String[]{"evaluate", "scene", "-board-pieces", "-white"})
+                .generate().options().boardPieces());
+        expect("Unknown evaluate option: -board-pieces", "puzzle", "-board-pieces");
+    }
+
+    @Test
     void rejectsInvalidArgumentsAndRemovedCommands() {
         expect("evaluate expects puzzle, scene, or annotation");
         for (String removed : new String[]{"solve", "scene-solve", "scene-suite"}) {
@@ -72,20 +88,38 @@ class EvaluateCommandTest {
     @Test
     void separatesAnnotationAndSolverAlgorithmOptions() {
         var scene = EvaluateCommand.parse(new String[]{"evaluate", "scene", "-algorithm", "genetic",
-                "-annotation-algorithm", "threshold"});
+                "-annotation-algorithm", "threshold", "-board-annotation-algorithm", "shadow",
+                "-arrangement", "touching", "-board-pieces"});
         assertEquals(SolveAlgorithm.GENETIC, scene.settings().only());
         assertEquals(AnnotationAlgorithm.THRESHOLD, scene.settings().annotationAlgorithm());
+        assertEquals(BoardAnnotationAlgorithm.SHADOW, scene.settings().boardAlgorithm());
+        assertTrue(scene.generate().options().boardPieces());
+        assertEquals("touching", scene.generate().options().sceneArrangement().cliName());
         var annotation = EvaluateCommand.parse(new String[]{"evaluate", "annotation",
                 "-annotation-algorithm", "threshold"});
         assertEquals(AnnotationAlgorithm.THRESHOLD, annotation.settings().annotationAlgorithm());
-        assertEquals(AnnotationAlgorithm.AUTO, EvaluateCommand.parse(new String[]{"evaluate", "scene"})
+        var noBoard = EvaluateCommand.parse(new String[]{"evaluate", "annotation",
+                "-board-annotation-algorithm", "none"});
+        assertEquals(BoardAnnotationAlgorithm.NONE, noBoard.settings().boardAlgorithm());
+        for (var algorithm : new BoardAnnotationAlgorithm[]{BoardAnnotationAlgorithm.SHADOW,
+                BoardAnnotationAlgorithm.REFERENCE}) {
+            var selected = EvaluateCommand.parse(new String[]{"evaluate", "annotation",
+                    "-board-annotation-algorithm", algorithm.cliName()});
+            assertEquals(algorithm, selected.settings().boardAlgorithm());
+        }
+        assertEquals(AnnotationAlgorithm.GRABCUT, EvaluateCommand.parse(new String[]{"evaluate", "scene"})
                 .settings().annotationAlgorithm());
         expect("Unknown evaluate option: -annotation-algorithm", "puzzle", "-annotation-algorithm", "auto");
-        expect("Unknown annotation algorithm: wrong (expected auto or threshold)",
+        expect("Unknown annotation algorithm: wrong (expected grabcut, auto or threshold)",
                 "scene", "-annotation-algorithm", "wrong");
         expect("-annotation-algorithm requires a value", "annotation", "-annotation-algorithm");
         expect("evaluate accepts -annotation-algorithm only once", "scene",
                 "-annotation-algorithm", "auto", "-annotation-algorithm", "threshold");
+        expect("Unknown board annotation algorithm: wrong (expected threshold, shadow, reference or none)", "scene",
+                "-board-annotation-algorithm", "wrong");
+        expect("-board-annotation-algorithm requires a value", "scene", "-board-annotation-algorithm");
+        expect("evaluate accepts -board-annotation-algorithm only once", "scene",
+                "-board-annotation-algorithm", "none", "-board-annotation-algorithm", "threshold");
     }
 
     @Test

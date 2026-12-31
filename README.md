@@ -27,8 +27,8 @@ The Maven reactor has two modules: `solver-lib` owns image processing, the publi
 
 The public library entry points remain in `com.jigsaw.solver.image`; Java-only domain types remain in `com.jigsaw.solver.core`. Implementation code lives under `com.jigsaw.solver.image.internal`:
 
-- `solve.zolver` and `solve.puzzlesolver` contain algorithm-specific assemblers. `solve.contour` owns the contour-based solvers' shared adapter, extraction and edge models, plus the shared-search best-buddy, loop-constraints and genetic assemblers.
-- `solve` owns computational preparation, readiness reconciliation, common assembly screening and file-backed matching adapters. `model` owns saved annotation records, independent of annotation processing or a particular solver.
+- `solve.bestbuddy`, `solve.loop`, `solve.genetic`, `solve.puzzlesolver` and `solve.zolver` each hold one algorithm. `solve.contour` holds the contour edge, extraction and assembly models they share, and `solve.search` the grid search used by best-buddy, loop-constraints and genetic.
+- `solve` owns computational preparation, readiness reconciliation, common assembly screening, board matching models and file-backed adapters. `solve.pipeline` routes a prepared puzzle to its solver. `model` owns saved annotation records, independent of annotation processing or a particular solver.
 - `annotation`, `detection`, `board` and `reference` separate annotation orchestration, loose-piece processing, board processing and reference alignment/correction.
 - `geometry` and `opencv` contain shared image/coordinate helpers; `run` owns caching, history and publication; `synthetic` implements the public synthetic-puzzle facade. Diagnostic experiments used only by tests live in test sources.
 
@@ -36,7 +36,7 @@ Internal types are not a supported client API. Cross-package collaborators have 
 
 Library clients can call `annotate(photo, output, selector)` with a `RegionSelector` that returns the board, loose-piece, and reference quadrilaterals in original-photo pixel coordinates, ordered top-left, top-right, bottom-right, bottom-left. The selector receives a scaled PNG preview, the original dimensions, and any saved regions; it owns the selection UI. Call `annotateSaved(photo, output)` to reuse saved selections without a selector. The former boolean-based `annotate` overload has been replaced by these methods.
 
-The overloads `annotate(photo, output, selector, force, algorithm)` and `annotateSaved(photo, output, force, algorithm)` accept `JigsawImageService.AnnotationAlgorithm`. Existing overloads use `AUTO`. `SyntheticPuzzle.annotateScene(truth, output, algorithm)` provides the same choice for generated scenes.
+The overloads `annotate(photo, output, selector, force, algorithm, boardAlgorithm)` and `annotateSaved(photo, output, force, algorithm, boardAlgorithm)` select outside-board and on-board detectors independently. Existing overloads default to `GRABCUT` and `NONE`. `SyntheticPuzzle.annotateScene(truth, output, algorithm, boardAlgorithm)` provides the same choices for generated scenes.
 
 Library clients can also supply a `ProcessingStage` listener alongside the existing progress-message listener. Each event starts a stage; it ends when the next stage starts or the operation returns or fails.
 
@@ -78,9 +78,11 @@ java -jar solver-cli\target\solver-cli-0.1.0-SNAPSHOT.jar annotate path\to\progr
 
 Silent mode requires an existing `annotations.json` for the same photo and dimensions. It reuses the saved reference choice, board, and loose-piece regions, then regenerates the detection results and previews.
 
-Use `-annotation-algorithm threshold` with `annotate` (including `-silent` and `-force`), `generate scene`, `evaluate annotation`, or `evaluate scene` to select the threshold detector explicitly. The default `auto` retains the existing warm-table slicer when suitable and threshold fallback otherwise. This option is separate from the solver's `-algorithm`; it does not apply to `generate puzzle` or `evaluate puzzle`. Unknown, missing, or repeated selections are errors.
+`-annotation-algorithm grabcut|auto|threshold` selects the outside-board detector for `annotate`, `generate scene`, `evaluate annotation`, `evaluate annotation-suite`, and `evaluate scene`. The default `grabcut` tries region-seeded GrabCut, then refined forest, plain forest, warm-table, local-table and threshold, in that order, when a method reports unsuitability or a forest model or inference failure. The reason and the method actually used are reported; an empty successful result is not treated as failure or proof of accuracy. `auto` uses the warm-table slicer and threshold fallback, and `threshold` selects the threshold detector. Independently, `-board-annotation-algorithm threshold|shadow|reference|none` selects an on-board loose-piece detector for any outside-board algorithm. The default `none` disables this pass because the experimental detectors can produce many false positives. Explicit `threshold` combines threshold candidates with suitable warm-table candidates, suppressing substantially overlapping duplicates. `shadow` and `reference` both require an image-derived piece size, and `reference` also requires a selected and successfully registered artwork reference. They report unavailable inputs or registration failures instead of silently skipping the board. All board detections require manual review. These options are separate from the solver's `-algorithm`.
 
-New photo annotations record `annotationAlgorithm` (the selection) and `annotationMethod` (`warm-table` or `threshold`, the method actually used). Scene evaluation JSON reports both as well. Older JSON without these optional fields remains readable; old annotation caches are recomputed. The selected algorithm is part of the annotation cache fingerprint. The internal `AnnotationStrategy` maps a typed selection to photo-space outlines or the shared threshold pipeline; implement a new strategy and register a new enum value and dispatch case to add a variant. Strategies transfer ownership of returned native contours to the annotation tool, which releases them.
+GrabCut estimates table color from the selected region boundary; when reliable seeds are unavailable, annotation reports the reason and falls back to another detector. Segmentation is limited to one million pixels. Similar-colored pieces, shadows, textured backgrounds, touching pieces and pieces near exclusions can still be missed or merged; review the output.
+
+New photo annotations record `annotationAlgorithm`, `annotationMethod`, and `boardAnnotationAlgorithm`; scene evaluation JSON also identifies the selected methods. Older JSON without these fields remains readable. Both selections are included in annotation cache fingerprints. Strategies transfer ownership of returned native contours to the annotation tool.
 
 Annotation publishes `annotations.json`; solving publishes `matches.json`. Board traces are in `annotations.json` under `boardTrace`, and assembly results are in `matches.json` under `boardSlotReport`. Each report names its current run's files under `runs`. Complete per-run report snapshots are stored under `history\annotations` or `history\matches`; `report` points to the current snapshot and `previousRuns` is a compact index whose entries have their own `report` paths. Consumers that previously read full results from `previousRuns` must follow those paths. Existing embedded history is migrated when the next run is published; its contents and existing run artifacts are preserved. A solve report also records the annotation run it used.
 
@@ -284,7 +286,7 @@ and artworks, then validate on independently annotated real puzzles before remov
 
 ### Generated scenes for annotation
 
-`generate scene <output>` draws a scene and then runs the normal annotation pipeline on it, using the scene's known board, loose-piece and reference regions (no selection window). `<output>` has the same layout as `annotate` output (`annotations.json` and `runs/`), so `solve <output>` works on the detected pieces. The exact puzzle, `scene.png` and `scene-ground-truth.json` are kept in `<output>\synthetic`; and `solve <output>\synthetic` solves the clean pieces. The scene shows a desk modelled on an IKEA LAGKAPTEN top with ADILS round legs, seen by a person standing at its long edge. The puzzle is near the middle and the box is in the far-right corner. Some loose pieces are placed in empty puzzle space near its centre when they fit, without covering assembled pieces; the rest are scattered over the desktop, at least 4 cm from the edges. Everything is drawn at real size (`SceneDimensions` holds these values):
+`generate scene <output>` draws a scene and then runs the normal annotation pipeline on it, using the scene's known board, loose-piece and reference regions (no selection window). `<output>` has the same layout as `annotate` output (`annotations.json` and `runs/`), so `solve <output>` works on the detected pieces. The exact puzzle, `scene.png` and `scene-ground-truth.json` are kept in `<output>\synthetic`; and `solve <output>\synthetic` solves the clean pieces. The scene shows a desk modelled on an IKEA LAGKAPTEN top with ADILS round legs, seen by a person standing at its long edge. The puzzle is near the middle and the box is in the far-right corner. Loose pieces are scattered over the desktop, at least 4 cm from the edges. With `-board-pieces`, some are also placed in empty puzzle space near its centre when they fit, without covering assembled pieces. Everything is drawn at real size (`SceneDimensions` holds these values):
 
 | Item | Size |
 |---|---|
@@ -297,7 +299,7 @@ and artworks, then validate on independently annotated real puzzles before remov
 
 The printed picture is at most 65% of the finished puzzle. Puzzles under 100 pieces get a lid that fits the picture instead of a retail size. Generation fails if the loose pieces cannot fit on the largest desk; use fewer pieces or a higher `-completion`. The seed selects a CC0 wood texture at its true scale; the same seed selects the same texture.
 
-The board placement targets about 10% of loose pieces, at least one and at most eight, while leaving at least one on the desk. It may place fewer or none on the board if gaps are too small. Both board and desk placements remain loose pieces in scene ground truth; the separate solve-ready artifacts are unchanged. The photo annotation heuristics may miss pieces on the board, so review their detections.
+Board placement is off by default because the current algorithms do not handle pieces on the board reliably. With `-board-pieces`, it targets about 10% of loose pieces, at least one and at most eight, while leaving at least one on the desk. It may place fewer or none on the board if gaps are too small. Both board and desk placements remain loose pieces in scene ground truth; the separate solve-ready artifacts are unchanged. The photo annotation heuristics may miss pieces on the board, so review their detections.
 
 The camera is 90 cm above the desktop and 30 cm back from its near edge, looking down, with the desk filling the width of the 4:3 photograph. The photo is tilt-corrected, so vertical edges stay vertical. From this position the desktop hides the two far legs, and the near legs may run out of the frame. A seeded point light above the far-left of the desk supplies position-dependent shadows and brightness, and box-face shading. The scene is separate from the existing solve-ready artifacts. Source artwork is used as supplied, so dark scan margins should be cropped first or they appear as an outline around the puzzle.
 
@@ -421,6 +423,35 @@ Related solvers cover different parts of the problem: [puzzle-piece-finder](http
 Run `java -jar solver-cli\target\solver-cli-0.1.0-SNAPSHOT.jar help` to see all commands.
 
 The [Alya0 Jigsaw Puzzle Solver](https://github.com/Alya0/Jigsaw-Puzzle-Solver) is useful inspiration for a later stage: it separates the preprocessing/contour-finding problem from edge and image-feature matching. Its Python implementation is not used as a dependency here; this Java prototype starts with user-guided regions and its own OpenCV contour pipeline.
+
+## Experimental packaged forest detector
+
+The internal library API `RefinedForestDetector.detectUnrefined` returns the forest's
+photo-space outlines; `detectRefined` applies selective image-only boundary refinement
+to the same candidates. Both take an 8-bit BGR `Mat` and optional inclusion, board
+exclusion, and reference exclusion polygons. The caller must release every returned
+`MatOfPoint`. They do not select a detector or implement fallback policy. Invalid
+arguments throw `IllegalArgumentException`; model loading and native inference errors
+are reported as `IOException`. If more than 1,500 components pass the candidate
+filters, either method throws `CandidateLimitExceededException` instead of returning
+a truncated result.
+
+Both methods use the same packaged checkpoint (SHA-256
+`24b286f3566cdf414616a029d68eec5d850c59662380161ecb7fdd29bb26ed16`).
+Git stores the original CRLF checkpoint without newline conversion; Maven copies
+it unfiltered.
+OpenCV requires a filename to load it, so loading needs write access to
+`user.home\.jigsaw-solver\model-cache`; the staged file is deleted after loading.
+The model was trained on three separate synthetic scenes, not benchmark or user
+photos, with CC0 tabletop texture and generated artwork. See
+`META-INF\NOTICE-refined-forest-model.txt` and the adjacent provenance JSON for
+training seeds, fingerprints, licensing and configuration. To reproduce it on Windows
+with OpenCV 4.9.0 and the renderer at commit `46172cc`, build with
+`mvn -DskipTests package` and run `solver-lib\experiments\train-annotation-rtrees.ps1`
+with a fresh output directory. Exact bytes can depend on platform and renderer.
+This synthetic-trained classifier can miss pieces or merge tabletop with similarly
+colored pieces; selective refinement can also be unsuitable, so callers should assess
+results and retain their own fallback policy.
 
 ## Tests, coverage, and performance benchmarks
 

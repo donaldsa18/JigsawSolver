@@ -2,6 +2,7 @@ package com.jigsaw.solver.cli;
 
 import java.io.IOException;
 import java.nio.charset.StandardCharsets;
+import java.nio.file.Files;
 import java.nio.file.Path;
 import java.util.ServiceLoader;
 import java.util.concurrent.TimeUnit;
@@ -41,17 +42,26 @@ public final class PackagedJarVerifier {
         smoke(java.toString(), "-cp", jar.toString(), PackagedJarVerifier.class.getName(), "--runtime-smoke");
     }
 
-    private static void smoke(String... command) throws IOException, InterruptedException {
-        Process process = new ProcessBuilder(command)
-                .redirectErrorStream(true).start();
-        if (!process.waitFor(30, TimeUnit.SECONDS)) {
-            process.destroyForcibly();
-            process.waitFor();
-            throw new IOException("Packaged CLI smoke test timed out.");
-        }
-        String output = new String(process.getInputStream().readAllBytes(), StandardCharsets.UTF_8);
-        if (process.exitValue() != 0 || (command[1].equals("-jar") && !output.contains("Usage:"))) {
-            throw new IOException("Packaged CLI smoke test failed: " + output);
+    static void smoke(String... command) throws IOException, InterruptedException {
+        Path outputFile = Files.createTempFile("jigsaw-cli-smoke-", ".log");
+        Process process = null;
+        try {
+            process = new ProcessBuilder(command)
+                    .redirectErrorStream(true).redirectOutput(outputFile.toFile()).start();
+            if (!process.waitFor(30, TimeUnit.SECONDS)) {
+                process.destroyForcibly();
+                process.waitFor();
+                throw new IOException("Packaged CLI smoke test timed out.");
+            }
+            String output = Files.readString(outputFile, StandardCharsets.UTF_8);
+            if (process.exitValue() != 0 || (command[1].equals("-jar") && !output.contains("Usage:"))) {
+                throw new IOException("Packaged CLI smoke test failed: " + output);
+            }
+        } finally {
+            if (process != null && process.isAlive()) {
+                process.destroyForcibly();
+            }
+            Files.deleteIfExists(outputFile);
         }
     }
 

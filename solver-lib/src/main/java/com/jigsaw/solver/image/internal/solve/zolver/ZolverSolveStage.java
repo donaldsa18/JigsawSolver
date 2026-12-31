@@ -26,15 +26,6 @@ public final class ZolverSolveStage {
     private ZolverSolveStage() {
     }
 
-    public static BoardMatchingStage.Result process(BoardMatchingStage.Input input, Mat board,
-            Consumer<String> progress)
-            throws IOException {
-        if (input.algorithm() != SolveAlgorithm.ZOLVER) {
-            throw new IOException("Prepared puzzle algorithm does not match Zolver.");
-        }
-        return BoardMatchingStage.process(input, board, progress);
-    }
-
     public static BoardMatchingStage.Result process(BoardMatchingStage.Input input, PreparedPuzzle prepared,
             Consumer<String> progress) throws IOException {
         if (input.algorithm() != prepared.algorithm()) {
@@ -80,7 +71,7 @@ public final class ZolverSolveStage {
     /** Assembles validated computational inputs without reading annotation data or artifacts. */
     public static Assembly assemble(PreparedPuzzle prepared) throws IOException {
         prepared.readiness().requireReady();
-        if (prepared.algorithm() != com.jigsaw.solver.image.JigsawImageService.SolveAlgorithm.ZOLVER) {
+        if (prepared.algorithm() != SolveAlgorithm.ZOLVER) {
             throw new IOException("Prepared puzzle algorithm does not match Zolver.");
         }
         Mat board = prepared.board();
