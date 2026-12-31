@@ -154,12 +154,18 @@ public final class GrabCutPieceSlicer {
                 ? null
                 : polygonMask(image.size(), shift(referenceExclusion, area));
         Mat tableRegion = new Mat();
-        Mat warmth = warmth(image);
+        Mat lab = new Mat();
+        Mat warmth = null;
         Mat foreground = new Mat();
-        Mat ridges = ridges(image);
+        Mat ridges = null;
         List<Mat> passes = new ArrayList<>();
         List<MatOfPoint> outlines = new ArrayList<>();
         try {
+            Imgproc.cvtColor(image, lab, Imgproc.COLOR_BGR2Lab);
+            warmth = warmthFromLab(lab);
+            ridges = ridgesFromLab(lab);
+            lab.release();
+            lab = null;
             Core.subtract(regionMask, boardMask, tableRegion);
             if (referenceMask != null) {
                 Core.subtract(tableRegion, referenceMask, tableRegion);
@@ -214,9 +220,16 @@ public final class GrabCutPieceSlicer {
                 referenceMask.release();
             }
             tableRegion.release();
-            warmth.release();
+            if (lab != null) {
+                lab.release();
+            }
+            if (warmth != null) {
+                warmth.release();
+            }
             foreground.release();
-            ridges.release();
+            if (ridges != null) {
+                ridges.release();
+            }
             passes.forEach(Mat::release);
         }
     }
@@ -860,12 +873,10 @@ public final class GrabCutPieceSlicer {
         }
     }
 
-    private static Mat warmth(Mat image) {
-        Mat lab = new Mat();
+    private static Mat warmthFromLab(Mat lab) {
         Mat lightness = new Mat();
         Mat yellowness = new Mat();
         try {
-            Imgproc.cvtColor(image, lab, Imgproc.COLOR_BGR2Lab);
             Core.extractChannel(lab, lightness, 0);
             Core.extractChannel(lab, yellowness, 2);
             Core.max(lightness, new Scalar(50), lightness);
@@ -875,7 +886,6 @@ public final class GrabCutPieceSlicer {
             Core.divide(yellowness, lightness, warmth);
             return warmth;
         } finally {
-            lab.release();
             lightness.release();
             yellowness.release();
         }
@@ -914,18 +924,15 @@ public final class GrabCutPieceSlicer {
     }
 
     /** Thin dark lines, such as the seams between touching pieces. */
-    private Mat ridges(Mat image) {
-        Mat lab = new Mat();
+    private Mat ridgesFromLab(Mat lab) {
         Mat lightness = new Mat();
         try {
-            Imgproc.cvtColor(image, lab, Imgproc.COLOR_BGR2Lab);
             Core.extractChannel(lab, lightness, 0);
             morphology(lightness, Imgproc.MORPH_BLACKHAT, 5);
             Mat ridges = new Mat();
             lightness.convertTo(ridges, CvType.CV_8U, 3);
             return ridges;
         } finally {
-            lab.release();
             lightness.release();
         }
     }

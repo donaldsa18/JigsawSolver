@@ -535,3 +535,27 @@ Spotless passed. An extra PMD check with the benchmark profile failed on JMH-gen
 sources (29 generated files; no handwritten-source violations); a clean normal-profile
 `mvn -pl solver-lib -am clean test-compile 'pmd:check@pmd-check' 'pmd:cpd-check@cpd-check'`
 passed, with the same Java 27 auxiliary-classpath warning.
+
+## Warm-table annotation performance experiment (2026-12-31)
+
+On isolated branch `perf/warm-annotation-experiment-20261231`, the slicer now computes BGR-to-Lab once per selected workspace and uses that same Lab image to derive both table warmth and seam ridges. No thresholds, GrabCut iterations, masks, contour ordering, worker counts, or coordinate transforms changed. The benchmark verified ordered whole-pixel contour fingerprints and byte-exact rasterized output masks against the unoptimized revision. Its 900-piece contour fingerprint does not compare subpixel coordinate fractions; the mapping code itself is unchanged, and the existing scaled-piece test continues to check source-photo coordinates within its stated tolerance.
+
+Benchmark provenance: baseline `0dc5577`; Zulu OpenJDK 17.0.14; Intel i9-9940X (14 cores / 28 threads); JMH 1.37, `SingleShotTime`, one fork, 3 warmups and 5 measured invocations. Each invocation called `GrabCutPieceSlicer.slice` directly, and setup verified 80 and 900 returned contours, so neither workload used threshold fallback. The large 2560×1920 synthetic workspace uses 900 separated pieces and exercises the slicer's bounded small-piece upscaling; it remains synthetic and is not an end-to-end annotation measurement. Identical benchmark code, fixtures and runtime settings were used for baseline and candidate. Timing commands were serialized with the .NET named mutex `JigsawSolverPerformanceExperiments`:
+
+```powershell
+$env:JAVA_HOME = 'C:\Program Files\Zulu\zulu-17'
+$env:PATH = "$env:JAVA_HOME\bin;$env:PATH"
+mvn -pl solver-lib -Pbenchmarks -DskipTests compile
+$classpathFile = Join-Path (Get-Location) 'solver-lib\target\benchmark-classpath.txt'
+mvn -pl solver-lib -Pbenchmarks dependency:build-classpath "-Dmdep.outputFile=$classpathFile" -Dmdep.includeScope=compile
+$classpath = 'solver-lib\target\classes;' + (Get-Content $classpathFile -Raw).Trim()
+& "$env:JAVA_HOME\bin\java.exe" -cp $classpath org.openjdk.jmh.Main GrabCutPieceSlicerBenchmark -wi 3 -i 5 -f 1
+```
+
+| Warm-table fixture | Baseline median [min, max] | Shared-Lab median [min, max] | Median change |
+| --- | ---: | ---: | ---: |
+| 80 pieces, 1280×960 | 1037.764 ms [945.162, 1121.545] | 1049.103 ms [987.007, 1207.403] | +1.1% (no measurable change; ranges overlap) |
+| 900 pieces, 2560×1920 | 7229.098 ms [6658.364, 7728.191] | 5737.161 ms [4931.897, 5824.976] | −20.6% |
+
+The 900-piece result is a measured synthetic win; the 80-piece result is inconclusive. Ordered whole-pixel contours and rasterized output-mask bytes matched for both benchmark fixtures. A separate two-piece regression test freezes exact source-coordinate contour ordering and output-mask bytes. No alternative code variant was tested in this pass. No additional parallel work was introduced: OpenCV's [parallel-backend documentation](https://docs.opencv.org/5.1.0/de/d55/group__core__parallel__backend.html) warns about oversubscription when OpenCV and application thread pools are combined; existing bounded worker behavior remains unchanged. Previously rejected parallel and image-round-trip experiments remain recorded in `README.md`. These synthetic measurements do not establish real-photo or end-to-end annotation gains.
+

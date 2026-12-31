@@ -1,7 +1,10 @@
 package com.jigsaw.solver.image.internal.detection;
 
+import java.security.MessageDigest;
+import java.security.NoSuchAlgorithmException;
 import java.util.ArrayList;
 import java.util.Comparator;
+import java.util.HexFormat;
 import java.util.List;
 import java.util.Optional;
 import java.util.Random;
@@ -137,6 +140,54 @@ class GrabCutPieceSlicerTest {
         } finally {
             photo.release();
         }
+    }
+
+    @Test
+    void preservesExactWarmTableContoursAndMask() throws NoSuchAlgorithmException {
+        Mat photo = table(WOOD);
+        List<MatOfPoint> pieces = List.of();
+        try {
+            drawPiece(photo, 80, 100);
+            drawPiece(photo, 350, 100);
+            pieces = slice(photo).orElseThrow();
+
+            assertEquals(2, pieces.size());
+            assertEquals(List.of(
+                    "27755a0b6377a26d4b693f202ce432a134f134e08dd2214c239e3f1725e8f6df",
+                    "1f8c022836b626f70b2abf0e0952c3f16ff09d112c2f9ca377eec0269ca70c29",
+                    "223bdb1d15c81980342b7e875933b5f1cb70ef248dfe171b648b1629c894f4da"),
+                    fingerprints(photo, pieces));
+        } finally {
+            pieces.forEach(MatOfPoint::release);
+            photo.release();
+        }
+    }
+
+    private static List<String> fingerprints(Mat photo, List<MatOfPoint> pieces)
+            throws NoSuchAlgorithmException {
+        List<String> fingerprints = new ArrayList<>();
+        for (MatOfPoint piece : pieces) {
+            StringBuilder coordinates = new StringBuilder();
+            for (Point point : piece.toArray()) {
+                coordinates.append((int) point.x).append(',').append((int) point.y).append(';');
+            }
+            fingerprints.add(sha256(coordinates.toString().getBytes(java.nio.charset.StandardCharsets.UTF_8)));
+        }
+
+        Mat mask = Mat.zeros(photo.size(), CvType.CV_8UC1);
+        try {
+            Imgproc.fillPoly(mask, pieces, new Scalar(255));
+            byte[] pixels = new byte[(int) mask.total()];
+            mask.get(0, 0, pixels);
+            fingerprints.add(sha256(pixels));
+        } finally {
+            mask.release();
+        }
+        return fingerprints;
+    }
+
+    private static String sha256(byte[] input) throws NoSuchAlgorithmException {
+        return HexFormat.of().formatHex(MessageDigest.getInstance("SHA-256").digest(input));
     }
 
     @Test
