@@ -1,10 +1,10 @@
 package com.jigsaw.solver.image.internal.board;
 
-import com.jigsaw.solver.image.internal.detection.LoosePieceDetectionPipeline;
-import com.jigsaw.solver.image.internal.ImmutableJsonValues;
-import com.jigsaw.solver.image.internal.opencv.ParallelBlur;
-import com.jigsaw.solver.image.internal.reference.BoardReferenceCalibration;
-import edu.umd.cs.findbugs.annotations.SuppressFBWarnings;
+import java.util.ArrayList;
+import java.util.LinkedHashMap;
+import java.util.List;
+import java.util.Map;
+
 import org.opencv.core.Core;
 import org.opencv.core.CvType;
 import org.opencv.core.Mat;
@@ -12,10 +12,12 @@ import org.opencv.core.Scalar;
 import org.opencv.core.Size;
 import org.opencv.imgproc.Imgproc;
 
-import java.util.ArrayList;
-import java.util.List;
-import java.util.LinkedHashMap;
-import java.util.Map;
+import com.jigsaw.solver.image.internal.ImmutableJsonValues;
+import com.jigsaw.solver.image.internal.detection.LoosePieceDetectionPipeline;
+import com.jigsaw.solver.image.internal.opencv.ParallelBlur;
+import com.jigsaw.solver.image.internal.reference.BoardReferenceCalibration;
+
+import edu.umd.cs.findbugs.annotations.SuppressFBWarnings;
 
 /**
  * Uses the corrected reference as the expected appearance of the board to find leftover table, loose pieces and
@@ -54,7 +56,8 @@ public final class BoardForegroundRefiner {
             report.put("outcome", "original-mask-no-piece-scale");
             return new Result(null, calibration.correctedReference(),
                     "A usable loose-piece size estimate is unavailable; review the original board cutout. "
-                            + calibration.note(), report);
+                            + calibration.note(),
+                    report);
         }
         try (MatScope scope = new MatScope()) {
             Mat original = scope.add(new Mat());
@@ -108,14 +111,16 @@ public final class BoardForegroundRefiner {
                 scope.keep(result);
                 return new Result(null, calibration.correctedReference(),
                         "Board refinement rejected: proposed changes exceed 35% of the board; "
-                                + "keeping the original cutout. " + calibration.note() + rejectedIteration, report, result);
+                                + "keeping the original cutout. " + calibration.note() + rejectedIteration,
+                        report, result);
             }
             report.put("outcome", "refined-mask");
             scope.keep(result);
             scope.keep(calibration.correctedReference());
             return new Result(result, calibration.correctedReference(),
                     "Using an estimated piece scale equivalent to about " + pieceCount
-                            + " pieces; review the cutout. " + calibration.note() + rejectedIteration, report);
+                            + " pieces; review the cutout. " + calibration.note() + rejectedIteration,
+                    report);
         }
     }
 
@@ -206,8 +211,7 @@ public final class BoardForegroundRefiner {
         }
     }
 
-    @SuppressFBWarnings(value = "RV_RETURN_VALUE_IGNORED_INFERRED",
-            justification = "OpenCV Mat.setTo mutates the receiver; its returned Mat is the same object.")
+    @SuppressFBWarnings(value = "RV_RETURN_VALUE_IGNORED_INFERRED", justification = "OpenCV Mat.setTo mutates the receiver; its returned Mat is the same object.")
     private static Mat classify(ClassificationContext context, Mat correctedReference) {
         try (MatScope scope = new MatScope()) {
             Mat original = context.original();
@@ -318,8 +322,7 @@ public final class BoardForegroundRefiner {
     }
 
     /** Watershed moves the outline onto the strongest nearby image edge; returns a full-resolution mask. */
-    @SuppressFBWarnings(value = "RV_RETURN_VALUE_IGNORED_INFERRED",
-            justification = "OpenCV Mat.setTo mutates the receiver; its returned Mat is the same object.")
+    @SuppressFBWarnings(value = "RV_RETURN_VALUE_IGNORED_INFERRED", justification = "OpenCV Mat.setTo mutates the receiver; its returned Mat is the same object.")
     static Mat snapToEdges(Mat board, Mat workMask, int pieceCount) {
         try (MatScope scope = new MatScope()) {
             Mat mask = resize(scope, workMask, board.size(), Imgproc.INTER_NEAREST);
@@ -343,7 +346,8 @@ public final class BoardForegroundRefiner {
             // The photo frame is itself a strong edge; do not let outlines snap out to it.
             Mat interior = scope.add(Mat.zeros(mask.size(), CvType.CV_8U));
             int margin = 2 * band;
-            scope.add(interior.submat(margin, mask.rows() - margin, margin, mask.cols() - margin)).setTo(new Scalar(255));
+            scope.add(interior.submat(margin, mask.rows() - margin, margin, mask.cols() - margin))
+                    .setTo(new Scalar(255));
             Core.bitwise_or(interior, mask, interior);
             Core.bitwise_and(result, interior, result);
             return scope.keep(result);
@@ -509,37 +513,33 @@ public final class BoardForegroundRefiner {
         }
     }
 
-    public record Result(Mat mask, Mat correctedReference, String note, Map<String, Object> report, Mat rejectedProposal) {
-        @SuppressFBWarnings(value = "EI_EXPOSE_REP2",
-                justification = "These native Mats are transferred to the result's caller, which owns and releases them.")
+    public record Result(Mat mask, Mat correctedReference, String note, Map<String, Object> report,
+            Mat rejectedProposal) {
+        @SuppressFBWarnings(value = "EI_EXPOSE_REP2", justification = "These native Mats are transferred to the result's caller, which owns and releases them.")
         public Result {
             report = ImmutableJsonValues.copyMap(report);
         }
 
         @Override
-        @SuppressFBWarnings(value = "EI_EXPOSE_REP",
-                justification = "The result transfers native Mat ownership to the caller, which must release it.")
+        @SuppressFBWarnings(value = "EI_EXPOSE_REP", justification = "The result transfers native Mat ownership to the caller, which must release it.")
         public Mat mask() {
             return mask;
         }
 
         @Override
-        @SuppressFBWarnings(value = "EI_EXPOSE_REP",
-                justification = "The result transfers native Mat ownership to the caller, which must release it.")
+        @SuppressFBWarnings(value = "EI_EXPOSE_REP", justification = "The result transfers native Mat ownership to the caller, which must release it.")
         public Mat correctedReference() {
             return correctedReference;
         }
 
         @Override
-        @SuppressFBWarnings(value = "EI_EXPOSE_REP",
-                justification = "The result transfers native Mat ownership to the caller, which must release it.")
+        @SuppressFBWarnings(value = "EI_EXPOSE_REP", justification = "The result transfers native Mat ownership to the caller, which must release it.")
         public Mat rejectedProposal() {
             return rejectedProposal;
         }
 
         @Override
-        @SuppressFBWarnings(value = "EI_EXPOSE_REP",
-                justification = "The constructor recursively copies report maps and lists into immutable values.")
+        @SuppressFBWarnings(value = "EI_EXPOSE_REP", justification = "The constructor recursively copies report maps and lists into immutable values.")
         public Map<String, Object> report() {
             return report;
         }

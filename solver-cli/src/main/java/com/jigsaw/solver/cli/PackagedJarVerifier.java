@@ -1,15 +1,16 @@
 package com.jigsaw.solver.cli;
 
-import com.jigsaw.solver.image.OpenCvRuntime;
-import com.jigsaw.solver.image.SolveRenderer;
-import org.opencv.core.Core;
-
 import java.io.IOException;
 import java.nio.charset.StandardCharsets;
 import java.nio.file.Path;
 import java.util.ServiceLoader;
 import java.util.concurrent.TimeUnit;
 import java.util.jar.JarFile;
+
+import org.opencv.core.Core;
+
+import com.jigsaw.solver.image.OpenCvRuntime;
+import com.jigsaw.solver.image.SolveRenderer;
 
 /** Checks the actual shaded artifact, including Eclipse compiler error stubs. */
 public final class PackagedJarVerifier {
@@ -18,8 +19,9 @@ public final class PackagedJarVerifier {
 
     public static void main(String[] args) throws IOException, InterruptedException {
         if (args.length == 1 && args[0].equals("--runtime-smoke")) {
-            ServiceLoader.load(SolveRenderer.class).findFirst()
-                    .orElseThrow(() -> new IOException("Packaged solve renderer is missing."));
+            if (ServiceLoader.load(SolveRenderer.class).findFirst().isEmpty()) {
+                throw new IOException("Packaged solve renderer is missing.");
+            }
             OpenCvRuntime runtime = ServiceLoader.load(OpenCvRuntime.class).findFirst()
                     .orElseThrow(() -> new IOException("Packaged OpenCV runtime is missing."));
             runtime.load();

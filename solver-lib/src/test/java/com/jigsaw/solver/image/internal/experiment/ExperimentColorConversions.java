@@ -5,7 +5,8 @@ import org.opencv.core.Mat;
 import org.opencv.imgproc.Imgproc;
 
 final class ExperimentColorConversions {
-    private ExperimentColorConversions() { }
+    private ExperimentColorConversions() {
+    }
 
     static float[] toLab(byte[] bgrBytes, int rows, int columns) {
         Mat bgr = new Mat(rows, columns, CvType.CV_8UC3);

@@ -1,8 +1,8 @@
 package com.jigsaw.solver.image.internal.solve.contour;
 
-import com.jigsaw.solver.core.AssemblySummary;
-
 import java.util.List;
+
+import com.jigsaw.solver.core.AssemblySummary;
 
 /** Shared contour inputs and outputs, independent of the assembly strategy. */
 @SuppressWarnings("PMD.MissingStaticMethodInNonInstantiatableClass") // Namespace for related immutable values.
@@ -30,7 +30,7 @@ public final class ContourAssembly {
         }
 
         public Piece(String id, List<ContourEdge> edges) {
-            this(id, edges, null, new boolean[] {true, true, true, true});
+            this(id, edges, null, new boolean[]{true, true, true, true});
         }
     }
 

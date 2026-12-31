@@ -1,13 +1,13 @@
 package com.jigsaw.solver.cli;
 
-import com.fasterxml.jackson.databind.ObjectMapper;
-import com.jigsaw.solver.image.SyntheticPuzzle;
-import com.jigsaw.solver.image.JigsawImageService.AnnotationAlgorithm;
-
 import java.io.IOException;
 import java.nio.file.Path;
 import java.util.List;
 import java.util.Locale;
+
+import com.fasterxml.jackson.databind.ObjectMapper;
+import com.jigsaw.solver.image.JigsawImageService.AnnotationAlgorithm;
+import com.jigsaw.solver.image.SyntheticPuzzle;
 
 /** Evaluates photo annotation independently of the solvers. */
 final class AnnotationEvaluation {
@@ -73,7 +73,8 @@ final class AnnotationEvaluation {
                 report.rows(), report.columns(), report.seed(), metrics.detectedPieces(),
                 metrics.expectedPieces(), metrics.matchedPieces());
         System.out.printf(Locale.ROOT, "Precision %s, recall %s, matched IoU %s, boundary F1 %s (%d px)%n",
-                metric(metrics.precision()), metric(metrics.recall()), metric(metrics.meanMatchedIntersectionOverUnion()),
+                metric(metrics.precision()), metric(metrics.recall()),
+                metric(metrics.meanMatchedIntersectionOverUnion()),
                 metric(detection.boundaryF1()), detection.boundaryTolerancePixels());
         System.out.printf("Grid inferred %s x %s (expected %d x %d): %s%n",
                 report.gridInference().inferredRows(), report.gridInference().inferredColumns(),

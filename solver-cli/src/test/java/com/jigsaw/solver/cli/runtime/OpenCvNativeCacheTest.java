@@ -1,9 +1,5 @@
 package com.jigsaw.solver.cli.runtime;
 
-import nu.pattern.OpenCV;
-import org.junit.jupiter.api.Test;
-import org.junit.jupiter.api.io.TempDir;
-
 import java.io.IOException;
 import java.net.URI;
 import java.net.URL;
@@ -14,6 +10,11 @@ import java.nio.file.attribute.FileTime;
 import java.util.jar.JarEntry;
 import java.util.jar.JarOutputStream;
 import java.util.stream.Stream;
+
+import org.junit.jupiter.api.Test;
+import org.junit.jupiter.api.io.TempDir;
+
+import nu.pattern.OpenCV;
 
 import static org.junit.jupiter.api.Assertions.assertEquals;
 import static org.junit.jupiter.api.Assertions.assertNotNull;
@@ -43,7 +44,7 @@ class OpenCvNativeCacheTest {
         assertEquals(library, OpenCvNativeCache.extract(resource, root));
         assertEquals(marker, Files.getLastModifiedTime(library));
 
-        for (String damaged : new String[] {CONTENT.substring(0, 5), CONTENT.replace('n', 'N')}) {
+        for (String damaged : new String[]{CONTENT.substring(0, 5), CONTENT.replace('n', 'N')}) {
             Files.writeString(library, damaged);
             assertEquals(CONTENT, Files.readString(OpenCvNativeCache.extract(resource, root)));
         }

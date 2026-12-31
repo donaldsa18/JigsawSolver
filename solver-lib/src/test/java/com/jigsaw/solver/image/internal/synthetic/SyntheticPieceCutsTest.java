@@ -1,7 +1,9 @@
 package com.jigsaw.solver.image.internal.synthetic;
 
-import com.jigsaw.solver.image.SyntheticPuzzle.CutStyle;
-import nu.pattern.OpenCV;
+import java.util.ArrayList;
+import java.util.HashSet;
+import java.util.Random;
+
 import org.junit.jupiter.api.BeforeAll;
 import org.junit.jupiter.api.Test;
 import org.opencv.core.Core;
@@ -10,9 +12,9 @@ import org.opencv.core.Point;
 import org.opencv.core.Scalar;
 import org.opencv.imgproc.Imgproc;
 
-import java.util.ArrayList;
-import java.util.HashSet;
-import java.util.Random;
+import com.jigsaw.solver.image.SyntheticPuzzle.CutStyle;
+
+import nu.pattern.OpenCV;
 
 import static org.junit.jupiter.api.Assertions.assertEquals;
 import static org.junit.jupiter.api.Assertions.assertTrue;
@@ -25,8 +27,8 @@ class SyntheticPieceCutsTest {
 
     @Test
     void cutsPartitionTheBoardIntoConnectedPiecesAndRetainTheirCenters() {
-        for (CutStyle style : new CutStyle[] {CutStyle.CLASSIC, CutStyle.JITTERED_GRID, CutStyle.ROUNDED}) {
-            for (long seed : new long[] {7, 42, 991}) {
+        for (CutStyle style : new CutStyle[]{CutStyle.CLASSIC, CutStyle.JITTERED_GRID, CutStyle.ROUNDED}) {
+            for (long seed : new long[]{7, 42, 991}) {
                 Mat labels = SyntheticPieceCuts.labels(6, 8, style, new Random(seed));
                 Mat mask = new Mat();
                 Mat components = new Mat();
@@ -86,8 +88,7 @@ class SyntheticPieceCutsTest {
             boolean movedJunction = false;
             for (int row = 1; row < 4; row++) {
                 for (int column = 1; column < 5; column++) {
-                    movedJunction |= classic.get(row * 64, column * 64)[0]
-                            != jittered.get(row * 64, column * 64)[0];
+                    movedJunction |= classic.get(row * 64, column * 64)[0] != jittered.get(row * 64, column * 64)[0];
                 }
             }
             assertTrue(movedJunction, "Jitter must move grid junctions, not only change tab sizes");

@@ -1,15 +1,17 @@
 package com.jigsaw.solver.image.internal.solve.zolver;
 
-import org.junit.jupiter.api.Test;
 import java.util.List;
+
+import org.junit.jupiter.api.Test;
+
 import static org.junit.jupiter.api.Assertions.assertEquals;
 
 class ZolverAssemblyCharacterizationTest {
     @Test
     void preservesTiesPlacementsAndDistances() throws Exception {
-        var flat = new ZolverAssembly.Edge(ZolverAssembly.EdgeType.FLAT, 10, new double[] {0, 0}, null);
-        var tab = new ZolverAssembly.Edge(ZolverAssembly.EdgeType.TAB, 10, new double[] {0, -0.2, 0}, null);
-        var blank = new ZolverAssembly.Edge(ZolverAssembly.EdgeType.BLANK, 10, new double[] {0, 0.2, 0}, null);
+        var flat = new ZolverAssembly.Edge(ZolverAssembly.EdgeType.FLAT, 10, new double[]{0, 0}, null);
+        var tab = new ZolverAssembly.Edge(ZolverAssembly.EdgeType.TAB, 10, new double[]{0, -0.2, 0}, null);
+        var blank = new ZolverAssembly.Edge(ZolverAssembly.EdgeType.BLANK, 10, new double[]{0, 0.2, 0}, null);
         var pieces = List.of(
                 new ZolverAssembly.Piece("d", List.of(blank, flat, flat, blank)),
                 new ZolverAssembly.Piece("c", List.of(blank, tab, flat, flat)),

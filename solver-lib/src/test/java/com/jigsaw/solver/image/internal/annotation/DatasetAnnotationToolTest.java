@@ -1,11 +1,10 @@
 package com.jigsaw.solver.image.internal.annotation;
 
-import com.fasterxml.jackson.databind.ObjectMapper;
-import com.jigsaw.solver.image.JigsawImageService;
-import com.jigsaw.solver.image.internal.board.BoardPieceTracer;
-import com.jigsaw.solver.image.internal.model.AnnotationData;
-import com.jigsaw.solver.image.internal.opencv.OpenCvImages;
-import nu.pattern.OpenCV;
+import java.nio.file.Files;
+import java.nio.file.Path;
+import java.util.ArrayList;
+import java.util.List;
+
 import org.junit.jupiter.api.BeforeAll;
 import org.junit.jupiter.api.Test;
 import org.junit.jupiter.api.io.TempDir;
@@ -16,10 +15,13 @@ import org.opencv.core.Scalar;
 import org.opencv.imgcodecs.Imgcodecs;
 import org.opencv.imgproc.Imgproc;
 
-import java.nio.file.Files;
-import java.nio.file.Path;
-import java.util.ArrayList;
-import java.util.List;
+import com.fasterxml.jackson.databind.ObjectMapper;
+import com.jigsaw.solver.image.JigsawImageService;
+import com.jigsaw.solver.image.internal.board.BoardPieceTracer;
+import com.jigsaw.solver.image.internal.model.AnnotationData;
+import com.jigsaw.solver.image.internal.opencv.OpenCvImages;
+
+import nu.pattern.OpenCV;
 
 import static org.junit.jupiter.api.Assertions.assertEquals;
 import static org.junit.jupiter.api.Assertions.assertFalse;
@@ -62,7 +64,8 @@ class DatasetAnnotationToolTest {
         List<JigsawImageService.ProcessingStage> stages = new ArrayList<>();
         try {
             AnnotationData.Annotations annotations = new DatasetAnnotationTool(
-                    message -> { }, stages::add)
+                    message -> {
+                    }, stages::add)
                     .process(photo, selection, outputDirectory);
 
             assertEquals(List.of(
@@ -161,18 +164,18 @@ class DatasetAnnotationToolTest {
         assertEquals(null, DatasetAnnotationTool.readAnnotations(annotationsPath).coordinateMetadata(),
                 "Old annotation JSON without transform fields must remain readable.");
 
-        DatasetAnnotationTool.InitialRegions legacy =
-                DatasetAnnotationTool.loadExistingRegions(annotationsPath, photo, 100, 100);
+        DatasetAnnotationTool.InitialRegions legacy = DatasetAnnotationTool.loadExistingRegions(annotationsPath, photo,
+                100, 100);
         assertEquals(new DatasetAnnotationTool.InitialRegions(board, loose, null, null), legacy);
 
         json.writeValue(annotationsPath.toFile(), saved);
 
-        DatasetAnnotationTool.InitialRegions loaded =
-                DatasetAnnotationTool.loadExistingRegions(annotationsPath, photo, 100, 100);
+        DatasetAnnotationTool.InitialRegions loaded = DatasetAnnotationTool.loadExistingRegions(annotationsPath, photo,
+                100, 100);
 
         assertEquals(new DatasetAnnotationTool.InitialRegions(board, loose, reference, referenceCorners), loaded);
-        assertThrows(java.io.IOException.class, () ->
-                DatasetAnnotationTool.loadExistingRegions(annotationsPath, outputDirectory.resolve("other.jpg"),
+        assertThrows(java.io.IOException.class,
+                () -> DatasetAnnotationTool.loadExistingRegions(annotationsPath, outputDirectory.resolve("other.jpg"),
                         100, 100));
     }
 
@@ -184,37 +187,35 @@ class DatasetAnnotationToolTest {
                 new AnnotationData.PixelPoint(50, 40),
                 new AnnotationData.PixelPoint(50, 50),
                 new AnnotationData.PixelPoint(40, 50));
-        AnnotationData.PieceCandidateAnnotation candidate =
-                new AnnotationData.PieceCandidateAnnotation(
-                        "piece-on-board",
-                        new AnnotationData.PixelBounds(40, 40, 11, 11),
-                        loosePiece,
-                        new AnnotationData.PixelBounds(0, 0, 11, 11),
-                        loosePiece,
-                        0.6,
-                        4,
-                        "piece.png",
-                        0);
-        AnnotationData.PieceCandidateAnnotation outsideCandidate =
-                new AnnotationData.PieceCandidateAnnotation(
-                        "piece-outside-board",
-                        new AnnotationData.PixelBounds(5, 5, 11, 11),
-                        List.of(
-                                new AnnotationData.PixelPoint(5, 5),
-                                new AnnotationData.PixelPoint(15, 5),
-                                new AnnotationData.PixelPoint(15, 15),
-                                new AnnotationData.PixelPoint(5, 15)),
-                        new AnnotationData.PixelBounds(0, 0, 11, 11),
-                        loosePiece,
-                        0.6,
-                        4,
-                        "outside-piece.png",
-                        0);
+        AnnotationData.PieceCandidateAnnotation candidate = new AnnotationData.PieceCandidateAnnotation(
+                "piece-on-board",
+                new AnnotationData.PixelBounds(40, 40, 11, 11),
+                loosePiece,
+                new AnnotationData.PixelBounds(0, 0, 11, 11),
+                loosePiece,
+                0.6,
+                4,
+                "piece.png",
+                0);
+        AnnotationData.PieceCandidateAnnotation outsideCandidate = new AnnotationData.PieceCandidateAnnotation(
+                "piece-outside-board",
+                new AnnotationData.PixelBounds(5, 5, 11, 11),
+                List.of(
+                        new AnnotationData.PixelPoint(5, 5),
+                        new AnnotationData.PixelPoint(15, 5),
+                        new AnnotationData.PixelPoint(15, 15),
+                        new AnnotationData.PixelPoint(5, 15)),
+                new AnnotationData.PixelBounds(0, 0, 11, 11),
+                loosePiece,
+                0.6,
+                4,
+                "outside-piece.png",
+                0);
         Point[] boardCorners = {
-            new Point(20, 20),
-            new Point(80, 20),
-            new Point(80, 80),
-            new Point(20, 80)
+                new Point(20, 20),
+                new Point(80, 20),
+                new Point(80, 80),
+                new Point(20, 80)
         };
         try {
             Mat puzzleMask = DatasetAnnotationImageStages.excludeLooseCandidatesFromBoardMask(
@@ -287,19 +288,18 @@ class DatasetAnnotationToolTest {
             assertEquals(chosenCandidate.canonicalToWorkspace().sourceWidth() / 2.0, restoredCenter.x(), 0.01);
             assertEquals(chosenCandidate.canonicalToWorkspace().sourceHeight() / 2.0, restoredCenter.y(), 0.01);
             var json = new ObjectMapper();
-            AnnotationData.Annotations roundTrip =
-                    json.treeToValue(json.valueToTree(annotations), AnnotationData.Annotations.class);
+            AnnotationData.Annotations roundTrip = json.treeToValue(json.valueToTree(annotations),
+                    AnnotationData.Annotations.class);
             assertEquals(annotations.coordinateMetadata(), roundTrip.coordinateMetadata());
             assertEquals(chosenCandidate.canonicalToWorkspace(),
                     roundTrip.pieceCandidates().get(0).canonicalToWorkspace());
 
-            assertTrue(annotations.pieceCandidates().stream().anyMatch(candidate ->
-                    Math.abs(candidate.bounds().x() + candidate.bounds().width() / 2.0 - 200) < 5
+            assertTrue(annotations.pieceCandidates().stream()
+                    .anyMatch(candidate -> Math.abs(candidate.bounds().x() + candidate.bounds().width() / 2.0 - 200) < 5
                             && Math.abs(candidate.bounds().y() + candidate.bounds().height() / 2.0 - 140) < 5));
-            assertTrue(annotations.pieceCandidates().stream().allMatch(candidate ->
-                    candidate.imageFile() != null
-                            && Files.isRegularFile(outputDirectory.resolve(candidate.imageFile()))
-                            && Double.isFinite(candidate.canonicalRotationDegrees())));
+            assertTrue(annotations.pieceCandidates().stream().allMatch(candidate -> candidate.imageFile() != null
+                    && Files.isRegularFile(outputDirectory.resolve(candidate.imageFile()))
+                    && Double.isFinite(candidate.canonicalRotationDegrees())));
         } finally {
             photo.release();
         }

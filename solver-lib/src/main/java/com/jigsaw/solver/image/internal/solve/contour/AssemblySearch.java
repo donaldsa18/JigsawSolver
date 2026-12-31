@@ -1,7 +1,5 @@
 package com.jigsaw.solver.image.internal.solve.contour;
 
-import com.jigsaw.solver.core.AssemblySummary;
-
 import java.io.IOException;
 import java.util.ArrayList;
 import java.util.Arrays;
@@ -9,6 +7,8 @@ import java.util.LinkedHashMap;
 import java.util.List;
 import java.util.Map;
 import java.util.function.Consumer;
+
+import com.jigsaw.solver.core.AssemblySummary;
 
 /** Shared grid constraints and contour comparisons for experimental assemblers. */
 final class AssemblySearch {
@@ -124,7 +124,7 @@ final class AssemblySearch {
         List<Move> result = new ArrayList<>();
         for (int row = 0; row < rows; row++) {
             for (int column = 0; column < columns; column++) {
-                if (board[row][column] >= 0 || occupied > 0 && !hasNeighbor(row, column)) {
+                if (board[row][column] >= 0 || (occupied > 0 && !hasNeighbor(row, column))) {
                     continue;
                 }
                 result.addAll(movesAt(row, column));
@@ -195,7 +195,7 @@ final class AssemblySearch {
             throw new IllegalArgumentException("Invalid assembly placement.");
         }
         Move checked = candidate(move.piece(), move.row(), move.column(), move.rotation());
-        if (checked == null || occupied > 0 && checked.neighbors() == 0) {
+        if (checked == null || (occupied > 0 && checked.neighbors() == 0)) {
             throw new IllegalArgumentException("Placement does not fit the assembly.");
         }
         board[move.row()][move.column()] = move.piece();

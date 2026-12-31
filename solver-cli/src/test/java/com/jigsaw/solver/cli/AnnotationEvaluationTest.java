@@ -1,13 +1,14 @@
 package com.jigsaw.solver.cli;
 
-import com.fasterxml.jackson.databind.ObjectMapper;
-import org.junit.jupiter.api.Test;
-import org.junit.jupiter.api.io.TempDir;
-
 import java.io.ByteArrayOutputStream;
 import java.io.PrintStream;
 import java.nio.file.Files;
 import java.nio.file.Path;
+
+import org.junit.jupiter.api.Test;
+import org.junit.jupiter.api.io.TempDir;
+
+import com.fasterxml.jackson.databind.ObjectMapper;
 
 import static org.junit.jupiter.api.Assertions.assertEquals;
 import static org.junit.jupiter.api.Assertions.assertFalse;
@@ -22,7 +23,7 @@ class AnnotationEvaluationTest {
         int exit;
         try {
             System.setOut(new PrintStream(output, true));
-            exit = JigsawSolverCli.run(new String[] {"evaluate", "annotation", outputDirectory.toString(),
+            exit = JigsawSolverCli.run(new String[]{"evaluate", "annotation", outputDirectory.toString(),
                     "-white", "-pieces", "16", "-seed", "42", "-completion", "50", "-megapixels", "1", "-json",
                     "-annotation-algorithm", "threshold"});
         } finally {

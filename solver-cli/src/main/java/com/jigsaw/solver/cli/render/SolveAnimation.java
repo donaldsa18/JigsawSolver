@@ -1,22 +1,5 @@
 package com.jigsaw.solver.cli.render;
 
-import com.jigsaw.solver.image.JigsawImageService;
-import com.jigsaw.solver.core.AssemblySummary;
-import com.jigsaw.solver.image.PieceGeometry;
-import com.jigsaw.solver.image.SolveRenderer;
-import org.opencv.core.Core;
-import org.opencv.core.CvType;
-import org.opencv.core.Mat;
-import org.opencv.core.MatOfPoint;
-import org.opencv.core.Point;
-import org.opencv.core.Rect;
-import org.opencv.core.Scalar;
-import org.opencv.core.Size;
-import org.opencv.imgproc.Imgproc;
-import org.opencv.photo.Photo;
-import org.opencv.videoio.VideoCapture;
-import org.opencv.videoio.VideoWriter;
-
 import java.awt.BasicStroke;
 import java.awt.Color;
 import java.awt.Font;
@@ -48,6 +31,7 @@ import java.util.concurrent.Future;
 import java.util.function.Consumer;
 import java.util.function.LongSupplier;
 import java.util.function.Supplier;
+
 import javax.imageio.IIOImage;
 import javax.imageio.ImageIO;
 import javax.imageio.ImageReader;
@@ -59,6 +43,24 @@ import javax.imageio.stream.ImageInputStream;
 import javax.imageio.stream.ImageOutputStream;
 import javax.imageio.stream.MemoryCacheImageInputStream;
 import javax.imageio.stream.MemoryCacheImageOutputStream;
+
+import org.opencv.core.Core;
+import org.opencv.core.CvType;
+import org.opencv.core.Mat;
+import org.opencv.core.MatOfPoint;
+import org.opencv.core.Point;
+import org.opencv.core.Rect;
+import org.opencv.core.Scalar;
+import org.opencv.core.Size;
+import org.opencv.imgproc.Imgproc;
+import org.opencv.photo.Photo;
+import org.opencv.videoio.VideoCapture;
+import org.opencv.videoio.VideoWriter;
+
+import com.jigsaw.solver.core.AssemblySummary;
+import com.jigsaw.solver.image.JigsawImageService;
+import com.jigsaw.solver.image.PieceGeometry;
+import com.jigsaw.solver.image.SolveRenderer;
 
 final class SolveAnimation {
     private static final int PANEL_WIDTH = 960;
@@ -100,8 +102,9 @@ final class SolveAnimation {
         double workspaceScale = scale(workspace, format, margin, top);
         double typicalWorkspaceSize = workspacePieceSize != null
                 ? Math.max(workspacePieceSize.width(), workspacePieceSize.height())
-                : candidates.stream().mapToInt(candidate ->
-                        Math.max(candidate.workspaceBounds().width(), candidate.workspaceBounds().height()))
+                : candidates.stream()
+                        .mapToInt(candidate -> Math.max(candidate.workspaceBounds().width(),
+                                candidate.workspaceBounds().height()))
                         .sorted().skip(candidates.size() / 2).findFirst().orElse(0);
         Map<String, SolveRenderer.PieceGeometry> candidatesById = new HashMap<>();
         candidates.forEach(candidate -> candidatesById.put(candidate.pieceId(), candidate));
@@ -210,7 +213,8 @@ final class SolveAnimation {
             double destinationScale = workspaceScale * sourceFactor;
             if (boardPieceSize != null && typicalWorkspaceSize > 0) {
                 destinationScale = boardScale * (synthetic && canonical != null
-                        ? 1 : PieceGeometry.destinationScale(
+                        ? 1
+                        : PieceGeometry.destinationScale(
                                 sprite.silhouette(), sourceFactor,
                                 Math.max(boardPieceSize.width(), boardPieceSize.height()), typicalWorkspaceSize,
                                 match.rotationDegrees(), match.flipped()));
@@ -334,7 +338,8 @@ final class SolveAnimation {
                             frame(width, height, workspace, pieces, movingIndex, position, assembly))));
                     next++;
                 }
-                int delay = number == 0 ? 100 / VIDEO_FPS
+                int delay = number == 0
+                        ? 100 / VIDEO_FPS
                         : (number + 1) * 100 / VIDEO_FPS - number * 100 / VIDEO_FPS;
                 writeFrame(writer, await(pending.remove()), delay, number == 0);
                 frames.written();
@@ -379,8 +384,9 @@ final class SolveAnimation {
     }
 
     private static void writeVideo(Path output, int requestedWidth, int requestedHeight,
-            CompletableFuture<BufferedImage> workspace, BufferedImage original,  List<MovingPiece> pieces, int uiScale,
-            JigsawImageService.SolveAlgorithm algorithm, AssemblySummary assembly, Consumer<String> progress) throws IOException {
+            CompletableFuture<BufferedImage> workspace, BufferedImage original, List<MovingPiece> pieces, int uiScale,
+            JigsawImageService.SolveAlgorithm algorithm, AssemblySummary assembly, Consumer<String> progress)
+            throws IOException {
         int panelWidth = Math.max(requestedWidth, 280);
         int panelHeight = requestedHeight;
         double fit = Math.min(1, Math.min(1920.0 / (2 * panelWidth), 1080.0 / panelHeight));
@@ -399,7 +405,8 @@ final class SolveAnimation {
             try (FramePipeline<VideoBuffers> rendered = new FramePipeline<>(pieces.size() + 1,
                     () -> new VideoBuffers(new BufferedImage(width, height, BufferedImage.TYPE_3BYTE_BGR),
                             new BufferedImage(panelWidth, panelHeight, BufferedImage.TYPE_INT_RGB),
-                            pieces.isEmpty() ? null
+                            pieces.isEmpty()
+                                    ? null
                                     : new BufferedImage(panelWidth, panelHeight, BufferedImage.TYPE_INT_RGB)),
                     (buffers, frame) -> renderVideoFrame(buffers.frame(), buffers.overview(), buffers.closeup(),
                             workspace.join(), original, pieces, Math.max(0, frame - 1), frame == 0 ? 0 : 1,
@@ -547,21 +554,27 @@ final class SolveAnimation {
     private static void drawFrameLabels(Graphics2D graphics, BufferedImage frame, List<MovingPiece> pieces,
             int movingIndex, int uiScale, JigsawImageService.SolveAlgorithm algorithm, AssemblySummary assembly) {
         boolean partial = assembly != null && !assembly.complete();
-        graphics.drawString(partial ? "PARTIAL assembly" : pieces.isEmpty() ? "No board-slot suggestions available"
-                : pieces.stream().anyMatch(MovingPiece::flipped)
-                        ? "Suggested placements - FLIP pieces have unknown artwork"
-                        : "Suggested placements - not confirmed", MARGIN * uiScale, 19 * uiScale);
+        graphics.drawString(partial
+                ? "PARTIAL assembly"
+                : pieces.isEmpty()
+                        ? "No board-slot suggestions available"
+                        : pieces.stream().anyMatch(MovingPiece::flipped)
+                                ? "Suggested placements - FLIP pieces have unknown artwork"
+                                : "Suggested placements - not confirmed",
+                MARGIN * uiScale, 19 * uiScale);
         if (!pieces.isEmpty() || algorithm != null || partial) {
             String label = algorithm == null ? "" : "Algorithm: " + algorithm.cliName();
             if (partial) {
                 label += (label.isEmpty() ? "" : "  |  ") + assembly.assembledPieces() + "/"
                         + assembly.totalPieces() + " assembled; " + assembly.unresolvedPieceIds().size()
                         + " unresolved" + (assembly.missingPieces() > 0
-                                ? "; " + assembly.missingPieces() + " missing by count" : "");
+                                ? "; " + assembly.missingPieces() + " missing by count"
+                                : "");
             } else if (!pieces.isEmpty()) {
                 MovingPiece current = pieces.get(Math.min(movingIndex, pieces.size() - 1));
                 label += (label.isEmpty() ? "" : "  |  ")
-                        + (Double.isNaN(current.score()) ? "Match score: n/a"
+                        + (Double.isNaN(current.score())
+                                ? "Match score: n/a"
                                 : String.format(Locale.ROOT, "Match score: %.2f", current.score()));
             }
             graphics.setFont(new Font(Font.SANS_SERIF, Font.PLAIN, 11 * uiScale));
@@ -745,7 +758,7 @@ final class SolveAnimation {
             IIOMetadataNode loop = new IIOMetadataNode("ApplicationExtension");
             loop.setAttribute("applicationID", "NETSCAPE");
             loop.setAttribute("authenticationCode", "2.0");
-            loop.setUserObject(new byte[] {1, 0, 0});
+            loop.setUserObject(new byte[]{1, 0, 0});
             extensions.appendChild(loop);
         }
         metadata.setFromTree(format, root);

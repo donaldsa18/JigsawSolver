@@ -1,22 +1,22 @@
 package com.jigsaw.solver.image.internal.solve.contour;
 
-import org.opencv.core.Core;
-import org.opencv.core.CvType;
-import org.opencv.core.Mat;
-import org.opencv.core.MatOfPoint;
-import org.opencv.core.MatOfPoint2f;
-import org.opencv.core.MatOfInt;
-import org.opencv.core.Point;
-import org.opencv.core.Scalar;
-import org.opencv.core.TermCriteria;
-import org.opencv.imgproc.Imgproc;
-
 import java.io.IOException;
 import java.util.ArrayList;
 import java.util.Comparator;
 import java.util.HashSet;
 import java.util.List;
 import java.util.Set;
+
+import org.opencv.core.Core;
+import org.opencv.core.CvType;
+import org.opencv.core.Mat;
+import org.opencv.core.MatOfInt;
+import org.opencv.core.MatOfPoint;
+import org.opencv.core.MatOfPoint2f;
+import org.opencv.core.Point;
+import org.opencv.core.Scalar;
+import org.opencv.core.TermCriteria;
+import org.opencv.imgproc.Imgproc;
 
 /** Scale-aware Harris corners, contour snapping and edge splitting adapted from piece.cpp. */
 public final class ContourExtractor {
@@ -100,8 +100,9 @@ public final class ContourExtractor {
                 }
                 indices.add(closest);
             }
-            int first = indices.stream().min(Comparator.comparingDouble(index ->
-                    contour.get(index).x + contour.get(index).y)).orElseThrow();
+            int first = indices.stream()
+                    .min(Comparator.comparingDouble(index -> contour.get(index).x + contour.get(index).y))
+                    .orElseThrow();
             indices.sort(Comparator.comparingInt(index -> Math.floorMod(index - first, contour.size())));
             List<ContourEdge> edges = new ArrayList<>();
             for (int edge = 0; edge < 4; edge++) {
@@ -178,7 +179,7 @@ public final class ContourExtractor {
                     }
                     if (second >= 0 && fourth >= 0 && firstArea + secondArea > bestArea) {
                         bestArea = firstArea + secondArea;
-                        best = new Point[] {points[hull[first]], points[hull[second]],
+                        best = new Point[]{points[hull[first]], points[hull[second]],
                                 points[hull[third]], points[hull[fourth]]};
                     }
                 }

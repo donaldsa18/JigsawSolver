@@ -1,15 +1,5 @@
 package com.jigsaw.solver.cli;
 
-import com.fasterxml.jackson.databind.ObjectMapper;
-import com.jigsaw.solver.core.NormalizedBounds;
-import com.jigsaw.solver.core.PuzzlePiece;
-import com.jigsaw.solver.image.JigsawImageService.SlotMatch;
-import com.jigsaw.solver.image.JigsawImageService.SolveAlgorithm;
-import com.jigsaw.solver.image.JigsawImageService.SolveData;
-import com.jigsaw.solver.image.SyntheticPuzzle;
-import org.junit.jupiter.api.Test;
-import org.junit.jupiter.api.io.TempDir;
-
 import java.io.ByteArrayOutputStream;
 import java.io.IOException;
 import java.io.PrintStream;
@@ -17,6 +7,17 @@ import java.nio.file.Files;
 import java.nio.file.Path;
 import java.util.ArrayList;
 import java.util.List;
+
+import org.junit.jupiter.api.Test;
+import org.junit.jupiter.api.io.TempDir;
+
+import com.fasterxml.jackson.databind.ObjectMapper;
+import com.jigsaw.solver.core.NormalizedBounds;
+import com.jigsaw.solver.core.PuzzlePiece;
+import com.jigsaw.solver.image.JigsawImageService.SlotMatch;
+import com.jigsaw.solver.image.JigsawImageService.SolveAlgorithm;
+import com.jigsaw.solver.image.JigsawImageService.SolveData;
+import com.jigsaw.solver.image.SyntheticPuzzle;
 
 import static org.junit.jupiter.api.Assertions.assertEquals;
 import static org.junit.jupiter.api.Assertions.assertFalse;
@@ -104,7 +105,8 @@ class GeneratedSolveEvaluationTest {
         }
         var puzzle = new SyntheticPuzzle.Generated(
                 new SyntheticPuzzle.Dataset(1, 42, 2, 3, "white", placements), "runs/test", 192, 128);
-        var metrics = GeneratedSolveEvaluation.evaluate(puzzle, GeneratedSolveEvaluation.expected(puzzle), data(matches));
+        var metrics = GeneratedSolveEvaluation.evaluate(puzzle, GeneratedSolveEvaluation.expected(puzzle),
+                data(matches));
         assertEquals(6, metrics.correctPoses());
         assertEquals(2, metrics.clockwiseQuarterTurns());
         assertTrue(metrics.solved());
@@ -117,7 +119,7 @@ class GeneratedSolveEvaluationTest {
         PrintStream original = System.out;
         try {
             System.setOut(new PrintStream(output, true));
-            assertEquals(0, JigsawSolverCli.run(new String[] {
+            assertEquals(0, JigsawSolverCli.run(new String[]{
                     "evaluate", "puzzle", root.toString(), "-white", "-pieces", "4", "-seed", "42",
                     "-completion", "50", "-repeat", "2", "-json"
             }));
@@ -187,7 +189,7 @@ class GeneratedSolveEvaluationTest {
     @Test
     void rejectsRemovedAlgorithms() {
         for (String algorithm : List.of("baseline", "lab-histogram")) {
-            assertThrows(IllegalArgumentException.class, () -> JigsawSolverCli.run(new String[] {
+            assertThrows(IllegalArgumentException.class, () -> JigsawSolverCli.run(new String[]{
                     "evaluate", "puzzle", "-algorithm", algorithm
             }));
         }

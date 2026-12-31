@@ -1,10 +1,10 @@
 package com.jigsaw.solver.cli;
 
-import com.jigsaw.solver.image.JigsawImageService.ProcessingStage;
-
 import java.io.PrintStream;
 import java.util.Locale;
 import java.util.function.LongSupplier;
+
+import com.jigsaw.solver.image.JigsawImageService.ProcessingStage;
 
 final class CliProgress {
     private final PrintStream output;

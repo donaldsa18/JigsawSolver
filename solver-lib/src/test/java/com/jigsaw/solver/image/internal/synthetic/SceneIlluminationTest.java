@@ -1,15 +1,22 @@
 package com.jigsaw.solver.image.internal.synthetic;
 
-import nu.pattern.OpenCV;
+import java.nio.file.Path;
+import java.util.HashMap;
+import java.util.Map;
+
 import org.junit.jupiter.api.BeforeAll;
 import org.junit.jupiter.api.Test;
+import org.junit.jupiter.api.io.TempDir;
 import org.opencv.core.Core;
 import org.opencv.core.CvType;
 import org.opencv.core.Mat;
 import org.opencv.core.Point;
 import org.opencv.core.Rect;
 import org.opencv.core.Scalar;
+import org.opencv.imgcodecs.Imgcodecs;
 import org.opencv.imgproc.Imgproc;
+
+import nu.pattern.OpenCV;
 
 import static org.junit.jupiter.api.Assertions.assertEquals;
 import static org.junit.jupiter.api.Assertions.assertNotEquals;
@@ -19,6 +26,52 @@ class SceneIlluminationTest {
     @BeforeAll
     static void loadOpenCv() {
         OpenCV.loadLocally();
+    }
+
+    @Test
+    void tabletopUsesSeedSelectedTexture(@TempDir Path directory) throws Exception {
+        Map<String, Path> textures = new HashMap<>();
+        for (long seed = 0; seed < 128; seed++) {
+            var texture = SceneTextureCache.select(seed);
+            if (!textures.containsKey(texture.name())) {
+                Mat color = new Mat(2, 2, CvType.CV_8UC3, new Scalar(50 + textures.size() * 60, 0, 0));
+                try {
+                    Path path = directory.resolve(texture.name() + ".png");
+                    assertTrue(Imgcodecs.imwrite(path.toString(), color));
+                    textures.put(texture.name(), path);
+                } finally {
+                    color.release();
+                }
+            }
+        }
+        Mat first = new Mat(100, 180, CvType.CV_8UC3);
+        Mat repeat = new Mat(100, 180, CvType.CV_8UC3);
+        Mat other = new Mat(100, 180, CvType.CV_8UC3);
+        try {
+            Rect table = new Rect(0, 0, 180, 100);
+            SyntheticScene.drawTable(first, table, 1, 42, texture -> textures.get(texture.name()));
+            SyntheticScene.drawTable(repeat, table, 1, 42, texture -> textures.get(texture.name()));
+            SyntheticScene.drawTable(other, table, 1, 43, texture -> textures.get(texture.name()));
+            assertEquals(0, Core.norm(first, repeat, Core.NORM_INF));
+            assertTrue(Core.norm(first, other, Core.NORM_INF) > 0);
+
+            Mat pattern = Mat.zeros(2, 2, CvType.CV_8UC3);
+            try {
+                Imgproc.rectangle(pattern, new Rect(1, 0, 1, 2), new Scalar(255, 255, 255), Imgproc.FILLED);
+                Path path = directory.resolve("pattern.png");
+                assertTrue(Imgcodecs.imwrite(path.toString(), pattern));
+                SyntheticScene.drawTable(first, table, 1, 42, texture -> path);
+                SyntheticScene.drawTable(other, table, 1, 43, texture -> path);
+                assertEquals(0, first.get(50, 45)[0]);
+                assertEquals(255, other.get(50, 45)[0]);
+            } finally {
+                pattern.release();
+            }
+        } finally {
+            first.release();
+            repeat.release();
+            other.release();
+        }
     }
 
     @Test
@@ -74,10 +127,8 @@ class SceneIlluminationTest {
         var light = SyntheticScene.pointLight(151, 101, 42);
         assertEquals(light, SyntheticScene.pointLight(151, 101, 42));
         assertNotEquals(light, SyntheticScene.pointLight(151, 101, 43));
-        assertTrue(light.irradiance(light.x(), light.y(), 0, 0, 0, 1)
-                > light.irradiance(150, 100, 0, 0, 0, 1));
-        assertTrue(light.sideBrightness(100, 70, 5, -1, 0)
-                > light.sideBrightness(100, 70, 5, 1, 0));
+        assertTrue(light.irradiance(light.x(), light.y(), 0, 0, 0, 1) > light.irradiance(150, 100, 0, 0, 0, 1));
+        assertTrue(light.sideBrightness(100, 70, 5, -1, 0) > light.sideBrightness(100, 70, 5, 1, 0));
         Mat first = new Mat(101, 151, CvType.CV_8UC3, new Scalar(128, 128, 128));
         Mat repeat = first.clone();
         Mat other = first.clone();

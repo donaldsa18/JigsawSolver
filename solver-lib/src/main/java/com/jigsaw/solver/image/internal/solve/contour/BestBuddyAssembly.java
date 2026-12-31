@@ -15,17 +15,17 @@ import java.util.function.Consumer;
 public final class BestBuddyAssembly {
     private static final int[] DR = {0, 1, 0, -1};
     private static final int[] DC = {-1, 0, 1, 0};
-    private static final Comparator<AssemblySearch.Move> MOVE_ORDER =
-            Comparator.comparingInt(AssemblySearch.Move::piece)
-                    .thenComparingInt(AssemblySearch.Move::row)
-                    .thenComparingInt(AssemblySearch.Move::column)
-                    .thenComparingInt(AssemblySearch.Move::rotation);
+    private static final Comparator<AssemblySearch.Move> MOVE_ORDER = Comparator
+            .comparingInt(AssemblySearch.Move::piece)
+            .thenComparingInt(AssemblySearch.Move::row)
+            .thenComparingInt(AssemblySearch.Move::column)
+            .thenComparingInt(AssemblySearch.Move::rotation);
 
     private BestBuddyAssembly() {
     }
 
     public static ContourAssembly.Result solve(List<ContourAssembly.Piece> pieces, int rows, int columns,
-                                             Consumer<String> progress) throws IOException {
+            Consumer<String> progress) throws IOException {
         AssemblySearch search = new AssemblySearch(pieces, rows, columns);
         AssemblySearch initial = search.copy();
         progress.accept("Best-buddy assembly: comparing contour edges.");
@@ -53,8 +53,9 @@ public final class BestBuddyAssembly {
         for (AssemblySearch.Move move : moves) {
             int buddies = buddyContacts(search, move);
             if (best == null || buddies > bestBuddies
-                    || buddies == bestBuddies && (Double.compare(move.cost(), best.cost()) < 0
-                    || Double.compare(move.cost(), best.cost()) == 0 && MOVE_ORDER.compare(move, best) < 0)) {
+                    || (buddies == bestBuddies && (Double.compare(move.cost(), best.cost()) < 0
+                            || (Double.compare(move.cost(), best.cost()) == 0
+                                    && MOVE_ORDER.compare(move, best) < 0)))) {
                 best = move;
                 bestBuddies = buddies;
             }
@@ -131,8 +132,10 @@ public final class BestBuddyAssembly {
                 }
                 boolean buddy = cost <= first[a] + 1e-12 && cost <= first[b] + 1e-12
                         && search.bestBuddies(a / 4, a % 4, b / 4, b % 4);
-                double confidence = buddy ? Math.min(margin(first[a], second[a]),
-                        margin(first[b], second[b])) : 0;
+                double confidence = buddy
+                        ? Math.min(margin(first[a], second[a]),
+                                margin(first[b], second[b]))
+                        : 0;
                 for (AssemblySearch.Move move : byPiece.get(a / 4)) {
                     int direction = (a % 4 + move.rotation()) & 3;
                     int row = move.row() + DR[direction];
@@ -171,6 +174,6 @@ public final class BestBuddyAssembly {
             return confidence > 0;
         }
         int cost = Double.compare(candidate.cost(), best.cost());
-        return cost < 0 || cost == 0 && MOVE_ORDER.compare(candidate.move(), best.move()) < 0;
+        return cost < 0 || (cost == 0 && MOVE_ORDER.compare(candidate.move(), best.move()) < 0);
     }
 }

@@ -1,8 +1,5 @@
 package com.jigsaw.solver.image.internal.geometry;
 
-import com.jigsaw.solver.image.internal.model.AnnotationData.CoordinateMetadata;
-import com.jigsaw.solver.image.CoordinateTransform;
-import nu.pattern.OpenCV;
 import org.junit.jupiter.api.BeforeAll;
 import org.junit.jupiter.api.Test;
 import org.opencv.core.Core;
@@ -11,6 +8,11 @@ import org.opencv.core.Mat;
 import org.opencv.core.MatOfPoint2f;
 import org.opencv.core.Point;
 import org.opencv.core.Scalar;
+
+import com.jigsaw.solver.image.CoordinateTransform;
+import com.jigsaw.solver.image.internal.model.AnnotationData.CoordinateMetadata;
+
+import nu.pattern.OpenCV;
 
 import static org.junit.jupiter.api.Assertions.assertEquals;
 import static org.junit.jupiter.api.Assertions.assertThrows;
@@ -36,8 +38,8 @@ class PerspectiveCropperTest {
                 new Point(180, 180),
                 new Point(20, 180)
         };
-        try (PerspectiveCropper.RectifiedRegion rectified =
-                     PerspectiveCropper.rectifyRegion(photo, board, looseRegion)) {
+        try (PerspectiveCropper.RectifiedRegion rectified = PerspectiveCropper.rectifyRegion(photo, board,
+                looseRegion)) {
             assertEquals(163, rectified.image().cols());
             assertEquals(163, rectified.image().rows());
             assertEquals(32, rectified.excludedPolygon()[0].x, 0.01);
@@ -122,6 +124,8 @@ class PerspectiveCropperTest {
             assertEquals(0, projectedBoardOrigin.y(), 0.01);
             assertEquals(region.excludedPolygon()[0].x, workspaceBoardOrigin.x(), 0.01);
             assertEquals(region.excludedPolygon()[0].y, workspaceBoardOrigin.y(), 0.01);
+            assertEquals(workspaceBoardOrigin.x(), boardWorkspaceOrigin.x(), 0.01);
+            assertEquals(workspaceBoardOrigin.y(), boardWorkspaceOrigin.y(), 0.01);
             var restoredBoardOrigin = coordinates.boardToWorkspace().inverse()
                     .map(workspaceBoardOrigin.x(), workspaceBoardOrigin.y());
             assertEquals(0, restoredBoardOrigin.x(), 0.01);

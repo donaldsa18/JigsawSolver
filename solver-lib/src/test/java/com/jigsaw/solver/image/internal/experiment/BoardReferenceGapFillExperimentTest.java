@@ -1,6 +1,13 @@
 package com.jigsaw.solver.image.internal.experiment;
 
-import nu.pattern.OpenCV;
+import java.io.IOException;
+import java.nio.file.Files;
+import java.nio.file.Path;
+import java.util.ArrayList;
+import java.util.Arrays;
+import java.util.List;
+import java.util.Locale;
+
 import org.junit.jupiter.api.BeforeAll;
 import org.junit.jupiter.api.Test;
 import org.junit.jupiter.api.condition.EnabledIfSystemProperty;
@@ -12,17 +19,10 @@ import org.opencv.core.Size;
 import org.opencv.imgcodecs.Imgcodecs;
 import org.opencv.imgproc.Imgproc;
 
-import java.io.IOException;
-import java.nio.file.Files;
-import java.nio.file.Path;
-import java.util.ArrayList;
-import java.util.Arrays;
-import java.util.List;
-import java.util.Locale;
+import nu.pattern.OpenCV;
 
 import static com.jigsaw.solver.image.internal.experiment.ExperimentColorConversions.fromLab;
 import static com.jigsaw.solver.image.internal.experiment.ExperimentColorConversions.toLab;
-
 import static org.junit.jupiter.api.Assertions.assertEquals;
 import static org.junit.jupiter.api.Assertions.assertTrue;
 
@@ -480,10 +480,10 @@ class BoardReferenceGapFillExperimentTest {
                     continue;
                 }
                 int[] neighbors = {
-                    x > 0 ? pixel - 1 : -1,
-                    x + 1 < columns ? pixel + 1 : -1,
-                    y > 0 ? pixel - columns : -1,
-                    y + 1 < rows ? pixel + columns : -1
+                        x > 0 ? pixel - 1 : -1,
+                        x + 1 < columns ? pixel + 1 : -1,
+                        y > 0 ? pixel - columns : -1,
+                        y + 1 < rows ? pixel + columns : -1
                 };
                 for (int neighbor : neighbors) {
                     if (neighbor < 0 || (alpha[neighbor] & 0xff) >= 200) {
@@ -495,12 +495,11 @@ class BoardReferenceGapFillExperimentTest {
                         int outsideOffset = neighbor * 3 + channel;
                         double insideOutput = blend[pixel] * boardLab[insideOffset]
                                 + (1 - blend[pixel])
-                                * (referenceLab[insideOffset] + residualField[insideOffset]);
+                                        * (referenceLab[insideOffset] + residualField[insideOffset]);
                         double outsideOutput = blend[neighbor] * boardLab[outsideOffset]
                                 + (1 - blend[neighbor])
-                                * (referenceLab[outsideOffset] + residualField[outsideOffset]);
-                        double expectedReferenceEdge =
-                                referenceLab[insideOffset] - referenceLab[outsideOffset];
+                                        * (referenceLab[outsideOffset] + residualField[outsideOffset]);
+                        double expectedReferenceEdge = referenceLab[insideOffset] - referenceLab[outsideOffset];
                         double difference = insideOutput - outsideOutput - expectedReferenceEdge;
                         squared += difference * difference;
                     }

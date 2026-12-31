@@ -11,17 +11,33 @@ import java.security.DigestInputStream;
 import java.security.MessageDigest;
 import java.security.NoSuchAlgorithmException;
 import java.util.HexFormat;
+import java.util.List;
 import java.util.Locale;
+import java.util.Random;
 import java.util.function.Function;
 
-/** Downloads and validates the CC0 table texture once per user. */
+import edu.umd.cs.findbugs.annotations.SuppressFBWarnings;
+
+/** Downloads and validates CC0 table textures once per user. */
 final class SceneTextureCache {
-    private static final URI TEXTURE = URI.create("https://dl.polyhaven.org/file/ph-assets/Textures/jpg/8k/"
-            + "oak_wood_planks/oak_wood_planks_diff_8k.jpg");
-    private static final long TEXTURE_BYTES = 32_421_286;
-    private static final String TEXTURE_SHA256 =
-            "e43dcf1004e3c8f7e90bccc35b8121bd08fb2906fd9e367f1973ceb6d5bf62be";
-    private static final String FILE_NAME = "oak_wood_planks_diff_8k.jpg";
+    private static final List<Texture> TEXTURES = List.of(
+            new Texture("american_walnut_veneer", 29_435_460,
+                    "269ae158bafa7a9b553b3fd5efbb36f3678c383d7692efaf10c5f10c293aaa60", 100),
+            new Texture("coated_pine", 40_653_864,
+                    "d9552f0dd53c8a67bb02aa6c07f4a662ddef04b116b542cc60e3236cb8a3def8", 74),
+            new Texture("oak_wood_planks", 32_421_286,
+                    "e43dcf1004e3c8f7e90bccc35b8121bd08fb2906fd9e367f1973ceb6d5bf62be", 120));
+
+    record Texture(String name, long size, String sha256, double widthCm) {
+        String fileName() {
+            return name + "_diff_8k.jpg";
+        }
+
+        URI uri() {
+            return URI.create("https://dl.polyhaven.org/file/ph-assets/Textures/jpg/8k/"
+                    + name + "/" + fileName());
+        }
+    }
 
     @FunctionalInterface
     interface Download {
@@ -31,10 +47,15 @@ final class SceneTextureCache {
     private SceneTextureCache() {
     }
 
-    static Path texture() throws IOException {
+    @SuppressFBWarnings(value = "DMI_RANDOM_USED_ONLY_ONCE", justification = "A seeded draw selects one texture deterministically for the generated scene.")
+    static Texture select(long seed) {
+        return TEXTURES.get(new Random(seed ^ 0x5441424c45L).nextInt(TEXTURES.size()));
+    }
+
+    static Path texture(Texture texture) throws IOException {
         Path root = cacheRoot(System.getProperty("os.name"), System::getenv,
                 Path.of(System.getProperty("user.home")));
-        return resolve(root, FILE_NAME, TEXTURE_BYTES, TEXTURE_SHA256, SceneTextureCache::download);
+        return resolve(root, texture.fileName(), texture.size(), texture.sha256(), () -> download(texture.uri()));
     }
 
     static Path cacheRoot(String osName, Function<String, String> environment, Path home) {
@@ -109,8 +130,8 @@ final class SceneTextureCache {
         return HexFormat.of().formatHex(digest.digest()).equals(sha256);
     }
 
-    private static InputStream download() throws IOException {
-        HttpURLConnection connection = (HttpURLConnection) TEXTURE.toURL().openConnection();
+    private static InputStream download(URI uri) throws IOException {
+        HttpURLConnection connection = (HttpURLConnection) uri.toURL().openConnection();
         connection.setConnectTimeout(15_000);
         connection.setReadTimeout(60_000);
         connection.setInstanceFollowRedirects(false);

@@ -1,6 +1,8 @@
 package com.jigsaw.solver.image.internal.reference;
 
-import com.jigsaw.solver.image.internal.opencv.ParallelBlur;
+import java.util.List;
+import java.util.Map;
+
 import org.opencv.core.Core;
 import org.opencv.core.CvType;
 import org.opencv.core.Mat;
@@ -10,8 +12,7 @@ import org.opencv.imgproc.CLAHE;
 import org.opencv.imgproc.Imgproc;
 import org.opencv.video.DISOpticalFlow;
 
-import java.util.List;
-import java.util.Map;
+import com.jigsaw.solver.image.internal.opencv.ParallelBlur;
 
 /**
  * Removes the local distortion a single homography cannot (such as bends in the printed reference) using
@@ -22,6 +23,8 @@ final class ReferenceFlowAligner {
     }
 
     /**
+     * Warps the reference to follow the board.
+     *
      * @param boardSample color board, downscaled for flow estimation
      * @param foregroundSample mask of visible puzzle pixels, same size as {@code boardSample}
      * @param reference homography-aligned reference at full board resolution

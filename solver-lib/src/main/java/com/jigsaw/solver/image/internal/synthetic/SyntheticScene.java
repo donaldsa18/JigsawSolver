@@ -1,12 +1,14 @@
 package com.jigsaw.solver.image.internal.synthetic;
 
-import edu.umd.cs.findbugs.annotations.SuppressFBWarnings;
-import com.fasterxml.jackson.databind.ObjectMapper;
-import com.fasterxml.jackson.databind.SerializationFeature;
-import com.jigsaw.solver.image.SyntheticPuzzle.Pixel;
-import com.jigsaw.solver.image.SyntheticPuzzle.Placement;
-import com.jigsaw.solver.image.internal.opencv.OpenCvImages;
-import com.jigsaw.solver.image.internal.run.RunCache;
+import java.io.IOException;
+import java.nio.file.Path;
+import java.util.ArrayList;
+import java.util.List;
+import java.util.Random;
+import java.util.Set;
+import java.util.logging.Level;
+import java.util.logging.Logger;
+
 import org.opencv.core.Core;
 import org.opencv.core.CvType;
 import org.opencv.core.Mat;
@@ -21,14 +23,14 @@ import org.opencv.core.Size;
 import org.opencv.imgcodecs.Imgcodecs;
 import org.opencv.imgproc.Imgproc;
 
-import java.io.IOException;
-import java.nio.file.Path;
-import java.util.ArrayList;
-import java.util.List;
-import java.util.Random;
-import java.util.Set;
-import java.util.logging.Level;
-import java.util.logging.Logger;
+import com.fasterxml.jackson.databind.ObjectMapper;
+import com.fasterxml.jackson.databind.SerializationFeature;
+import com.jigsaw.solver.image.SyntheticPuzzle.Pixel;
+import com.jigsaw.solver.image.SyntheticPuzzle.Placement;
+import com.jigsaw.solver.image.internal.opencv.OpenCvImages;
+import com.jigsaw.solver.image.internal.run.RunCache;
+
+import edu.umd.cs.findbugs.annotations.SuppressFBWarnings;
 
 /** Renders a separate photograph-like scene without changing the oracle solve artifacts. */
 final class SyntheticScene {
@@ -76,7 +78,7 @@ final class SyntheticScene {
         try {
             sceneReference = sceneReference(artwork, reference.cols() * scale, reference.rows() * scale);
             PointLight light = pointLight(width, height, seed);
-            drawTable(scene, table, ppc);
+            drawTable(scene, table, ppc, seed, SceneTextureCache::texture);
             drawBoxShadow(scene, paper, boxHeight, light);
             Mat boardSilhouettes = silhouettes.submat(board);
             Mat mask = new Mat();
@@ -99,7 +101,8 @@ final class SyntheticScene {
             for (ScenePlacement placement : scenePlacements) {
                 Mat piece = scenePiece(output, placement.source(), sceneReference, scale);
                 Mat alpha = new Mat();
-                Mat destination = silhouettes.submat(new Rect(placement.x(), placement.y(), piece.cols(), piece.rows()));
+                Mat destination = silhouettes
+                        .submat(new Rect(placement.x(), placement.y(), piece.cols(), piece.rows()));
                 try {
                     Core.extractChannel(piece, alpha, 3);
                     Core.bitwise_or(destination, alpha, destination);
@@ -152,7 +155,7 @@ final class SyntheticScene {
             }
             photo.release();
             render.release();
-            for (Mat matrix : new Mat[] {transform, topTransform, renderTransform, renderTop}) {
+            for (Mat matrix : new Mat[]{transform, topTransform, renderTransform, renderTop}) {
                 if (matrix != null) {
                     matrix.release();
                 }
@@ -228,7 +231,8 @@ final class SyntheticScene {
         return new Desk(desk.pixelsPerCm() * scale, scaled(desk.table(), scale), scaled(desk.board(), scale),
                 scaled(desk.image(), scale), scaled(desk.paper(), scale), scaled(desk.workspace(), scale),
                 desk.pieces().stream().map(piece -> new ScenePlacement(piece.source(), piece.x() * scale,
-                        piece.y() * scale)).toList(), desk.boxHeightCm());
+                        piece.y() * scale)).toList(),
+                desk.boxHeightCm());
     }
 
     private static Rect scaled(Rect rect, int scale) {
@@ -239,10 +243,10 @@ final class SyntheticScene {
     private static List<Point> deskOutline(Rect table, double ppc) {
         double radius = SceneDimensions.DESK_CORNER_RADIUS * ppc;
         double[][] corners = {
-            {table.x + table.width - radius, table.y + radius, -90},
-            {table.x + table.width - radius, table.y + table.height - radius, 0},
-            {table.x + radius, table.y + table.height - radius, 90},
-            {table.x + radius, table.y + radius, 180}};
+                {table.x + table.width - radius, table.y + radius, -90},
+                {table.x + table.width - radius, table.y + table.height - radius, 0},
+                {table.x + radius, table.y + table.height - radius, 90},
+                {table.x + radius, table.y + radius, 180}};
         List<Point> points = new ArrayList<>();
         for (int corner = 0; corner < 4; corner++) {
             double[] current = corners[corner];
@@ -333,8 +337,7 @@ final class SyntheticScene {
         }
     }
 
-    @SuppressFBWarnings(value = "RV_RETURN_VALUE_IGNORED_INFERRED",
-            justification = "OpenCV Mat.setTo mutates the receiver; its returned Mat is the same object.")
+    @SuppressFBWarnings(value = "RV_RETURN_VALUE_IGNORED_INFERRED", justification = "OpenCV Mat.setTo mutates the receiver; its returned Mat is the same object.")
     private static void drawFloor(Mat photo, Camera camera, List<Point> outline, List<Point> legs, double ppc,
             PointLight light, long seed) {
         Random random = new Random(seed ^ 0x464c4f4f52L);
@@ -526,7 +529,7 @@ final class SyntheticScene {
             fillMask(mask, projected);
             for (int i = 0; i < 4; i++) {
                 int j = (i + 1) % 4;
-                fillMask(mask, new Point[] {foot[i], foot[j], projected[j], projected[i]});
+                fillMask(mask, new Point[]{foot[i], foot[j], projected[j], projected[i]});
             }
             darkenShadow(scene, mask, Math.max(2, height * 0.15), 0.20);
         } finally {
@@ -601,8 +604,8 @@ final class SyntheticScene {
         double[] view(double x, double y, double elevation) {
             double sin = Math.sin(pitch);
             double cos = Math.cos(pitch);
-            return new double[] {x - eyeX, sin * (y - eyeY) + cos * (eyeZ - elevation),
-                -cos * (y - eyeY) + sin * eyeZ};
+            return new double[]{x - eyeX, sin * (y - eyeY) + cos * (eyeZ - elevation),
+                    -cos * (y - eyeY) + sin * eyeZ};
         }
 
         /** The desktop point that a point at {@code elevation} covers in the photo. */
@@ -704,8 +707,7 @@ final class SyntheticScene {
         }
     }
 
-    @SuppressFBWarnings(value = "DMI_RANDOM_USED_ONLY_ONCE",
-            justification = "The seeded generator supplies deterministic light coordinates.")
+    @SuppressFBWarnings(value = "DMI_RANDOM_USED_ONLY_ONCE", justification = "The seeded generator supplies deterministic light coordinates.")
     static PointLight pointLight(int width, int height, long seed) {
         Random random = new Random(seed ^ 0x4c49474854494e47L);
         return new PointLight(width * (0.18 + 0.08 * random.nextDouble()),
@@ -760,16 +762,22 @@ final class SyntheticScene {
         return (byte) Math.round(input + input * headroom * (factor - 1 + 0.14 * headroom));
     }
 
-    private static void drawTable(Mat image, Rect table, double ppc) throws IOException {
-        Path texturePath = SceneTextureCache.texture();
+    @FunctionalInterface
+    interface TextureSource {
+        Path resolve(SceneTextureCache.Texture texture) throws IOException;
+    }
+
+    static void drawTable(Mat image, Rect table, double ppc, long seed, TextureSource source) throws IOException {
+        SceneTextureCache.Texture selected = SceneTextureCache.select(seed);
+        Path texturePath = source.resolve(selected);
         Mat texture = Imgcodecs.imread(texturePath.toString(), Imgcodecs.IMREAD_COLOR);
         Mat resized = new Mat();
         try {
             if (texture.empty()) {
                 throw new IOException("Cached scene table texture could not be decoded: " + texturePath);
             }
-            // The scan covers 120 cm, so it is scaled to true plank size and mirrored on wider desks.
-            int side = (int) Math.round(120 * ppc);
+            // Scale each scan to its physical size and mirror it to fill larger desks.
+            int side = (int) Math.round(selected.widthCm() * ppc);
             Imgproc.resize(texture, resized, new Size(side, side), 0, 0, Imgproc.INTER_AREA);
             int cropWidth = Math.min(side, table.width);
             int cropHeight = Math.min(side, table.height);
@@ -1099,7 +1107,7 @@ final class SyntheticScene {
             for (int row = 0; row < mask.length; row++) {
                 long[] line = occupied[y + row];
                 if ((line[word] & mask[row] << shift) != 0
-                        || shift > 0 && (line[word + 1] & mask[row] >>> 64 - shift) != 0) {
+                        || (shift > 0 && (line[word + 1] & mask[row] >>> (64 - shift)) != 0)) {
                     return false;
                 }
             }
@@ -1112,7 +1120,7 @@ final class SyntheticScene {
             for (int row = 0; row < mask.length; row++) {
                 occupied[y + row][word] |= mask[row] << shift;
                 if (shift > 0) {
-                    occupied[y + row][word + 1] |= mask[row] >>> 64 - shift;
+                    occupied[y + row][word + 1] |= mask[row] >>> (64 - shift);
                 }
             }
         }
@@ -1218,7 +1226,8 @@ final class SyntheticScene {
             }
             long positions = (long) (maxX + 1) * (maxY + 1);
             // First fit resumes just above the previous piece: the rows before it are already full.
-            long start = spread ? Math.floorMod(random.nextLong(), positions)
+            long start = spread
+                    ? Math.floorMod(random.nextLong(), positions)
                     : (long) Math.min(filledRows, maxY) * (maxX + 1);
             for (long step = 0; bestX < 0 && step < positions; step++) {
                 long position = (start + step) % positions;
@@ -1301,7 +1310,7 @@ final class SyntheticScene {
 
     private static List<PieceOutline> projectOutlines(List<PieceOutline> outlines, Mat transform) {
         return outlines.stream().map(outline -> new PieceOutline(
-                        outline.id(), project(outline.polygon(), transform), outline.polygon()))
+                outline.id(), project(outline.polygon(), transform), outline.polygon()))
                 .toList();
     }
 

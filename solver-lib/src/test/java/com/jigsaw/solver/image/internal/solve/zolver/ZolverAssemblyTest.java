@@ -1,9 +1,11 @@
 package com.jigsaw.solver.image.internal.solve.zolver;
 
-import com.fasterxml.jackson.databind.ObjectMapper;
-import com.jigsaw.solver.image.JigsawImageService;
-import com.jigsaw.solver.image.SyntheticPuzzle;
-import nu.pattern.OpenCV;
+import java.nio.file.Path;
+import java.util.ArrayList;
+import java.util.HashMap;
+import java.util.List;
+import java.util.Map;
+
 import org.junit.jupiter.api.BeforeAll;
 import org.junit.jupiter.api.Test;
 import org.junit.jupiter.api.io.TempDir;
@@ -14,11 +16,11 @@ import org.opencv.core.Scalar;
 import org.opencv.imgcodecs.Imgcodecs;
 import org.opencv.imgproc.Imgproc;
 
-import java.nio.file.Path;
-import java.util.ArrayList;
-import java.util.HashMap;
-import java.util.List;
-import java.util.Map;
+import com.fasterxml.jackson.databind.ObjectMapper;
+import com.jigsaw.solver.image.JigsawImageService;
+import com.jigsaw.solver.image.SyntheticPuzzle;
+
+import nu.pattern.OpenCV;
 
 import static org.junit.jupiter.api.Assertions.assertEquals;
 import static org.junit.jupiter.api.Assertions.assertThrows;
@@ -99,16 +101,16 @@ class ZolverAssemblyTest {
         int maxX = placement.slotContour().stream().mapToInt(SyntheticPuzzle.Pixel::x).max().orElseThrow();
         int minY = placement.slotContour().stream().mapToInt(SyntheticPuzzle.Pixel::y).min().orElseThrow();
         int maxY = placement.slotContour().stream().mapToInt(SyntheticPuzzle.Pixel::y).max().orElseThrow();
-        return new int[] {(minY + maxY) / 2 / 64, (minX + maxX) / 2 / 64};
+        return new int[]{(minY + maxY) / 2 / 64, (minX + maxX) / 2 / 64};
     }
 
     @Test
     void rejectsIncompletePuzzleAndIncompatibleEdges() {
-        var flat = new ZolverAssembly.Edge(ZolverAssembly.EdgeType.FLAT, 10, new double[] {0, 0}, null);
+        var flat = new ZolverAssembly.Edge(ZolverAssembly.EdgeType.FLAT, 10, new double[]{0, 0}, null);
         var piece = new ZolverAssembly.Piece("one", List.of(flat, flat, flat, flat));
         assertThrows(java.io.IOException.class, () -> ZolverAssembly.solve(List.of(piece), 2, 2));
-        var tab = new ZolverAssembly.Edge(ZolverAssembly.EdgeType.TAB, 10, new double[] {0, -0.2, 0}, null);
-        var blank = new ZolverAssembly.Edge(ZolverAssembly.EdgeType.BLANK, 10, new double[] {0, 0.2, 0}, null);
+        var tab = new ZolverAssembly.Edge(ZolverAssembly.EdgeType.TAB, 10, new double[]{0, -0.2, 0}, null);
+        var blank = new ZolverAssembly.Edge(ZolverAssembly.EdgeType.BLANK, 10, new double[]{0, 0.2, 0}, null);
         assertEquals(0, ZolverAssembly.edgeDistance(tab, blank), 1e-9);
         assertTrue(Double.isInfinite(ZolverAssembly.edgeDistance(tab, tab)));
     }
@@ -116,7 +118,7 @@ class ZolverAssemblyTest {
     @Test
     void minimizesWholeAssemblyCostInsteadOfAcceptingTheFirstCompatibleLayout(@TempDir Path directory)
             throws Exception {
-        for (int[] fixture : new int[][] {{2, 42, 0}, {3, 137, 0}, {4, 137, 1}}) {
+        for (int[] fixture : new int[][]{{2, 42, 0}, {3, 137, 0}, {4, 137, 1}}) {
             int size = fixture[0];
             var style = fixture[2] == 0 ? SyntheticPuzzle.CutStyle.CLASSIC : SyntheticPuzzle.CutStyle.ROUNDED;
             Path root = directory.resolve(size + "-" + fixture[1]);
@@ -169,11 +171,11 @@ class ZolverAssemblyTest {
     void usesEdgeArtworkToDistinguishSimilarShapes() {
         double[][] red = {{100, 160, 180}, {100, 160, 180}, {100, 160, 180}};
         double[][] blue = {{100, 80, 60}, {100, 80, 60}, {100, 80, 60}};
-        var tab = new ZolverAssembly.Edge(ZolverAssembly.EdgeType.TAB, 10, new double[] {0, -0.2, 0}, red);
+        var tab = new ZolverAssembly.Edge(ZolverAssembly.EdgeType.TAB, 10, new double[]{0, -0.2, 0}, red);
         var matching = new ZolverAssembly.Edge(
-                ZolverAssembly.EdgeType.BLANK, 10, new double[] {0, 0.2, 0}, red);
+                ZolverAssembly.EdgeType.BLANK, 10, new double[]{0, 0.2, 0}, red);
         var different = new ZolverAssembly.Edge(
-                ZolverAssembly.EdgeType.BLANK, 10, new double[] {0, 0.2, 0}, blue);
+                ZolverAssembly.EdgeType.BLANK, 10, new double[]{0, 0.2, 0}, blue);
         assertTrue(ZolverAssembly.edgeDistance(tab, matching) < ZolverAssembly.edgeDistance(tab, different));
     }
 
@@ -204,7 +206,7 @@ class ZolverAssemblyTest {
 
     @Test
     void extractsAndAssemblesSeveralGeneratedLayouts(@TempDir Path directory) throws Exception {
-        for (long seed : new long[] {1, 7, 100}) {
+        for (long seed : new long[]{1, 7, 100}) {
             Path root = directory.resolve("puzzle-" + seed);
             var puzzle = SyntheticPuzzle.generate(root, new SyntheticPuzzle.Options(3, 3, seed, null, 0));
             var annotations = new ObjectMapper().readTree(root.resolve("annotations.json").toFile());
@@ -247,7 +249,7 @@ class ZolverAssemblyTest {
 
     @Test
     void assemblesRectangularAndLargerPuzzles(@TempDir Path directory) throws Exception {
-        for (int[] size : new int[][] {{3, 4}, {4, 4}}) {
+        for (int[] size : new int[][]{{3, 4}, {4, 4}}) {
             Path root = directory.resolve(size[0] + "x" + size[1]);
             var puzzle = SyntheticPuzzle.generate(root,
                     new SyntheticPuzzle.Options(size[0], size[1], 42, null, 0));
@@ -301,9 +303,10 @@ class ZolverAssemblyTest {
                 case 'B' -> ZolverAssembly.EdgeType.BLANK;
                 default -> throw new IllegalArgumentException("Invalid test edge type");
             };
-            double offset = type == ZolverAssembly.EdgeType.TAB ? -0.2
+            double offset = type == ZolverAssembly.EdgeType.TAB
+                    ? -0.2
                     : type == ZolverAssembly.EdgeType.BLANK ? 0.2 : 0;
-            edges.add(new ZolverAssembly.Edge(type, lengths[i], new double[] {0, offset, 0}, null));
+            edges.add(new ZolverAssembly.Edge(type, lengths[i], new double[]{0, offset, 0}, null));
         }
         return new ZolverAssembly.Piece(id, edges);
     }

@@ -1,11 +1,5 @@
 package com.jigsaw.solver.cli;
 
-import com.fasterxml.jackson.databind.ObjectMapper;
-import com.jigsaw.solver.image.SyntheticPuzzle.ArtworkSource;
-import org.junit.jupiter.api.Test;
-import org.junit.jupiter.api.io.TempDir;
-
-import javax.imageio.ImageIO;
 import java.awt.image.BufferedImage;
 import java.io.ByteArrayOutputStream;
 import java.io.IOException;
@@ -16,6 +10,14 @@ import java.nio.file.Path;
 import java.util.ArrayList;
 import java.util.List;
 import java.util.concurrent.atomic.AtomicInteger;
+
+import javax.imageio.ImageIO;
+
+import org.junit.jupiter.api.Test;
+import org.junit.jupiter.api.io.TempDir;
+
+import com.fasterxml.jackson.databind.ObjectMapper;
+import com.jigsaw.solver.image.SyntheticPuzzle.ArtworkSource;
 
 import static org.junit.jupiter.api.Assertions.assertArrayEquals;
 import static org.junit.jupiter.api.Assertions.assertEquals;
@@ -31,7 +33,7 @@ class MetArtworkClientTest {
         var client = new MetArtworkClient((uri, maximum) -> {
             requests.add(uri);
             if (uri.getPath().endsWith("/search")) {
-                int offset = Integer.parseInt(uri.getQuery().split("offset=")[1]);
+                int offset = Integer.parseInt(uri.getQuery().split("offset=", -1)[1]);
                 return bytes("{\"total\":3,\"objectIDs\":[" + (offset + 1) + "]}");
             }
             if (uri.getPath().contains("/objects/")) {
@@ -92,7 +94,7 @@ class MetArtworkClientTest {
         AtomicInteger downloads = new AtomicInteger();
         var client = new MetArtworkClient((uri, maximum) -> {
             if (uri.getPath().endsWith("/search")) {
-                int offset = Integer.parseInt(uri.getQuery().split("offset=")[1]);
+                int offset = Integer.parseInt(uri.getQuery().split("offset=", -1)[1]);
                 return bytes("{\"total\":3,\"objectIDs\":[" + (offset + 1) + "]}");
             }
             if (uri.getPath().contains("/objects/")) {
@@ -116,7 +118,7 @@ class MetArtworkClientTest {
             assertEquals(5, scale);
             throw new IOException("stop after verifying artwork requirements");
         };
-        assertThrows(IOException.class, () -> JigsawSolverCli.run(new String[] {
+        assertThrows(IOException.class, () -> JigsawSolverCli.run(new String[]{
                 "generate", "scene", directory.resolve("scene").toString(), "-pieces", "4", "-megapixels", "48"
         }, downloader));
         assertEquals(1, calls.get());
@@ -128,7 +130,7 @@ class MetArtworkClientTest {
         AtomicInteger downloads = new AtomicInteger();
         var client = new MetArtworkClient((uri, maximum) -> {
             if (uri.getPath().endsWith("/search")) {
-                int offset = Integer.parseInt(uri.getQuery().split("offset=")[1]);
+                int offset = Integer.parseInt(uri.getQuery().split("offset=", -1)[1]);
                 return bytes("{\"total\":3,\"objectIDs\":[" + (offset + 1) + "]}");
             }
             if (uri.getPath().contains("/objects/")) {
@@ -163,7 +165,7 @@ class MetArtworkClientTest {
         };
         Path puzzle = directory.resolve("puzzle");
         assertEquals(0, JigsawSolverCli.run(
-                new String[] {"generate", "puzzle", puzzle.toString(), "-pieces", "4", "-seed", "42"}, downloader));
+                new String[]{"generate", "puzzle", puzzle.toString(), "-pieces", "4", "-seed", "42"}, downloader));
         var json = new ObjectMapper();
         var annotations = json.readTree(puzzle.resolve("annotations.json").toFile());
         Path run = puzzle.resolve(annotations.path("artifactDirectory").asText());
@@ -172,15 +174,15 @@ class MetArtworkClientTest {
         assertEquals(123, json.readTree(run.resolve("artwork-source.json").toFile()).path("objectId").asInt());
         assertFalse(Files.exists(temporary));
         assertEquals(1, downloads.get());
-        assertEquals(0, JigsawSolverCli.run(new String[] {
+        assertEquals(0, JigsawSolverCli.run(new String[]{
                 "generate", "puzzle", directory.resolve("white").toString(), "-white", "-pieces", "4"
         }, downloader));
         Path local = directory.resolve("local.jpg");
         Files.write(local, image);
-        assertEquals(0, JigsawSolverCli.run(new String[] {
+        assertEquals(0, JigsawSolverCli.run(new String[]{
                 "generate", "puzzle", directory.resolve("local").toString(), "-image", local.toString(), "-pieces", "4"
         }, downloader));
-        assertThrows(IllegalArgumentException.class, () -> JigsawSolverCli.run(new String[] {
+        assertThrows(IllegalArgumentException.class, () -> JigsawSolverCli.run(new String[]{
                 "generate", "puzzle", directory.resolve("invalid").toString(), "-pieces", "0"
         }, downloader));
         assertEquals(1, downloads.get());
@@ -194,7 +196,7 @@ class MetArtworkClientTest {
                 "Gift", "https://www.metmuseum.org/art/123", "https://images.metmuseum.org/art.jpg");
         Path existing = Files.createDirectory(directory.resolve("existing"));
         assertThrows(IOException.class, () -> JigsawSolverCli.run(
-                new String[] {"generate", "puzzle", existing.toString(), "-pieces", "4"},
+                new String[]{"generate", "puzzle", existing.toString(), "-pieces", "4"},
                 (seed, rows, columns, scale) -> new MetArtworkClient.Downloaded(temporary, source)));
         assertFalse(Files.exists(temporary));
         assertFalse(Files.exists(existing.resolve("annotations.json")));

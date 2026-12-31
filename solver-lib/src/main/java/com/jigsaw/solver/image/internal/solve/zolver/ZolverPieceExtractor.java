@@ -1,15 +1,15 @@
 package com.jigsaw.solver.image.internal.solve.zolver;
 
+import java.io.IOException;
+import java.util.ArrayList;
+import java.util.Comparator;
+import java.util.List;
+
 import org.opencv.core.Core;
 import org.opencv.core.Mat;
 import org.opencv.core.MatOfPoint;
 import org.opencv.core.Point;
 import org.opencv.imgproc.Imgproc;
-
-import java.io.IOException;
-import java.util.ArrayList;
-import java.util.Comparator;
-import java.util.List;
 
 /** Extracts four contour edges and their interior colors from a transparent piece image. */
 final class ZolverPieceExtractor {
@@ -208,7 +208,7 @@ final class ZolverPieceExtractor {
             double ey = next.y - b.y;
             score += Math.abs(lengths[i] / mean - 1);
             score += Math.abs(dx * ex + dy * ey) / (lengths[i] * lengths[(i + 1) % 4]);
-            for (int fraction : new int[] {1, 2, 6, 7}) {
+            for (int fraction : new int[]{1, 2, 6, 7}) {
                 Point p = points[(start + (end - start) * fraction / 8) % points.length];
                 score += Math.abs(dx * (p.y - a.y) - dy * (p.x - a.x)) / (lengths[i] * lengths[i]);
             }

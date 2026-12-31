@@ -1,10 +1,11 @@
 package com.jigsaw.solver.cli.runtime;
 
-import com.jigsaw.solver.image.OpenCvRuntime;
-import nu.pattern.OpenCV;
-
 import java.io.IOException;
 import java.nio.file.Path;
+
+import com.jigsaw.solver.image.OpenCvRuntime;
+
+import nu.pattern.OpenCV;
 
 public final class DesktopOpenCvRuntime implements OpenCvRuntime {
     @Override

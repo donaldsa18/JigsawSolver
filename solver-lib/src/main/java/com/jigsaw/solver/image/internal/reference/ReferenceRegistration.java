@@ -1,6 +1,11 @@
 package com.jigsaw.solver.image.internal.reference;
 
-import edu.umd.cs.findbugs.annotations.SuppressFBWarnings;
+import java.util.ArrayList;
+import java.util.Arrays;
+import java.util.LinkedHashMap;
+import java.util.List;
+import java.util.Map;
+
 import org.opencv.calib3d.Calib3d;
 import org.opencv.core.Core;
 import org.opencv.core.DMatch;
@@ -15,13 +20,10 @@ import org.opencv.core.Size;
 import org.opencv.features2d.BFMatcher;
 import org.opencv.features2d.ORB;
 import org.opencv.imgproc.Imgproc;
+
 import com.jigsaw.solver.image.internal.ImmutableJsonValues;
 
-import java.util.ArrayList;
-import java.util.Arrays;
-import java.util.LinkedHashMap;
-import java.util.List;
-import java.util.Map;
+import edu.umd.cs.findbugs.annotations.SuppressFBWarnings;
 
 /** Feature-based alignment shared by annotation and slot matching. */
 public final class ReferenceRegistration {
@@ -220,8 +222,10 @@ public final class ReferenceRegistration {
                 continue;
             }
             Point p = source.get(i);
-            minX = Math.min(minX, p.x); maxX = Math.max(maxX, p.x);
-            minY = Math.min(minY, p.y); maxY = Math.max(maxY, p.y);
+            minX = Math.min(minX, p.x);
+            maxX = Math.max(maxX, p.x);
+            minY = Math.min(minY, p.y);
+            maxY = Math.max(maxY, p.y);
             Point projected = project(h, p);
             errors[count++] = Math.hypot(projected.x - target.get(i).x, projected.y - target.get(i).y);
         }
@@ -281,22 +285,19 @@ public final class ReferenceRegistration {
     }
 
     public record Registration(Mat alignedReference, boolean colorAvailable, String note, Map<String, Object> metrics) {
-        @SuppressFBWarnings(value = "EI_EXPOSE_REP2",
-                justification = "The aligned native Mat is transferred to the result's caller, which owns and releases it.")
+        @SuppressFBWarnings(value = "EI_EXPOSE_REP2", justification = "The aligned native Mat is transferred to the result's caller, which owns and releases it.")
         public Registration {
             metrics = ImmutableJsonValues.copyMap(metrics);
         }
 
         @Override
-        @SuppressFBWarnings(value = "EI_EXPOSE_REP",
-                justification = "The aligned native Mat is transferred to the result's caller, which must release it.")
+        @SuppressFBWarnings(value = "EI_EXPOSE_REP", justification = "The aligned native Mat is transferred to the result's caller, which must release it.")
         public Mat alignedReference() {
             return alignedReference;
         }
 
         @Override
-        @SuppressFBWarnings(value = "EI_EXPOSE_REP",
-                justification = "The constructor recursively copies metric maps and lists into immutable values.")
+        @SuppressFBWarnings(value = "EI_EXPOSE_REP", justification = "The constructor recursively copies metric maps and lists into immutable values.")
         public Map<String, Object> metrics() {
             return metrics;
         }

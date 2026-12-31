@@ -1,10 +1,10 @@
 package com.jigsaw.solver.image.internal.solve;
 
+import java.util.List;
+
 import com.fasterxml.jackson.annotation.JsonInclude;
 import com.jigsaw.solver.core.AssemblySummary;
 import com.jigsaw.solver.core.AssemblyValidation;
-
-import java.util.List;
 
 public record BoardSlotReport(
         String boardImage,

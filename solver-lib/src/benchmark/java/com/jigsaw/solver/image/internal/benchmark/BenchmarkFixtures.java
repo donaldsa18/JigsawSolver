@@ -1,12 +1,12 @@
 package com.jigsaw.solver.image.internal.benchmark;
 
+import java.util.Random;
+
 import org.opencv.core.CvType;
 import org.opencv.core.Mat;
 import org.opencv.core.Point;
 import org.opencv.core.Scalar;
 import org.opencv.imgproc.Imgproc;
-
-import java.util.Random;
 
 public final class BenchmarkFixtures {
     private BenchmarkFixtures() {

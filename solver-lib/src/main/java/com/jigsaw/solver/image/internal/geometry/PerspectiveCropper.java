@@ -1,6 +1,8 @@
 package com.jigsaw.solver.image.internal.geometry;
 
-import edu.umd.cs.findbugs.annotations.SuppressFBWarnings;
+import java.util.ArrayList;
+import java.util.Arrays;
+import java.util.List;
 
 import org.opencv.core.Core;
 import org.opencv.core.CvType;
@@ -10,13 +12,11 @@ import org.opencv.core.Point;
 import org.opencv.core.Size;
 import org.opencv.imgproc.Imgproc;
 
-import com.jigsaw.solver.image.internal.model.AnnotationData.CoordinateMetadata;
 import com.jigsaw.solver.image.CoordinateTransform;
+import com.jigsaw.solver.image.internal.model.AnnotationData.CoordinateMetadata;
 import com.jigsaw.solver.image.internal.model.AnnotationData.PieceCandidateAnnotation;
 
-import java.util.ArrayList;
-import java.util.Arrays;
-import java.util.List;
+import edu.umd.cs.findbugs.annotations.SuppressFBWarnings;
 
 public final class PerspectiveCropper {
     public static final int MAXIMUM_RECTIFIED_DIMENSION = 3200;
@@ -333,8 +333,7 @@ public final class PerspectiveCropper {
             return scale;
         }
 
-        @SuppressFBWarnings(value = "EI_EXPOSE_REP",
-                justification = "The region owns this Mat; callers operate on it and close releases it.")
+        @SuppressFBWarnings(value = "EI_EXPOSE_REP", justification = "The region owns this Mat; callers operate on it and close releases it.")
         public Mat image() {
             return image;
         }
@@ -347,8 +346,7 @@ public final class PerspectiveCropper {
             return copyPoints(excludedPolygon);
         }
 
-        @SuppressFBWarnings(value = "EI_EXPOSE_REP",
-                justification = "The region owns this transform Mat and releases it on close.")
+        @SuppressFBWarnings(value = "EI_EXPOSE_REP", justification = "The region owns this transform Mat and releases it on close.")
         public Mat inverseTransform() {
             return inverseTransform;
         }

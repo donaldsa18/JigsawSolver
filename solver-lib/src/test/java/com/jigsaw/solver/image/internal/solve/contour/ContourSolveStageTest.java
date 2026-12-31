@@ -1,16 +1,12 @@
 package com.jigsaw.solver.image.internal.solve.contour;
 
-import com.fasterxml.jackson.databind.ObjectMapper;
-import com.fasterxml.jackson.databind.node.ObjectNode;
-import com.jigsaw.solver.core.AssemblySummary;
-import com.jigsaw.solver.core.NormalizedBounds;
-import com.jigsaw.solver.core.PuzzlePiece;
-import com.jigsaw.solver.image.JigsawImageService;
-import com.jigsaw.solver.image.SyntheticPuzzle;
-import com.jigsaw.solver.image.internal.detection.PieceCandidate;
-import com.jigsaw.solver.image.internal.model.AnnotationData;
-import com.jigsaw.solver.image.internal.solve.BoardMatchingStage;
-import nu.pattern.OpenCV;
+import java.io.IOException;
+import java.nio.file.Path;
+import java.util.ArrayList;
+import java.util.HashMap;
+import java.util.List;
+import java.util.Map;
+
 import org.junit.jupiter.api.BeforeAll;
 import org.junit.jupiter.api.Test;
 import org.junit.jupiter.api.io.TempDir;
@@ -26,12 +22,18 @@ import org.opencv.core.Size;
 import org.opencv.imgcodecs.Imgcodecs;
 import org.opencv.imgproc.Imgproc;
 
-import java.io.IOException;
-import java.nio.file.Path;
-import java.util.ArrayList;
-import java.util.HashMap;
-import java.util.List;
-import java.util.Map;
+import com.fasterxml.jackson.databind.ObjectMapper;
+import com.fasterxml.jackson.databind.node.ObjectNode;
+import com.jigsaw.solver.core.AssemblySummary;
+import com.jigsaw.solver.core.NormalizedBounds;
+import com.jigsaw.solver.core.PuzzlePiece;
+import com.jigsaw.solver.image.JigsawImageService;
+import com.jigsaw.solver.image.SyntheticPuzzle;
+import com.jigsaw.solver.image.internal.detection.PieceCandidate;
+import com.jigsaw.solver.image.internal.model.AnnotationData;
+import com.jigsaw.solver.image.internal.solve.BoardMatchingStage;
+
+import nu.pattern.OpenCV;
 
 import static org.junit.jupiter.api.Assertions.assertEquals;
 import static org.junit.jupiter.api.Assertions.assertThrows;
@@ -62,7 +64,8 @@ class ContourSolveStageTest {
         Path root = directory.resolve("puzzle");
         var truth = SyntheticPuzzle.generate(root, new SyntheticPuzzle.Options(2, 2, 42, null, completion));
         var options = new JigsawImageService.SolveOptions(null, false, false, 0.55, 0.01, algorithm);
-        var result = new JigsawImageService(message -> {}).solveWithoutPublishing(root, options);
+        var result = new JigsawImageService(message -> {
+        }).solveWithoutPublishing(root, options);
         assertTrue(result.note().contains("Algorithm: " + algorithm.cliName()));
         assertEquals(4, result.assembly().totalPieces());
         assertEquals(truth.placements().size(),
@@ -100,7 +103,8 @@ class ContourSolveStageTest {
                 JigsawImageService.SolveAlgorithm.BEST_BUDDY, JigsawImageService.SolveAlgorithm.LOOP_CONSTRAINTS,
                 JigsawImageService.SolveAlgorithm.GENETIC)) {
             var options = new JigsawImageService.SolveOptions(null, false, false, 0.55, 0.01, algorithm);
-            var result = new JigsawImageService(message -> {}).solveWithoutPublishing(root, options);
+            var result = new JigsawImageService(message -> {
+            }).solveWithoutPublishing(root, options);
             assertEquals(4, result.assembly().totalPieces());
             assertEquals(4, result.assembly().assembledPieces() + result.assembly().unresolvedPieceIds().size());
             assertEquals(2, result.suggestions().size() + result.assembly().unresolvedPieceIds().size());
@@ -130,15 +134,16 @@ class ContourSolveStageTest {
         json.writeValue(annotationsPath.toFile(), annotations);
         int fixed = completion == 0 ? 0 : 2;
         int missing = Math.max(0, 4 - fixed - detected);
-        var service = new JigsawImageService(message -> {});
+        var service = new JigsawImageService(message -> {
+        });
         for (var algorithm : List.of(JigsawImageService.SolveAlgorithm.PUZZLESOLVER,
                 JigsawImageService.SolveAlgorithm.BEST_BUDDY, JigsawImageService.SolveAlgorithm.LOOP_CONSTRAINTS,
                 JigsawImageService.SolveAlgorithm.GENETIC)) {
             var options = new JigsawImageService.SolveOptions(null, false, false, 0.55, 0.01, algorithm);
             var readiness = service.inspectReadiness(root, options);
             assertTrue(readiness.ready(), readiness.issues().toString());
-            assertTrue(readiness.issues().stream().anyMatch(issue ->
-                    issue.code() == com.jigsaw.solver.image.PuzzleReadiness.IssueCode.INVENTORY_MISMATCH));
+            assertTrue(readiness.issues().stream().anyMatch(
+                    issue -> issue.code() == com.jigsaw.solver.image.PuzzleReadiness.IssueCode.INVENTORY_MISMATCH));
             var result = service.solveWithoutPublishing(root, options);
             assertTrue(result.note().contains("Inventory mismatch"));
             assertTrue(result.note().contains("PARTIAL"));
@@ -172,7 +177,8 @@ class ContourSolveStageTest {
         } finally {
             tiny.release();
         }
-        var service = new JigsawImageService(message -> {});
+        var service = new JigsawImageService(message -> {
+        });
         for (var algorithm : List.of(JigsawImageService.SolveAlgorithm.PUZZLESOLVER,
                 JigsawImageService.SolveAlgorithm.BEST_BUDDY, JigsawImageService.SolveAlgorithm.LOOP_CONSTRAINTS,
                 JigsawImageService.SolveAlgorithm.GENETIC)) {
@@ -210,7 +216,8 @@ class ContourSolveStageTest {
             tiny.release();
         }
         json.writeValue(annotationsPath.toFile(), annotations);
-        var service = new JigsawImageService(message -> {});
+        var service = new JigsawImageService(message -> {
+        });
         for (var algorithm : List.of(JigsawImageService.SolveAlgorithm.PUZZLESOLVER,
                 JigsawImageService.SolveAlgorithm.BEST_BUDDY, JigsawImageService.SolveAlgorithm.LOOP_CONSTRAINTS,
                 JigsawImageService.SolveAlgorithm.GENETIC)) {
@@ -257,8 +264,10 @@ class ContourSolveStageTest {
                     original.release();
                 }
             }
-            var input = input(artifacts, annotations.boardTrace(), annotations.estimatedPieceSize(), candidates, cutouts);
-            var result = ContourSolveStage.process(input, board, message -> {});
+            var input = input(artifacts, annotations.boardTrace(), annotations.estimatedPieceSize(), candidates,
+                    cutouts);
+            var result = ContourSolveStage.process(input, board, message -> {
+            });
             assertEquals(truth.placements().size(), result.suggestions().size());
             for (var match : result.suggestions()) {
                 var expected = truth.placements().stream().filter(piece -> piece.pieceId().equals(match.pieceId()))
@@ -269,10 +278,12 @@ class ContourSolveStageTest {
                 int maxY = expected.slotContour().stream().mapToInt(SyntheticPuzzle.Pixel::y).max().orElseThrow();
                 int index = (minY + maxY) / 128 * 3 + (minX + maxX) / 128;
                 assertEquals(String.format("slot-%04d", index + 1), match.slotId());
-                assertTrue(Math.abs(Math.IEEEremainder(match.rotationDegrees() + expected.rotationDegrees(), 360)) < 10);
+                assertTrue(
+                        Math.abs(Math.IEEEremainder(match.rotationDegrees() + expected.rotationDegrees(), 360)) < 10);
             }
             var invalid = input(artifacts, annotations.boardTrace(), null, candidates, cutouts);
-            assertThrows(IOException.class, () -> ContourSolveStage.process(invalid, board, message -> {}));
+            assertThrows(IOException.class, () -> ContourSolveStage.process(invalid, board, message -> {
+            }));
         } finally {
             board.release();
             candidates.forEach(PieceCandidate::close);
@@ -336,7 +347,8 @@ class ContourSolveStageTest {
         var defaults = JigsawImageService.SolveOptions.defaults();
         var options = new JigsawImageService.SolveOptions(null, false, false,
                 defaults.minimumScore(), defaults.minimumMargin(), JigsawImageService.SolveAlgorithm.PUZZLESOLVER);
-        var result = new JigsawImageService(message -> {}).solveWithoutPublishing(root, options);
+        var result = new JigsawImageService(message -> {
+        }).solveWithoutPublishing(root, options);
         assertEquals(truth.placements().size(), result.suggestions().size());
         Map<Integer, JigsawImageService.SlotMatch> byCell = new HashMap<>();
         for (var placement : truth.placements()) {
@@ -349,7 +361,7 @@ class ContourSolveStageTest {
                     .filter(match -> match.pieceId().equals(placement.pieceId())).findFirst().orElseThrow());
         }
         for (int cell = 0; cell < 9; cell++) {
-            for (int next : new int[] {cell % 3 < 2 ? cell + 1 : -1, cell < 6 ? cell + 3 : -1}) {
+            for (int next : new int[]{cell % 3 < 2 ? cell + 1 : -1, cell < 6 ? cell + 3 : -1}) {
                 if (next >= 0) {
                     int first = Integer.parseInt(byCell.get(cell).slotId().substring(5)) - 1;
                     int second = Integer.parseInt(byCell.get(next).slotId().substring(5)) - 1;
@@ -386,7 +398,8 @@ class ContourSolveStageTest {
     }
 
     private static BoardMatchingStage.Input input(Path artifacts, AnnotationData.BoardPieceTraceReport trace,
-            AnnotationData.EstimatedPieceSize workspaceSize, List<PieceCandidate> candidates, Map<String, Mat> cutouts) {
+            AnnotationData.EstimatedPieceSize workspaceSize, List<PieceCandidate> candidates,
+            Map<String, Mat> cutouts) {
         return new BoardMatchingStage.Input(artifacts, trace, null, candidates, cutouts, workspaceSize,
                 JigsawImageService.SolveAlgorithm.PUZZLESOLVER, false, false);
     }

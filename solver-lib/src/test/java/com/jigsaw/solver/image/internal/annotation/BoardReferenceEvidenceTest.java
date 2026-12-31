@@ -1,9 +1,9 @@
 package com.jigsaw.solver.image.internal.annotation;
 
-import com.fasterxml.jackson.databind.JsonNode;
-import com.fasterxml.jackson.databind.ObjectMapper;
-import com.jigsaw.solver.image.internal.board.BoardForegroundRefiner;
-import nu.pattern.OpenCV;
+import java.nio.file.Files;
+import java.nio.file.Path;
+import java.util.Map;
+
 import org.junit.jupiter.api.BeforeAll;
 import org.junit.jupiter.api.Test;
 import org.opencv.core.CvType;
@@ -11,9 +11,11 @@ import org.opencv.core.Mat;
 import org.opencv.core.Scalar;
 import org.opencv.imgcodecs.Imgcodecs;
 
-import java.nio.file.Files;
-import java.nio.file.Path;
-import java.util.Map;
+import com.fasterxml.jackson.databind.JsonNode;
+import com.fasterxml.jackson.databind.ObjectMapper;
+import com.jigsaw.solver.image.internal.board.BoardForegroundRefiner;
+
+import nu.pattern.OpenCV;
 
 import static org.junit.jupiter.api.Assertions.assertEquals;
 
@@ -30,10 +32,10 @@ class BoardReferenceEvidenceTest {
         Mat original = new Mat(8, 8, CvType.CV_8UC4, new Scalar(50, 60, 70, 255));
         Mat reference = new Mat(8, 8, CvType.CV_8UC3, new Scalar(50, 60, 70));
         Mat mask = new Mat(8, 8, CvType.CV_8U, new Scalar(255));
-        mask.put(1, 1, new byte[] {0});
-        original.put(2, 2, new byte[] {50, 60, 70, 100});
-        mask.put(2, 2, new byte[] {100});
-        reference.put(3, 3, new byte[] {0, 0, 0});
+        mask.put(1, 1, new byte[]{0});
+        original.put(2, 2, new byte[]{50, 60, 70, 100});
+        mask.put(2, 2, new byte[]{100});
+        reference.put(3, 3, new byte[]{0, 0, 0});
         try {
             DatasetAnnotationImageStages.writeRefinementEvidence(original,
                     new BoardForegroundRefiner.Result(mask, reference, "accepted", Map.of("outcome", "refined-mask")),
@@ -51,12 +53,16 @@ class BoardReferenceEvidenceTest {
                 assertEquals(255, uncertain.get(3, 3)[0]);
                 assertEquals(0, uncertain.get(4, 4)[0]);
             } finally {
-                raw.release(); refined.release(); changes.release(); uncertain.release();
+                raw.release();
+                refined.release();
+                changes.release();
+                uncertain.release();
             }
             JsonNode report = new ObjectMapper().readTree(directory.resolve("board-reference-quality.json").toFile());
             assertEquals(1, report.get("changedPixels").asInt());
             DatasetAnnotationImageStages.writeRefinementEvidence(original,
-                    new BoardForegroundRefiner.Result(null, null, "rejected", Map.of("outcome", "rejected"), mask), directory);
+                    new BoardForegroundRefiner.Result(null, null, "rejected", Map.of("outcome", "rejected"), mask),
+                    directory);
             report = new ObjectMapper().readTree(directory.resolve("board-reference-quality.json").toFile());
             assertEquals("rejected", report.get("reason").asText());
             assertEquals(0, report.get("changedPixels").asInt());
@@ -68,9 +74,12 @@ class BoardReferenceEvidenceTest {
                 proposal.release();
             }
         } finally {
-            mask.release(); reference.release(); original.release();
+            mask.release();
+            reference.release();
+            original.release();
             try (var files = Files.list(directory)) {
-                for (Path file : files.toList()) Files.delete(file);
+                for (Path file : files.toList())
+                    Files.delete(file);
             }
             Files.delete(directory);
         }

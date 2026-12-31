@@ -1,12 +1,11 @@
 package com.jigsaw.solver.image.internal.solve;
 
-import com.jigsaw.solver.core.AssemblyValidation;
-import com.jigsaw.solver.core.AssemblyValidation.NeighborCheck;
-import com.jigsaw.solver.core.AssemblyValidation.PlacementCheck;
-import com.jigsaw.solver.core.AssemblyValidation.Status;
-import com.jigsaw.solver.core.AssemblyValidation.Tolerances;
+import java.util.ArrayList;
+import java.util.HashSet;
+import java.util.List;
+import java.util.Set;
+
 import org.opencv.core.Core;
-import edu.umd.cs.findbugs.annotations.SuppressFBWarnings;
 import org.opencv.core.CvType;
 import org.opencv.core.Mat;
 import org.opencv.core.Point;
@@ -15,10 +14,13 @@ import org.opencv.core.Scalar;
 import org.opencv.core.Size;
 import org.opencv.imgproc.Imgproc;
 
-import java.util.ArrayList;
-import java.util.HashSet;
-import java.util.List;
-import java.util.Set;
+import com.jigsaw.solver.core.AssemblyValidation;
+import com.jigsaw.solver.core.AssemblyValidation.NeighborCheck;
+import com.jigsaw.solver.core.AssemblyValidation.PlacementCheck;
+import com.jigsaw.solver.core.AssemblyValidation.Status;
+import com.jigsaw.solver.core.AssemblyValidation.Tolerances;
+
+import edu.umd.cs.findbugs.annotations.SuppressFBWarnings;
 
 /** Screens actual placed silhouettes independently of search scores. All validation inputs are borrowed. */
 public final class AssemblyValidator {
@@ -84,8 +86,10 @@ public final class AssemblyValidator {
                 for (int second = first + 1; second < placed.size(); second++) {
                     PlacedMask b = placed.get(second);
                     Rect shared = intersection(a.bounds(), b.bounds());
-                    double overlap = shared.empty() ? 0 : overlap(a, b.mask(), b.bounds(), shared)
-                            / (double) Math.min(areas[first], areas[second]);
+                    double overlap = shared.empty()
+                            ? 0
+                            : overlap(a, b.mask(), b.bounds(), shared)
+                                    / (double) Math.min(areas[first], areas[second]);
                     if (overlap > MAXIMUM_OVERLAP) {
                         issues.add("Suggested pieces overlap: " + a.pieceId() + " and " + b.pieceId());
                     }
@@ -105,7 +109,8 @@ public final class AssemblyValidator {
         } finally {
             foreground.release();
         }
-        Status status = !issues.isEmpty() ? Status.INCONSISTENT
+        Status status = !issues.isEmpty()
+                ? Status.INCONSISTENT
                 : neighbors.isEmpty() ? Status.UNVERIFIED : Status.CONSISTENT;
         String note = "Post-assembly geometry screen: " + status + "; " + checks.size() + " placements, "
                 + neighbors.size() + " neighboring pairs, " + issues.size() + " issues. "
@@ -148,8 +153,8 @@ public final class AssemblyValidator {
             double minimumY = Double.POSITIVE_INFINITY;
             double maximumX = Double.NEGATIVE_INFINITY;
             double maximumY = Double.NEGATIVE_INFINITY;
-            for (double x : new double[] {0, canonicalMask.cols()}) {
-                for (double y : new double[] {0, canonicalMask.rows()}) {
+            for (double x : new double[]{0, canonicalMask.cols()}) {
+                for (double y : new double[]{0, canonicalMask.rows()}) {
                     double mappedX = first[0] * x + first[1] * y + first[2];
                     double mappedY = second[0] * x + second[1] * y + second[2];
                     minimumX = Math.min(minimumX, mappedX);
@@ -302,13 +307,13 @@ public final class AssemblyValidator {
 
     /** Coordinates use board pixels; this value owns the mask, which validate borrows and close releases. */
     public record PlacedMask(String pieceId, int row, int column, Rect bounds, Mat mask) implements AutoCloseable {
-        @SuppressFBWarnings(value = "EI_EXPOSE_REP2",
-                justification = "The caller transfers this native Mat to PlacedMask, whose close releases it.")
+        @SuppressFBWarnings(value = "EI_EXPOSE_REP2", justification = "The caller transfers this native Mat to PlacedMask, whose close releases it.")
         public PlacedMask {
             if (pieceId == null || pieceId.isBlank() || mask == null || mask.empty()
                     || mask.type() != CvType.CV_8UC1 || bounds == null
                     || bounds.width != mask.cols() || bounds.height != mask.rows()) {
-                throw new IllegalArgumentException("A placed silhouette requires an ID, binary mask and matching bounds.");
+                throw new IllegalArgumentException(
+                        "A placed silhouette requires an ID, binary mask and matching bounds.");
             }
             bounds = new Rect(bounds.x, bounds.y, bounds.width, bounds.height);
         }
@@ -319,8 +324,7 @@ public final class AssemblyValidator {
         }
 
         @Override
-        @SuppressFBWarnings(value = "EI_EXPOSE_REP",
-                justification = "PlacedMask owns this native Mat and releases it on close.")
+        @SuppressFBWarnings(value = "EI_EXPOSE_REP", justification = "PlacedMask owns this native Mat and releases it on close.")
         public Mat mask() {
             return mask;
         }

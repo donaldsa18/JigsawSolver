@@ -6,7 +6,6 @@ import java.util.Comparator;
 import java.util.HashSet;
 import java.util.IdentityHashMap;
 import java.util.List;
-import java.util.Map;
 import java.util.Objects;
 import java.util.Set;
 import java.util.function.ToDoubleBiFunction;
@@ -117,7 +116,9 @@ final class ZolverAssembly {
     private static List<Placement> search(List<Piece> pieces, int rows, int columns) {
         List<Piece> ordered = pieces.stream().sorted(PIECE_ORDER).toList();
         Piece anchor = rows == columns ? firstCorner(ordered) : null;
-        Map<Edge, Integer> indexes = new IdentityHashMap<>();
+        // The concrete type makes the intentional identity-based keys explicit.
+        @SuppressWarnings("PMD.LooseCoupling")
+        IdentityHashMap<Edge, Integer> indexes = new IdentityHashMap<>();
         List<Edge> edges = new ArrayList<>();
         for (Piece piece : ordered) {
             for (Edge edge : piece.edges()) {
@@ -175,8 +176,8 @@ final class ZolverAssembly {
     }
 
     private static Piece firstCorner(List<Piece> ordered) {
-        return ordered.stream().filter(piece ->
-                piece.edges().stream().filter(edge -> edge.type() == EdgeType.FLAT).count() == 2)
+        return ordered.stream()
+                .filter(piece -> piece.edges().stream().filter(edge -> edge.type() == EdgeType.FLAT).count() == 2)
                 .findFirst().orElse(null);
     }
 
@@ -191,7 +192,7 @@ final class ZolverAssembly {
                     int count = neighbors(board, row, column);
                     if (count > mostNeighbors) {
                         mostNeighbors = count;
-                        best = new int[] {row, column};
+                        best = new int[]{row, column};
                     }
                 }
             }
@@ -280,7 +281,7 @@ final class ZolverAssembly {
     }
 
     // The candidate is the same instance drawn from remaining; identity excludes only that piece.
-    @SuppressWarnings("PMD.CompareObjectsWithEquals")
+    @SuppressWarnings({"PMD.CompareObjectsWithEquals", "ReferenceEquality"})
     private static boolean cornersFeasible(Choice[][] board, Choice candidate, List<Piece> remaining) {
         int rows = board.length;
         int columns = board[0].length;

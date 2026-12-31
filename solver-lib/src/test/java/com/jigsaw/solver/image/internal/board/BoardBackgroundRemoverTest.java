@@ -1,8 +1,5 @@
 package com.jigsaw.solver.image.internal.board;
 
-import com.jigsaw.solver.image.internal.detection.LoosePieceDetectionPipeline;
-import com.jigsaw.solver.image.internal.geometry.PerspectiveCropper;
-import nu.pattern.OpenCV;
 import org.junit.jupiter.api.BeforeAll;
 import org.junit.jupiter.api.Test;
 import org.opencv.core.CvType;
@@ -11,6 +8,11 @@ import org.opencv.core.Point;
 import org.opencv.core.Rect;
 import org.opencv.core.Scalar;
 import org.opencv.imgproc.Imgproc;
+
+import com.jigsaw.solver.image.internal.detection.LoosePieceDetectionPipeline;
+import com.jigsaw.solver.image.internal.geometry.PerspectiveCropper;
+
+import nu.pattern.OpenCV;
 
 import static org.junit.jupiter.api.Assertions.assertEquals;
 
@@ -25,10 +27,10 @@ class BoardBackgroundRemoverTest {
         Mat source = new Mat(1000, 1200, CvType.CV_8UC3, new Scalar(20, 70, 150));
         Mat foreground = source.submat(new Rect(200, 150, 800, 700));
         Point[] boardCorners = {
-            new Point(200, 150),
-            new Point(999, 150),
-            new Point(999, 849),
-            new Point(200, 849)
+                new Point(200, 150),
+                new Point(999, 150),
+                new Point(999, 849),
+                new Point(200, 849)
         };
         Mat board = null;
         Mat rgba = null;

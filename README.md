@@ -15,6 +15,14 @@ mvn package
 
 The CLI is packaged as `solver-cli\target\solver-cli-0.1.0-SNAPSHOT.jar`.
 
+Java sources, tests, and benchmarks use the checked-in Eclipse formatter and ordered imports. Run
+`mvn spotless:apply` from the repository root to format them, or `mvn spotless:check` to verify them.
+The check also runs during `mvn verify`.
+
+Error Prone 2.42.0 runs during Java compilation, including test and benchmark-profile compilation.
+It has been checked with JDK 17 and 21. Compilation uses `-Werror`, so any Error Prone or javac warning fails
+the build. Run `mvn clean test-compile` to check production and test sources.
+
 The Maven reactor has two modules: `solver-lib` owns image processing, the public `JigsawImageService` API, and the file-backed run adapter; `solver-cli` owns command parsing, desktop selection and animation adapters, the desktop OpenCV runtime, and the shaded executable. The library uses OpenCV as a provided dependency; clients supply a compatible OpenCV Java binding and native runtime.
 
 The public library entry points remain in `com.jigsaw.solver.image`; Java-only domain types remain in `com.jigsaw.solver.core`. Implementation code lives under `com.jigsaw.solver.image.internal`:
@@ -266,7 +274,7 @@ and artworks, then validate on independently annotated real puzzles before remov
 
 ### Generated scenes for annotation
 
-`generate scene <output>` draws a scene and then runs the normal annotation pipeline on it, using the scene's known board, loose-piece and reference regions (no selection window). `<output>` has the same layout as `annotate` output (`annotations.json` and `runs/`), so `solve <output>` works on the detected pieces. The exact puzzle, `scene.png` and `scene-ground-truth.json` are kept in `<output>\synthetic`; and `solve <output>\synthetic` solves the clean pieces. The scene shows an oak desk modelled on an IKEA LAGKAPTEN top with ADILS round legs, seen by a person standing at its long edge. The puzzle is near the middle, the box is in the far-right corner, and the loose pieces are scattered over the remaining desktop, at least 4 cm from the edges. Everything is drawn at real size (`SceneDimensions` holds these values):
+`generate scene <output>` draws a scene and then runs the normal annotation pipeline on it, using the scene's known board, loose-piece and reference regions (no selection window). `<output>` has the same layout as `annotate` output (`annotations.json` and `runs/`), so `solve <output>` works on the detected pieces. The exact puzzle, `scene.png` and `scene-ground-truth.json` are kept in `<output>\synthetic`; and `solve <output>\synthetic` solves the clean pieces. The scene shows a desk modelled on an IKEA LAGKAPTEN top with ADILS round legs, seen by a person standing at its long edge. The puzzle is near the middle, the box is in the far-right corner, and the loose pieces are scattered over the remaining desktop, at least 4 cm from the edges. Everything is drawn at real size (`SceneDimensions` holds these values):
 
 | Item | Size |
 |---|---|
@@ -277,7 +285,7 @@ and artworks, then validate on independently annotated real puzzles before remov
 | Desk | 120 × 60, 140 × 70, 160 × 80, 180 × 80 or 200 × 80 cm, the smallest that holds everything; 73 cm high, 3 cm top |
 | Legs | four round legs, 4 cm across, centred 7 cm in from the edges |
 
-The printed picture is at most 65% of the finished puzzle. Puzzles under 100 pieces get a lid that fits the picture instead of a retail size. Generation fails if the loose pieces cannot fit on the largest desk; use fewer pieces or a higher `-completion`. The wood is a CC0 glued-plank oak texture at true scale.
+The printed picture is at most 65% of the finished puzzle. Puzzles under 100 pieces get a lid that fits the picture instead of a retail size. Generation fails if the loose pieces cannot fit on the largest desk; use fewer pieces or a higher `-completion`. The seed selects a CC0 wood texture at its true scale; the same seed selects the same texture.
 
 The camera is 90 cm above the desktop and 30 cm back from its near edge, looking down, with the desk filling the width of the 4:3 photograph. The photo is tilt-corrected, so vertical edges stay vertical. From this position the desktop hides the two far legs, and the near legs may run out of the frame. A seeded point light above the far-left of the desk supplies position-dependent shadows and brightness, and box-face shading. The scene is separate from the existing solve-ready artifacts. Source artwork is used as supplied, so dark scan margins should be cropped first or they appear as an outline around the puzzle.
 
@@ -287,7 +295,7 @@ The loose pieces surround the box, so `loosePieceRegion` covers the whole usable
 
 Scene ground truth format 2 retains photo-space `board`, `reference`, `loosePieceRegion`, and piece polygons. `planeToPhoto` and the corresponding board, workspace and piece plane coordinates describe the tabletop; `table` and `tablePlane` give the corners of the desk rectangle (the drawn corners are rounded). `referencePlane` and the legacy-named `paperPlane` give the printed image and outer box coordinates in the parallel box-top plane, using the same x/y coordinates as their vertical footprints; use **`boxTopToPhoto`**, not `planeToPhoto`, to project them. `reference` bounds the printed image; legacy-named `paper` bounds the outer box top, and `boxBase` its tabletop footprint. `boxHeight` is in the same units as plane coordinates. Both transforms come from one tilt-corrected camera model and differ only in the vertical offset. Pixel points are rounded after projection; shadows and side faces are excluded. The light is an approximation: ambient fill, artistic highlight compression and blurred shadows soften the ideal point source; piece faces remain on the annotated tabletop plane with a thin simulated edge rather than a 3D extrusion. The table texture retains its original baked-in lighting, and the floor and legs are plain. `generate scene` and `evaluate scene` supply the exact generated regions to the normal annotation pipeline; they do **not** evaluate automatic region selection.
 
-These are stylized scenes, not photorealistic or validated substitutes for real photos: they use one table texture and camera transform, simple piece shapes and lighting, and no glare or occlusions. Results measure this fixture only. The first scene generation downloads the 8K [Oak Wood Planks texture from Poly Haven](https://polyhaven.com/a/oak_wood_planks) ([CC0](https://polyhaven.com/license)) into the user's `JigsawSolver/scene-textures` cache. Subsequent runs reuse it offline; generation fails if it cannot be downloaded and no valid cached copy exists.
+These are stylized scenes, not photorealistic or validated substitutes for real photos: they use a small set of table textures, one camera transform, simple piece shapes and lighting, and no glare or occlusions. Results measure these fixtures only. The selected 8K texture ([Oak Wood Planks](https://polyhaven.com/a/oak_wood_planks), [American Walnut Veneer](https://polyhaven.com/a/american_walnut_veneer), or [Coated Pine](https://polyhaven.com/a/coated_pine), all [CC0](https://polyhaven.com/license)) is downloaded from Poly Haven into the user's `JigsawSolver/scene-textures` cache when needed. Subsequent runs selecting that texture reuse it offline; generation fails if it cannot be downloaded and no valid cached copy exists.
 
 ### Annotation-only evaluation
 

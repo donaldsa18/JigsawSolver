@@ -1,12 +1,14 @@
 package com.jigsaw.solver.image.internal.reference;
 
-import edu.umd.cs.findbugs.annotations.SuppressFBWarnings;
-import com.jigsaw.solver.image.internal.geometry.PerspectiveCropper;
 import org.opencv.core.Core;
 import org.opencv.core.CvType;
 import org.opencv.core.Mat;
 import org.opencv.core.Point;
 import org.opencv.imgproc.Imgproc;
+
+import com.jigsaw.solver.image.internal.geometry.PerspectiveCropper;
+
+import edu.umd.cs.findbugs.annotations.SuppressFBWarnings;
 
 public final class CurvedReferenceRectifier {
     private static final double MAXIMUM_ARTWORK_INSET_FRACTION = 0.2;
@@ -84,9 +86,9 @@ public final class CurvedReferenceRectifier {
             }
             double[] localPaperColor = averageColor(image, side, parameter, 4);
             double[] paperColor = localPaperColor.length > 0
-                            && colorDistance(localPaperColor, globalPaperColor) < 50
-                    ? localPaperColor
-                    : globalPaperColor;
+                    && colorDistance(localPaperColor, globalPaperColor) < 50
+                            ? localPaperColor
+                            : globalPaperColor;
             int offset = findArtworkOffset(image, side, parameter, paperColor, maximumInset);
             if (offset >= 0) {
                 offsets[index] = offset;
@@ -108,7 +110,7 @@ public final class CurvedReferenceRectifier {
         for (Side side : Side.values()) {
             for (int index = 8; index < EDGE_SAMPLE_COUNT - 8; index += 2) {
                 double parameter = (double) index / (EDGE_SAMPLE_COUNT - 1);
-                for (int inwardOffset : new int[] {2, 6, 10}) {
+                for (int inwardOffset : new int[]{2, 6, 10}) {
                     double[] color = averageColor(image, side, parameter, inwardOffset);
                     if (color.length > 0 && isPaperLike(color)) {
                         samples[sampleCount++] = color;
@@ -165,9 +167,7 @@ public final class CurvedReferenceRectifier {
     private static double[] averageColor(Mat image, Side side, double parameter, int inwardOffset) {
         double[] total = new double[3];
         int sampleCount = 0;
-        for (int tangentOffset = -TANGENT_SMOOTHING_RADIUS;
-                tangentOffset <= TANGENT_SMOOTHING_RADIUS;
-                tangentOffset += TANGENT_SMOOTHING_RADIUS) {
+        for (int tangentOffset = -TANGENT_SMOOTHING_RADIUS; tangentOffset <= TANGENT_SMOOTHING_RADIUS; tangentOffset += TANGENT_SMOOTHING_RADIUS) {
             Point point = samplePoint(image, side, parameter, inwardOffset, tangentOffset);
             int x = (int) Math.round(point.x);
             int y = (int) Math.round(point.y);
@@ -289,7 +289,7 @@ public final class CurvedReferenceRectifier {
                 }
             }
         }
-        return new double[] {matrix[0][3], matrix[1][3], matrix[2][3]};
+        return new double[]{matrix[0][3], matrix[1][3], matrix[2][3]};
     }
 
     private static double evaluate(double[] coefficients, double parameter) {
@@ -335,7 +335,7 @@ public final class CurvedReferenceRectifier {
 
     private static Mat remapArtwork(Mat source, ArtworkBoundary boundary) {
         Point[] corners = {
-            boundary.topLeft(), boundary.topRight(), boundary.bottomRight(), boundary.bottomLeft()
+                boundary.topLeft(), boundary.topRight(), boundary.bottomRight(), boundary.bottomLeft()
         };
         int outputWidth = Math.max(
                 1, (int) Math.round(Math.max(distance(corners[0], corners[1]), distance(corners[3], corners[2]))));
@@ -435,10 +435,7 @@ public final class CurvedReferenceRectifier {
     }
 
     private enum Side {
-        TOP,
-        RIGHT,
-        BOTTOM,
-        LEFT
+        TOP, RIGHT, BOTTOM, LEFT
     }
 
     private record Polynomial(double[] coefficients, double medianResidual) {
@@ -479,14 +476,12 @@ public final class CurvedReferenceRectifier {
     }
 
     public record Result(Mat image, boolean dewarped, int reliableEdges) {
-        @SuppressFBWarnings(value = "EI_EXPOSE_REP2",
-                justification = "The rectified native Mat is transferred to the result's caller, which owns and releases it.")
+        @SuppressFBWarnings(value = "EI_EXPOSE_REP2", justification = "The rectified native Mat is transferred to the result's caller, which owns and releases it.")
         public Result {
         }
 
         @Override
-        @SuppressFBWarnings(value = "EI_EXPOSE_REP",
-                justification = "The rectified native Mat is transferred to the result's caller, which must release it.")
+        @SuppressFBWarnings(value = "EI_EXPOSE_REP", justification = "The rectified native Mat is transferred to the result's caller, which must release it.")
         public Mat image() {
             return image;
         }

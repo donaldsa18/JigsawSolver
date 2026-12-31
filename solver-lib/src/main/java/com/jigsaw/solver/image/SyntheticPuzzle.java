@@ -1,18 +1,18 @@
 package com.jigsaw.solver.image;
 
-import edu.umd.cs.findbugs.annotations.SuppressFBWarnings;
-import com.fasterxml.jackson.annotation.JsonCreator;
-import com.fasterxml.jackson.annotation.JsonValue;
-import com.jigsaw.solver.image.internal.synthetic.SyntheticPuzzleGenerator;
-import com.jigsaw.solver.image.internal.synthetic.SceneAnnotationEvaluation;
-
-import javax.imageio.ImageIO;
 import java.io.IOException;
 import java.nio.file.Path;
 import java.util.List;
 import java.util.Map;
 import java.util.Objects;
 import java.util.Random;
+
+import com.fasterxml.jackson.annotation.JsonCreator;
+import com.fasterxml.jackson.annotation.JsonValue;
+import com.jigsaw.solver.image.internal.synthetic.SceneAnnotationEvaluation;
+import com.jigsaw.solver.image.internal.synthetic.SyntheticPuzzleGenerator;
+
+import edu.umd.cs.findbugs.annotations.SuppressFBWarnings;
 
 /** Reproducible synthetic puzzle generation and scene evaluation. */
 public final class SyntheticPuzzle {
@@ -22,8 +22,7 @@ public final class SyntheticPuzzle {
     }
 
     public enum CutStyle {
-        RANDOM("random"), CLASSIC("classic"), JITTERED_GRID("jittered-grid"),
-        ROUNDED("rounded");
+        RANDOM("random"), CLASSIC("classic"), JITTERED_GRID("jittered-grid"), ROUNDED("rounded");
 
         private final String cliName;
 
@@ -47,8 +46,7 @@ public final class SyntheticPuzzle {
                     + " (choose random, classic, jittered-grid, or rounded)");
         }
 
-        @SuppressFBWarnings(value = "DMI_RANDOM_USED_ONLY_ONCE",
-                justification = "A single seeded draw intentionally provides reproducible style selection.")
+        @SuppressFBWarnings(value = "DMI_RANDOM_USED_ONLY_ONCE", justification = "A single seeded draw intentionally provides reproducible style selection.")
         public CutStyle resolve(long seed) {
             if (this != RANDOM) {
                 return this;
@@ -73,7 +71,8 @@ public final class SyntheticPuzzle {
                     || (long) rows * columns > Integer.MAX_VALUE
                     || (long) rows * TILE > Integer.MAX_VALUE
                     || (long) columns * TILE > Integer.MAX_VALUE) {
-                throw new IllegalArgumentException("Synthetic puzzle dimensions are outside the supported integer range.");
+                throw new IllegalArgumentException(
+                        "Synthetic puzzle dimensions are outside the supported integer range.");
             }
             if (completionPercentage != null && (completionPercentage < 0 || completionPercentage > 100)) {
                 throw new IllegalArgumentException("Synthetic puzzle completion must be between 0 and 100 percent.");

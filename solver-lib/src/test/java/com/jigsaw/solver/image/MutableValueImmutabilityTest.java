@@ -1,19 +1,20 @@
 package com.jigsaw.solver.image;
 
-import com.jigsaw.solver.image.JigsawImageService.AnnotationPoint;
-import com.jigsaw.solver.image.JigsawImageService.AnnotationPreview;
-import com.jigsaw.solver.image.JigsawImageService.AnnotationRegions;
-import com.jigsaw.solver.image.internal.board.BoardPieceTracer.BoundaryTrace;
-import com.jigsaw.solver.image.internal.board.BoardForegroundRefiner;
-import com.jigsaw.solver.image.internal.board.PlacedPieceOutliner;
-import org.junit.jupiter.api.Test;
-import org.opencv.core.Point;
-import org.opencv.core.Rect;
-
 import java.util.ArrayList;
 import java.util.LinkedHashMap;
 import java.util.List;
 import java.util.Map;
+
+import org.junit.jupiter.api.Test;
+import org.opencv.core.Point;
+import org.opencv.core.Rect;
+
+import com.jigsaw.solver.image.JigsawImageService.AnnotationPoint;
+import com.jigsaw.solver.image.JigsawImageService.AnnotationPreview;
+import com.jigsaw.solver.image.JigsawImageService.AnnotationRegions;
+import com.jigsaw.solver.image.internal.board.BoardForegroundRefiner;
+import com.jigsaw.solver.image.internal.board.BoardPieceTracer.BoundaryTrace;
+import com.jigsaw.solver.image.internal.board.PlacedPieceOutliner;
 
 import static org.junit.jupiter.api.Assertions.assertEquals;
 import static org.junit.jupiter.api.Assertions.assertThrows;
@@ -43,8 +44,7 @@ class MutableValueImmutabilityTest {
         Point[] polygon = {new Point(1, 2)};
         Rect bounds = new Rect(1, 2, 3, 4);
         BoundaryTrace trace = new BoundaryTrace(polygon, bounds, 0.8);
-        PlacedPieceOutliner.Result seams =
-                new PlacedPieceOutliner.Result(1, 1, 1, List.<Point[]>of(polygon));
+        PlacedPieceOutliner.Result seams = new PlacedPieceOutliner.Result(1, 1, 1, List.<Point[]>of(polygon));
 
         polygon[0].x = 10;
         bounds.x = 10;

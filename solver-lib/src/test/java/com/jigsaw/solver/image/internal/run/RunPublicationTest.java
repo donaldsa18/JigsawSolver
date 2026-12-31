@@ -1,11 +1,5 @@
 package com.jigsaw.solver.image.internal.run;
 
-import com.fasterxml.jackson.databind.ObjectMapper;
-import com.fasterxml.jackson.databind.node.ObjectNode;
-import com.jigsaw.solver.image.JigsawImageService;
-import org.junit.jupiter.api.Test;
-import org.junit.jupiter.api.io.TempDir;
-
 import java.io.IOException;
 import java.nio.file.Files;
 import java.nio.file.Path;
@@ -13,6 +7,13 @@ import java.time.Instant;
 import java.util.ArrayList;
 import java.util.Map;
 import java.util.Properties;
+
+import org.junit.jupiter.api.Test;
+import org.junit.jupiter.api.io.TempDir;
+
+import com.fasterxml.jackson.databind.ObjectMapper;
+import com.fasterxml.jackson.databind.node.ObjectNode;
+import com.jigsaw.solver.image.JigsawImageService;
 
 import static org.junit.jupiter.api.Assertions.assertEquals;
 import static org.junit.jupiter.api.Assertions.assertFalse;
@@ -95,7 +96,7 @@ class RunPublicationTest {
 
     @Test
     void olderTimestampedAnnotationsKeepTheirTimestamp(@TempDir Path root) throws Exception {
-        for (String name : new String[] {
+        for (String name : new String[]{
                 "annotation-v0.1.0-SNAPSHOT-gdde02290-bc92670337ed0-20261230T024902Z-16414243391560620943",
                 "annotation-20261230T024902.792012300Z-v0.1.0-SNAPSHOT-gdde02290-bc92670337ed0"}) {
             var messages = new ArrayList<String>();
@@ -109,7 +110,7 @@ class RunPublicationTest {
 
     @Test
     void untimestampedOrInvalidAnnotationsUseSolveTimeWithNotice(@TempDir Path root) throws Exception {
-        for (String name : new String[] {
+        for (String name : new String[]{
                 "annotation-10405293662964838502",
                 "annotation-20260230T032011.792012300Z-v0.1.0-gdde02290-bc92670337ed0"}) {
             var messages = new ArrayList<String>();

@@ -1,6 +1,9 @@
 package com.jigsaw.solver.image.internal.reference;
 
-import nu.pattern.OpenCV;
+import java.nio.file.Files;
+import java.nio.file.Path;
+import java.util.List;
+
 import org.junit.jupiter.api.BeforeAll;
 import org.junit.jupiter.api.Test;
 import org.junit.jupiter.api.io.TempDir;
@@ -10,9 +13,7 @@ import org.opencv.core.Point;
 import org.opencv.core.Scalar;
 import org.opencv.imgproc.Imgproc;
 
-import java.nio.file.Files;
-import java.nio.file.Path;
-import java.util.List;
+import nu.pattern.OpenCV;
 
 import static org.junit.jupiter.api.Assertions.assertTrue;
 
@@ -29,8 +30,8 @@ class ReferenceArtworkExtractorTest {
             Imgproc.rectangle(photo, new Point(180, 150), new Point(530, 430),
                     new Scalar(240, 240, 240), Imgproc.FILLED);
 
-            List<ReferenceArtworkExtractor.Candidate> candidates =
-                    new ReferenceArtworkExtractor().extract(photo, outputDirectory);
+            List<ReferenceArtworkExtractor.Candidate> candidates = new ReferenceArtworkExtractor().extract(photo,
+                    outputDirectory);
 
             assertTrue(!candidates.isEmpty());
             assertTrue(Files.isRegularFile(outputDirectory.resolve(candidates.get(0).image())));

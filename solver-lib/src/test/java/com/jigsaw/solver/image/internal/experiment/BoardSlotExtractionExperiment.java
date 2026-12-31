@@ -1,11 +1,16 @@
 package com.jigsaw.solver.image.internal.experiment;
 
-import com.fasterxml.jackson.databind.JsonNode;
-import com.fasterxml.jackson.databind.ObjectMapper;
-import com.fasterxml.jackson.databind.SerializationFeature;
-import com.jigsaw.solver.image.internal.board.BoardPieceTracer;
-import com.jigsaw.solver.image.internal.opencv.OpenCvImages;
-import com.jigsaw.solver.image.internal.run.RunPublication;
+import java.io.IOException;
+import java.nio.file.Files;
+import java.nio.file.Path;
+import java.util.ArrayList;
+import java.util.Comparator;
+import java.util.EnumMap;
+import java.util.HashSet;
+import java.util.List;
+import java.util.Map;
+import java.util.Set;
+
 import org.opencv.core.Core;
 import org.opencv.core.CvType;
 import org.opencv.core.Mat;
@@ -17,16 +22,12 @@ import org.opencv.core.Size;
 import org.opencv.imgcodecs.Imgcodecs;
 import org.opencv.imgproc.Imgproc;
 
-import java.io.IOException;
-import java.nio.file.Files;
-import java.nio.file.Path;
-import java.util.ArrayList;
-import java.util.Comparator;
-import java.util.EnumMap;
-import java.util.HashSet;
-import java.util.List;
-import java.util.Map;
-import java.util.Set;
+import com.fasterxml.jackson.databind.JsonNode;
+import com.fasterxml.jackson.databind.ObjectMapper;
+import com.fasterxml.jackson.databind.SerializationFeature;
+import com.jigsaw.solver.image.internal.board.BoardPieceTracer;
+import com.jigsaw.solver.image.internal.opencv.OpenCvImages;
+import com.jigsaw.solver.image.internal.run.RunPublication;
 
 final class BoardSlotExtractionExperiment {
     private static final int MAXIMUM_ANALYSIS_DIMENSION = 1800;
@@ -76,7 +77,8 @@ final class BoardSlotExtractionExperiment {
         try {
             if (rgbaMask.empty() || rgbaMask.channels() != 4
                     || rgbaMask.cols() != board.cols() || rgbaMask.rows() != board.rows()) {
-                throw new IOException("Background-removed board image must be an RGBA image matching board-region.jpg.");
+                throw new IOException(
+                        "Background-removed board image must be an RGBA image matching board-region.jpg.");
             }
             Core.extractChannel(rgbaMask, foregroundMask, 3);
             Imgproc.threshold(foregroundMask, foregroundMask, 127, 255, Imgproc.THRESH_BINARY);
@@ -188,7 +190,8 @@ final class BoardSlotExtractionExperiment {
     static GridResult splitWithGridCells(Mat foreground, double pitchX, double pitchY) {
         if (foreground.empty() || foreground.channels() != 1
                 || !Double.isFinite(pitchX) || !Double.isFinite(pitchY) || pitchX < 4 || pitchY < 4) {
-            throw new IllegalArgumentException("Grid splitting requires a one-channel mask and positive piece pitches.");
+            throw new IllegalArgumentException(
+                    "Grid splitting requires a one-channel mask and positive piece pitches.");
         }
         Mat voidMask = new Mat();
         Mat distance = new Mat();
@@ -547,7 +550,7 @@ final class BoardSlotExtractionExperiment {
                 }
             }
         }
-        return new double[] {bestX, bestY};
+        return new double[]{bestX, bestY};
     }
 
     private static double estimatePitch(int boardLength, double estimatedPieceLength) {
@@ -562,7 +565,7 @@ final class BoardSlotExtractionExperiment {
         int index = 0;
         for (JsonNode gap : gaps) {
             Point[] points = readScaledPoints(gap.path("polygon"), scale);
-            drawPolygon(preview, points, new Scalar(0, 0, 255), "c" + (++index));
+            drawPolygon(preview, points, new Scalar(0, 0, 255), "c" + ++index);
         }
     }
 
@@ -591,7 +594,7 @@ final class BoardSlotExtractionExperiment {
             Mat preview, List<BoardPieceTracer.BoundaryTrace> slots, Scalar color, String prefix) {
         int index = 0;
         for (BoardPieceTracer.BoundaryTrace slot : slots) {
-            drawPolygon(preview, slot.polygon(), color, prefix + (++index));
+            drawPolygon(preview, slot.polygon(), color, prefix + ++index);
         }
     }
 
@@ -682,10 +685,10 @@ final class BoardSlotExtractionExperiment {
         for (HybridSlot slot : slots) {
             if (slot.directFit()) {
                 drawPolygon(preview, slot.trace().polygon(), new Scalar(255, 0, 220),
-                        "fit" + (++refinedIndex));
+                        "fit" + ++refinedIndex);
             } else {
                 drawPolygon(preview, slot.trace().polygon(), new Scalar(0, 220, 0),
-                        "g" + (++gridIndex));
+                        "g" + ++gridIndex);
             }
         }
     }
@@ -833,11 +836,9 @@ final class BoardSlotExtractionExperiment {
     }
 
     enum SlotAlgorithm {
-        ALL("all", null),
-        CONNECTED_COMPONENTS("connected", "slot-experiment-current.jpg"),
-        GRID("grid", "slot-experiment-grid-cells.jpg"),
-        PIECE_MASK("piece-mask", "slot-experiment-mask-template.jpg"),
-        HYBRID("hybrid", "slot-experiment-hybrid.jpg");
+        ALL("all", null), CONNECTED_COMPONENTS("connected", "slot-experiment-current.jpg"), GRID("grid",
+                "slot-experiment-grid-cells.jpg"), PIECE_MASK("piece-mask",
+                        "slot-experiment-mask-template.jpg"), HYBRID("hybrid", "slot-experiment-hybrid.jpg");
 
         private final String cliName;
         private final String previewFileName;

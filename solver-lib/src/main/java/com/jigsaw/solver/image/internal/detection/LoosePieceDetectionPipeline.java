@@ -1,7 +1,9 @@
 package com.jigsaw.solver.image.internal.detection;
 
-import com.jigsaw.solver.core.NormalizedBounds;
-import com.jigsaw.solver.core.PuzzlePiece;
+import java.util.ArrayList;
+import java.util.Comparator;
+import java.util.List;
+
 import org.opencv.core.Core;
 import org.opencv.core.CvType;
 import org.opencv.core.Mat;
@@ -13,9 +15,8 @@ import org.opencv.core.Scalar;
 import org.opencv.core.Size;
 import org.opencv.imgproc.Imgproc;
 
-import java.util.ArrayList;
-import java.util.Comparator;
-import java.util.List;
+import com.jigsaw.solver.core.NormalizedBounds;
+import com.jigsaw.solver.core.PuzzlePiece;
 
 public final class LoosePieceDetectionPipeline {
     private static final int MAXIMUM_PIECES = 1500;
@@ -257,7 +258,7 @@ public final class LoosePieceDetectionPipeline {
             double area = Math.abs(Imgproc.contourArea(contour));
             if (area > expectedArea * 1.35
                     && (bounds.width > pieceSize.width() * 1.3
-                    || bounds.height > pieceSize.height() * 1.3)) {
+                            || bounds.height > pieceSize.height() * 1.3)) {
                 return true;
             }
         }

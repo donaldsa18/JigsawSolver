@@ -1,8 +1,9 @@
 package com.jigsaw.solver.image.internal.detection;
 
-import edu.umd.cs.findbugs.annotations.SuppressFBWarnings;
-import com.jigsaw.solver.core.NormalizedBounds;
-import com.jigsaw.solver.core.PuzzlePiece;
+import java.util.ArrayList;
+import java.util.Comparator;
+import java.util.List;
+
 import org.opencv.core.Core;
 import org.opencv.core.CvType;
 import org.opencv.core.Mat;
@@ -12,9 +13,10 @@ import org.opencv.core.Rect;
 import org.opencv.core.Scalar;
 import org.opencv.imgproc.Imgproc;
 
-import java.util.ArrayList;
-import java.util.Comparator;
-import java.util.List;
+import com.jigsaw.solver.core.NormalizedBounds;
+import com.jigsaw.solver.core.PuzzlePiece;
+
+import edu.umd.cs.findbugs.annotations.SuppressFBWarnings;
 
 public final class PieceCandidateSplitter {
     private static final int MAXIMUM_PARTS = 6;
@@ -24,8 +26,7 @@ public final class PieceCandidateSplitter {
     private static final double SEED_RADIUS_RATIO = 0.08;
     private static final double MINIMUM_MASK_COVERAGE = 0.7;
 
-    @SuppressFBWarnings(value = "RV_RETURN_VALUE_IGNORED_INFERRED",
-            justification = "OpenCV Mat.setTo mutates the receiver; its returned Mat is the same object.")
+    @SuppressFBWarnings(value = "RV_RETURN_VALUE_IGNORED_INFERRED", justification = "OpenCV Mat.setTo mutates the receiver; its returned Mat is the same object.")
     public List<PieceCandidate> split(
             Mat workspace,
             PieceCandidate candidate,
@@ -53,8 +54,7 @@ public final class PieceCandidateSplitter {
         try {
             Imgproc.drawContours(mask, List.of(localContour), 0, new Scalar(255), Imgproc.FILLED);
             int foregroundArea = Core.countNonZero(mask);
-            double expectedPieceArea =
-                    EXPECTED_PIECE_AREA_RATIO * pieceSize.width() * (double) pieceSize.height();
+            double expectedPieceArea = EXPECTED_PIECE_AREA_RATIO * pieceSize.width() * (double) pieceSize.height();
             double angle = Math.toRadians(PieceImageExporter.canonicalRotation(candidate.contour()));
             double canonicalWidth = Math.abs(Math.cos(angle)) * bounds.width
                     + Math.abs(Math.sin(angle)) * bounds.height;
@@ -125,8 +125,7 @@ public final class PieceCandidateSplitter {
     }
 
     private static List<Peak> findPeaks(Mat distance, LoosePieceDetectionPipeline.PieceSizeEstimate pieceSize) {
-        double minimumDistance =
-                Math.max(2, Math.min(pieceSize.width(), pieceSize.height()) * SEED_DISTANCE_RATIO);
+        double minimumDistance = Math.max(2, Math.min(pieceSize.width(), pieceSize.height()) * SEED_DISTANCE_RATIO);
         List<Peak> peaks = new ArrayList<>();
         for (int y = 0; y < distance.rows(); y++) {
             for (int x = 0; x < distance.cols(); x++) {
@@ -144,12 +143,11 @@ public final class PieceCandidateSplitter {
             List<Peak> peaks,
             LoosePieceDetectionPipeline.PieceSizeEstimate pieceSize,
             int targetParts) {
-        double minimumSpacing =
-                Math.max(1, Math.min(pieceSize.width(), pieceSize.height()) * SEED_SPACING_RATIO);
+        double minimumSpacing = Math.max(1, Math.min(pieceSize.width(), pieceSize.height()) * SEED_SPACING_RATIO);
         List<Peak> seeds = new ArrayList<>();
         for (Peak peak : peaks) {
-            boolean tooClose = seeds.stream().anyMatch(existing ->
-                    Math.hypot(existing.x() - peak.x(), existing.y() - peak.y()) < minimumSpacing);
+            boolean tooClose = seeds.stream().anyMatch(
+                    existing -> Math.hypot(existing.x() - peak.x(), existing.y() - peak.y()) < minimumSpacing);
             if (!tooClose) {
                 seeds.add(peak);
                 if (seeds.size() == targetParts) {

@@ -1,19 +1,21 @@
 package com.jigsaw.solver.image.internal.board;
 
+import java.util.ArrayList;
+import java.util.List;
+
 import org.opencv.core.Core;
 import org.opencv.core.Mat;
 import org.opencv.core.Rect;
 import org.opencv.imgproc.Imgproc;
-
-import java.util.ArrayList;
-import java.util.List;
 
 /** Classifies the central quarter of each grid cell, ignoring translucent overlay pixels. */
 public final class GridOccupancy {
     private GridOccupancy() {
     }
 
-    public enum State { EMPTY, OCCUPIED, UNCERTAIN }
+    public enum State {
+        EMPTY, OCCUPIED, UNCERTAIN
+    }
 
     public record Cell(int row, int column, State state, double coverage) {
     }
@@ -35,7 +37,8 @@ public final class GridOccupancy {
             try {
                 Imgproc.threshold(center, binary, 127, 255, Imgproc.THRESH_BINARY);
                 double coverage = Core.countNonZero(binary) / (double) binary.total();
-                State state = coverage <= 0.25 ? State.EMPTY
+                State state = coverage <= 0.25
+                        ? State.EMPTY
                         : coverage >= 0.75 ? State.OCCUPIED : State.UNCERTAIN;
                 cells.add(new Cell(index / columns, index % columns, state, coverage));
             } finally {

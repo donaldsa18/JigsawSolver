@@ -1,17 +1,19 @@
 package com.jigsaw.solver.image.internal.solve;
 
-import com.jigsaw.solver.image.internal.model.AnnotationData;
-import com.jigsaw.solver.image.SyntheticPuzzle;
-import nu.pattern.OpenCV;
+import java.io.IOException;
+import java.nio.file.Path;
+import java.util.List;
+
 import org.junit.jupiter.api.BeforeAll;
 import org.junit.jupiter.api.Test;
 import org.junit.jupiter.api.io.TempDir;
 import org.opencv.core.CvType;
 import org.opencv.core.Mat;
 
-import java.io.IOException;
-import java.nio.file.Path;
-import java.util.List;
+import com.jigsaw.solver.image.SyntheticPuzzle;
+import com.jigsaw.solver.image.internal.model.AnnotationData;
+
+import nu.pattern.OpenCV;
 
 import static org.junit.jupiter.api.Assertions.assertEquals;
 import static org.junit.jupiter.api.Assertions.assertThrows;
@@ -65,8 +67,8 @@ class BoardTraceStageTest {
             var result = BoardTraceStage.process(annotations.boardTrace(), artifacts, board, true);
             assertTrue(result.gaps().size() > 0 && result.gaps().size() < result.originalGaps().size());
             for (var gap : result.gaps()) {
-                assertTrue(result.originalGaps().stream().anyMatch(original ->
-                        java.util.Arrays.equals(original.polygon(), gap.polygon())));
+                assertTrue(result.originalGaps().stream()
+                        .anyMatch(original -> java.util.Arrays.equals(original.polygon(), gap.polygon())));
             }
             var clipped = BoardTraceStage.process(annotations.boardTrace(), artifacts, board);
             assertTrue(result.gaps().stream().anyMatch(gap -> clipped.gaps().stream().noneMatch(

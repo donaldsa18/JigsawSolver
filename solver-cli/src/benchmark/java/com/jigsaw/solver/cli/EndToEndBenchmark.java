@@ -1,9 +1,5 @@
 package com.jigsaw.solver.cli;
 
-import nu.pattern.OpenCV;
-import org.opencv.core.Mat;
-import org.opencv.videoio.VideoCapture;
-
 import java.io.ByteArrayOutputStream;
 import java.io.IOException;
 import java.io.OutputStream;
@@ -21,6 +17,11 @@ import java.util.Locale;
 import java.util.Set;
 import java.util.TreeSet;
 import java.util.stream.Stream;
+
+import org.opencv.core.Mat;
+import org.opencv.videoio.VideoCapture;
+
+import nu.pattern.OpenCV;
 
 /**
  * Times {@code annotate -silent} followed by {@code solve} on a real photo and fingerprints everything they
