@@ -72,8 +72,12 @@ public final class OpenCvImages {
     }
 
     public static void writeImage(Path path, Mat image) throws IOException {
-        Files.createDirectories(path.toAbsolutePath().getParent());
-        if (!Imgcodecs.imwrite(path.toAbsolutePath().toString(), image)) {
+        Path absolutePath = path.toAbsolutePath();
+        Path parent = absolutePath.getParent();
+        if (parent != null) {
+            Files.createDirectories(parent);
+        }
+        if (!Imgcodecs.imwrite(absolutePath.toString(), image)) {
             throw new IOException("OpenCV could not write the image: " + path);
         }
     }

@@ -1,5 +1,6 @@
 package com.jigsaw.solver.image.internal.annotation;
 
+import edu.umd.cs.findbugs.annotations.SuppressFBWarnings;
 import com.fasterxml.jackson.databind.ObjectMapper;
 import com.fasterxml.jackson.databind.SerializationFeature;
 import com.jigsaw.solver.image.JigsawImageService;
@@ -320,6 +321,8 @@ final class DatasetAnnotationImageStages {
         }
     }
 
+    @SuppressFBWarnings(value = "RV_RETURN_VALUE_IGNORED_INFERRED",
+            justification = "OpenCV Mat.setTo mutates the receiver; its returned Mat is the same object.")
     static void writeRefinementEvidence(Mat original, BoardForegroundRefiner.Result result, Path output)
             throws IOException {
         Mat alpha = new Mat();
@@ -578,6 +581,8 @@ final class DatasetAnnotationImageStages {
     record PendingBoardCut(Thread thread, FutureTask<BoardCut> task) implements AutoCloseable {
         // Propagate the original worker failure unchanged.
         @SuppressWarnings("PMD.PreserveStackTrace")
+        @SuppressFBWarnings(value = "THROWS_METHOD_THROWS_RUNTIMEEXCEPTION",
+                justification = "Runtime worker failures are rethrown unchanged; checked causes are wrapped below.")
         BoardCut await() {
             boolean interrupted = false;
             try {
@@ -587,10 +592,14 @@ final class DatasetAnnotationImageStages {
                     } catch (InterruptedException exception) {
                         interrupted = true;
                     } catch (ExecutionException exception) {
-                        if (exception.getCause() instanceof Error error) {
+                        Throwable cause = exception.getCause();
+                        if (cause instanceof Error error) {
                             throw error;
                         }
-                        throw (RuntimeException) exception.getCause();
+                        if (cause instanceof RuntimeException runtimeException) {
+                            throw runtimeException;
+                        }
+                        throw new IllegalStateException("Board-cut worker failed.", cause);
                     }
                 }
             } finally {

@@ -1,5 +1,6 @@
 package com.jigsaw.solver.image.internal.detection;
 
+import edu.umd.cs.findbugs.annotations.SuppressFBWarnings;
 import static com.jigsaw.solver.image.internal.geometry.RectangleOverlap.intersectionOverUnion;
 
 import com.jigsaw.solver.core.NormalizedBounds;
@@ -50,6 +51,8 @@ final class PieceDetector {
     }
 
     @SuppressWarnings("PMD.CompareObjectsWithEquals") // Identity decides which native contour to release.
+    @SuppressFBWarnings(value = "RV_RETURN_VALUE_IGNORED_INFERRED",
+            justification = "OpenCV Mat.setTo mutates the receiver; its returned Mat is the same object.")
     private List<PieceCandidate> detect(
             Mat photo, Rect excludedRegion, MatOfPoint excludedPolygon, MatOfPoint includedPolygon) {
         Mat gray = new Mat();

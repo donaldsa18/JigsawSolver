@@ -5,13 +5,19 @@ import java.util.Objects;
 
 /** A solve was rejected before assembly; the report explains how to reconcile its inputs. */
 public final class PuzzleNotReadyException extends IOException {
+    private static final long serialVersionUID = 1L;
+
     private final PuzzleReadiness readiness;
 
     public PuzzleNotReadyException(PuzzleReadiness readiness) {
-        super("Puzzle not ready: " + readiness.issues().stream()
+        super(message(Objects.requireNonNull(readiness, "readiness")));
+        this.readiness = readiness;
+    }
+
+    private static String message(PuzzleReadiness readiness) {
+        return "Puzzle not ready: " + readiness.issues().stream()
                 .map(issue -> issue.message() + " " + issue.action())
-                .collect(java.util.stream.Collectors.joining("; ")));
-        this.readiness = Objects.requireNonNull(readiness, "readiness");
+                .collect(java.util.stream.Collectors.joining("; "));
     }
 
     public PuzzleReadiness readiness() {
