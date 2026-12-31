@@ -124,6 +124,8 @@ class PerspectiveCropperTest {
             assertEquals(0, projectedBoardOrigin.y(), 0.01);
             assertEquals(region.excludedPolygon()[0].x, workspaceBoardOrigin.x(), 0.01);
             assertEquals(region.excludedPolygon()[0].y, workspaceBoardOrigin.y(), 0.01);
+            assertEquals(workspaceBoardOrigin.x(), boardWorkspaceOrigin.x(), 0.01);
+            assertEquals(workspaceBoardOrigin.y(), boardWorkspaceOrigin.y(), 0.01);
             var restoredBoardOrigin = coordinates.boardToWorkspace().inverse()
                     .map(workspaceBoardOrigin.x(), workspaceBoardOrigin.y());
             assertEquals(0, restoredBoardOrigin.x(), 0.01);

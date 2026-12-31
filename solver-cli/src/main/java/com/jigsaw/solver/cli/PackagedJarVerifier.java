@@ -19,8 +19,9 @@ public final class PackagedJarVerifier {
 
     public static void main(String[] args) throws IOException, InterruptedException {
         if (args.length == 1 && args[0].equals("--runtime-smoke")) {
-            ServiceLoader.load(SolveRenderer.class).findFirst()
-                    .orElseThrow(() -> new IOException("Packaged solve renderer is missing."));
+            if (ServiceLoader.load(SolveRenderer.class).findFirst().isEmpty()) {
+                throw new IOException("Packaged solve renderer is missing.");
+            }
             OpenCvRuntime runtime = ServiceLoader.load(OpenCvRuntime.class).findFirst()
                     .orElseThrow(() -> new IOException("Packaged OpenCV runtime is missing."));
             runtime.load();
