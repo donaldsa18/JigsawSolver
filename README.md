@@ -284,7 +284,7 @@ and artworks, then validate on independently annotated real puzzles before remov
 
 ### Generated scenes for annotation
 
-`generate scene <output>` draws a scene and then runs the normal annotation pipeline on it, using the scene's known board, loose-piece and reference regions (no selection window). `<output>` has the same layout as `annotate` output (`annotations.json` and `runs/`), so `solve <output>` works on the detected pieces. The exact puzzle, `scene.png` and `scene-ground-truth.json` are kept in `<output>\synthetic`; and `solve <output>\synthetic` solves the clean pieces. The scene shows a desk modelled on an IKEA LAGKAPTEN top with ADILS round legs, seen by a person standing at its long edge. The puzzle is near the middle and the box is in the far-right corner. Some loose pieces are placed in empty puzzle space near its centre when they fit, without covering assembled pieces; the rest are scattered over the desktop, at least 4 cm from the edges. Everything is drawn at real size (`SceneDimensions` holds these values):
+`generate scene <output>` draws a scene and then runs the normal annotation pipeline on it, using the scene's known board, loose-piece and reference regions (no selection window). `<output>` has the same layout as `annotate` output (`annotations.json` and `runs/`), so `solve <output>` works on the detected pieces. The exact puzzle, `scene.png` and `scene-ground-truth.json` are kept in `<output>\synthetic`; and `solve <output>\synthetic` solves the clean pieces. The scene shows a desk modelled on an IKEA LAGKAPTEN top with ADILS round legs, seen by a person standing at its long edge. The puzzle is near the middle and the box is in the far-right corner. Loose pieces are scattered over the desktop, at least 4 cm from the edges. With `-board-pieces`, some are also placed in empty puzzle space near its centre when they fit, without covering assembled pieces. Everything is drawn at real size (`SceneDimensions` holds these values):
 
 | Item | Size |
 |---|---|
@@ -297,7 +297,7 @@ and artworks, then validate on independently annotated real puzzles before remov
 
 The printed picture is at most 65% of the finished puzzle. Puzzles under 100 pieces get a lid that fits the picture instead of a retail size. Generation fails if the loose pieces cannot fit on the largest desk; use fewer pieces or a higher `-completion`. The seed selects a CC0 wood texture at its true scale; the same seed selects the same texture.
 
-The board placement targets about 10% of loose pieces, at least one and at most eight, while leaving at least one on the desk. It may place fewer or none on the board if gaps are too small. Both board and desk placements remain loose pieces in scene ground truth; the separate solve-ready artifacts are unchanged. The photo annotation heuristics may miss pieces on the board, so review their detections.
+Board placement is off by default because the current algorithms do not handle pieces on the board reliably. With `-board-pieces`, it targets about 10% of loose pieces, at least one and at most eight, while leaving at least one on the desk. It may place fewer or none on the board if gaps are too small. Both board and desk placements remain loose pieces in scene ground truth; the separate solve-ready artifacts are unchanged. The photo annotation heuristics may miss pieces on the board, so review their detections.
 
 The camera is 90 cm above the desktop and 30 cm back from its near edge, looking down, with the desk filling the width of the 4:3 photograph. The photo is tilt-corrected, so vertical edges stay vertical. From this position the desktop hides the two far legs, and the near legs may run out of the frame. A seeded point light above the far-left of the desk supplies position-dependent shadows and brightness, and box-face shading. The scene is separate from the existing solve-ready artifacts. Source artwork is used as supplied, so dark scan margins should be cropped first or they appear as an outline around the puzzle.
 
@@ -384,9 +384,9 @@ For low-resolution board crops, GrabCut now upscales the context when its shorte
 interpolation for upsampling and maps the mask back to board coordinates. This compensates for
 GrabCut's tendency to absorb small table gaps into foreground; it does not restore lost image detail.
 
-An evaluation against the current seeded-table renderer used 16 pieces and 50% completion. Each row
-contains 18 paired, byte-identical scene/truth inputs over three cuts and both arrangements. The last
-seed in each row is held out:
+An evaluation against the seeded-table renderer used 16 pieces and 50% completion, with loose pieces
+on the board enabled (now `-board-pieces`). Each row contains 18 paired, byte-identical scene/truth
+inputs over three cuts and both arrangements. The last seed in each row is held out:
 
 | Scene | Seeds | Oracle board IoU, all | Oracle board IoU, held out | Cumulative board IoU, all |
 | --- | --- | --- | --- | --- |
@@ -399,7 +399,10 @@ IoU respectively. Artwork 0.3 MP mean oracle recall fell from 0.9468 to 0.9137 e
 from 0.6792 to 0.9223. Average isolated segmentation time increased from about 0.12–0.14 s to
 0.95–0.96 s on this machine, under concurrent benchmark load; these are indicative, not a controlled
 performance benchmark. White seed 44 still detected no loose pieces, and touching, textured and
-real-photo failure modes remain. The local artwork is a generated 1024×1024 colored-ellipse image
+real-photo failure modes remain. GrabCut's random initialization also affects results: a full test
+run scored the white seed 42 classic fixture at 0.571 IoU despite upsampling. The regression test
+fixes the OpenCV random seed to check one reproducible initialization; these aggregate results do not
+measure variation across random initializations. The local artwork is a generated 1024×1024 colored-ellipse image
 (SHA-256 `f101122b30b15e44e49d787d254dfc0d6e18a9aea091937cc8651d68df4e2fba`).
 
 ```powershell
