@@ -42,7 +42,8 @@ final class SceneBoxPrint {
         Mat warpedMask = new Mat();
         MatOfPoint2f source = new MatOfPoint2f(new Point(0, 0), new Point(w - 1, 0),
                 new Point(w - 1, h - 1), new Point(0, h - 1));
-        Point[] ordered = corners[0].x <= corners[1].x ? corners
+        Point[] ordered = corners[0].x <= corners[1].x
+                ? corners
                 : new Point[]{corners[1], corners[0], corners[3], corners[2]};
         MatOfPoint2f destination = new MatOfPoint2f(ordered);
         Mat transform = Imgproc.getPerspectiveTransform(source, destination);
