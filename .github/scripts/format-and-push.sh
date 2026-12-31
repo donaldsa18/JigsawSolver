@@ -16,4 +16,5 @@ if [[ -n "$changed_files" ]]; then
   git push origin "HEAD:refs/heads/$PUSH_BRANCH"
 fi
 
-printf 'sha=%s\n' "$(git rev-parse HEAD)" >> "$GITHUB_OUTPUT"
+sha=$(git rev-parse HEAD)
+printf 'sha=%s\n' "$sha" >> "$GITHUB_OUTPUT"

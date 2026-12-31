@@ -365,7 +365,8 @@ check-only, without write credentials. Other analyzer findings require manual
 fixes; the formatter does not suppress them. Pushes are never forced: a newer branch commit or a
 branch rule blocking the bot's push fails the job explicitly.
 
-The built-in GitHub token does not trigger another workflow for its formatting commit. This run
+The built-in GitHub token does not automatically run another workflow for its formatting commit
+(a follow-up PR run may require approval). This run
 therefore verifies the formatted SHA itself (merged with the PR base for PRs) and publishes
 `CI / formatted commit` on that SHA. Use that status as the required check for auto-formatted branches,
 and allow the Actions bot to push if repository branch rules would otherwise block it. No additional

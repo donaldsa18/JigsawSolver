@@ -77,7 +77,7 @@ and push a Java-only bot commit when fixes are needed. Fork PRs MUST remain chec
 credentials. Formatter errors, rejected pushes and analyzer findings MUST fail explicitly; no force
 pushes or rule suppressions are allowed. CI MUST test the actual formatted commit, including its
 merge with the PR base, and publish `CI / formatted commit` on that SHA because bot pushes made with
-the built-in token do not trigger another workflow. Branch rules must permit the bot push and can
+the built-in token do not automatically run another workflow. Branch rules must permit the bot push and can
 require that status. Regression tests MUST cover no-op runs, fixes, formatter failure and stale pushes.
 
 ### 0.4 Test-driven development
