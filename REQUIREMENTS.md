@@ -472,6 +472,15 @@ Board outputs include approximate grid guides, foreground/gap outlines, and expe
 
 Generated scenes include seeded clustered loose-piece layouts, simulated cardboard edges, a paper border around the reference and gently uneven illumination. They remain stylized fixtures, not validated substitutes for real photos; known-region annotation does not measure automatic region detection.
 
+The scene-realism comparison used seed 42, a 15-by-20 rounded-cut puzzle at 50% completion, approximately
+1 megapixel, and the same 3867-by-3020 public-domain image of Millet's *Haystacks: Autumn* (Met object 437097).
+With `grabcut` annotation, the existing appearance baseline had precision/recall 0.473/0.287, the combined
+spaced scene 0.442/0.253, and the combined clustered scene 0.405/0.200. Matched IoU was 0.741, 0.788 and
+0.749 respectively; boundary F1 was 0.877, 0.912 and 0.854. Grid inference was unavailable for the baseline
+and incorrect for both combined cases. These single-fixture results support keeping clustering opt-in:
+the rendering changes create harder evaluation inputs, not a demonstrated detector or solver improvement.
+Compare additional seeds, resolutions, artworks and independently labelled real photos before setting accuracy targets.
+
 The experimental `best-buddy` contour assembler is the default. The `genetic`, `loop-constraints`, and `puzzlesolver` assemblers also support partial boards; the experimental `zolver` assembler starts with loose pieces and places the border first. These solvers produce uncalibrated heuristic suggestions. Generated puzzles offer selectable cut styles, and `evaluate` compares solvers against their ground truth and scores annotation on generated scenes.
 
 The solver produces an MP4 suggestion animation by default, or a GIF with `-gif`; the animation displays match scores. Suggestions are unconfirmed and may be wrong.
