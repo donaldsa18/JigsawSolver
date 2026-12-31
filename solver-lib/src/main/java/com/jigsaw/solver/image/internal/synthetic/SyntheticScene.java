@@ -920,6 +920,7 @@ final class SyntheticScene {
             Mat topArea = face.submat(box);
             try {
                 applyIllumination(topArea, light, height, box.x, box.y);
+                shadeBoxLid(topArea, box, image);
             } finally {
                 topArea.release();
             }
@@ -932,6 +933,33 @@ final class SyntheticScene {
             warped.release();
             warpedMask.release();
             resized.release();
+        }
+    }
+
+    /**
+     * Suggest shallow folds through shading rather than displaced geometry: the printed rectangle and its
+     * saved top-plane homography therefore remain exact. The pattern is evaluated in lid coordinates before
+     * projection so the paper and ink follow the same camera as the artwork.
+     */
+    private static void shadeBoxLid(Mat lid, Rect box, Rect image) {
+        byte[] row = new byte[lid.cols() * 3];
+        for (int y = 0; y < lid.rows(); y++) {
+            lid.get(y, 0, row);
+            double v = (y + 0.5) / lid.rows();
+            for (int x = 0; x < lid.cols(); x++) {
+                double u = (x + 0.5) / lid.cols();
+                double fold = (v - 0.32 - 0.13 * u) / 0.055;
+                double ripple = 0.024 * Math.sin(2 * Math.PI * (1.7 * u + 2.2 * v));
+                double crease = 0.065 * fold * Math.exp(-fold * fold);
+                boolean printed = x + box.x >= image.x && x + box.x < image.x + image.width
+                        && y + box.y >= image.y && y + box.y < image.y + image.height;
+                double grain = (printed ? 0.009 : 0.014) * Math.sin(x * 1.7 + y * 2.9);
+                double factor = 1 + ripple + crease + grain;
+                for (int c = 3 * x; c < 3 * x + 3; c++) {
+                    row[c] = (byte) Math.max(0, Math.min(255, Math.round((row[c] & 0xff) * factor)));
+                }
+            }
+            lid.put(y, 0, row);
         }
     }
 

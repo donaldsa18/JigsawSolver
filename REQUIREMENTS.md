@@ -276,6 +276,7 @@ Contour edges MUST include both snapped corner endpoints when calculating their 
 - **Scene camera finish:** the generated photo MUST use seed-deterministic mild vignette and sensor noise followed by high-quality JPEG quantization, while retaining PNG output and unchanged geometric truth coordinates. No lens distortion is applied so the saved homographies remain valid.
 - **Scene contact shadows:** placed pieces, loose pieces, and the box MUST have soft, footprint-adjacent contact darkening in addition to their light-directed shadows, attenuating the underlying surface brightness.
 - **Loose-piece layout variation:** offset the target for loose pieces on the board slightly from its centre and perturb desktop packing positions by a small seeded amount, checking the same widened silhouettes against obstacles and other pieces. Retry without perturbation if the irregular packing cannot fit. This breaks up aligned packing rows without changing the piece inventory, original seeded rotations, physical piece heights, or ground-truth silhouettes.
+- **Box lid appearance:** render subtle, deterministic fold and paper/print variation in lid-plane coordinates before camera projection. Use shading to suggest shallow warping rather than displacing the surface: this preserves the exact printed-image bounds and the saved top-plane homography and ground truth. These are appearance cues, not a physical deformation model.
 - **Scene size guidelines:** generated scenes MUST use these real-world sizes.
 
   | Item | Size (cm) |
