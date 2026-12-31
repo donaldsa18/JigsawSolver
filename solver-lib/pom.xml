@@ -48,6 +48,16 @@
             <resource>
                 <directory>src/main/resources</directory>
                 <filtering>true</filtering>
+                <excludes>
+                    <exclude>com/jigsaw/solver/image/internal/detection/forest-model.xml</exclude>
+                </excludes>
+            </resource>
+            <resource>
+                <directory>src/main/resources</directory>
+                <filtering>false</filtering>
+                <includes>
+                    <include>com/jigsaw/solver/image/internal/detection/forest-model.xml</include>
+                </includes>
             </resource>
         </resources>
         <plugins>
