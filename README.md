@@ -245,7 +245,7 @@ A fully completed generated puzzle has no loose pieces to solve.
 
 ### Generated scenes for annotation
 
-Use `generate scene` to additionally create `scene.png` and `scene-ground-truth.json` in the generated run. The scene shows an oak desk modelled on an IKEA LAGKAPTEN top with ADILS round legs, seen by a person standing at its long edge. The puzzle is near the middle, the box is in the far-right corner, and the loose pieces are scattered over the remaining desktop, at least 4 cm from the edges. Everything is drawn at real size (`SceneDimensions` holds these values):
+`generate scene <output>` draws a scene and then runs the normal annotation pipeline on it, using the scene's known board, loose-piece and reference regions (no selection window). `<output>` has the same layout as `annotate` output (`annotations.json` and `runs/`), so `solve <output>` works on the detected pieces. The exact puzzle, `scene.png` and `scene-ground-truth.json` are kept in `<output>\synthetic`; use that folder with `evaluate solve`. The scene shows an oak desk modelled on an IKEA LAGKAPTEN top with ADILS round legs, seen by a person standing at its long edge. The puzzle is near the middle, the box is in the far-right corner, and the loose pieces are scattered over the remaining desktop, at least 4 cm from the edges. Everything is drawn at real size (`SceneDimensions` holds these values):
 
 | Item | Size |
 |---|---|
@@ -268,13 +268,12 @@ For a repeatable, noninteractive annotation benchmark:
 
 ```powershell
 java -jar solver-cli\target\solver-cli-0.1.0-SNAPSHOT.jar generate scene scene-puzzle -image path\to\art.png -pieces 16 -completion 50 -seed 42
-$run = (Get-Content scene-puzzle\annotations.json -Raw | ConvertFrom-Json).artifactDirectory
-$truth = Join-Path scene-puzzle "$run\scene-ground-truth.json"
-java -jar solver-cli\target\solver-cli-0.1.0-SNAPSHOT.jar annotate-scene $truth scene-annotation
-java -jar solver-cli\target\solver-cli-0.1.0-SNAPSHOT.jar evaluate scene $truth scene-annotation\annotations.json
+$run = (Get-Content scene-puzzle\synthetic\annotations.json -Raw | ConvertFrom-Json).artifactDirectory
+$truth = Join-Path scene-puzzle "synthetic\$run\scene-ground-truth.json"
+java -jar solver-cli\target\solver-cli-0.1.0-SNAPSHOT.jar evaluate scene $truth scene-puzzle\annotations.json
 ```
 
-`annotate-scene` supplies the exact generated regions to the normal annotation pipeline; it does **not** evaluate automatic region selection. Alternatively, annotate `scene.png` normally into a separate directory and evaluate its `annotations.json` against the ground truth. Evaluation checks the photo fingerprint, greedily pairs source-photo loose-piece polygons at intersection-over-union (IoU) >= 0.5, and reports matched counts, precision, recall, mean matched IoU and mean board-corner error in pixels. Undefined ratios are reported as `n/a`. The matching is greedy, not an optimal assignment; board-corner error is necessarily zero when using `annotate-scene`.
+`generate scene` and `annotate-scene <truth> <output>` (which repeats the annotation step) supply the exact generated regions to the normal annotation pipeline; they do **not** evaluate automatic region selection. Alternatively, annotate `scene.png` normally into a separate directory and evaluate its `annotations.json` against the ground truth. Evaluation checks the photo fingerprint, greedily pairs source-photo loose-piece polygons at intersection-over-union (IoU) >= 0.5, and reports matched counts, precision, recall, mean matched IoU and mean board-corner error in pixels. Undefined ratios are reported as `n/a`. The matching is greedy, not an optimal assignment; board-corner error is necessarily zero when using `annotate-scene`.
 
 These are stylized scenes, not photorealistic or validated substitutes for real photos: they use one table texture and camera transform, simple piece shapes and lighting, and no glare or occlusions. Results measure this fixture only. Table texture: [Red Oak Veneer by Jenelle van Heerden, Poly Haven](https://polyhaven.com/a/red_oak_veneer), [CC0](https://polyhaven.com/license).
 
@@ -284,9 +283,9 @@ Unlike `evaluate solve`, this path runs ordinary photo annotation and then assem
 
 ```powershell
 java -jar solver-cli\target\solver-cli-0.1.0-SNAPSHOT.jar generate scene scene-puzzle -white -pieces 16 -completion 50 -seed 42 -cut rounded
-$run = (Get-Content scene-puzzle\annotations.json -Raw | ConvertFrom-Json).artifactDirectory
-$truth = Join-Path scene-puzzle "$run\scene-ground-truth.json"
-java -jar solver-cli\target\solver-cli-0.1.0-SNAPSHOT.jar evaluate scene-solve $truth scene-annotation -algorithm genetic -json
+$run = (Get-Content scene-puzzle\synthetic\annotations.json -Raw | ConvertFrom-Json).artifactDirectory
+$truth = Join-Path scene-puzzle "synthetic\$run\scene-ground-truth.json"
+java -jar solver-cli\target\solver-cli-0.1.0-SNAPSHOT.jar evaluate scene-solve $truth scene-puzzle -algorithm genetic -json
 java -jar solver-cli\target\solver-cli-0.1.0-SNAPSHOT.jar evaluate scene-suite $truth scene-suite -algorithm genetic -json
 ```
 
