@@ -124,7 +124,7 @@ class MetArtworkClientTest {
         };
         Path puzzle = directory.resolve("puzzle");
         assertEquals(0, JigsawSolverCli.run(
-                new String[] {"generate", puzzle.toString(), "-pieces", "4", "-seed", "42"}, downloader));
+                new String[] {"generate", "puzzle", puzzle.toString(), "-pieces", "4", "-seed", "42"}, downloader));
         var json = new ObjectMapper();
         var annotations = json.readTree(puzzle.resolve("annotations.json").toFile());
         Path run = puzzle.resolve(annotations.path("artifactDirectory").asText());
@@ -134,15 +134,15 @@ class MetArtworkClientTest {
         assertFalse(Files.exists(temporary));
         assertEquals(1, downloads.get());
         assertEquals(0, JigsawSolverCli.run(new String[] {
-                "generate", directory.resolve("white").toString(), "-white", "-pieces", "4"
+                "generate", "puzzle", directory.resolve("white").toString(), "-white", "-pieces", "4"
         }, downloader));
         Path local = directory.resolve("local.jpg");
         Files.write(local, image);
         assertEquals(0, JigsawSolverCli.run(new String[] {
-                "generate", directory.resolve("local").toString(), "-image", local.toString(), "-pieces", "4"
+                "generate", "puzzle", directory.resolve("local").toString(), "-image", local.toString(), "-pieces", "4"
         }, downloader));
         assertThrows(IllegalArgumentException.class, () -> JigsawSolverCli.run(new String[] {
-                "generate", directory.resolve("invalid").toString(), "-pieces", "0"
+                "generate", "puzzle", directory.resolve("invalid").toString(), "-pieces", "0"
         }, downloader));
         assertEquals(1, downloads.get());
     }
@@ -155,7 +155,7 @@ class MetArtworkClientTest {
                 "Gift", "https://www.metmuseum.org/art/123", "https://images.metmuseum.org/art.jpg");
         Path existing = Files.createDirectory(directory.resolve("existing"));
         assertThrows(IOException.class, () -> JigsawSolverCli.run(
-                new String[] {"generate", existing.toString(), "-pieces", "4"},
+                new String[] {"generate", "puzzle", existing.toString(), "-pieces", "4"},
                 (seed, rows, columns) -> new MetArtworkClient.Downloaded(temporary, source)));
         assertFalse(Files.exists(temporary));
         assertFalse(Files.exists(existing.resolve("annotations.json")));

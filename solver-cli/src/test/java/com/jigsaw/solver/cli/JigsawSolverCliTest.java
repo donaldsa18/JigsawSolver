@@ -35,7 +35,7 @@ class JigsawSolverCliTest {
         try {
             System.setOut(new PrintStream(console, true));
             assertEquals(0, JigsawSolverCli.run(new String[] {
-                    "generate", puzzle.toString(), "-white", "-pieces", "4", "-seed", "42"
+                    "generate", "puzzle", puzzle.toString(), "-white", "-pieces", "4", "-seed", "42"
             }));
             assertTrue(console.toString().contains("seed 42"));
         } finally {
@@ -44,41 +44,19 @@ class JigsawSolverCliTest {
         assertTrue(Files.isRegularFile(artifactDirectory(puzzle).resolve("ground-truth.json")));
         assertFalse(Files.exists(artifactDirectory(puzzle).resolve("scene.png")));
         assertThrows(IllegalArgumentException.class, () -> JigsawSolverCli.run(new String[] {
-                "generate", directory.resolve("invalid").toString(), "-white", "-image", "image.png"
+                "generate", "puzzle", directory.resolve("invalid").toString(), "-white", "-image", "image.png"
         }));
         assertThrows(IllegalArgumentException.class, () -> JigsawSolverCli.run(new String[] {
-                "generate", directory.resolve("invalid").toString(), "-white", "-seed", "invalid"
+                "generate", "puzzle", directory.resolve("invalid").toString(), "-white", "-seed", "invalid"
         }));
         assertThrows(IllegalArgumentException.class, () -> JigsawSolverCli.run(new String[] {
-                "generate", directory.resolve("invalid").toString(), "-white", "-completion", "101"
+                "generate", "puzzle", directory.resolve("invalid").toString(), "-white", "-completion", "101"
         }));
         assertThrows(IllegalArgumentException.class, () -> JigsawSolverCli.run(new String[] {
-                "generate", directory.resolve("invalid").toString(), "-white", "-pieces", "0"
+                "generate", "puzzle", directory.resolve("invalid").toString(), "-white", "-pieces", "0"
         }));
         assertThrows(IllegalArgumentException.class, () -> JigsawSolverCli.run(new String[] {
-                "generate", directory.resolve("invalid").toString(), "-white", "-rows", "2"
-        }));
-    }
-
-    @Test
-    void generatesAndEvaluatesSceneFromCli(@TempDir Path directory) throws IOException {
-        Path puzzle = directory.resolve("scene");
-        assertEquals(0, JigsawSolverCli.run(new String[] {
-                "generate", puzzle.toString(), "-white", "-pieces", "4", "-seed", "42",
-                "-completion", "50", "-scene"
-        }));
-        Path run = artifactDirectory(puzzle);
-        Path truth = run.resolve("scene-ground-truth.json");
-        assertTrue(Files.isRegularFile(run.resolve("scene.png")));
-        Path annotation = directory.resolve("scene-annotation");
-        assertEquals(0, JigsawSolverCli.run(new String[] {
-                "annotate-scene", truth.toString(), annotation.toString()
-        }));
-        assertEquals(0, JigsawSolverCli.run(new String[] {
-                "evaluate-scene", truth.toString(), annotation.resolve("annotations.json").toString()
-        }));
-        assertThrows(IllegalArgumentException.class, () -> JigsawSolverCli.run(new String[] {
-                "generate", directory.resolve("invalid").toString(), "-white", "-scene", "-scene"
+                "generate", "puzzle", directory.resolve("invalid").toString(), "-white", "-rows", "2"
         }));
     }
 
@@ -102,31 +80,25 @@ class JigsawSolverCliTest {
         assertEquals(0, JigsawSolverCli.run(new String[] {
                 "evaluate", "scene", truth.toString(), annotation.resolve("annotations.json").toString()
         }));
-        assertThrows(IllegalArgumentException.class, () -> JigsawSolverCli.run(new String[] {
-                "generate", "puzzle", directory.resolve("invalid").toString(), "-white", "-scene"
-        }));
     }
 
     @Test
-    void doubleDashKeepsLegacyGeneratePathUnambiguous(@TempDir Path directory) throws IOException {
-        Path puzzle = directory.resolve("scene");
-        assertEquals(0, JigsawSolverCli.run(new String[] {
-                "generate", "--", puzzle.toString(), "-white", "-pieces", "4", "-seed", "42"
-        }));
-        assertTrue(Files.isRegularFile(artifactDirectory(puzzle).resolve("ground-truth.json")));
-        assertFalse(Files.exists(artifactDirectory(puzzle).resolve("scene.png")));
-        for (String name : List.of("scene", "puzzle")) {
+    void rejectsGenerateWithoutPuzzleOrSceneSubcommand(@TempDir Path directory) {
+        String output = directory.resolve("invalid").toString();
+        for (String[] args : new String[][] {{"generate"}, {"generate", output, "-white"},
+                {"generate", "--", output}, {"generate", "puzzle"}, {"generate", "scene", "-white"}}) {
             IllegalArgumentException error = assertThrows(IllegalArgumentException.class,
-                    () -> JigsawSolverCli.run(new String[] {"generate", name, "-unknown"}));
-            assertTrue(error.getMessage().contains("Unknown generate option"));
+                    () -> JigsawSolverCli.run(args));
+            assertTrue(error.getMessage().contains("puzzle or scene"));
         }
+        assertFalse(Files.exists(directory.resolve("invalid")));
     }
 
     @Test
     void roundsRequestedPieceCountUp(@TempDir Path directory) throws IOException {
         Path puzzle = directory.resolve("rounded");
         assertEquals(0, JigsawSolverCli.run(new String[] {
-                "generate", puzzle.toString(), "-white", "-pieces", "10", "-seed", "42", "-completion", "50"
+                "generate", "puzzle", puzzle.toString(), "-white", "-pieces", "10", "-seed", "42", "-completion", "50"
         }));
         var json = new com.fasterxml.jackson.databind.ObjectMapper();
         var truth = json.readTree(artifactDirectory(puzzle).resolve("ground-truth.json").toFile());
@@ -158,7 +130,8 @@ class JigsawSolverCliTest {
     void rejectsInvalidCutOptions(@TempDir Path directory) {
         for (String[] options : new String[][] {{"-cut"}, {"-cut", "unknown"}, {"-cut", "voronoi"},
                 {"-cut", "classic", "-cut", "rounded"}}) {
-            var args = new java.util.ArrayList<>(List.of("generate", directory.resolve("invalid").toString(), "-white"));
+            var args = new java.util.ArrayList<>(
+                    List.of("generate", "puzzle", directory.resolve("invalid").toString(), "-white"));
             args.addAll(List.of(options));
             assertThrows(IllegalArgumentException.class, () -> JigsawSolverCli.run(args.toArray(String[]::new)));
         }
@@ -169,7 +142,7 @@ class JigsawSolverCliTest {
     void defaultsToApproximatelyOneThousandPieces(@TempDir Path directory) throws IOException {
         Path puzzle = directory.resolve("default-size");
         assertEquals(0, JigsawSolverCli.run(new String[] {
-                "generate", puzzle.toString(), "-white", "-seed", "42"
+                "generate", "puzzle", puzzle.toString(), "-white", "-seed", "42"
         }));
         var truth = new com.fasterxml.jackson.databind.ObjectMapper()
                 .readTree(artifactDirectory(puzzle).resolve("ground-truth.json").toFile());
@@ -184,7 +157,7 @@ class JigsawSolverCliTest {
         for (int completion : new int[] {0, 100}) {
             Path puzzle = directory.resolve("completion-" + completion);
             assertEquals(0, JigsawSolverCli.run(new String[] {
-                    "generate", puzzle.toString(), "-white", "-pieces", "4",
+                    "generate", "puzzle", puzzle.toString(), "-white", "-pieces", "4",
                     "-seed", "42", "-completion", Integer.toString(completion)
             }));
             var annotations = json.readTree(puzzle.resolve("annotations.json").toFile());
@@ -202,7 +175,7 @@ class JigsawSolverCliTest {
     void solvesAnUnstartedPuzzleWithZolver(@TempDir Path directory) throws Exception {
         Path puzzle = directory.resolve("unstarted");
         assertEquals(0, JigsawSolverCli.run(new String[] {
-                "generate", puzzle.toString(), "-white", "-pieces", "9", "-seed", "42", "-completion", "0"
+                "generate", "puzzle", puzzle.toString(), "-white", "-pieces", "9", "-seed", "42", "-completion", "0"
         }));
         assertEquals(0, JigsawSolverCli.run(new String[] {
                 "solve", puzzle.toString(), "-algorithm", "zolver", "-gif"
@@ -221,7 +194,7 @@ class JigsawSolverCliTest {
 
         Path partial = directory.resolve("partial");
         assertEquals(0, JigsawSolverCli.run(new String[] {
-                "generate", partial.toString(), "-white", "-pieces", "9", "-seed", "42", "-completion", "25"
+                "generate", "puzzle", partial.toString(), "-white", "-pieces", "9", "-seed", "42", "-completion", "25"
         }));
         assertThrows(IOException.class, () -> JigsawSolverCli.run(new String[] {
                 "solve", partial.toString(), "-algorithm", "zolver", "-gif"
@@ -235,7 +208,8 @@ class JigsawSolverCliTest {
             @TempDir Path directory) throws Exception {
         Path puzzle = directory.resolve("puzzlesolver");
         assertEquals(0, JigsawSolverCli.run(new String[] {
-                "generate", puzzle.toString(), "-white", "-pieces", Integer.toString(pieceCount), "-seed", "42",
+                "generate", "puzzle", puzzle.toString(), "-white", "-pieces", Integer.toString(pieceCount),
+                "-seed", "42",
                 "-completion", Integer.toString(completion)
         }));
         var json = new com.fasterxml.jackson.databind.ObjectMapper();
@@ -361,7 +335,7 @@ class JigsawSolverCliTest {
     void puzzleSolverRejectsMissingBoardInputs(String missing, @TempDir Path directory) throws Exception {
         Path puzzle = directory.resolve("missing");
         assertEquals(0, JigsawSolverCli.run(new String[] {
-                "generate", puzzle.toString(), "-white", "-pieces", "4", "-seed", "42", "-completion", "0"
+                "generate", "puzzle", puzzle.toString(), "-white", "-pieces", "4", "-seed", "42", "-completion", "0"
         }));
         Files.delete(artifactDirectory(puzzle).resolve(missing));
         var exception = assertThrows(PuzzleNotReadyException.class, () -> JigsawSolverCli.run(new String[] {
@@ -376,7 +350,7 @@ class JigsawSolverCliTest {
     void puzzleSolverPublishesPartialAssemblyWhenGreedyMergesStall(@TempDir Path directory) throws Exception {
         Path puzzle = directory.resolve("greedy-failure");
         assertEquals(0, JigsawSolverCli.run(new String[] {
-                "generate", puzzle.toString(), "-white", "-pieces", "12", "-seed", "42", "-completion", "0"
+                "generate", "puzzle", puzzle.toString(), "-white", "-pieces", "12", "-seed", "42", "-completion", "0"
         }));
         var console = new ByteArrayOutputStream();
         var original = System.out;
@@ -426,7 +400,7 @@ class JigsawSolverCliTest {
     void generatedPuzzleCanBeSolvedByDefaultAndRegenerated(@TempDir Path directory) throws Exception {
         Path puzzle = directory.resolve("synthetic");
         JigsawSolverCli.run(new String[] {
-                "generate", puzzle.toString(), "-white", "-pieces", "9", "-seed", "42"
+                "generate", "puzzle", puzzle.toString(), "-white", "-pieces", "9", "-seed", "42"
         });
         var json = new com.fasterxml.jackson.databind.ObjectMapper();
         var annotations = json.readTree(puzzle.resolve("annotations.json").toFile());
@@ -471,7 +445,7 @@ class JigsawSolverCliTest {
         assertTrue(console.toString().contains("options are ignored"));
 
         assertEquals(0, JigsawSolverCli.run(new String[] {
-                "generate", puzzle.toString(), "-white", "-pieces", "9", "-seed", "43", "-completion", "25"
+                "generate", "puzzle", puzzle.toString(), "-white", "-pieces", "9", "-seed", "43", "-completion", "25"
         }));
         var regenerated = json.readTree(puzzle.resolve("annotations.json").toFile());
         String newRun = regenerated.path("artifactDirectory").asText();
@@ -495,7 +469,7 @@ class JigsawSolverCliTest {
 
     @Test
     void rejectsOldGeneratorCommands() {
-        for (String command : List.of("evaluate-puzzle", "evaluate-jigshape", "generate-puzzle")) {
+        for (String command : List.of("evaluate-puzzle", "evaluate-jigshape", "evaluate-scene", "generate-puzzle")) {
             assertThrows(IllegalArgumentException.class, () -> JigsawSolverCli.run(new String[] {command}));
         }
     }

@@ -276,8 +276,6 @@ java -jar solver-cli\target\solver-cli-0.1.0-SNAPSHOT.jar evaluate scene $truth 
 
 `annotate-scene` supplies the exact generated regions to the normal annotation pipeline; it does **not** evaluate automatic region selection. Alternatively, annotate `scene.png` normally into a separate directory and evaluate its `annotations.json` against the ground truth. Evaluation checks the photo fingerprint, greedily pairs source-photo loose-piece polygons at intersection-over-union (IoU) >= 0.5, and reports matched counts, precision, recall, mean matched IoU and mean board-corner error in pixels. Undefined ratios are reported as `n/a`. The matching is greedy, not an optimal assignment; board-corner error is necessarily zero when using `annotate-scene`.
 
-The previous forms `generate <output> [-scene]` and `evaluate-scene ...` remain supported. To use a legacy output folder literally named `scene` or `puzzle`, use a path such as `.\scene`, or put `--` before the path. Without an explicit output after `generate scene` or `generate puzzle`, the name is treated as the legacy output directory for compatibility. `generate puzzle` rejects `-scene`; use `generate scene` instead.
-
 These are stylized scenes, not photorealistic or validated substitutes for real photos: they use one table texture and camera transform, simple piece shapes and lighting, and no glare or occlusions. Results measure this fixture only. Table texture: [Red Oak Veneer by Jenelle van Heerden, Poly Haven](https://polyhaven.com/a/red_oak_veneer), [CC0](https://polyhaven.com/license).
 
 ### End-to-end photographed-scene evaluation

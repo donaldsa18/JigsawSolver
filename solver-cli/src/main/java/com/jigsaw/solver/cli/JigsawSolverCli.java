@@ -58,7 +58,6 @@ public final class JigsawSolverCli {
             }
             case "solve" -> solve(args);
             case "evaluate" -> evaluate(args);
-            case "evaluate-scene" -> evaluateScene(args);
             case "annotate-scene" -> annotateScene(args);
             case "generate" -> generate(args, downloader);
             case "annotate" -> annotate(args);
@@ -84,15 +83,11 @@ public final class JigsawSolverCli {
     }
 
     private static int generate(String[] args, ArtworkDownloader downloader) throws IOException {
-        if (args.length > 1 && args[1].equals("--")) {
-            return generatePuzzle(withoutSecondArgument(args), downloader, GenerateMode.LEGACY);
+        if (args.length < 3 || args[2].startsWith("-")
+                || !(args[1].equals("puzzle") || args[1].equals("scene"))) {
+            throw new IllegalArgumentException("generate expects puzzle or scene followed by an output directory");
         }
-        if (args.length >= 3 && !args[2].startsWith("-")
-                && (args[1].equals("puzzle") || args[1].equals("scene"))) {
-            return generatePuzzle(withoutSecondArgument(args), downloader,
-                    args[1].equals("scene") ? GenerateMode.SCENE : GenerateMode.PUZZLE);
-        }
-        return generatePuzzle(args, downloader, GenerateMode.LEGACY);
+        return generatePuzzle(withoutSecondArgument(args), downloader, args[1].equals("scene"));
     }
 
     private static String[] withoutSecondArgument(String[] args) {
@@ -129,26 +124,18 @@ public final class JigsawSolverCli {
         return value == null ? "n/a" : String.format(java.util.Locale.ROOT, "%.3f", value);
     }
 
-    private enum GenerateMode {
-        LEGACY, PUZZLE, SCENE
-    }
-
-    private static int generatePuzzle(String[] args, ArtworkDownloader downloader, GenerateMode mode)
+    private static int generatePuzzle(String[] args, ArtworkDownloader downloader, boolean scene)
             throws IOException {
-        if (args.length < 2) {
-            throw new IllegalArgumentException("generate expects an output directory");
-        }
         int pieces = 1000;
         long seed = ThreadLocalRandom.current().nextLong();
         Integer completion = null;
         boolean white = false;
-        boolean scene = mode == GenerateMode.SCENE;
         SyntheticPuzzle.CutStyle cutStyle = SyntheticPuzzle.CutStyle.RANDOM;
         Path image = null;
         Set<String> seen = new HashSet<>();
         for (int index = 2; index < args.length; index++) {
             String option = args[index];
-            if (!Set.of("-white", "-image", "-pieces", "-seed", "-completion", "-scene", "-cut").contains(option)) {
+            if (!Set.of("-white", "-image", "-pieces", "-seed", "-completion", "-cut").contains(option)) {
                 throw new IllegalArgumentException("Unknown generate option: " + option);
             }
             if (!seen.add(option)) {
@@ -156,14 +143,7 @@ public final class JigsawSolverCli {
             }
             if (option.equals("-white")) {
                 white = true;
-                    continue;
-            }
-            if (option.equals("-scene")) {
-                if (mode == GenerateMode.PUZZLE) {
-                    throw new IllegalArgumentException("generate puzzle does not accept -scene; use generate scene");
-                }
-                scene = true;
-                    continue;
+                continue;
             }
             if (++index >= args.length) {
                 throw new IllegalArgumentException(option + " requires a value");
@@ -456,8 +436,6 @@ public final class JigsawSolverCli {
                     -completion sets the percent of placed pieces; 0 starts with an empty board.
                     -cut selects random (default), classic, jittered-grid, or rounded.
                     Random selection is seeded.
-                  Legacy generate <output-directory> [-scene] and evaluate-scene ... remain available.
-                  Use generate -- <output-directory> to disambiguate legacy paths from subcommands.
                   Annotate and solve reuse unchanged results unless -force is specified.
 
                 Workflow:
