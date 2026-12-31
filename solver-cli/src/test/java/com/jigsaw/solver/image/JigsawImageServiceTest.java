@@ -126,7 +126,8 @@ class JigsawImageServiceTest {
         writeAnnotationPhoto(photo);
         var selection = new JigsawImageService.AnnotationRegions(boardRegion(), looseRegion(), null);
         var service = new JigsawImageService();
-        var auto = service.annotate(photo, output, (preview, previous) -> selection);
+        var auto = service.annotate(photo, output, (preview, previous) -> selection, false,
+                JigsawImageService.AnnotationAlgorithm.AUTO);
         var annotations = JSON.readTree(output.resolve("annotations.json").toFile());
         assertEquals("auto", annotations.path("annotationAlgorithm").asText());
         assertTrue(List.of("warm-table", "threshold").contains(annotations.path("annotationMethod").asText()));
@@ -138,10 +139,21 @@ class JigsawImageServiceTest {
         assertEquals(threshold.previewPath(),
                 service.annotateSaved(photo, output, false, JigsawImageService.AnnotationAlgorithm.THRESHOLD)
                         .previewPath());
-        var autoAgain = service.annotateSaved(photo, output);
+        var autoAgain = service.annotateSaved(photo, output, false, JigsawImageService.AnnotationAlgorithm.AUTO);
         assertFalse(threshold.previewPath().equals(autoAgain.previewPath()));
         assertEquals("auto", JSON.readTree(output.resolve("annotations.json").toFile())
                 .path("annotationAlgorithm").asText());
+        var noBoard = service.annotateSaved(photo, output, false, JigsawImageService.AnnotationAlgorithm.AUTO,
+                JigsawImageService.BoardAnnotationAlgorithm.NONE);
+        assertEquals(autoAgain.previewPath(), noBoard.previewPath());
+        assertEquals("none", JSON.readTree(output.resolve("annotations.json").toFile())
+                .path("boardAnnotationAlgorithm").asText());
+        assertEquals(noBoard.previewPath(), service.annotateSaved(photo, output, false,
+                JigsawImageService.AnnotationAlgorithm.AUTO, JigsawImageService.BoardAnnotationAlgorithm.NONE)
+                .previewPath());
+        var withBoard = service.annotateSaved(photo, output, false, JigsawImageService.AnnotationAlgorithm.AUTO,
+                JigsawImageService.BoardAnnotationAlgorithm.THRESHOLD);
+        assertFalse(noBoard.previewPath().equals(withBoard.previewPath()));
     }
 
     @Test
