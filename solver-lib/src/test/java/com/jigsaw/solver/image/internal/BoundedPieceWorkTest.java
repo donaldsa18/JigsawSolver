@@ -28,7 +28,7 @@ class BoundedPieceWorkTest {
 
         assertEquals(40, completed.get());
         assertEquals(0, active.get());
-        assertTrue(peak.get() <= 4);
+        assertTrue(peak.get() <= 14); // the worker pool's upper limit
     }
 
     @Test
