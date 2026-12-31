@@ -118,6 +118,9 @@ public class GrabCutPieceSlicerBenchmark {
             throws NoSuchAlgorithmException {
         StringBuilder orderedContours = new StringBuilder();
         for (MatOfPoint piece : pieces) {
+            if (piece.type() != CvType.CV_32SC2) {
+                throw new IllegalStateException("Returned contours must retain integer photo coordinates.");
+            }
             StringBuilder coordinates = new StringBuilder();
             for (Point point : piece.toArray()) {
                 coordinates.append((int) point.x).append(',').append((int) point.y).append(';');

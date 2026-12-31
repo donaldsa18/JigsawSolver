@@ -873,7 +873,7 @@ public final class GrabCutPieceSlicer {
         }
     }
 
-    private static Mat warmthFromLab(Mat lab) {
+    static Mat warmthFromLab(Mat lab) {
         Mat lightness = new Mat();
         Mat yellowness = new Mat();
         try {
@@ -924,7 +924,7 @@ public final class GrabCutPieceSlicer {
     }
 
     /** Thin dark lines, such as the seams between touching pieces. */
-    private Mat ridgesFromLab(Mat lab) {
+    Mat ridgesFromLab(Mat lab) {
         Mat lightness = new Mat();
         try {
             Core.extractChannel(lab, lightness, 0);
