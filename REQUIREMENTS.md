@@ -611,3 +611,17 @@ the public `edgeCost` contract is retained. Measurements describe the original i
 experiments, not a new measurement of the combined branch. Improvements across different
 stages MUST NOT be added together or reported as total annotation/solve acceleration.
 
+Integrated validation: headless root `mvn clean verify` passed on the updated main layout
+with 263 library tests and 112 CLI tests, eight skipped and no failures or errors.
+Spotless, Error Prone compilation, PMD/CPD and SpotBugs passed; both production modules
+reported zero SpotBugs findings. The additional raw warmth/ridge regression was added
+after that full run and is covered by the final focused validation. The latest main
+instruction-only update was merged into the isolated integration branch; the performance
+experiments have not been merged into main.
+
+Final focused validation passed all 28 changed-algorithm tests and reran Spotless,
+Error Prone compilation, PMD/CPD and SpotBugs without bypass flags; SpotBugs again
+reported zero findings. Review of the combined production diff confirmed unchanged
+scoring arithmetic and tie ordering, private immutable edge-mask snapshots, unchanged
+contour extraction parameters, and release of the shared Lab image on success and failure.
+
