@@ -40,6 +40,7 @@ import com.jigsaw.solver.image.internal.solve.ComputedSolve;
 import com.jigsaw.solver.image.internal.solve.PreparedPuzzle;
 import com.jigsaw.solver.image.internal.solve.ReadinessView;
 import com.jigsaw.solver.image.internal.solve.SolveInputs;
+import com.jigsaw.solver.image.internal.solve.pipeline.SolverDispatcher;
 
 public final class JigsawImageService {
     private static final ObjectMapper JSON = new ObjectMapper().enable(SerializationFeature.INDENT_OUTPUT);
@@ -272,7 +273,7 @@ public final class JigsawImageService {
         List<AlgorithmMeasurement> results = new ArrayList<>();
         for (SolveAlgorithm algorithm : algorithms) {
             SolveOptions selected = new SolveOptions(options.referenceImage(), options.gif(), options.allowFlipped(),
-                    options.minimumScore(), options.minimumMargin(), algorithm);
+                    options.minimumScore(), options.minimumMargin(), algorithm, options.colorCheck());
             List<Long> samples = new ArrayList<>();
             SolveData first = null;
             boolean stable = true;
@@ -390,7 +391,7 @@ public final class JigsawImageService {
             }
 
             stages.accept(ProcessingStage.MATCH_SLOTS);
-            BoardMatchingStage.Result boardSlots = BoardMatchingStage.process(assets.input, assets.prepared, progress);
+            BoardMatchingStage.Result boardSlots = SolverDispatcher.process(assets.input, assets.prepared, progress);
             BoardSlotReport boardSlotReport = boardSlots.report();
             List<BoardSlotMatch> boardSlotSuggestions = boardSlots.suggestions();
             SolveData data = new SolveData(inputs.annotationDirectory(), workspacePath,
@@ -400,7 +401,11 @@ public final class JigsawImageService {
                     boardSlotReport.colorAvailable(), boardSlotReport.note(),
                     boardSlotReport.matches().stream().map(SlotMatch::from).toList(),
                     boardSlotSuggestions.stream().map(SlotMatch::from).toList(),
-                    boardSlotReport.assembly(), boardSlotReport.validation());
+                    boardSlotReport.assembly(), boardSlotReport.validation(),
+                    options.colorCheck()
+                            ? com.jigsaw.solver.image.internal.solve.ColorChecker.check(
+                                    inputs, assets.prepared, boardSlotSuggestions)
+                            : null);
             if (activeRenderer != null) {
                 stages.accept(ProcessingStage.WRITE_ANIMATION);
                 SolveRenderer.Geometry geometry = rendererGeometry(
@@ -541,10 +546,23 @@ public final class JigsawImageService {
             List<AnnotationPoint> board,
             List<AnnotationPoint> loosePieceRegion,
             List<AnnotationPoint> referenceCorners) {
+        public AnnotationRegions {
+            board = List.copyOf(board);
+            loosePieceRegion = List.copyOf(loosePieceRegion);
+            referenceCorners = referenceCorners == null ? null : List.copyOf(referenceCorners);
+        }
     }
 
     /** A scaled PNG preview and the dimensions of the original photo. */
     public record AnnotationPreview(byte[] png, int sourceWidth, int sourceHeight) {
+        public AnnotationPreview {
+            png = png.clone();
+        }
+
+        @Override
+        public byte[] png() {
+            return png.clone();
+        }
     }
 
     @FunctionalInterface
@@ -574,7 +592,18 @@ public final class JigsawImageService {
             List<PuzzlePiece> detectedPieces, int slotCount, boolean colorAvailable, String note,
             List<SlotMatch> candidates, List<SlotMatch> suggestions,
             @com.fasterxml.jackson.annotation.JsonInclude(com.fasterxml.jackson.annotation.JsonInclude.Include.NON_NULL) com.jigsaw.solver.core.AssemblySummary assembly,
-            @com.fasterxml.jackson.annotation.JsonInclude(com.fasterxml.jackson.annotation.JsonInclude.Include.NON_NULL) com.jigsaw.solver.core.AssemblyValidation validation) {
+            @com.fasterxml.jackson.annotation.JsonInclude(com.fasterxml.jackson.annotation.JsonInclude.Include.NON_NULL) com.jigsaw.solver.core.AssemblyValidation validation,
+            @com.fasterxml.jackson.annotation.JsonInclude(com.fasterxml.jackson.annotation.JsonInclude.Include.NON_NULL) ColorCheckReport colorCheck) {
+        public SolveData(Path annotationDirectory, Path workspaceImage, Path referenceImage,
+                int workspaceWidth, int workspaceHeight, int referenceWidth, int referenceHeight,
+                List<PuzzlePiece> detectedPieces, int slotCount, boolean colorAvailable, String note,
+                List<SlotMatch> candidates, List<SlotMatch> suggestions,
+                com.jigsaw.solver.core.AssemblySummary assembly,
+                com.jigsaw.solver.core.AssemblyValidation validation) {
+            this(annotationDirectory, workspaceImage, referenceImage, workspaceWidth, workspaceHeight,
+                    referenceWidth, referenceHeight, detectedPieces, slotCount, colorAvailable, note,
+                    candidates, suggestions, assembly, validation, null);
+        }
         public SolveData(Path annotationDirectory, Path workspaceImage, Path referenceImage,
                 int workspaceWidth, int workspaceHeight, int referenceWidth, int referenceHeight,
                 List<PuzzlePiece> detectedPieces, int slotCount, boolean colorAvailable, String note,
@@ -658,7 +687,8 @@ public final class JigsawImageService {
             boolean allowFlipped,
             double minimumScore,
             double minimumMargin,
-            SolveAlgorithm algorithm) {
+            SolveAlgorithm algorithm,
+            boolean colorCheck) {
         public static final double DEFAULT_MINIMUM_SCORE = 0.55;
         public static final double DEFAULT_MINIMUM_MARGIN = 0.01;
 
@@ -668,6 +698,11 @@ public final class JigsawImageService {
                     || !Double.isFinite(minimumMargin) || minimumMargin < 0 || minimumMargin > 1) {
                 throw new IllegalArgumentException("Minimum score and margin must be numbers between 0 and 1.");
             }
+        }
+
+        public SolveOptions(Path referenceImage, boolean gif, boolean allowFlipped,
+                double minimumScore, double minimumMargin, SolveAlgorithm algorithm) {
+            this(referenceImage, gif, allowFlipped, minimumScore, minimumMargin, algorithm, false);
         }
 
         public SolveOptions(Path referenceImage, boolean gif, boolean allowFlipped,

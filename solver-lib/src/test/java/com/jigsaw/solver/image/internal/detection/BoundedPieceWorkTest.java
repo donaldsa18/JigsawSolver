@@ -1,4 +1,4 @@
-package com.jigsaw.solver.image.internal;
+package com.jigsaw.solver.image.internal.detection;
 
 import java.util.concurrent.atomic.AtomicInteger;
 

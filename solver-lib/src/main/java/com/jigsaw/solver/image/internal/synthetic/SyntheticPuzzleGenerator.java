@@ -41,6 +41,8 @@ import com.jigsaw.solver.image.internal.opencv.OpenCvImages;
 import com.jigsaw.solver.image.internal.run.RunCache;
 import com.jigsaw.solver.image.internal.run.RunPublication;
 
+import edu.umd.cs.findbugs.annotations.SuppressFBWarnings;
+
 /** Reproducible synthetic puzzle generation. */
 public final class SyntheticPuzzleGenerator {
     private static final int TILE = 64;
@@ -125,6 +127,7 @@ public final class SyntheticPuzzleGenerator {
         return Math.max(1, (int) Math.ceil((double) photoWidth / tableWidth));
     }
 
+    @SuppressFBWarnings(value = "DMI_RANDOM_USED_ONLY_ONCE", justification = "The seeded generator is deliberately shared with helpers to keep generated output reproducible.")
     private static Dataset generateInto(
             Path output, Options options, ArtworkSource source, RunPublication run) throws IOException {
         int width = options.columns() * TILE;
@@ -172,8 +175,9 @@ public final class SyntheticPuzzleGenerator {
                     int pieceId = pieceIds.get(index);
                     int angle = random.nextInt(360);
                     int position = positions.get(index);
-                    int x = width + 2 * GAP + (position % pieceColumns) * (PIECE_CANVAS + GAP);
-                    int y = GAP + (position / pieceColumns) * (PIECE_CANVAS + GAP);
+                    int x = (int) (width + 2L * GAP
+                            + (long) (position % pieceColumns) * (PIECE_CANVAS + GAP));
+                    int y = (int) (GAP + (long) (position / pieceColumns) * (PIECE_CANVAS + GAP));
                     Mat mask = new Mat();
                     Mat piece = null;
                     Mat hierarchy = new Mat();
@@ -238,7 +242,8 @@ public final class SyntheticPuzzleGenerator {
                 JSON.writeValue(output.resolve("ground-truth.json").toFile(), dataset);
                 if (options.scene()) {
                     SyntheticScene.write(output, reference, labels, missingIds, placements, options.seed(),
-                            options.image(), options.sceneMegapixels());
+                            options.image(), options.sceneMegapixels(), options.sceneArrangement(),
+                            options.boardPieces());
                 }
                 if (source != null) {
                     Files.copy(options.image(), output.resolve("source-artwork.jpg"));

@@ -1,10 +1,11 @@
 package com.jigsaw.solver.image.internal.solve;
 
 import java.io.IOException;
-import java.nio.file.Files;
 import java.nio.file.Path;
 import java.util.ArrayList;
+import java.util.Collections;
 import java.util.HashMap;
+import java.util.LinkedHashMap;
 import java.util.List;
 import java.util.Map;
 import java.util.function.Consumer;
@@ -18,62 +19,10 @@ import com.jigsaw.solver.image.JigsawImageService;
 import com.jigsaw.solver.image.internal.detection.PieceCandidate;
 import com.jigsaw.solver.image.internal.geometry.PieceGeometrySupport;
 import com.jigsaw.solver.image.internal.model.AnnotationData;
-import com.jigsaw.solver.image.internal.opencv.OpenCvImages;
-import com.jigsaw.solver.image.internal.solve.contour.ContourSolveStage;
-import com.jigsaw.solver.image.internal.solve.zolver.ZolverSolveStage;
 
 /** Matches and fits pieces against the saved board; input images and piece masks are borrowed. */
 public final class BoardMatchingStage {
     private BoardMatchingStage() {
-    }
-
-    public static Result process(Input input, Consumer<String> progress) throws IOException {
-        Path boardPath = input.artifacts().resolve("board-region.jpg");
-        if (!Files.isRegularFile(boardPath)) {
-            if (input.algorithm() == JigsawImageService.SolveAlgorithm.ZOLVER) {
-                throw new IOException("Zolver requires the saved board image: " + boardPath);
-            }
-            String label = input.algorithm() == JigsawImageService.SolveAlgorithm.PUZZLESOLVER
-                    ? "PuzzleSolver"
-                    : input.algorithm().cliName();
-            throw new IOException(label + " requires the saved board image: " + boardPath);
-        }
-
-        Mat board = OpenCvImages.readColor(boardPath);
-        try {
-            Mat foreground = BoardTraceStage.readForeground(input.artifacts(), board);
-            try {
-                PreparedPuzzle prepared = prepare(input, board, foreground);
-                return process(input, prepared, progress);
-            } finally {
-                if (foreground != null) {
-                    foreground.release();
-                }
-            }
-        } finally {
-            board.release();
-        }
-    }
-
-    /** Assembles a prepared puzzle while its borrowed images remain alive. */
-    public static Result process(Input input, PreparedPuzzle prepared, Consumer<String> progress) throws IOException {
-        prepared.readiness().requireReady();
-        if (input.algorithm() == JigsawImageService.SolveAlgorithm.ZOLVER) {
-            return ZolverSolveStage.process(input, prepared, progress);
-        }
-        return ContourSolveStage.process(input, prepared, progress);
-    }
-
-    /** Borrows the board while loading and releasing the associated foreground mask. */
-    public static Result process(Input input, Mat board, Consumer<String> progress) throws IOException {
-        Mat foreground = BoardTraceStage.readForeground(input.artifacts(), board);
-        try {
-            return process(input, prepare(input, board, foreground), progress);
-        } finally {
-            if (foreground != null) {
-                foreground.release();
-            }
-        }
     }
 
     /** Borrows both images and the cutouts in input; their owner releases them after the result is consumed. */
@@ -227,6 +176,14 @@ public final class BoardMatchingStage {
             JigsawImageService.SolveAlgorithm algorithm, boolean synthetic, boolean artworkAvailable,
             AnnotationData.CoordinateMetadata coordinateMetadata,
             List<AnnotationData.PieceCandidateAnnotation> pieceAnnotations) {
+        public Input {
+            // Keep null entries so preflight can report invalid saved piece data.
+            pieces = Collections.unmodifiableList(new ArrayList<>(pieces));
+            canonicalPieces = Collections.unmodifiableMap(new LinkedHashMap<>(canonicalPieces));
+            pieceAnnotations = pieceAnnotations == null
+                    ? null
+                    : Collections.unmodifiableList(new ArrayList<>(pieceAnnotations));
+        }
         public Input(Path artifacts, AnnotationData.BoardPieceTraceReport boardTrace,
                 Path referencePath, List<PieceCandidate> pieces, Map<String, Mat> canonicalPieces,
                 AnnotationData.EstimatedPieceSize workspacePieceSize,
@@ -238,6 +195,10 @@ public final class BoardMatchingStage {
 
     public record Result(BoardSlotReport report, BoardTraceStage.Result traces,
             List<BoardSlotMatch> suggestions) {
+        public Result {
+            suggestions = List.copyOf(suggestions);
+        }
+
         public Result(BoardSlotReport report, BoardTraceStage.Result traces) {
             this(report, traces, report.matches().stream()
                     .filter(BoardSlotMatch::globallyAssigned).toList());

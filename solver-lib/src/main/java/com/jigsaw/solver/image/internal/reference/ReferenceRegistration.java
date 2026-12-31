@@ -21,6 +21,10 @@ import org.opencv.features2d.BFMatcher;
 import org.opencv.features2d.ORB;
 import org.opencv.imgproc.Imgproc;
 
+import com.jigsaw.solver.image.internal.ImmutableJsonValues;
+
+import edu.umd.cs.findbugs.annotations.SuppressFBWarnings;
+
 /** Feature-based alignment shared by annotation and slot matching. */
 public final class ReferenceRegistration {
     private static final double FEATURE_RATIO_TEST = 0.75;
@@ -281,5 +285,21 @@ public final class ReferenceRegistration {
     }
 
     public record Registration(Mat alignedReference, boolean colorAvailable, String note, Map<String, Object> metrics) {
+        @SuppressFBWarnings(value = "EI_EXPOSE_REP2", justification = "The aligned native Mat is transferred to the result's caller, which owns and releases it.")
+        public Registration {
+            metrics = ImmutableJsonValues.copyMap(metrics);
+        }
+
+        @Override
+        @SuppressFBWarnings(value = "EI_EXPOSE_REP", justification = "The aligned native Mat is transferred to the result's caller, which must release it.")
+        public Mat alignedReference() {
+            return alignedReference;
+        }
+
+        @Override
+        @SuppressFBWarnings(value = "EI_EXPOSE_REP", justification = "The constructor recursively copies metric maps and lists into immutable values.")
+        public Map<String, Object> metrics() {
+            return metrics;
+        }
     }
 }

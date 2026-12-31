@@ -1,6 +1,7 @@
 package com.jigsaw.solver.image.internal.geometry;
 
 import java.util.ArrayList;
+import java.util.Arrays;
 import java.util.List;
 
 import org.opencv.core.Core;
@@ -14,6 +15,8 @@ import org.opencv.imgproc.Imgproc;
 import com.jigsaw.solver.image.CoordinateTransform;
 import com.jigsaw.solver.image.internal.model.AnnotationData.CoordinateMetadata;
 import com.jigsaw.solver.image.internal.model.AnnotationData.PieceCandidateAnnotation;
+
+import edu.umd.cs.findbugs.annotations.SuppressFBWarnings;
 
 public final class PerspectiveCropper {
     public static final int MAXIMUM_RECTIFIED_DIMENSION = 3200;
@@ -311,8 +314,8 @@ public final class PerspectiveCropper {
                 List<Double> sourceToWorkspace, List<Double> boardToWorkspace, int sourceWidth, int sourceHeight,
                 int boardWidth, int boardHeight, double scale) {
             this.image = image;
-            this.includedPolygon = includedPolygon;
-            this.excludedPolygon = excludedPolygon;
+            this.includedPolygon = copyPoints(includedPolygon);
+            this.excludedPolygon = copyPoints(excludedPolygon);
             this.inverseTransform = inverseTransform;
             this.sourceToWorkspace = List.copyOf(sourceToWorkspace);
             this.boardToWorkspace = List.copyOf(boardToWorkspace);
@@ -330,20 +333,26 @@ public final class PerspectiveCropper {
             return scale;
         }
 
+        @SuppressFBWarnings(value = "EI_EXPOSE_REP", justification = "The region owns this Mat; callers operate on it and close releases it.")
         public Mat image() {
             return image;
         }
 
         public Point[] includedPolygon() {
-            return includedPolygon.clone();
+            return copyPoints(includedPolygon);
         }
 
         public Point[] excludedPolygon() {
-            return excludedPolygon.clone();
+            return copyPoints(excludedPolygon);
         }
 
+        @SuppressFBWarnings(value = "EI_EXPOSE_REP", justification = "The region owns this transform Mat and releases it on close.")
         public Mat inverseTransform() {
             return inverseTransform;
+        }
+
+        private static Point[] copyPoints(Point[] points) {
+            return Arrays.stream(points).map(point -> new Point(point.x, point.y)).toArray(Point[]::new);
         }
 
         public CoordinateTransform photoToWorkspace() {

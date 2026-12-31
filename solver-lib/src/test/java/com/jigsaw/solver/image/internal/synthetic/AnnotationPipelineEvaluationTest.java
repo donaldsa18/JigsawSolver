@@ -1,0 +1,81 @@
+package com.jigsaw.solver.image.internal.synthetic;
+
+import java.nio.file.Path;
+
+import org.junit.jupiter.api.BeforeAll;
+import org.junit.jupiter.api.Test;
+import org.junit.jupiter.api.io.TempDir;
+
+import com.jigsaw.solver.image.AnnotationPipelineEvaluation;
+import com.jigsaw.solver.image.SyntheticPuzzle;
+
+import static org.junit.jupiter.api.Assertions.assertEquals;
+import static org.junit.jupiter.api.Assertions.assertFalse;
+import static org.junit.jupiter.api.Assertions.assertTrue;
+
+class AnnotationPipelineEvaluationTest {
+    @BeforeAll
+    static void loadOpenCv() {
+        nu.pattern.OpenCV.loadLocally();
+    }
+
+    @Test
+    void scoresStagesWithOracleInputsWithoutReplacingProductionAnnotations(@TempDir Path directory) throws Exception {
+        Path puzzle = directory.resolve("puzzle");
+        SyntheticPuzzle.generate(puzzle,
+                new SyntheticPuzzle.Options(4, 4, 42, null, 50, true, SyntheticPuzzle.CutStyle.CLASSIC, 1));
+        Path truth = puzzle.resolve(SyntheticPuzzle.readGenerated(puzzle).annotationArtifacts())
+                .resolve("scene-ground-truth.json");
+        Path annotation = directory.resolve("annotation");
+        SyntheticPuzzle.annotateScene(truth, annotation);
+        byte[] before = java.nio.file.Files.readAllBytes(annotation.resolve("annotations.json"));
+        var report = SyntheticPuzzle.evaluateAnnotationStages(truth, annotation.resolve("annotations.json"));
+        assertEquals(10, report.stages().size());
+        assertTrue(report.stages().stream()
+                .anyMatch(stage -> stage.stage() == AnnotationPipelineEvaluation.Stage.TOUCHING_SPLIT));
+        assertTrue(report.stages().stream()
+                .filter(stage -> stage.stage() == AnnotationPipelineEvaluation.Stage.CUTOUT_EXPORT)
+                .allMatch(stage -> stage.metrics().get("meanMaskIou") > 0.9), report.toString());
+        var occupancy = report.stages().stream()
+                .filter(stage -> stage.stage() == AnnotationPipelineEvaluation.Stage.OCCUPANCY).findFirst()
+                .orElseThrow();
+        assertEquals(1.0, occupancy.metrics().get("accuracy"));
+        assertFalse(report.stages().stream()
+                .anyMatch(stage -> stage.status() == AnnotationPipelineEvaluation.Status.FAILED));
+        org.junit.jupiter.api.Assertions.assertArrayEquals(before,
+                java.nio.file.Files.readAllBytes(annotation.resolve("annotations.json")));
+        var saved = new com.fasterxml.jackson.databind.ObjectMapper().readTree(before);
+        java.nio.file.Files.writeString(annotation.resolve(saved.path("artifactDirectory").asText())
+                .resolve("board-region-background-removed.png"), "not an image");
+        var independent = SyntheticPuzzle.evaluateAnnotationStages(truth, annotation.resolve("annotations.json"),
+                java.util.List.of(AnnotationPipelineEvaluation.Stage.OCCUPANCY,
+                        AnnotationPipelineEvaluation.Stage.END_TO_END_MASKS));
+        assertEquals(AnnotationPipelineEvaluation.Status.MEASURED, independent.stages().get(0).status());
+        assertEquals(AnnotationPipelineEvaluation.Status.FAILED, independent.stages().get(1).status());
+        assertTrue(independent.stages().get(1).error().contains("RGBA"));
+        java.nio.file.Files.writeString(truth.getParent().resolve("ground-truth.json"), "");
+        var invalid = org.junit.jupiter.api.Assertions.assertThrows(java.io.IOException.class,
+                () -> SyntheticPuzzle.evaluateAnnotationStages(truth, annotation.resolve("annotations.json"),
+                        java.util.List.of(AnnotationPipelineEvaluation.Stage.OCCUPANCY)));
+        assertTrue(invalid.getMessage().contains("ground-truth.json"));
+    }
+
+    @Test
+    void scoresContactPairSeparatelyFromOtherPieces(@TempDir Path directory) throws Exception {
+        Path puzzle = directory.resolve("puzzle");
+        SyntheticPuzzle.generate(puzzle,
+                new SyntheticPuzzle.Options(4, 4, 42, null, 50, true, SyntheticPuzzle.CutStyle.CLASSIC, 1,
+                        SyntheticPuzzle.SceneArrangement.TOUCHING));
+        Path truth = puzzle.resolve(SyntheticPuzzle.readGenerated(puzzle).annotationArtifacts())
+                .resolve("scene-ground-truth.json");
+        Path annotation = directory.resolve("annotation");
+        SyntheticPuzzle.annotateScene(truth, annotation);
+        var report = SyntheticPuzzle.evaluateAnnotationStages(truth, annotation.resolve("annotations.json"),
+                java.util.List.of(AnnotationPipelineEvaluation.Stage.TOUCHING_SPLIT));
+        var stage = report.stages().get(0);
+        assertEquals(AnnotationPipelineEvaluation.Status.MEASURED, stage.status());
+        assertEquals(2.0, stage.metrics().get("contactPieces"));
+        assertTrue(stage.metrics().containsKey("contactRecall"));
+        assertTrue(stage.metrics().get("inputComponents") < 8, report.toString());
+    }
+}

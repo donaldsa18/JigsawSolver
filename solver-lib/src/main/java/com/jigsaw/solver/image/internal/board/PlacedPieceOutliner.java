@@ -44,9 +44,27 @@ public final class PlacedPieceOutliner {
      * Seams are polylines in board pixels. Columns, rows and placed pieces are zero when no grid was found.
      */
     public record Result(int columns, int rows, int placedPieces, List<Point[]> seams, int uncertainPieces) {
+        public Result {
+            seams = copySeams(seams);
+        }
+
         public Result(int columns, int rows, int placedPieces, List<Point[]> seams) {
             this(columns, rows, placedPieces, seams, 0);
         }
+
+        @Override
+        public List<Point[]> seams() {
+            return copySeams(seams);
+        }
+
+        private static List<Point[]> copySeams(List<Point[]> seams) {
+            return seams.stream()
+                    .map(seam -> Arrays.stream(seam)
+                            .map(point -> new Point(point.x, point.y))
+                            .toArray(Point[]::new))
+                    .toList();
+        }
+
         public int totalPieces() {
             return columns * rows;
         }
@@ -89,7 +107,8 @@ public final class PlacedPieceOutliner {
 
     private static void resize(Mat board, Mat foregroundMask, double scale, Mat work, Mat mask) {
         Imgproc.resize(board, work, new Size(
-                Math.round(board.cols() * scale), Math.round(board.rows() * scale)), 0, 0, Imgproc.INTER_AREA);
+                Math.round(board.cols() * scale), Math.round(board.rows() * scale)), 0, 0,
+                scale > 1 ? Imgproc.INTER_LINEAR : Imgproc.INTER_AREA);
         Imgproc.resize(foregroundMask, mask, work.size(), 0, 0, Imgproc.INTER_NEAREST);
     }
 
@@ -102,6 +121,10 @@ public final class PlacedPieceOutliner {
         Mat mask = new Mat();
         try {
             double scale = Math.min(1, COUNTING_SIZE / Math.max(board.cols(), board.rows()));
+            double shortest = Math.min(board.cols(), board.rows());
+            if (shortest < SMALLEST_COUNT * SMALLEST_COUNTING_PITCH) {
+                scale = Math.min(3, 2 * SMALLEST_COUNT * SMALLEST_COUNTING_PITCH / shortest);
+            }
             resize(board, foregroundMask, scale, work, mask);
             Grooves grooves = Grooves.measure(work, mask);
             double[] across = grooves.prominence(true);

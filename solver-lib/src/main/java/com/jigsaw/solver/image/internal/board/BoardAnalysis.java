@@ -1,0 +1,32 @@
+package com.jigsaw.solver.image.internal.board;
+
+import java.util.concurrent.ForkJoinPool;
+import java.util.concurrent.ForkJoinTask;
+import java.util.function.Consumer;
+
+import org.opencv.core.Mat;
+
+import com.jigsaw.solver.image.internal.detection.LoosePieceDetectionPipeline;
+
+/** Computational board tracing boundary: borrows images and has no artifact or publication dependencies. */
+public final class BoardAnalysis {
+    private BoardAnalysis() {
+    }
+
+    public record Result(BoardPieceTracer.TraceResult traces, PlacedPieceOutliner.Result grid) {
+    }
+
+    public static Result analyze(Mat board, Mat foreground, Mat placedForeground,
+            LoosePieceDetectionPipeline.PieceSizeEstimate pieceSize, Consumer<String> progress) {
+        ForkJoinTask<BoardPieceTracer.TraceResult> tracing = ForkJoinPool.commonPool().submit(
+                () -> new BoardPieceTracer().trace(board, foreground, pieceSize));
+        PlacedPieceOutliner.Result outlines;
+        try {
+            progress.accept("Outlining the placed pieces...");
+            outlines = PlacedPieceOutliner.outline(board, placedForeground);
+        } finally {
+            tracing.quietlyJoin();
+        }
+        return new Result(tracing.join(), outlines);
+    }
+}

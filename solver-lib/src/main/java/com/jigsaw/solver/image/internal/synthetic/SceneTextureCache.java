@@ -16,6 +16,8 @@ import java.util.Locale;
 import java.util.Random;
 import java.util.function.Function;
 
+import edu.umd.cs.findbugs.annotations.SuppressFBWarnings;
+
 /** Downloads and validates CC0 table textures once per user. */
 final class SceneTextureCache {
     private static final List<Texture> TEXTURES = List.of(
@@ -45,6 +47,7 @@ final class SceneTextureCache {
     private SceneTextureCache() {
     }
 
+    @SuppressFBWarnings(value = "DMI_RANDOM_USED_ONLY_ONCE", justification = "A seeded draw selects one texture deterministically for the generated scene.")
     static Texture select(long seed) {
         return TEXTURES.get(new Random(seed ^ 0x5441424c45L).nextInt(TEXTURES.size()));
     }

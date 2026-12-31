@@ -121,10 +121,12 @@ public final class PieceImageExporter {
                 points = contour.toArray();
             }
             Point[] local = new Point[points.length];
+            // Resize samples pixel centers, not the top-left corner of each supersampled block.
+            double centerOffset = (MASK_SCALE - 1) / 2.0;
             for (int index = 0; index < points.length; index++) {
                 local[index] = new Point(
-                        (points[index].x - bounds.x) * MASK_SCALE,
-                        (points[index].y - bounds.y) * MASK_SCALE);
+                        (points[index].x - bounds.x) * MASK_SCALE + centerOffset,
+                        (points[index].y - bounds.y) * MASK_SCALE + centerOffset);
             }
             highResolutionContour.fromArray(local);
             Imgproc.fillPoly(highResolution, List.of(highResolutionContour), new Scalar(255));

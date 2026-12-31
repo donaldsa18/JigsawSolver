@@ -1,4 +1,4 @@
-package com.jigsaw.solver.image.internal.solve.contour;
+package com.jigsaw.solver.image.internal.solve.genetic;
 
 import java.io.IOException;
 import java.util.ArrayList;
@@ -6,6 +6,9 @@ import java.util.Comparator;
 import java.util.List;
 import java.util.Random;
 import java.util.function.Consumer;
+
+import com.jigsaw.solver.image.internal.solve.contour.ContourAssembly;
+import com.jigsaw.solver.image.internal.solve.search.AssemblySearch;
 
 /**
  * A bounded, reproducible genetic search over legal contour-piece assemblies.

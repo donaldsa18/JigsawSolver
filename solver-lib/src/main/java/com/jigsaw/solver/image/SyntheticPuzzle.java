@@ -12,7 +12,10 @@ import javax.imageio.ImageIO;
 import com.fasterxml.jackson.annotation.JsonCreator;
 import com.fasterxml.jackson.annotation.JsonValue;
 import com.jigsaw.solver.image.internal.synthetic.SceneAnnotationEvaluation;
+import com.jigsaw.solver.image.internal.synthetic.ScenePipelineEvaluation;
 import com.jigsaw.solver.image.internal.synthetic.SyntheticPuzzleGenerator;
+
+import edu.umd.cs.findbugs.annotations.SuppressFBWarnings;
 
 /** Reproducible synthetic puzzle generation and scene evaluation. */
 public final class SyntheticPuzzle {
@@ -46,11 +49,13 @@ public final class SyntheticPuzzle {
                     + " (choose random, classic, jittered-grid, or rounded)");
         }
 
+        @SuppressFBWarnings(value = "DMI_RANDOM_USED_ONLY_ONCE", justification = "A single seeded draw intentionally provides reproducible style selection.")
         public CutStyle resolve(long seed) {
             if (this != RANDOM) {
                 return this;
             }
-            return switch (new Random(seed).nextInt(3)) {
+            Random random = new Random(seed);
+            return switch (random.nextInt(3)) {
                 case 0 -> CLASSIC;
                 case 1 -> JITTERED_GRID;
                 default -> ROUNDED;
@@ -59,12 +64,46 @@ public final class SyntheticPuzzle {
 
     }
 
+    public enum SceneArrangement {
+        SPACED("spaced"), TOUCHING("touching");
+
+        private final String cliName;
+
+        SceneArrangement(String cliName) {
+            this.cliName = cliName;
+        }
+
+        @JsonValue
+        public String cliName() {
+            return cliName;
+        }
+
+        @JsonCreator
+        public static SceneArrangement fromCliName(String name) {
+            for (SceneArrangement arrangement : values()) {
+                if (arrangement.cliName.equals(name)) {
+                    return arrangement;
+                }
+            }
+            throw new IllegalArgumentException("Unknown scene arrangement: " + name
+                    + " (choose spaced or touching)");
+        }
+    }
+
     public record Options(int rows, int columns, long seed, Path image, Integer completionPercentage,
-            boolean scene, CutStyle cutStyle, double sceneMegapixels) {
+            boolean scene, CutStyle cutStyle, double sceneMegapixels, SceneArrangement sceneArrangement,
+            boolean boardPieces) {
         public static final double DEFAULT_SCENE_MEGAPIXELS = 12;
 
         public Options {
             Objects.requireNonNull(cutStyle, "cutStyle");
+            Objects.requireNonNull(sceneArrangement, "sceneArrangement");
+            if (!scene && sceneArrangement != SceneArrangement.SPACED) {
+                throw new IllegalArgumentException("Touching arrangement requires a scene.");
+            }
+            if (!scene && boardPieces) {
+                throw new IllegalArgumentException("Pieces on the board require a scene.");
+            }
             if (rows < 2 || columns < 2
                     || (long) rows * columns > Integer.MAX_VALUE
                     || (long) rows * TILE > Integer.MAX_VALUE
@@ -78,6 +117,18 @@ public final class SyntheticPuzzle {
             if (!Double.isFinite(sceneMegapixels) || sceneMegapixels < 0.1 || sceneMegapixels > 48) {
                 throw new IllegalArgumentException("Scene resolution must be between 0.1 and 48 megapixels.");
             }
+        }
+
+        public Options(int rows, int columns, long seed, Path image, Integer completionPercentage,
+                boolean scene, CutStyle cutStyle, double sceneMegapixels, SceneArrangement sceneArrangement) {
+            this(rows, columns, seed, image, completionPercentage, scene, cutStyle, sceneMegapixels,
+                    sceneArrangement, false);
+        }
+
+        public Options(int rows, int columns, long seed, Path image, Integer completionPercentage,
+                boolean scene, CutStyle cutStyle, double sceneMegapixels) {
+            this(rows, columns, seed, image, completionPercentage, scene, cutStyle, sceneMegapixels,
+                    SceneArrangement.SPACED);
         }
 
         public Options(int rows, int columns, long seed, Path image, Integer completionPercentage,
@@ -235,6 +286,17 @@ public final class SyntheticPuzzle {
     /** Evaluates detections and returns evaluation-only truth mappings and boundary metrics. */
     public static DetectionEvaluation evaluateSceneDetailed(Path groundTruth, Path annotations) throws IOException {
         return SceneAnnotationEvaluation.detailedEvaluate(groundTruth, annotations);
+    }
+
+    /** Scores individual production annotation operations using independent scene-derived inputs. */
+    public static AnnotationPipelineEvaluation evaluateAnnotationStages(Path groundTruth, Path annotations)
+            throws IOException {
+        return ScenePipelineEvaluation.evaluate(groundTruth, annotations);
+    }
+
+    public static AnnotationPipelineEvaluation evaluateAnnotationStages(Path groundTruth, Path annotations,
+            List<AnnotationPipelineEvaluation.Stage> stages) throws IOException {
+        return ScenePipelineEvaluation.evaluate(groundTruth, annotations, stages);
     }
 
     /** Runs annotation using the scene's known regions rather than interactive selection. */

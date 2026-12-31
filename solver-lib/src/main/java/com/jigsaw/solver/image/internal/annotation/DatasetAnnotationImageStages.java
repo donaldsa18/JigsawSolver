@@ -9,8 +9,6 @@ import java.util.List;
 import java.util.Map;
 import java.util.Objects;
 import java.util.concurrent.ExecutionException;
-import java.util.concurrent.ForkJoinPool;
-import java.util.concurrent.ForkJoinTask;
 import java.util.concurrent.FutureTask;
 import java.util.function.Consumer;
 
@@ -27,6 +25,7 @@ import org.opencv.imgproc.Imgproc;
 import com.fasterxml.jackson.databind.ObjectMapper;
 import com.fasterxml.jackson.databind.SerializationFeature;
 import com.jigsaw.solver.image.JigsawImageService;
+import com.jigsaw.solver.image.internal.board.BoardAnalysis;
 import com.jigsaw.solver.image.internal.board.BoardBackgroundRemover;
 import com.jigsaw.solver.image.internal.board.BoardForegroundRefiner;
 import com.jigsaw.solver.image.internal.board.BoardPieceTracer;
@@ -37,6 +36,8 @@ import com.jigsaw.solver.image.internal.geometry.PerspectiveCropper;
 import com.jigsaw.solver.image.internal.model.AnnotationData;
 import com.jigsaw.solver.image.internal.opencv.OpenCvImages;
 import com.jigsaw.solver.image.internal.reference.CurvedReferenceRectifier;
+
+import edu.umd.cs.findbugs.annotations.SuppressFBWarnings;
 
 /**
  * Performs board preparation, tracing, and annotation-preview image output.
@@ -321,6 +322,7 @@ final class DatasetAnnotationImageStages {
         }
     }
 
+    @SuppressFBWarnings(value = "RV_RETURN_VALUE_IGNORED_INFERRED", justification = "OpenCV Mat.setTo mutates the receiver; its returned Mat is the same object.")
     static void writeRefinementEvidence(Mat original, BoardForegroundRefiner.Result result, Path output)
             throws IOException {
         Mat alpha = new Mat();
@@ -395,16 +397,10 @@ final class DatasetAnnotationImageStages {
             Mat outlineForegroundMask,
             LoosePieceDetectionPipeline.PieceSizeEstimate pieceSize,
             Path outputDirectory) throws IOException {
-        ForkJoinTask<BoardPieceTracer.TraceResult> tracing = ForkJoinPool.commonPool().submit(
-                () -> new BoardPieceTracer().trace(board, foregroundMask, pieceSize));
-        progressListener.accept("Outlining the placed pieces...");
-        PlacedPieceOutliner.Result outlines;
-        try {
-            outlines = PlacedPieceOutliner.outline(board, outlineForegroundMask);
-        } finally {
-            tracing.quietlyJoin();
-        }
-        BoardPieceTracer.TraceResult result = tracing.join();
+        BoardAnalysis.Result analysis = BoardAnalysis.analyze(board, foregroundMask, outlineForegroundMask,
+                pieceSize, progressListener);
+        PlacedPieceOutliner.Result outlines = analysis.grid();
+        BoardPieceTracer.TraceResult result = analysis.traces();
         AnnotationData.PuzzleProgress puzzleProgress = outlines.columns() == 0
                 ? null
                 : new AnnotationData.PuzzleProgress(
@@ -447,6 +443,7 @@ final class DatasetAnnotationImageStages {
                         gap.confidence()));
             }
             Files.createDirectories(outputDirectory);
+            OpenCvImages.writeImage(outputDirectory.resolve("board-foreground-mask.png"), outlineForegroundMask);
             OpenCvImages.writeImage(outputDirectory.resolve("board-gap-outline.png"), gapOutline);
             return new AnnotationData.BoardPieceTraceReport(
                     board.cols(),
@@ -582,6 +579,7 @@ final class DatasetAnnotationImageStages {
     record PendingBoardCut(Thread thread, FutureTask<BoardCut> task) implements AutoCloseable {
         // Propagate the original worker failure unchanged.
         @SuppressWarnings("PMD.PreserveStackTrace")
+        @SuppressFBWarnings(value = "THROWS_METHOD_THROWS_RUNTIMEEXCEPTION", justification = "Runtime worker failures are rethrown unchanged; checked causes are wrapped below.")
         BoardCut await() {
             boolean interrupted = false;
             try {
@@ -591,10 +589,14 @@ final class DatasetAnnotationImageStages {
                     } catch (InterruptedException exception) {
                         interrupted = true;
                     } catch (ExecutionException exception) {
-                        if (exception.getCause() instanceof Error error) {
+                        Throwable cause = exception.getCause();
+                        if (cause instanceof Error error) {
                             throw error;
                         }
-                        throw (RuntimeException) exception.getCause();
+                        if (cause instanceof RuntimeException runtimeException) {
+                            throw runtimeException;
+                        }
+                        throw new IllegalStateException("Board-cut worker failed.", cause);
                     }
                 }
             } finally {
