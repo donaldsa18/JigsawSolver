@@ -197,6 +197,65 @@ class SceneIlluminationTest {
     }
 
     @Test
+    void seededAreaLightSoftensSideAndHorizontalFalloff() {
+        var light = SyntheticScene.pointLight(400, 300, 42);
+        assertTrue(light.sideBrightness(light.x(), light.y(), 0, 1, 0) > 0.68);
+        assertTrue(light.softIrradiance(light.x(), light.y(), 0, 0, 0, 1) < light.irradiance(light.x(), light.y(), 0, 0,
+                0, 1));
+        Mat image = new Mat(1, 301, CvType.CV_8UC3, new Scalar(128, 128, 128));
+        try {
+            SyntheticScene.applyIllumination(image, light, 0, (int) light.x(), (int) light.y());
+            double centre = image.get(0, 0)[1];
+            double middle = image.get(0, 150)[1];
+            double edge = image.get(0, 300)[1];
+            assertTrue(centre > middle && middle > edge);
+            assertTrue(centre - middle < middle - edge);
+        } finally {
+            image.release();
+        }
+    }
+
+    @Test
+    void cameraExposureAndWhiteBalanceAreSeededAndBounded() {
+        Mat first = new Mat(1, 3, CvType.CV_8UC3, new Scalar(128, 128, 128));
+        Mat repeat = first.clone();
+        Mat other = first.clone();
+        try {
+            first.put(0, 0, new byte[]{0, 0, 0});
+            repeat.put(0, 0, new byte[]{0, 0, 0});
+            other.put(0, 0, new byte[]{0, 0, 0});
+            first.put(0, 2, new byte[]{-1, -1, -1});
+            repeat.put(0, 2, new byte[]{-1, -1, -1});
+            other.put(0, 2, new byte[]{-1, -1, -1});
+            SyntheticScene.applyCameraResponse(first, SyntheticScene.pointLight(400, 300, 42));
+            SyntheticScene.applyCameraResponse(repeat, SyntheticScene.pointLight(400, 300, 42));
+            assertEquals(0, Core.norm(first, repeat, Core.NORM_INF));
+            int minGreen = 255;
+            int maxGreen = 0;
+            int minBalance = 255;
+            int maxBalance = -255;
+            for (int seed = 0; seed < 16; seed++) {
+                other.put(0, 1, new byte[]{-128, -128, -128});
+                SyntheticScene.applyCameraResponse(other, SyntheticScene.pointLight(400, 300, seed));
+                double[] pixel = other.get(0, 1);
+                minGreen = Math.min(minGreen, (int) pixel[1]);
+                maxGreen = Math.max(maxGreen, (int) pixel[1]);
+                int balance = (int) (pixel[2] - pixel[0]);
+                minBalance = Math.min(minBalance, balance);
+                maxBalance = Math.max(maxBalance, balance);
+            }
+            assertTrue(maxGreen - minGreen >= 3);
+            assertTrue(maxBalance - minBalance >= 3);
+            assertEquals(0, first.get(0, 0)[0]);
+            assertEquals(255, first.get(0, 2)[2]);
+        } finally {
+            first.release();
+            repeat.release();
+            other.release();
+        }
+    }
+
+    @Test
     void boxTopUsesItsTableCoordinatesForIllumination() {
         var light = SyntheticScene.pointLight(151, 101, 42);
         Mat full = new Mat(101, 151, CvType.CV_8UC3, new Scalar(128, 128, 128));

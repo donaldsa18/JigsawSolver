@@ -149,6 +149,7 @@ final class SyntheticScene {
             drawBox(render, sceneReference, image, paper, scene.size(), renderTransform, renderTop, boxHeight, light,
                     labels.rows() / 64 * (labels.cols() / 64));
             Imgproc.resize(render, photo, new Size(photoWidth, photoHeight), 0, 0, Imgproc.INTER_AREA);
+            applyCameraResponse(photo, light);
             applyCameraPipeline(photo, seed);
             Path photoPath = output.resolve("scene.png");
             OpenCvImages.writeImage(photoPath, photo);
@@ -947,10 +948,16 @@ final class SyntheticScene {
     static PointLight pointLight(int width, int height, long seed) {
         Random random = new Random(seed ^ 0x4c49474854494e47L);
         return new PointLight(width * (0.18 + 0.08 * random.nextDouble()),
-                height * (0.08 + 0.08 * random.nextDouble()), Math.max(width, height) * 0.8);
+                height * (0.08 + 0.08 * random.nextDouble()), Math.max(width, height) * 0.8,
+                Math.max(width, height) * 0.28, 0.9 + 0.2 * random.nextDouble(),
+                (random.nextDouble() - 0.5) * 0.14);
     }
 
-    record PointLight(double x, double y, double height) {
+    record PointLight(double x, double y, double height, double radius, double exposure, double whiteBalance) {
+        PointLight(double x, double y, double height) {
+            this(x, y, height, 0, 1, 0);
+        }
+
         double shadowScale(double objectHeight) {
             return height / (height - objectHeight);
         }
@@ -961,16 +968,31 @@ final class SyntheticScene {
         }
 
         double irradiance(double px, double py, double z, double nx, double ny, double nz) {
-            double dx = x - px;
-            double dy = y - py;
+            return irradianceFrom(x, y, px, py, z, nx, ny, nz);
+        }
+
+        private double irradianceFrom(double lx, double ly, double px, double py, double z,
+                double nx, double ny, double nz) {
+            double dx = lx - px;
+            double dy = ly - py;
             double dz = height - z;
             double distance = Math.sqrt(dx * dx + dy * dy + dz * dz);
             return Math.max(0, nx * dx + ny * dy + nz * dz) * height * height
                     / (distance * distance * distance);
         }
 
+        double softIrradiance(double px, double py, double z, double nx, double ny, double nz) {
+            double direct = 0.5 * irradiance(px, py, z, nx, ny, nz);
+            for (int sx = -1; sx <= 1; sx += 2) {
+                for (int sy = -1; sy <= 1; sy += 2) {
+                    direct += 0.125 * irradianceFrom(x + sx * radius, y + sy * radius, px, py, z, nx, ny, nz);
+                }
+            }
+            return direct;
+        }
+
         double sideBrightness(double px, double py, double z, double nx, double ny) {
-            return 0.68 + 0.42 * irradiance(px, py, z, nx, ny, 0);
+            return 0.68 + 0.42 * softIrradiance(px, py, z, nx, ny, 0);
         }
     }
 
@@ -979,7 +1001,7 @@ final class SyntheticScene {
         for (int y = 0; y < photo.rows(); y++) {
             photo.get(y, 0, row);
             for (int x = 0; x < photo.cols(); x++) {
-                double direct = light.irradiance(x + originX + 0.5, y + originY + 0.5,
+                double direct = light.softIrradiance(x + originX + 0.5, y + originY + 0.5,
                         elevation, 0, 0, 1);
                 double exposure = 1.04 + 0.22 * direct;
                 double warmth = 0.016;
@@ -990,6 +1012,24 @@ final class SyntheticScene {
             }
             photo.put(y, 0, row);
         }
+    }
+
+    static void applyCameraResponse(Mat photo, PointLight light) {
+        byte[] row = new byte[photo.cols() * 3];
+        for (int y = 0; y < photo.rows(); y++) {
+            photo.get(y, 0, row);
+            for (int x = 0; x < row.length; x += 3) {
+                row[x] = adjustChannel(row[x], light.exposure() * (1 - light.whiteBalance()));
+                row[x + 1] = adjustChannel(row[x + 1], light.exposure());
+                row[x + 2] = adjustChannel(row[x + 2], light.exposure() * (1 + light.whiteBalance()));
+            }
+            photo.put(y, 0, row);
+        }
+    }
+
+    private static byte adjustChannel(byte value, double factor) {
+        double input = value & 0xff;
+        return (byte) Math.round(input + input * (1 - input / 255.0) * (factor - 1));
     }
 
     private static byte scaleChannel(byte value, double factor) {
