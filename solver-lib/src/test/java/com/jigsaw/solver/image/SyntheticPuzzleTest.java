@@ -279,12 +279,6 @@ class SyntheticPuzzleTest {
         assertProjected(truth.path("paperPlane"), truth.path("boxBase"), truth.path("planeToPhoto"));
         assertTrue(truth.path("boxHeight").asInt() > 0);
         assertFalse(truth.path("planeToPhoto").equals(truth.path("boxTopToPhoto")));
-        for (int row = 0; row < 3; row++) {
-            for (int col = 0; col < 2; col++) {
-                assertEquals(truth.path("planeToPhoto").get(row).get(col).asDouble(),
-                        truth.path("boxTopToPhoto").get(row).get(col).asDouble(), 1e-12);
-            }
-        }
         assertBoxCamera(truth);
         assertDeskGeometry(truth);
         assertProjected(truth.path("loosePieceRegionPlane"), truth.path("loosePieceRegion"),
@@ -550,19 +544,25 @@ class SyntheticPuzzleTest {
                         + matrix.get(2).get(2).asDouble());
     }
 
-    /** A tilt-corrected standing view: no roll or yaw, and exactly vertical box edges. */
+    /** Both planes share intrinsics and roll, while height changes pinhole perspective depth. */
     private static void assertBoxCamera(com.fasterxml.jackson.databind.JsonNode truth) {
         var plane = truth.path("planeToPhoto");
         var top = truth.path("boxTopToPhoto");
-        assertEquals(0, plane.get(1).get(0).asDouble(), 1e-12, "no roll");
+        double scale = plane.get(0).get(0).asDouble();
+        double topScale = top.get(0).get(0).asDouble();
+        assertTrue(Math.abs(plane.get(1).get(0).asDouble() / scale) <= Math.tan(Math.toRadians(1.5)));
         assertEquals(0, plane.get(2).get(0).asDouble(), 1e-12, "no yaw");
-        for (int column = 0; column < 3; column++) {
-            assertEquals(plane.get(0).get(column).asDouble(), top.get(0).get(column).asDouble(), 1e-12);
-            assertEquals(plane.get(2).get(column).asDouble(), top.get(2).get(column).asDouble(), 1e-12);
+        for (int row = 0; row < 3; row++) {
+            for (int column = 0; column < 2; column++) {
+                assertEquals(plane.get(row).get(column).asDouble() / scale,
+                        top.get(row).get(column).asDouble() / topScale, 1e-12);
+            }
         }
-        double rise = (plane.get(1).get(2).asDouble() - top.get(1).get(2).asDouble())
-                / truth.path("boxHeight").asDouble();
-        assertTrue(rise > 0 && rise < plane.get(0).get(0).asDouble(), "height foreshortened by the downward view");
+        assertTrue(topScale > scale, "elevated box is closer to the camera");
+        for (int corner = 0; corner < 4; corner++) {
+            assertTrue(truth.path("paper").get(corner).path("y").asInt() < truth.path("boxBase").get(corner).path("y")
+                    .asInt(), "box top rises above its footprint");
+        }
     }
 
     private static void assertProjected(com.fasterxml.jackson.databind.JsonNode plane,

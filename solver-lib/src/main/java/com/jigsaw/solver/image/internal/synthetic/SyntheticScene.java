@@ -40,9 +40,8 @@ final class SyntheticScene {
     private static final int PIECE_CANVAS = 160;
     private static final double PIECE_HEIGHT = 2.5;
     private static final int CELL_PIXELS = 64;
-    // A person standing at the near edge, holding a phone at about 163 cm and tilting it down.
-    private static final double CAMERA_ABOVE_DESK_CM = 90;
-    private static final double CAMERA_BEHIND_EDGE_CM = 30;
+    private static final double CAMERA_ABOVE_DESK_CM = 105;
+    private static final double CAMERA_BEHIND_EDGE_CM = 20;
     // Side of one cell of the grid used to pack loose pieces, in plane pixels.
     private static final int PACKING_CELL = 3;
     private static final int SUPERSAMPLE = 2;
@@ -134,7 +133,7 @@ final class SyntheticScene {
             List<Point> outline = deskOutline(table, ppc);
             double thickness = SceneDimensions.DESK_THICKNESS * ppc;
             List<Point> legs = legs(table, ppc);
-            Camera camera = camera(table, photoWidth, photoHeight, ppc, outline, paper, boxHeight);
+            Camera camera = camera(table, photoWidth, photoHeight, ppc, outline, paper, boxHeight, seed);
             transform = camera.transform(0);
             topTransform = camera.transform(boxHeight);
             int supersample = (long) photoWidth * photoHeight <= 1_500_000 ? SUPERSAMPLE : 1;
@@ -827,10 +826,11 @@ final class SyntheticScene {
      * the whole desktop is in the photo.
      */
     private static Camera camera(Rect table, int photoWidth, int photoHeight, double ppc, List<Point> outline,
-            Rect box, int boxHeight) {
+            Rect box, int boxHeight, long seed) {
         Point3 eye = cameraPosition(table, ppc);
         double pitch = pitch(table, ppc);
-        Camera unit = new Camera(photoWidth, photoHeight, 1, 0, eye.x, eye.y, eye.z, pitch);
+        double roll = Math.toRadians(1.5 * Math.sin(seed * 0.754877666));
+        Camera unit = new Camera(photoWidth, photoHeight, 1, 0, eye.x, eye.y, eye.z, pitch, roll);
         List<double[]> extremes = new ArrayList<>();
         for (Point point : outline) {
             extremes.add(unit.view(point.x, point.y, 0));
@@ -850,7 +850,7 @@ final class SyntheticScene {
         double focal = Math.min(photoWidth * 0.485 / maxX, photoHeight * 0.85 / (maxY - minY));
         // Slightly above the middle, so that the floor and the tops of the near legs show below the desk.
         double centreY = photoHeight * 0.45 - focal * (maxY + minY) / 2;
-        return new Camera(photoWidth, photoHeight, focal, centreY, eye.x, eye.y, eye.z, pitch);
+        return new Camera(photoWidth, photoHeight, focal, centreY, eye.x, eye.y, eye.z, pitch, roll);
     }
 
     /** Halfway between the angles down to the near and far desk edges. */
@@ -866,32 +866,28 @@ final class SyntheticScene {
     }
 
     /** Pinhole camera looking towards decreasing plane y, pitched down by {@code pitch} radians. */
-    private record Camera(int photoWidth, int photoHeight, double focal, double centreY,
-            double eyeX, double eyeY, double eyeZ, double pitch) {
+    record Camera(int photoWidth, int photoHeight, double focal, double centreY,
+            double eyeX, double eyeY, double eyeZ, double pitch, double roll) {
         Camera scaled(int factor) {
             return new Camera(photoWidth * factor, photoHeight * factor, focal * factor, centreY * factor,
-                    eyeX, eyeY, eyeZ, pitch);
+                    eyeX, eyeY, eyeZ, pitch, roll);
         }
 
-        /**
-         * Right, down and forward distances of a point from the camera. Height only moves a point up or down, as
-         * in a tilt-corrected photo, so that vertical edges stay vertical.
-         */
+        /** Right, down and forward distances in a rolled pinhole camera. */
         double[] view(double x, double y, double elevation) {
             double sin = Math.sin(pitch);
             double cos = Math.cos(pitch);
-            return new double[]{x - eyeX, sin * (y - eyeY) + cos * (eyeZ - elevation),
-                    -cos * (y - eyeY) + sin * eyeZ};
+            double right = x - eyeX;
+            double down = sin * (y - eyeY) + cos * (eyeZ - elevation);
+            return new double[]{Math.cos(roll) * right - Math.sin(roll) * down,
+                    Math.sin(roll) * right + Math.cos(roll) * down,
+                    -cos * (y - eyeY) + sin * (eyeZ - elevation)};
         }
 
         /** The desktop point that a point at {@code elevation} covers in the photo. */
         Point hiddenPoint(double x, double y, double elevation) {
-            double sin = Math.sin(pitch);
-            double cos = Math.cos(pitch);
-            double[] view = view(x, y, elevation);
-            double slope = view[1] / view[2];
-            double forward = (slope * sin - cos) * eyeZ / (sin + slope * cos);
-            return new Point(eyeX + view[0] / view[2] * (-cos * forward + sin * eyeZ), eyeY + forward);
+            double factor = eyeZ / (eyeZ - elevation);
+            return new Point(eyeX + (x - eyeX) * factor, eyeY + (y - eyeY) * factor);
         }
 
         /** Homography from the horizontal plane at {@code elevation} to the photo. */
@@ -899,13 +895,24 @@ final class SyntheticScene {
             double sin = Math.sin(pitch);
             double cos = Math.cos(pitch);
             double cx = photoWidth / 2.0;
-            double offset = cos * eyeY + sin * eyeZ;
+            double offset = cos * eyeY + sin * (eyeZ - elevation);
             Mat matrix = new Mat(3, 3, CvType.CV_64F);
             matrix.put(0, 0,
                     focal / offset, -cx * cos / offset, (cx * offset - focal * eyeX) / offset,
                     0, (focal * sin - centreY * cos) / offset,
                     (focal * (cos * (eyeZ - elevation) - sin * eyeY) + centreY * offset) / offset,
                     0, -cos / offset, 1);
+            double[] values = new double[9];
+            matrix.get(0, 0, values);
+            double cr = Math.cos(roll);
+            double sr = Math.sin(roll);
+            for (int column = 0; column < 3; column++) {
+                double right = values[column] - cx * values[column + 6];
+                double down = values[column + 3] - centreY * values[column + 6];
+                values[column] = cr * right - sr * down + cx * values[column + 6];
+                values[column + 3] = sr * right + cr * down + centreY * values[column + 6];
+            }
+            matrix.put(0, 0, values);
             return matrix;
         }
     }
@@ -1398,13 +1405,15 @@ final class SyntheticScene {
         }
         Mat source = OpenCvImages.readColor(artwork);
         Mat result = new Mat();
+        Mat trimmed = null;
         try {
-            Rect bounds = SyntheticPuzzleGenerator.centerCrop(source.cols(), source.rows(), width, height);
+            trimmed = SceneArtworkMargins.crop(source);
+            Rect bounds = SyntheticPuzzleGenerator.centerCrop(trimmed.cols(), trimmed.rows(), width, height);
             if ((bounds.width < width || bounds.height < height) && LOG.isLoggable(Level.WARNING)) {
                 LOG.warning("Scene artwork is smaller than the rendering plane; fine details may be blurred: "
                         + artwork + " (" + bounds.width + "x" + bounds.height + " for " + width + "x" + height + ").");
             }
-            Mat crop = source.submat(bounds);
+            Mat crop = trimmed.submat(bounds);
             try {
                 Imgproc.resize(crop, result, new Size(width, height), 0, 0,
                         bounds.width >= width && bounds.height >= height ? Imgproc.INTER_AREA : Imgproc.INTER_CUBIC);
@@ -1417,6 +1426,9 @@ final class SyntheticScene {
             throw exception;
         } finally {
             source.release();
+            if (trimmed != null) {
+                trimmed.release();
+            }
         }
     }
 
@@ -1654,7 +1666,7 @@ final class SyntheticScene {
         int columns = workspace.width / PACKING_CELL;
         int rows = workspace.height / PACKING_CELL;
         Point3 eye = cameraPosition(table, ppc);
-        Camera camera = new Camera(1, 1, 1, 0, eye.x, eye.y, eye.z, pitch(table, ppc));
+        Camera camera = new Camera(1, 1, 1, 0, eye.x, eye.y, eye.z, pitch(table, ppc), 0);
         List<Point> boxArea = new ArrayList<>();
         for (Pixel corner : rectangle(box)) {
             boxArea.add(new Point(corner.x(), corner.y()));

@@ -527,13 +527,15 @@ public final class SyntheticPuzzleGenerator {
         }
         Mat source = OpenCvImages.readColor(image);
         Mat result = new Mat();
+        Mat trimmed = null;
         try {
-            Rect bounds = centerCrop(source.cols(), source.rows(), width, height);
+            trimmed = allowUpscale ? SceneArtworkMargins.crop(source) : source;
+            Rect bounds = centerCrop(trimmed.cols(), trimmed.rows(), width, height);
             if (!allowUpscale && (bounds.width < width || bounds.height < height)) {
                 throw new IOException("Source image must be large enough for a " + width + "x" + height
                         + " center crop: " + image);
             }
-            Mat crop = source.submat(bounds);
+            Mat crop = trimmed.submat(bounds);
             try {
                 Imgproc.resize(crop, result, new Size(width, height), 0, 0, Imgproc.INTER_AREA);
             } finally {
@@ -545,6 +547,9 @@ public final class SyntheticPuzzleGenerator {
             throw exception;
         } finally {
             source.release();
+            if (trimmed != null && trimmed != source) {
+                trimmed.release();
+            }
         }
     }
 
