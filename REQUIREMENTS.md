@@ -559,3 +559,28 @@ $classpath = 'solver-lib\target\classes;' + (Get-Content $classpathFile -Raw).Tr
 
 The 900-piece result is a measured synthetic win; the 80-piece result is inconclusive. Ordered whole-pixel contours and rasterized output-mask bytes matched for both benchmark fixtures. A separate two-piece regression test freezes exact source-coordinate contour ordering and output-mask bytes. No alternative code variant was tested in this pass. No additional parallel work was introduced: OpenCV's [parallel-backend documentation](https://docs.opencv.org/5.1.0/de/d55/group__core__parallel__backend.html) warns about oversubscription when OpenCV and application thread pools are combined; existing bounded worker behavior remains unchanged. Previously rejected parallel and image-round-trip experiments remain recorded in `README.md`. These synthetic measurements do not establish real-photo or end-to-end annotation gains.
 
+ 
+## Threshold annotation performance experiment (2026-12-31)
+
+`LoosePieceDetectionPipeline.findContours` passes its mask directly to OpenCV rather than cloning it first. OpenCV documents that `findContours` has not modified its source since version 3.2; the bundled OpenCV 4.9 runtime was also checked by a test that compares the source mask before and after the call. This removes one full-size native mask copy for each contour extraction without changing the segmentation or contour operations.
+
+The change was measured on Windows 10, Intel Core i9-9940X (14 cores/28 logical processors), Zulu OpenJDK 17.0.14. JMH 1.37 used the existing deterministic 1280x960/80-piece and 2560x1920/900-piece fixtures, with 3 warmups and 5 measured iterations in each of 2 forks, average time per operation. Each corresponding baseline/candidate iteration in the same fork was treated as a pair. The table reports the median of the 10 measurements and their full range; the paired improvement is the median across the 10 matched percentage changes.
+
+| Fixture | Baseline median (range) | Candidate median (range) | Median paired improvement |
+| --- | ---: | ---: | ---: |
+| 80 pieces | 45.45 ms (41.66–56.66) | 28.84 ms (25.86–40.21) | 31.7% |
+| 900 pieces | 241.25 ms (188.00–289.49) | 190.91 ms (117.40–206.35) | 23.5% |
+
+The timing runs used the same benchmark profile and JMH parameters; each returned the fixture's expected candidate count. Exact SHA-256 snapshots captured before the change and asserted afterward cover the foreground-mask bytes, ordered contour points, IDs, bounds, piece metadata, and confidence for both a separate-piece case (`0973351220c768713a55452f27052f2c071db65a57be59721c55793bbba2417e`) and a touching/split case (`f97f1bf4a3c29b27c7e8b0728fd015c3aa3e6f9724d799436640cfc0835b81f4`). Additional tests cover source-image immutability, native contour release through `DetectionResult.close()`, and cleanup after an OpenCV exception.
+
+Reproduction commands:
+
+```powershell
+mvn -pl solver-lib -Pbenchmarks '-DskipTests=true' '-Dpmd.skip=true' test-compile
+mvn -f solver-lib\pom.xml -Pbenchmarks exec:exec '-Dexec.executable=java' '-Dexec.args=-classpath %classpath org.openjdk.jmh.Main LoosePieceDetectionBenchmark -wi 3 -i 5 -f 2 -bm avgt -tu ms -rf json -rff target\loose-detection.json'
+```
+
+An attempted `mvn -pl solver-lib -am -Pbenchmarks install -DskipTests` failed because PMD analyzed generated JMH harness sources and reported 728 `AvoidInstanceofChecksInCatchClause` violations. Benchmark compilation was therefore verified with the `test-compile` phase, and the ordinary full build was checked separately without the benchmark profile.
+
+The runs were serialized with the named `JigsawSolverPerformanceExperiments` mutex. Iteration ranges are wide and overlap, so these synthetic timings are evidence of a likely stage-level gain, not a release latency target or an end-to-end accuracy claim. No allocation profiler was used; the only memory claim is the explicit removal of one mask clone per `findContours` call. Reusing first-pass contours on the unchanged-mask branch was deferred to avoid combining another ownership/behavior change with this measurement. Threshold changes, pruning, and downsampling remain unacceptable for this behavior-preserving experiment because they can change detections.
+
