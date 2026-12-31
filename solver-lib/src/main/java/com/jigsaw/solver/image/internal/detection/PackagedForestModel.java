@@ -16,6 +16,7 @@ import org.opencv.ml.RTrees;
 /** Loads the packaged model through a private, short-lived file required by OpenCV's Java API. */
 final class PackagedForestModel {
     static final String RESOURCE = "/com/jigsaw/solver/image/internal/detection/forest-model.xml";
+    // Hash and size of the original CRLF checkpoint, stored without Git newline conversion.
     static final String SHA256 = "24b286f3566cdf414616a029d68eec5d850c59662380161ecb7fdd29bb26ed16";
     private static final long MODEL_BYTES = 2_009_088;
 

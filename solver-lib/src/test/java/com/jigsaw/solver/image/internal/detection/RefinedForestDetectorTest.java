@@ -1,8 +1,11 @@
 package com.jigsaw.solver.image.internal.detection;
 
 import java.io.IOException;
+import java.io.InputStream;
 import java.nio.file.Files;
 import java.nio.file.Path;
+import java.security.MessageDigest;
+import java.util.HexFormat;
 import java.util.List;
 import java.util.stream.Stream;
 
@@ -31,6 +34,17 @@ class RefinedForestDetectorTest {
     @BeforeAll
     static void loadOpenCv() {
         OpenCV.loadLocally();
+    }
+
+    @Test
+    void packagedCheckpointHasOriginalBytes() throws Exception {
+        try (InputStream resource = RefinedForestDetectorTest.class.getResourceAsStream(PackagedForestModel.RESOURCE)) {
+            assertTrue(resource != null);
+            byte[] bytes = resource.readAllBytes();
+            assertEquals(2_009_088, bytes.length);
+            assertEquals("24b286f3566cdf414616a029d68eec5d850c59662380161ecb7fdd29bb26ed16",
+                    HexFormat.of().formatHex(MessageDigest.getInstance("SHA-256").digest(bytes)));
+        }
     }
 
     @Test

@@ -354,6 +354,8 @@ are reported as `IOException`.
 
 Both methods use the same packaged checkpoint (SHA-256
 `24b286f3566cdf414616a029d68eec5d850c59662380161ecb7fdd29bb26ed16`).
+Git stores the original CRLF checkpoint without newline conversion; Maven copies
+it unfiltered.
 OpenCV requires a filename to load it, so loading needs write access to
 `user.home\.jigsaw-solver\model-cache`; the staged file is deleted after loading.
 The model was trained on three separate synthetic scenes, not benchmark or user

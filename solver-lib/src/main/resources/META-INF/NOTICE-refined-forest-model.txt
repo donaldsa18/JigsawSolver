@@ -13,6 +13,8 @@ OpenCV 4.9.0, RNG seed 712367, 40 trees, depth 12, minimum sample count 10,
 and up to 3,000 pixels per class per scene. Features are BGR and 5x5 Gaussian
 mean BGR. The checkpoint's SHA-256 is
 24b286f3566cdf414616a029d68eec5d850c59662380161ecb7fdd29bb26ed16.
+The exact 2,009,088-byte CRLF serialization is stored with Git text conversion
+disabled and is copied into the library unfiltered, regardless of checkout OS.
 The adjacent forest-model.provenance.json records training-image and truth
 fingerprints. The training scripts in solver-lib/experiments reproduce the
 checkpoint; a full independent regeneration reproduced the exact bytes with
