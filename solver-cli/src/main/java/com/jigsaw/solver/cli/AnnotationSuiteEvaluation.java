@@ -53,7 +53,8 @@ final class AnnotationSuiteEvaluation {
             String partition = seedIndex == 2 ? "holdout" : "tuning";
             for (var cut : List.of(SyntheticPuzzle.CutStyle.CLASSIC, SyntheticPuzzle.CutStyle.JITTERED_GRID,
                     SyntheticPuzzle.CutStyle.ROUNDED)) {
-                for (var arrangement : SyntheticPuzzle.SceneArrangement.values()) {
+                for (var arrangement : List.of(SyntheticPuzzle.SceneArrangement.SPACED,
+                        SyntheticPuzzle.SceneArrangement.TOUCHING)) {
                     Path directory = output.resolve(seedIndex + "-" + cut.cliName() + "-" + arrangement.cliName());
                     Files.createDirectories(directory);
                     var options = new SyntheticPuzzle.Options(base.rows(), base.columns(), seed, base.image(),

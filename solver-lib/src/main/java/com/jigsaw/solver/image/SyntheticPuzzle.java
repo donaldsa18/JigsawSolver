@@ -65,7 +65,7 @@ public final class SyntheticPuzzle {
     }
 
     public enum SceneArrangement {
-        SPACED("spaced"), TOUCHING("touching");
+        SPACED("spaced"), TOUCHING("touching"), CLUSTERED("clustered");
 
         private final String cliName;
 
@@ -86,7 +86,7 @@ public final class SyntheticPuzzle {
                 }
             }
             throw new IllegalArgumentException("Unknown scene arrangement: " + name
-                    + " (choose spaced or touching)");
+                    + " (choose spaced, touching, or clustered)");
         }
     }
 
@@ -99,7 +99,7 @@ public final class SyntheticPuzzle {
             Objects.requireNonNull(cutStyle, "cutStyle");
             Objects.requireNonNull(sceneArrangement, "sceneArrangement");
             if (!scene && sceneArrangement != SceneArrangement.SPACED) {
-                throw new IllegalArgumentException("Touching arrangement requires a scene.");
+                throw new IllegalArgumentException(sceneArrangement.cliName() + " arrangement requires a scene.");
             }
             if (!scene && boardPieces) {
                 throw new IllegalArgumentException("Pieces on the board require a scene.");

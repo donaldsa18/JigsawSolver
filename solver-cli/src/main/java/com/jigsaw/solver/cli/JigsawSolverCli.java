@@ -461,7 +461,7 @@ public final class JigsawSolverCli {
                             [-white | -image <path>] [-pieces <count>] [-seed <integer>] [-completion 0..100] [-cut <style>]
                             [-megapixels <0.1..48>] (scene or annotation)
                             [-annotation-algorithm auto|threshold] (scene or annotation)
-                            [-arrangement spaced|touching] (scene or annotation)
+                            [-arrangement spaced|touching|clustered] (scene or annotation)
                             [-board-pieces] (scene or annotation)
                             Generate one input and evaluate its solvers or annotations.
                             puzzle solves the clean generated board and pieces.
@@ -482,7 +482,7 @@ public final class JigsawSolverCli {
                             [-pieces <count>] [-seed <integer>] [-completion 0..100] [-cut <style>]
                             [-megapixels <0.1..48>]
                             [-annotation-algorithm auto|threshold] (scene only)
-                            [-arrangement spaced|touching] (scene only)
+                            [-arrangement spaced|touching|clustered] (scene only)
                             [-board-pieces] (scene only; also place some loose pieces on the unfinished puzzle)
                             Generate a seeded, solve-ready partial puzzle with transparent pieces and ground truth.
                             The scene form also draws an angled scene and annotates it using its known regions,

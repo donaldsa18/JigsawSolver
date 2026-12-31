@@ -345,10 +345,34 @@ Omit `-stage` for all stages. Names are `rectification`, `loose-detection`, `tou
 Library callers use `SyntheticPuzzle.evaluateAnnotationStages(truth, annotations[, stages])` and receive an
 immutable native-free `AnnotationPipelineEvaluation`.
 
-Scene generation and evaluation accept `-arrangement spaced|touching` (default `spaced`). Touching deliberately
+Scene generation and evaluation accept `-arrangement spaced|touching|clustered` (default `spaced`). Touching deliberately
 brings a loose-piece pair into silhouette contact, retains separate truth polygons, and records contact evidence.
 It fails if contact cannot be created safely or fewer than two loose pieces remain. This is a contact fixture,
 not a model of stacked/occluded pieces.
+
+`clustered` is opt-in **natural scatter**: seeded irregular clumps of 2–4 pieces, with silhouette contact
+and a few mild partial overlaps. Unattached pieces retain their spaced positions. Pieces stay off the box
+and board unless `-board-pieces` explicitly places some on the unfinished puzzle; those board pieces are
+not moved into desk clumps. The layout caps the sum of pairwise overlap at 15% of each full piece area,
+so no piece is fully hidden and at least 85% remains visible. Impossible layouts and fewer than two loose
+pieces fail explicitly. Orientations and rendering order are unchanged.
+
+```powershell
+java -jar solver-cli\target\solver-cli-0.1.0-SNAPSHOT.jar generate scene natural-scatter -image artwork.jpg -pieces 300 -seed 42 -completion 50 -megapixels 1 -arrangement clustered
+```
+
+`scene-ground-truth.json` retains **full**, not visibility-clipped, plane/photo silhouettes. `clusters`
+lists clump IDs; `occlusions` records each piece's zero-based `drawOrder` (later pieces draw on top),
+`fullAreaPixels`, union `occludedPixels`, `visiblePixels`, and `occludingPieceIds`. Counts are binary
+desk-plane silhouette pixels before projection/camera processing, not photo-pixel estimates.
+Existing IoU/boundary evaluation still compares full silhouettes; occluded regions can therefore lower
+scores even when visible segmentation is correct. No visible-mask correctness or physical stacking claim
+is made. This mode changes only loose-piece placement, not the renderer, artwork, or oracle solve data.
+
+Example comparison with the same artwork, seed 42, 300 pieces, 50% completion, and 1 MP:
+149 of 150 loose pieces formed 52 clumps; 18 pieces had partial occlusion, with at least 96.59% visible.
+Board, box, camera transforms, placed-piece truth, and loose ID/draw order were unchanged. These are
+layout observations for one synthetic scene, not detection-accuracy measurements.
 
 For a repeatable tuning/holdout matrix:
 
@@ -357,6 +381,7 @@ java -jar solver-cli\target\solver-cli-0.1.0-SNAPSHOT.jar evaluate annotation-su
 ```
 
 The suite runs three consecutive seeds across all three cut styles and spaced/touching arrangements (18 scenes).
+It deliberately excludes clustered occlusion cases; evaluate those separately with `evaluate annotation -arrangement clustered`.
 The first two seeds are tuning cases; the third is a held-out check. It saves every scene, annotation and stage
 report plus `annotation-suite.json`, retaining failed cases explicitly. Repeat with different sizes, completion
 levels, resolutions and `-image` artwork; compare `-annotation-algorithm auto` and `threshold` on the same matrix.
@@ -404,7 +429,7 @@ The report separates detection precision/recall, matched-pair IoU and boundary F
 
 Detected-to-truth IDs and scene geometry are used only for scoring. Positions use the actual annotated board dimensions, and pose scoring accounts for canonical cutout orientation and saved coordinate transforms. Unavailable orientation evidence produces null pose metrics, not invented rotations. Completion, truth-correctness and geometric consistency remain separate. Like `evaluate puzzle`, each applicable solver receives a warmup and 1-10 measured repetitions (`-repeat`); unsupported algorithms are identified, and processing failures produce a nonzero exit status. Timing excludes publication and animation; preflight and annotation remain visible in total runtime.
 
-Table variation, deliberately touching pieces and held-out real photographs remain unverified. On Windows, use reasonably short output and temporary paths because native image codecs can fail on long filenames.
+Real-world table variation, clustered-piece detection accuracy and held-out real photographs remain unverified. On Windows, use reasonably short output and temporary paths because native image codecs can fail on long filenames.
 
 By default, `solve` uses `reference-image-board-corrected.jpg` when `annotate` produced it, otherwise it uses `reference-image.jpg`; pass a different reference-image path or `choose` to select another. It loads `annotations.json`, the rectified workspace, and the canonical piece cutouts, then writes `matches.json` back into the annotation folder. `boardSlotSuggestions` and `boardSlotReport` contain selected assembly placements, not ranked alternatives. The saved grid and board foreground mask are required; missing or inconsistent inputs cause an error. The foreground mask is approximate and may include stray pieces. Placements are experimental and unconfirmed, and scores are not calibrated probabilities. Annotations in the previous format are not supported.
 

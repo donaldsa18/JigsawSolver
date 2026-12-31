@@ -170,7 +170,8 @@ final class SceneSolveEvaluation {
                 List.copyOf(solverResults), List.copyOf(errors), List.of(
                         "The generator uses one bundled table texture, fixed shadows and seeded uneven illumination.",
                         "Perspective creates a fixed depth-dependent scale gradient, not controlled camera distance or perspective.",
-                        "Loose pieces use seeded clustered layouts; there is no deliberate touching-piece scenario control."),
+                        "Loose arrangement defaults to spaced; touching and clustered are opt-in.",
+                        "IoU and boundary metrics compare full silhouettes, not visibility-clipped masks; clustered occlusion evidence is in scene truth."),
                 seconds(System.nanoTime() - totalStart));
         if (settings.json()) {
             System.out.println(JSON.writeValueAsString(report));

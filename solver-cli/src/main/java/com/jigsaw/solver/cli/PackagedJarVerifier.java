@@ -4,7 +4,10 @@ import java.io.IOException;
 import java.nio.charset.StandardCharsets;
 import java.nio.file.Path;
 import java.util.ServiceLoader;
+import java.util.concurrent.ExecutionException;
+import java.util.concurrent.FutureTask;
 import java.util.concurrent.TimeUnit;
+import java.util.concurrent.TimeoutException;
 import java.util.jar.JarFile;
 
 import org.opencv.core.Core;
@@ -41,17 +44,36 @@ public final class PackagedJarVerifier {
         smoke(java.toString(), "-cp", jar.toString(), PackagedJarVerifier.class.getName(), "--runtime-smoke");
     }
 
-    private static void smoke(String... command) throws IOException, InterruptedException {
+    static void smoke(String... command) throws IOException, InterruptedException {
         Process process = new ProcessBuilder(command)
                 .redirectErrorStream(true).start();
-        if (!process.waitFor(30, TimeUnit.SECONDS)) {
-            process.destroyForcibly();
-            process.waitFor();
-            throw new IOException("Packaged CLI smoke test timed out.");
-        }
-        String output = new String(process.getInputStream().readAllBytes(), StandardCharsets.UTF_8);
-        if (process.exitValue() != 0 || (command[1].equals("-jar") && !output.contains("Usage:"))) {
-            throw new IOException("Packaged CLI smoke test failed: " + output);
+        // Help can exceed the Windows pipe buffer; drain it while the child is still running.
+        FutureTask<String> capture = new FutureTask<>(() -> {
+            try (var stream = process.getInputStream()) {
+                return new String(stream.readAllBytes(), StandardCharsets.UTF_8);
+            }
+        });
+        Thread reader = new Thread(capture, "packaged-cli-output");
+        reader.setDaemon(true);
+        reader.start();
+        try {
+            if (!process.waitFor(30, TimeUnit.SECONDS)) {
+                throw new IOException("Packaged CLI smoke test timed out.");
+            }
+            String output;
+            try {
+                output = capture.get(5, TimeUnit.SECONDS);
+            } catch (ExecutionException | TimeoutException exception) {
+                throw new IOException("Could not read packaged CLI smoke output.", exception);
+            }
+            if (process.exitValue() != 0 || (command[1].equals("-jar") && !output.contains("Usage:"))) {
+                throw new IOException("Packaged CLI smoke test failed: " + output);
+            }
+        } finally {
+            if (process.isAlive()) {
+                process.destroyForcibly();
+                process.waitFor();
+            }
         }
     }
 

@@ -34,6 +34,24 @@ import static org.junit.jupiter.api.Assertions.assertTrue;
 
 class JigsawSolverCliTest {
     @Test
+    void parsesClusteredArrangementAndRejectsInvalidUses() {
+        for (String command : List.of("generate", "evaluate")) {
+            var parsed = JigsawSolverCli.parseGenerateOptions(command,
+                    new String[]{"-white", "-arrangement", "clustered"}, 16, 50, true);
+            assertEquals(SyntheticPuzzle.SceneArrangement.CLUSTERED, parsed.options().sceneArrangement());
+            assertEquals(SyntheticPuzzle.SceneArrangement.SPACED, JigsawSolverCli.parseGenerateOptions(command,
+                    new String[]{"-white"}, 16, 50, true).options().sceneArrangement());
+            for (String[] options : new String[][]{{"-arrangement", "scatter"}, {"-arrangement"},
+                    {"-arrangement", "clustered", "-arrangement", "spaced"}}) {
+                assertThrows(IllegalArgumentException.class,
+                        () -> JigsawSolverCli.parseGenerateOptions(command, options, 16, 50, true));
+            }
+            assertThrows(IllegalArgumentException.class, () -> JigsawSolverCli.parseGenerateOptions(command,
+                    new String[]{"-arrangement", "clustered"}, 16, 50, false));
+        }
+    }
+
+    @Test
     @EnabledIfSystemProperty(named = "jigsaw.test.highResolution", matches = "true")
     void generatesAndAnnotatesMaximumResolutionScene(@TempDir Path directory) throws IOException {
         Path scene = directory.resolve("scene");

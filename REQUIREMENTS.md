@@ -333,12 +333,32 @@ Reference refinement MUST report preservation with an exact mask and before/afte
 dilated/eroded masks. These perturbations MUST NOT be described as robustness to arbitrary upstream segmentation
 errors. Region selection and real-photo accuracy remain unverified.
 
-Scene inputs MUST support opt-in `-arrangement spaced|touching`, preserving default spaced behavior. Touching
+Scene inputs MUST support opt-in `-arrangement spaced|touching|clustered`, preserving default spaced behavior. Touching
 fixtures MUST verify silhouette contact, retain per-piece truth and contact evidence, avoid meaningful occlusion
 or collisions with the board/box/other pieces, and fail explicitly if impossible. `evaluate annotation-suite`
 MUST run a repeatable matrix of three consecutive seeds, three cut styles and both arrangements, retaining
 per-case stage reports and errors. The first two seeds are tuning cases and the third a held-out check; synthetic
 holdout results MUST NOT be represented as independently validated real-photo performance.
+
+**Natural scatter:** `clustered` MUST deterministically form dense irregular small groups of 2–4 loose pieces,
+including contact and a few mild overlaps, without changing artwork, orientation, draw order, or oracle solve
+data. Unattached pieces MAY retain their spaced layout. Pieces MUST clear the box and board; existing
+`-board-pieces` remains the only explicit board-placement control, and its placements MUST be retained.
+The sum of pairwise overlaps MUST NOT exceed 15% of any piece's binary full desk-plane area; this conservative
+budget also bounds union occlusion and prevents fully hidden pieces. Fail explicitly if no group fits or fewer
+than two loose pieces remain. Persist group membership and per-piece full/visible/union-occluded pixel counts,
+occluder IDs, and zero-based draw order. Preserve full silhouette truth in plane/photo space, not clipped
+visible polygons. Existing evaluation MUST continue scoring full silhouettes, with this limitation disclosed;
+visible-mask correctness MUST NOT be inferred. The fixed 18-case annotation suite retains spaced/touching
+only, so occlusion does not silently change its established benchmark. Decision: relocating clumps within the
+existing safe layout isolates natural scatter from camera/material realism and preserves default render output.
+Measured same-artwork comparison (seed 42, 300 pieces, 50% completion, 1 MP): 149/150 loose pieces in
+52 groups, 18 partially occluded, maximum union occlusion 3.413% of full plane area. Board/box geometry,
+camera transforms, placed-piece truth and loose-piece ID/draw order matched the spaced base. This supports
+the conservative overlap budget for this fixture only; it is not evidence of segmentation accuracy.
+The expanded CLI help exceeded the Windows subprocess pipe buffer during packaged verification. Smoke
+verification MUST drain child output concurrently while retaining bounded waits; its focused regression
+uses the actual expanded help rather than suppressing output or reducing documented options.
 
 Evaluation-driven tuning MUST compare unchanged scene inputs and report tuning and held-out results separately.
 Cutout-mask supersampling MUST use pixel-center coordinates consistent with resizing, with regressions for
