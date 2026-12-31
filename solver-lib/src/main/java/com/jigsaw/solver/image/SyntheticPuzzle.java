@@ -7,6 +7,8 @@ import java.util.Map;
 import java.util.Objects;
 import java.util.Random;
 
+import javax.imageio.ImageIO;
+
 import com.fasterxml.jackson.annotation.JsonCreator;
 import com.fasterxml.jackson.annotation.JsonValue;
 import com.jigsaw.solver.image.internal.synthetic.SceneAnnotationEvaluation;

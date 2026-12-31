@@ -163,7 +163,7 @@
                               ArrayRecordComponent is off because records carry pixel buffers and lookup tables
                               between stages and are never compared by value. Generated (JMH) sources are excluded.
                             -->
-                            <arg>-Xplugin:ErrorProne -Xep:ArrayRecordComponent:OFF -XepExcludedPaths:.*[/\\]generated-(test-)?sources[/\\].*</arg>
+                            <arg>-Xplugin:ErrorProne -Xep:ArrayRecordComponent:OFF -XepExcludedPaths:.*[/\\x5c]generated-(test-)?sources[/\\x5c].*</arg>
                             <arg>-J--add-exports=jdk.compiler/com.sun.tools.javac.api=ALL-UNNAMED</arg>
                             <arg>-J--add-exports=jdk.compiler/com.sun.tools.javac.file=ALL-UNNAMED</arg>
                             <arg>-J--add-exports=jdk.compiler/com.sun.tools.javac.main=ALL-UNNAMED</arg>
