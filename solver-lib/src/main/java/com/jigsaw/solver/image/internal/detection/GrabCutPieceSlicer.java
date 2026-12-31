@@ -838,7 +838,12 @@ public final class GrabCutPieceSlicer {
             Imgproc.convexHull(outline, hullIndexes);
             Point[] all = outline.toArray();
             hull.fromArray(Arrays.stream(hullIndexes.toArray()).mapToObj(i -> all[i]).toArray(Point[]::new));
-            boolean compact = Math.max(box.size.width, box.size.height) < 1.7 * Math.max(pieceWidth, pieceHeight)
+            double longerSide = Math.max(box.size.width, box.size.height);
+            double shorterSide = Math.min(box.size.width, box.size.height);
+            double minimumAspect = Math.min(0.4,
+                    0.8 * Math.min(pieceWidth, pieceHeight) / Math.max(pieceWidth, pieceHeight));
+            boolean compact = longerSide < 1.7 * Math.max(pieceWidth, pieceHeight)
+                    && shorterSide >= minimumAspect * longerSide
                     && area / Imgproc.contourArea(hull) > 0.55;
             return compact ? Optional.of(translate(outline, new Point(roi.x, roi.y))) : Optional.empty();
         } finally {

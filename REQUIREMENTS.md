@@ -177,6 +177,9 @@ An optional live-camera mode highlights a detected loose piece and draws a guide
 - Include loose pieces on the board in the unplaced-piece inventory.
 - When estimated pieces are under 40 px on their short side, the warm-table slicer MUST segment an enlarged crop (at most 3× and 24 megapixels) and map outlines back to photo coordinates.
 - The warm-table slicer MUST exclude the reference-artwork region from loose-piece detection.
+- The warm-table slicer rejects unusually slender candidate outlines relative to the estimated piece aspect ratio,
+  reducing false detections from box sides. This heuristic can miss unusually slender pieces when the estimate is
+  inaccurate; real-photo accuracy remains unverified.
 - A candidate on the board MUST be removed from board occupancy as a stray piece only when it differs from the reference artwork at that position. Without a reference, board occupancy is left unchanged.
 - Avoid classifying artwork texture or internal printing as a piece boundary without supporting shape/seam evidence.
 
