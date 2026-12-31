@@ -13,8 +13,54 @@ concurrency:
   cancel-in-progress: true
 
 jobs:
+  lint-tests:
+    name: Test formatting automation
+    runs-on: ubuntu-24.04
+    timeout-minutes: 5
+    steps:
+      - uses: actions/checkout@v6
+        with:
+          persist-credentials: false
+      - uses: actions/setup-node@v6
+        with:
+          node-version: '24'
+      - run: node --test .github/scripts/format-and-push.test.cjs
+
+  format:
+    name: Apply formatting
+    needs: lint-tests
+    if: >-
+      (github.event_name == 'push' && github.ref == 'refs/heads/main') ||
+      (github.event_name == 'pull_request' &&
+       github.event.pull_request.head.repo.full_name == github.repository)
+    runs-on: ubuntu-24.04
+    timeout-minutes: 15
+    permissions:
+      contents: write
+    outputs:
+      sha: ${{ steps.format.outputs.sha }}
+    steps:
+      - uses: actions/checkout@v6
+        with:
+          ref: ${{ github.event.pull_request.head.sha || github.sha }}
+      - uses: actions/setup-java@v5
+        with:
+          distribution: temurin
+          java-version: '17'
+          cache: maven
+      - name: Format and push without overwriting newer commits
+        id: format
+        shell: bash
+        env:
+          PUSH_BRANCH: ${{ github.head_ref || github.ref_name }}
+        run: bash .github/scripts/format-and-push.sh
+
   verify:
     name: Verify (${{ matrix.os }}, Java ${{ matrix.java }})
+    needs: [lint-tests, format]
+    if: >-
+      always() && needs.lint-tests.result == 'success' &&
+      (needs.format.result == 'success' || needs.format.result == 'skipped')
     runs-on: ${{ matrix.os }}
     timeout-minutes: 45
     strategy:
@@ -30,6 +76,18 @@ jobs:
     steps:
       - name: Check out source
         uses: actions/checkout@v6
+        with:
+          ref: ${{ needs.format.outputs.sha || github.sha }}
+          fetch-depth: 0
+
+      - name: Merge PR base into formatted head for verification
+        if: github.event_name == 'pull_request' && needs.format.outputs.sha != ''
+        shell: bash
+        env:
+          BASE_SHA: ${{ github.event.pull_request.base.sha }}
+        run: |
+          git fetch --no-tags origin "$BASE_SHA"
+          git -c user.name='github-actions[bot]' -c user.email='41898282+github-actions[bot]@users.noreply.github.com' merge --no-edit "$BASE_SHA"
 
       - name: Set up Java
         uses: actions/setup-java@v5
@@ -65,3 +123,31 @@ jobs:
           path: solver-cli/target/solver-cli-*-SNAPSHOT.jar
           if-no-files-found: error
           retention-days: 7
+
+  formatted-status:
+    name: Report verified commit
+    needs: [lint-tests, format, verify]
+    if: >-
+      always() &&
+      ((github.event_name == 'push' && github.ref == 'refs/heads/main') ||
+       (github.event_name == 'pull_request' &&
+        github.event.pull_request.head.repo.full_name == github.repository))
+    runs-on: ubuntu-24.04
+    timeout-minutes: 5
+    permissions:
+      statuses: write
+    steps:
+      - uses: actions/github-script@v8
+        env:
+          VERIFIED_SHA: ${{ needs.format.outputs.sha || github.event.pull_request.head.sha || github.sha }}
+          VERIFY_RESULT: ${{ needs.verify.result }}
+        with:
+          script: |
+            await github.rest.repos.createCommitStatus({
+              ...context.repo,
+              sha: process.env.VERIFIED_SHA,
+              state: process.env.VERIFY_RESULT === 'success' ? 'success' : 'failure',
+              context: 'CI / formatted commit',
+              description: 'Build, tests, formatting and static analysis',
+              target_url: `${context.serverUrl}/${context.repo.owner}/${context.repo.repo}/actions/runs/${context.runId}`
+            });

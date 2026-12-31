@@ -72,6 +72,14 @@ Status: Spotless, PMD, CPD, Error Prone, and SpotBugs run during `mvn clean veri
 
 GitHub Actions runs headless verification of the full reactor on Windows with Java 21 and the library on Linux with Java 17, and compiles the corresponding benchmark sources. Linux CLI tests are excluded because the bundled OpenCV runtime lacks the MP4 video backend; Windows runs those tests. CI publishes test and analysis reports and the Windows CLI JAR.
 
+CI MUST apply and check Spotless formatting on every push to `main` and on same-repository PRs,
+and push a Java-only bot commit when fixes are needed. Fork PRs MUST remain check-only with no write
+credentials. Formatter errors, rejected pushes and analyzer findings MUST fail explicitly; no force
+pushes or rule suppressions are allowed. CI MUST test the actual formatted commit, including its
+merge with the PR base, and publish `CI / formatted commit` on that SHA because bot pushes made with
+the built-in token do not automatically run another workflow. Branch rules must permit the bot push and can
+require that status. Regression tests MUST cover no-op runs, fixes, formatter failure and stale pushes.
+
 ### 0.4 Test-driven development
 
 Every behavior change and bug fix MUST follow red, green, refactor:
