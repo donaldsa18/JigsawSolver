@@ -57,7 +57,7 @@ class RegionSeededGrabCutTest {
             IOException noForeground = assertThrows(IOException.class,
                     () -> RegionSeededGrabCut.slice(photo, REGION, BOARD, null));
             assertTrue(noForeground.getMessage().contains("inadequate"));
-            Imgproc.rectangle(photo, new Point(5, 5), new Point(100, 25), new Scalar(220, 220, 220), -1);
+            Imgproc.rectangle(photo, new Point(100, 0), new Point(199, 159), new Scalar(220, 220, 220), -1);
             IOException uneven = assertThrows(IOException.class,
                     () -> RegionSeededGrabCut.slice(photo, REGION, BOARD, null));
             assertTrue(uneven.getMessage().contains("boundary"));
@@ -67,9 +67,55 @@ class RegionSeededGrabCutTest {
     }
 
     @Test
+    void toleratesBoundaryOutliersAndExcludedArtworkEdges() throws Exception {
+        Mat photo = new Mat(160, 200, CvType.CV_8UC3, new Scalar(80, 110, 150));
+        Imgproc.rectangle(photo, new Point(5, 5), new Point(50, 18), new Scalar(220, 220, 220), -1);
+        Imgproc.rectangle(photo, new Point(140, 100), new Point(190, 149), new Scalar(220, 220, 220), -1);
+        Imgproc.circle(photo, new Point(35, 40), 14, new Scalar(220, 210, 210), -1);
+        try {
+            List<MatOfPoint> contours = RegionSeededGrabCut.slice(photo, REGION, BOARD, REFERENCE);
+            try {
+                assertTrue(contains(contours, new Point(35, 40)));
+                assertTrue(!contains(contours, new Point(165, 125)));
+                assertTrue(!contains(contours, new Point(100, 75)));
+            } finally {
+                contours.forEach(MatOfPoint::release);
+            }
+        } finally {
+            photo.release();
+        }
+    }
+
+    @Test
+    void boundaryOutliersAloneDoNotBecomeForegroundSeeds() {
+        Mat photo = new Mat(160, 200, CvType.CV_8UC3, new Scalar(80, 110, 150));
+        Imgproc.rectangle(photo, new Point(5, 5), new Point(50, 18), new Scalar(220, 220, 220), -1);
+        try {
+            IOException error = assertThrows(IOException.class,
+                    () -> RegionSeededGrabCut.slice(photo, REGION, BOARD, null));
+            assertTrue(error.getMessage().contains("inadequate"));
+        } finally {
+            photo.release();
+        }
+    }
+
+    @Test
+    void foregroundConnectedToExcludedBoardCannotSeedGrabCut() {
+        Mat photo = new Mat(160, 200, CvType.CV_8UC3, new Scalar(80, 110, 150));
+        Imgproc.rectangle(photo, new Point(65, 40), new Point(135, 110), new Scalar(220, 220, 220), -1);
+        try {
+            IOException error = assertThrows(IOException.class,
+                    () -> RegionSeededGrabCut.slice(photo, REGION, BOARD, null));
+            assertTrue(error.getMessage().contains("inadequate"));
+        } finally {
+            photo.release();
+        }
+    }
+
+    @Test
     void rejectsAContourThatWouldEncloseTheBoard() {
         Mat photo = new Mat(160, 200, CvType.CV_8UC3, new Scalar(80, 110, 150));
-        Imgproc.circle(photo, new Point(100, 75), 45, new Scalar(220, 210, 210), 6);
+        Imgproc.circle(photo, new Point(100, 75), 50, new Scalar(220, 210, 210), 6);
         try {
             IOException error = assertThrows(IOException.class,
                     () -> RegionSeededGrabCut.slice(photo, REGION, BOARD, null));

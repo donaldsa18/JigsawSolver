@@ -71,11 +71,15 @@ Silent mode requires an existing `annotations.json` for the same photo and dimen
 This experiment can opt into region-seeded GrabCut with
 `java -Djigsaw.annotation.regionGrabCut=true -jar solver-cli\target\solver-cli-0.1.0-SNAPSHOT.jar annotate photo.jpg jigsaw-annotations -silent -force`.
 Use `-force`: the system property is not included in the annotation cache key. The experiment samples observed
-Lab colors at the allowed-region boundary, requires a fairly uniform background and sufficient distinct foreground
-and background seeds, and fails rather than falling back when those checks fail. It excludes the board and expanded
+Lab colors on the outer region boundary, requires a dominant background color and sufficient distinct foreground
+and background seeds, and fails rather than falling back when those checks fail. Excluded board/reference edges
+are not used as background samples; foreground seed components within five working pixels of a region or exclusion
+boundary are rejected.
+It excludes the board and expanded
 reference entirely, so it cannot detect pieces on the board. It downsizes the segmentation region to at most one
 million pixels; other annotation stages retain their existing memory behavior. Similar-colored pieces, shadows,
-textured backgrounds, and touching pieces can be missed, merged, or mistaken for pieces. Contours enclosing an
+textured backgrounds, and touching pieces can be missed, merged, or mistaken for pieces; even a dominant boundary
+color can be misleading. Contours enclosing an
 excluded area are discarded. This is an unvalidated experiment; inspect all results.
 
 Annotation publishes `annotations.json`; solving publishes `matches.json`. Board traces are in `annotations.json` under `boardTrace`, and assembly results are in `matches.json` under `boardSlotReport`. Each report names its current run's files under `runs`. Complete per-run report snapshots are stored under `history\annotations` or `history\matches`; `report` points to the current snapshot and `previousRuns` is a compact index whose entries have their own `report` paths. Consumers that previously read full results from `previousRuns` must follow those paths. Existing embedded history is migrated when the next run is published; its contents and existing run artifacts are preserved. A solve report also records the annotation run it used.
