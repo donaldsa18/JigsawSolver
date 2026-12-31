@@ -1064,10 +1064,57 @@ final class SyntheticScene {
             } finally {
                 crop.release();
             }
+            addTableMicrodetail(image, table, ppc, seed);
         } finally {
             texture.release();
             resized.release();
         }
+    }
+
+    private static void addTableMicrodetail(Mat image, Rect table, double ppc, long seed) {
+        byte[] row = new byte[table.width * 3];
+        double highlightPhase = noise(seed, 1, 0) * Math.PI;
+        for (int y = 0; y < table.height; y++) {
+            double cy = y / ppc;
+            image.get(table.y + y, table.x, row);
+            for (int x = 0; x < table.width; x++) {
+                double cx = x / ppc;
+                double grainPosition = (cy + 0.05 * Math.sin(cx * 0.25)) / 0.32;
+                int grainIndex = (int) Math.floor(grainPosition);
+                double fraction = grainPosition - grainIndex;
+                fraction = fraction * fraction * (3 - 2 * fraction);
+                double grain = noise(seed, 0, grainIndex) * (1 - fraction)
+                        + noise(seed, 0, grainIndex + 1) * fraction;
+                double highlight = Math.sin(cy * 2.4 + 0.3 * Math.sin(cx * 0.18)
+                        + highlightPhase);
+                int cellX = (int) Math.floor(cx / 1.2);
+                int cellY = (int) Math.floor(cy / 1.2);
+                double feature = noise(seed, cellX, cellY);
+                double centerX = 0.5 + 0.1 * noise(seed ^ 0x504f524558L, cellX, cellY);
+                double centerY = 0.5 + 0.25 * noise(seed ^ 0x504f524559L, cellX, cellY);
+                double dx = (cx / 1.2 - cellX - centerX) / (feature > 0.65 ? 0.34 : 0.1);
+                double dy = (cy / 1.2 - cellY - centerY) / (feature > 0.65 ? 0.035 : 0.08);
+                double pore = Math.max(0, 1 - dx * dx - dy * dy);
+                double detail = 6 * grain + 2.5 * highlight - 8 * pore;
+                for (int channel = 0; channel < 3; channel++) {
+                    int offset = x * 3 + channel;
+                    int value = row[offset] & 0xff;
+                    double headroom = 4.0 * value * (255 - value) / (255.0 * 255);
+                    row[offset] = (byte) Math.max(0, Math.min(255, Math.round(value + detail * headroom)));
+                }
+            }
+            image.put(table.y + y, table.x, row);
+        }
+    }
+
+    private static double noise(long seed, int x, int y) {
+        long value = seed ^ (0x9e3779b97f4a7c15L * x) ^ (0xc2b2ae3d27d4eb4fL * y);
+        value ^= value >>> 30;
+        value *= 0xbf58476d1ce4e5b9L;
+        value ^= value >>> 27;
+        value *= 0x94d049bb133111ebL;
+        value ^= value >>> 31;
+        return (value >>> 11) * 0x1.0p-52 - 1;
     }
 
     static void drawPieceShadow(Mat scene, Mat silhouette, PointLight light) {
