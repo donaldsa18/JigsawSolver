@@ -58,8 +58,7 @@ class PieceImageExporterTest {
             tracedMask = PieceImageExporter.tracePiecesMask(workspace, List.of(candidate));
             PieceImageExporter.Metadata metadata = PieceImageExporter.write(workspace, candidate, piece.id(),
                     outputDirectory.resolve("pieces"));
-            cutout = Imgcodecs.imread(
-                    outputDirectory.resolve(metadata.imageFile().replace("/", "\\")).toString(),
+            cutout = Imgcodecs.imread(outputDirectory.resolve(metadata.imageFile()).toString(),
                     Imgcodecs.IMREAD_UNCHANGED);
 
             assertTrue(metadata.canonicalRotationDegrees() < -45 || metadata.canonicalRotationDegrees() > 45);

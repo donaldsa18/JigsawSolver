@@ -669,8 +669,8 @@ public final class SyntheticPuzzleGenerator {
                 || progress.path("totalPieces").asInt() != dataset.rows() * dataset.columns()
                 || progress.path("placedPieces").asInt(-1) != dataset.rows() * dataset.columns()
                         - dataset.placements().size()
-                || annotations.path("artworkAvailable").isBoolean()
-                        && annotations.path("artworkAvailable").asBoolean() != "image".equals(dataset.mode())
+                || (annotations.path("artworkAvailable").isBoolean()
+                        && annotations.path("artworkAvailable").asBoolean() != "image".equals(dataset.mode()))
                 || !trace.path("gaps").isArray() || trace.path("gaps").size() != dataset.placements().size()
                 || !annotations.path("pieceCandidates").isArray()) {
             throw new IOException("Generated annotations and ground truth disagree: " + annotationsPath);

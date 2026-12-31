@@ -472,8 +472,8 @@ public final class PlacedPieceOutliner {
             List<Point> shaped = cheapestPath(from, to, window, distanceFrom(fitShape(from, to), window));
             // A tabbed edge is about 1.5 times the corner distance; a much longer free path has wandered.
             boolean useFree = shaped.size() < 2
-                    || free.size() < 1.6 * Math.hypot(to.x - from.x, to.y - from.y)
-                            && evidence(free) > evidence(shaped) + 0.05;
+                    || (free.size() < 1.6 * Math.hypot(to.x - from.x, to.y - from.y)
+                            && evidence(free) > evidence(shaped) + 0.05);
             List<Point> path = useFree ? free : shaped;
             return path.toArray(Point[]::new);
         }

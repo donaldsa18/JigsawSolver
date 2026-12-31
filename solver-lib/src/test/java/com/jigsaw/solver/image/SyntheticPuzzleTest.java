@@ -856,9 +856,13 @@ class SyntheticPuzzleTest {
     }
 
     private static Rect polygonBounds(com.fasterxml.jackson.databind.JsonNode polygon) {
-        int minX = Integer.MAX_VALUE, minY = Integer.MAX_VALUE, maxX = Integer.MIN_VALUE, maxY = Integer.MIN_VALUE;
+        int minX = Integer.MAX_VALUE;
+        int minY = Integer.MAX_VALUE;
+        int maxX = Integer.MIN_VALUE;
+        int maxY = Integer.MIN_VALUE;
         for (var point : polygon) {
-            int x = point.path("x").asInt(), y = point.path("y").asInt();
+            int x = point.path("x").asInt();
+            int y = point.path("y").asInt();
             minX = Math.min(minX, x);
             minY = Math.min(minY, y);
             maxX = Math.max(maxX, x);

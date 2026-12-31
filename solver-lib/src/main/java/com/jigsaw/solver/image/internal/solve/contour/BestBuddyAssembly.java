@@ -53,8 +53,9 @@ public final class BestBuddyAssembly {
         for (AssemblySearch.Move move : moves) {
             int buddies = buddyContacts(search, move);
             if (best == null || buddies > bestBuddies
-                    || buddies == bestBuddies && (Double.compare(move.cost(), best.cost()) < 0
-                            || Double.compare(move.cost(), best.cost()) == 0 && MOVE_ORDER.compare(move, best) < 0)) {
+                    || (buddies == bestBuddies && (Double.compare(move.cost(), best.cost()) < 0
+                            || (Double.compare(move.cost(), best.cost()) == 0
+                                    && MOVE_ORDER.compare(move, best) < 0)))) {
                 best = move;
                 bestBuddies = buddies;
             }
@@ -173,6 +174,6 @@ public final class BestBuddyAssembly {
             return confidence > 0;
         }
         int cost = Double.compare(candidate.cost(), best.cost());
-        return cost < 0 || cost == 0 && MOVE_ORDER.compare(candidate.move(), best.move()) < 0;
+        return cost < 0 || (cost == 0 && MOVE_ORDER.compare(candidate.move(), best.move()) < 0);
     }
 }
