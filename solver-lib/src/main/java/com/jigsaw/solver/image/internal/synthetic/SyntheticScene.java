@@ -748,6 +748,7 @@ final class SyntheticScene {
 
     static void drawBoxShadow(Mat scene, Rect box, int height, PointLight light) {
         Mat mask = Mat.zeros(scene.size(), CvType.CV_8UC1);
+        Mat footprint = Mat.zeros(scene.size(), CvType.CV_8UC1);
         try {
             List<Pixel> base = rectangle(box);
             Point[] foot = new Point[4];
@@ -756,15 +757,19 @@ final class SyntheticScene {
                 foot[i] = new Point(base.get(i).x(), base.get(i).y());
                 projected[i] = light.shadow(foot[i].x, foot[i].y, height);
             }
-            fillMask(mask, foot);
+            fillMask(footprint, foot);
+            footprint.copyTo(mask);
             fillMask(mask, projected);
             for (int i = 0; i < 4; i++) {
                 int j = (i + 1) % 4;
                 fillMask(mask, new Point[]{foot[i], foot[j], projected[j], projected[i]});
             }
-            darkenShadow(scene, mask, Math.max(2, height * 0.15), 0.20);
+            double sigma = Math.max(2, height * 0.15);
+            darkenShadow(scene, mask, sigma, 0.20);
+            darkenShadow(scene, footprint, Math.max(1, sigma / 3), 0.25, true);
         } finally {
             mask.release();
+            footprint.release();
         }
     }
 
@@ -1046,6 +1051,7 @@ final class SyntheticScene {
                     Core.BORDER_CONSTANT, Scalar.all(0));
             Core.bitwise_or(shifted, silhouette, shifted);
             darkenShadow(scene, shifted, sigma, 0.16);
+            darkenShadow(scene, silhouette, sigma / 3, 0.32, true);
         } finally {
             shifted.release();
             offset.release();
@@ -1053,13 +1059,21 @@ final class SyntheticScene {
     }
 
     private static void darkenShadow(Mat scene, Mat mask, double sigma, double strength) {
+        darkenShadow(scene, mask, sigma, strength, false);
+    }
+
+    private static void darkenShadow(Mat scene, Mat mask, double sigma, double strength, boolean outsideOnly) {
         Mat blurred = new Mat();
         Mat shadow = new Mat();
         try {
             Imgproc.GaussianBlur(mask, blurred, new Size(0, 0), sigma);
+            if (outsideOnly) {
+                blurred.setTo(Scalar.all(0), mask);
+            }
             blurred.convertTo(blurred, CvType.CV_8U, strength);
+            Core.bitwise_not(blurred, blurred);
             Core.merge(List.of(blurred, blurred, blurred), shadow);
-            Core.subtract(scene, shadow, scene);
+            Core.multiply(scene, shadow, scene, 1.0 / 255);
         } finally {
             blurred.release();
             shadow.release();
