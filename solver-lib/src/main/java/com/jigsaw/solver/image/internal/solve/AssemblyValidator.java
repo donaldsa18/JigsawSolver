@@ -20,6 +20,8 @@ import com.jigsaw.solver.core.AssemblyValidation.PlacementCheck;
 import com.jigsaw.solver.core.AssemblyValidation.Status;
 import com.jigsaw.solver.core.AssemblyValidation.Tolerances;
 
+import edu.umd.cs.findbugs.annotations.SuppressFBWarnings;
+
 /** Screens actual placed silhouettes independently of search scores. All validation inputs are borrowed. */
 public final class AssemblyValidator {
     private static final double MAXIMUM_OVERLAP = 0.03;
@@ -303,8 +305,9 @@ public final class AssemblyValidator {
         return new Rect(area.x - origin.x, area.y - origin.y, area.width, area.height);
     }
 
-    /** Coordinates use board pixels; the mask is borrowed by validate, and close releases it. */
+    /** Coordinates use board pixels; this value owns the mask, which validate borrows and close releases. */
     public record PlacedMask(String pieceId, int row, int column, Rect bounds, Mat mask) implements AutoCloseable {
+        @SuppressFBWarnings(value = "EI_EXPOSE_REP2", justification = "The caller transfers this native Mat to PlacedMask, whose close releases it.")
         public PlacedMask {
             if (pieceId == null || pieceId.isBlank() || mask == null || mask.empty()
                     || mask.type() != CvType.CV_8UC1 || bounds == null
@@ -312,6 +315,18 @@ public final class AssemblyValidator {
                 throw new IllegalArgumentException(
                         "A placed silhouette requires an ID, binary mask and matching bounds.");
             }
+            bounds = new Rect(bounds.x, bounds.y, bounds.width, bounds.height);
+        }
+
+        @Override
+        public Rect bounds() {
+            return new Rect(bounds.x, bounds.y, bounds.width, bounds.height);
+        }
+
+        @Override
+        @SuppressFBWarnings(value = "EI_EXPOSE_REP", justification = "PlacedMask owns this native Mat and releases it on close.")
+        public Mat mask() {
+            return mask;
         }
 
         @Override

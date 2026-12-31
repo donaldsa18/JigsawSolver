@@ -44,9 +44,27 @@ public final class PlacedPieceOutliner {
      * Seams are polylines in board pixels. Columns, rows and placed pieces are zero when no grid was found.
      */
     public record Result(int columns, int rows, int placedPieces, List<Point[]> seams, int uncertainPieces) {
+        public Result {
+            seams = copySeams(seams);
+        }
+
         public Result(int columns, int rows, int placedPieces, List<Point[]> seams) {
             this(columns, rows, placedPieces, seams, 0);
         }
+
+        @Override
+        public List<Point[]> seams() {
+            return copySeams(seams);
+        }
+
+        private static List<Point[]> copySeams(List<Point[]> seams) {
+            return seams.stream()
+                    .map(seam -> Arrays.stream(seam)
+                            .map(point -> new Point(point.x, point.y))
+                            .toArray(Point[]::new))
+                    .toList();
+        }
+
         public int totalPieces() {
             return columns * rows;
         }

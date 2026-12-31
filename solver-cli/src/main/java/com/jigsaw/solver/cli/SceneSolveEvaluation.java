@@ -623,9 +623,10 @@ final class SceneSolveEvaluation {
         }
         List<Double> sorted = samples.stream().sorted(Comparator.naturalOrder()).toList();
         int middle = sorted.size() / 2;
-        return sorted.size() % 2 == 0
-                ? (sorted.get(middle - 1) + sorted.get(middle)) / 2
-                : sorted.get(middle);
+        if (sorted.size() % 2 == 0) {
+            return (sorted.get(middle - 1) + sorted.get(middle)) / 2;
+        }
+        return sorted.get(middle);
     }
 
     private static void print(Report report) {

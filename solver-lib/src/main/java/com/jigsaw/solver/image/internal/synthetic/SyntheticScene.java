@@ -32,6 +32,8 @@ import com.jigsaw.solver.image.SyntheticPuzzle.SceneArrangement;
 import com.jigsaw.solver.image.internal.opencv.OpenCvImages;
 import com.jigsaw.solver.image.internal.run.RunCache;
 
+import edu.umd.cs.findbugs.annotations.SuppressFBWarnings;
+
 /** Renders a separate photograph-like scene without changing the oracle solve artifacts. */
 final class SyntheticScene {
     private static final int PIECE_CANVAS = 160;
@@ -525,6 +527,7 @@ final class SyntheticScene {
         }
     }
 
+    @SuppressFBWarnings(value = "RV_RETURN_VALUE_IGNORED_INFERRED", justification = "OpenCV Mat.setTo mutates the receiver; its returned Mat is the same object.")
     private static void drawFloor(Mat photo, Camera camera, List<Point> outline, List<Point> legs, double ppc,
             PointLight light, long seed) {
         Random random = new Random(seed ^ 0x464c4f4f52L);
@@ -894,6 +897,7 @@ final class SyntheticScene {
         }
     }
 
+    @SuppressFBWarnings(value = "DMI_RANDOM_USED_ONLY_ONCE", justification = "The seeded generator supplies deterministic light coordinates.")
     static PointLight pointLight(int width, int height, long seed) {
         Random random = new Random(seed ^ 0x4c49474854494e47L);
         return new PointLight(width * (0.18 + 0.08 * random.nextDouble()),

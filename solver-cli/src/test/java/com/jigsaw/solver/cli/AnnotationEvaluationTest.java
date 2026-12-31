@@ -17,6 +17,15 @@ import static org.junit.jupiter.api.Assertions.assertTrue;
 
 class AnnotationEvaluationTest {
     @Test
+    void rejectsRootAsStageAnnotationFile() {
+        Path root = Path.of("").toAbsolutePath().getRoot();
+        var failure = org.junit.jupiter.api.Assertions.assertThrows(java.io.IOException.class,
+                () -> AnnotationStageEvaluation.run(new String[]{"evaluate", "stages", "unused.json",
+                        root.toString()}));
+        assertTrue(failure.getMessage().contains("parent directory"));
+    }
+
+    @Test
     void scoresLoosePiecesOnTheBoard(@TempDir Path directory) throws Exception {
         Path outputDirectory = directory.resolve("evaluation");
         var output = new ByteArrayOutputStream();

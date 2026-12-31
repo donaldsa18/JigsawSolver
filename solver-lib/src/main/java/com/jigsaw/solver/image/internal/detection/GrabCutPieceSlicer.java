@@ -472,9 +472,9 @@ public final class GrabCutPieceSlicer {
             Mat others = track(mats, new Mat());
             Core.subtract(all, mask, others);
             // this slicer is local to the piece, so this does not affect the others
-            table = tableAround(roiWarmth, all);
+            double pieceTable = tableAround(roiWarmth, all, table);
 
-            Mat labels = track(mats, grabCutLabels(roiWarmth, mask, others));
+            Mat labels = track(mats, grabCutLabels(roiWarmth, mask, others, pieceTable));
             Mat seeds = track(mats, new Mat());
             Core.compare(labels, new Scalar(Imgproc.GC_FGD), seeds, Core.CMP_EQ);
             Mat background = track(mats, new Mat());
@@ -505,10 +505,10 @@ public final class GrabCutPieceSlicer {
             }
             track(mats, largest);
 
-            Mat snapped = track(mats, snap(colors, roiWarmth, largest, others));
+            Mat snapped = track(mats, snap(colors, roiWarmth, largest, others, pieceTable));
             // edge snapping can take back shaded wood in the sockets
             Mat wood = track(mats, new Mat());
-            Core.compare(roiWarmth, new Scalar(0.6 * table), wood, Core.CMP_GT);
+            Core.compare(roiWarmth, new Scalar(0.6 * pieceTable), wood, Core.CMP_GT);
             snapped.setTo(OFF, wood);
             // drop hair-thin spurs and slits left by shadow edges; real necks are much wider
             morphology(snapped, Imgproc.MORPH_CLOSE, 4);
@@ -556,7 +556,7 @@ public final class GrabCutPieceSlicer {
     }
 
     /** The table's warmth next to a piece; it varies with the light across a large photo. */
-    private double tableAround(Mat warmth, Mat pieces) {
+    private double tableAround(Mat warmth, Mat pieces, double referenceTable) {
         Mat copy = warmth.clone();
         Mat covered = dilate(pieces, 6);
         float[] values = new float[(int) copy.total()];
@@ -567,18 +567,18 @@ public final class GrabCutPieceSlicer {
         covered.release();
         int count = 0;
         for (int index = 0; index < values.length; index++) {
-            if (piece[index] == 0 && values[index] > 0.5 * table) {
+            if (piece[index] == 0 && values[index] > 0.5 * referenceTable) {
                 values[count++] = values[index];
             }
         }
         if (count < 0.02 * values.length) {
-            return table;
+            return referenceTable;
         }
         Arrays.sort(values, 0, count);
-        return Math.max(0.65 * table, Math.min(1.3 * table, values[count / 2]));
+        return Math.max(0.65 * referenceTable, Math.min(1.3 * referenceTable, values[count / 2]));
     }
 
-    private Mat grabCutLabels(Mat warmth, Mat piece, Mat others) {
+    private Mat grabCutLabels(Mat warmth, Mat piece, Mat others, double table) {
         Mat labels = new Mat(piece.size(), CvType.CV_8UC1, new Scalar(Imgproc.GC_PR_BGD));
         Mat near = dilate(piece, 6);
         Mat outsidePiece = new Mat();
@@ -636,10 +636,10 @@ public final class GrabCutPieceSlicer {
      * further into the outline than that, so next to lit table inside the outline it may also retreat through
      * table-coloured shade until it meets the piece's rim.
      */
-    private Mat snap(Mat image, Mat warmth, Mat piece, Mat others) {
+    private Mat snap(Mat image, Mat warmth, Mat piece, Mat others, double table) {
         Mat inner = erode(piece, 6);
         Mat snapped = watershed(image, piece, inner, others);
-        Mat shade = shadedTable(image, warmth, piece, others);
+        Mat shade = shadedTable(image, warmth, piece, others, table);
         // a mask this large holds several pieces, and splitting them relies on the gaps staying as they are
         if (Core.countNonZero(shade) > 0 && Core.countNonZero(piece) < 1.4 * pieceArea) {
             inner.setTo(OFF, shade);
@@ -754,7 +754,7 @@ public final class GrabCutPieceSlicer {
      * Pixels near lit table inside the piece mask that have the table's orange hue and much of its saturation,
      * as shadowed wood does and pale or purple cardboard does not.
      */
-    private Mat shadedTable(Mat image, Mat warmth, Mat piece, Mat others) {
+    private Mat shadedTable(Mat image, Mat warmth, Mat piece, Mat others, double table) {
         Mat hsv = new Mat();
         Mat saturation = new Mat();
         Mat lit = new Mat();

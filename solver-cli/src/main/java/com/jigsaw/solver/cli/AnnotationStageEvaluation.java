@@ -25,6 +25,10 @@ final class AnnotationStageEvaluation {
         }
         Path truth = Path.of(args[2]);
         Path annotations = Path.of(args[3]);
+        Path outputDirectory = annotations.toAbsolutePath().normalize().getParent();
+        if (outputDirectory == null) {
+            throw new IOException("Stage evaluation requires an annotation file with a parent directory.");
+        }
         boolean json = false;
         List<Stage> stages = new ArrayList<>();
         for (int index = 4; index < args.length; index++) {
@@ -50,7 +54,7 @@ final class AnnotationStageEvaluation {
         }
         var report = SyntheticPuzzle.evaluateAnnotationStages(truth, annotations,
                 stages.isEmpty() ? List.of(Stage.values()) : stages);
-        Path output = annotations.toAbsolutePath().getParent().resolve("annotation-stage-evaluation.json");
+        Path output = outputDirectory.resolve("annotation-stage-evaluation.json");
         JSON.writerWithDefaultPrettyPrinter().writeValue(output.toFile(), report);
         if (json) {
             System.out.println(JSON.writeValueAsString(report));

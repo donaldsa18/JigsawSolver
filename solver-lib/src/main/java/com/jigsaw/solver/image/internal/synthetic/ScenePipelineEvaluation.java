@@ -69,7 +69,7 @@ public final class ScenePipelineEvaluation {
         DetectionEvaluation cumulative = SceneAnnotationEvaluation.detailedEvaluate(groundTruth, annotations);
         JsonNode truth = JSON.readTree(groundTruth.toFile());
         AnnotationData.Annotations actual = JSON.readValue(annotations.toFile(), AnnotationData.Annotations.class);
-        Path root = annotations.toAbsolutePath().normalize().getParent();
+        Path root = parentDirectory(annotations);
         Path artifacts = RunPublication.resolveArtifactDirectory(root, actual.artifactDirectory());
         try (InputsScope input = new InputsScope(truth, actual, groundTruth)) {
             List<StageResult> stages = new ArrayList<>();
@@ -96,6 +96,14 @@ public final class ScenePipelineEvaluation {
                     "Refinement checks exact, dilated and eroded masks; these controlled errors do not model every segmentation failure.",
                     "No single combined correctness score is computed; unavailable stages and missing denominators stay explicit."));
         }
+    }
+
+    private static Path parentDirectory(Path path) throws IOException {
+        Path parent = path.toAbsolutePath().normalize().getParent();
+        if (parent == null) {
+            throw new IOException("Stage evaluation requires a file with a parent directory: " + path);
+        }
+        return parent;
     }
 
     private static StageResult run(Stage stage, Inputs inputs, Operation operation) {
@@ -593,10 +601,13 @@ public final class ScenePipelineEvaluation {
                 board = own(PerspectiveCropper.rectify(photo, boardCorners));
                 photoToBoard = PerspectiveCropper.photoToBoard(boardCorners, width, height, board.cols(), board.rows());
                 foreground = own(mask(placed, board.cols(), board.rows(), photoToBoard));
-                reference = own(
-                        OpenCvImages.readColor(truthPath.toAbsolutePath().getParent().resolve("reference.png")));
+                Path truthDirectory = parentDirectory(truthPath);
+                reference = own(OpenCvImages.readColor(truthDirectory.resolve("reference.png")));
                 JsonNode dataset = JSON
-                        .readTree(truthPath.toAbsolutePath().getParent().resolve("ground-truth.json").toFile());
+                        .readTree(truthDirectory.resolve("ground-truth.json").toFile());
+                if (dataset == null || !dataset.isObject()) {
+                    throw new IOException("Stage evaluation requires an object in ground-truth.json.");
+                }
                 rows = dataset.path("rows").asInt();
                 columns = dataset.path("columns").asInt();
                 if (rows < 2 || columns < 2) {

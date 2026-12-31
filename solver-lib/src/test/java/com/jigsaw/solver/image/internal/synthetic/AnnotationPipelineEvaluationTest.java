@@ -53,6 +53,11 @@ class AnnotationPipelineEvaluationTest {
         assertEquals(AnnotationPipelineEvaluation.Status.MEASURED, independent.stages().get(0).status());
         assertEquals(AnnotationPipelineEvaluation.Status.FAILED, independent.stages().get(1).status());
         assertTrue(independent.stages().get(1).error().contains("RGBA"));
+        java.nio.file.Files.writeString(truth.getParent().resolve("ground-truth.json"), "");
+        var invalid = org.junit.jupiter.api.Assertions.assertThrows(java.io.IOException.class,
+                () -> SyntheticPuzzle.evaluateAnnotationStages(truth, annotation.resolve("annotations.json"),
+                        java.util.List.of(AnnotationPipelineEvaluation.Stage.OCCUPANCY)));
+        assertTrue(invalid.getMessage().contains("ground-truth.json"));
     }
 
     @Test

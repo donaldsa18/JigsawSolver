@@ -142,10 +142,11 @@ public final class DatasetAnnotationTool {
         stages.accept(JigsawImageService.ProcessingStage.RECTIFY_WORKSPACE);
         Point[] boardCorners = toOpenCvPoints(selection.board());
         Point[] looseCorners = toOpenCvPoints(selection.loosePieceRegion());
-        Point[] referenceExclusion = referenceExclusion(selection.referenceCorners());
+        Point[] referenceExclusion = optionalPoints(referenceExclusion(selection.referenceCorners()));
         try (PerspectiveCropper.RectifiedRegion rectified = PerspectiveCropper.rectifyRegion(photo, boardCorners,
                 looseCorners)) {
-            Point[] workspaceReference = transformPoints(referenceExclusion, rectified.photoToWorkspace());
+            Point[] workspaceReference = optionalPoints(
+                    transformPoints(referenceExclusion, rectified.photoToWorkspace()));
             int boardWidth = PerspectiveCropper.rectifiedWidth(boardCorners);
             int boardHeight = PerspectiveCropper.rectifiedHeight(boardCorners);
             CoordinateMetadata coordinateMetadata = PerspectiveCropper.coordinateMetadata(
@@ -220,7 +221,7 @@ public final class DatasetAnnotationTool {
     // Allow a 5% border on each side for the lid surrounding the selected artwork.
     private static Point[] referenceExclusion(List<PixelPoint> corners) {
         if (corners == null) {
-            return null;
+            return new Point[0];
         }
         Point[] points = toOpenCvPoints(corners);
         double centerX = 0;
@@ -238,7 +239,7 @@ public final class DatasetAnnotationTool {
 
     private static Point[] transformPoints(Point[] points, CoordinateTransform transform) {
         if (points == null) {
-            return null;
+            return new Point[0];
         }
         Point[] mapped = new Point[points.length];
         for (int i = 0; i < points.length; i++) {
@@ -246,6 +247,10 @@ public final class DatasetAnnotationTool {
             mapped[i] = new Point(point.x(), point.y());
         }
         return mapped;
+    }
+
+    private static Point[] optionalPoints(Point[] points) {
+        return points.length == 0 ? null : points;
     }
 
     /** Fallback for photos the GrabCut slicer declines: threshold detection on the workspace image. */
