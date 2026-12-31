@@ -133,11 +133,13 @@ public final class JigsawSolverCli {
         Integer completion = null;
         boolean white = false;
         SyntheticPuzzle.CutStyle cutStyle = SyntheticPuzzle.CutStyle.RANDOM;
+        double megapixels = SyntheticPuzzle.Options.DEFAULT_SCENE_MEGAPIXELS;
         Path image = null;
         Set<String> seen = new HashSet<>();
         for (int index = 2; index < args.length; index++) {
             String option = args[index];
-            if (!Set.of("-white", "-image", "-pieces", "-seed", "-completion", "-cut").contains(option)) {
+            if (!Set.of("-white", "-image", "-pieces", "-seed", "-completion", "-cut", "-megapixels")
+                    .contains(option) || (option.equals("-megapixels") && !scene)) {
                 throw new IllegalArgumentException("Unknown generate option: " + option);
             }
             if (!seen.add(option)) {
@@ -158,10 +160,12 @@ public final class JigsawSolverCli {
                     case "-seed" -> seed = Long.parseLong(value);
                     case "-completion" -> completion = Integer.parseInt(value);
                     case "-cut" -> cutStyle = SyntheticPuzzle.CutStyle.fromCliName(value);
+                    case "-megapixels" -> megapixels = Double.parseDouble(value);
                     default -> throw new IllegalArgumentException("Unknown generate option: " + option);
                 }
             } catch (NumberFormatException exception) {
-                throw new IllegalArgumentException(option + " requires an integer", exception);
+                throw new IllegalArgumentException(option + (option.equals("-megapixels")
+                        ? " requires a number" : " requires an integer"), exception);
             }
         }
         if (white && image != null) {
@@ -169,7 +173,7 @@ public final class JigsawSolverCli {
         }
         var options = SyntheticPuzzle.Options.forPieceCount(pieces, seed, image, completion);
         options = new SyntheticPuzzle.Options(
-                options.rows(), options.columns(), seed, image, completion, scene, cutStyle);
+                options.rows(), options.columns(), seed, image, completion, scene, cutStyle, megapixels);
         Path output = Path.of(args[1]);
         if (scene) {
             generateAnnotatedScene(output, options, white, downloader);
@@ -184,11 +188,13 @@ public final class JigsawSolverCli {
         SyntheticPuzzle.Dataset dataset;
         if (!white && options.image() == null) {
             System.out.println("Downloading a public-domain painting from The Metropolitan Museum of Art...");
-            try (var artwork = downloader.download(options.seed(), options.rows(), options.columns())) {
+            int scale = options.scene() ? SyntheticPuzzle.sceneArtworkScale(options) : 1;
+            try (var artwork = downloader.download(options.seed(), options.rows(), options.columns(), scale)) {
                 var source = artwork.source();
                 System.out.printf("Artwork: %s - %s. %s%n", source.artist(), source.title(), source.objectUrl());
                 var downloaded = new SyntheticPuzzle.Options(options.rows(), options.columns(), options.seed(),
-                        artwork.image(), options.completionPercentage(), options.scene(), options.cutStyle());
+                        artwork.image(), options.completionPercentage(), options.scene(), options.cutStyle(),
+                        options.sceneMegapixels());
                 dataset = SyntheticPuzzle.generate(output, downloaded, source);
             }
         } else {
@@ -238,7 +244,7 @@ public final class JigsawSolverCli {
 
     @FunctionalInterface
     interface ArtworkDownloader {
-        MetArtworkClient.Downloaded download(long seed, int rows, int columns) throws IOException;
+        MetArtworkClient.Downloaded download(long seed, int rows, int columns, int artworkScale) throws IOException;
     }
 
     private static int annotate(String[] args) throws IOException {
@@ -475,6 +481,7 @@ public final class JigsawSolverCli {
                     Annotate a generated scene using its known board, workspace, and reference regions.
                   java -jar jigsaw-solver.jar generate puzzle|scene <output-directory> [-white | -image <path>]
                     [-pieces <count>] [-seed <integer>] [-completion 0..100] [-cut <style>]
+                    [-megapixels <0.1..48>]
                     Generate a seeded, solve-ready partial puzzle with transparent pieces and ground truth.
                     The scene form also draws an angled scene and annotates it using its known regions,
                     so the output folder can be solved like any annotate output. The exact puzzle and
@@ -484,6 +491,7 @@ public final class JigsawSolverCli {
                       or follows the shape of the -image picture.
                     -completion sets the percent of placed pieces; 0 starts with an empty board.
                     -cut selects random (default), classic, jittered-grid, or rounded.
+                    -megapixels sets the scene photo resolution (default: 12; scene only).
                     Random selection is seeded.
                   Annotate and solve reuse unchanged results unless -force is specified.
 

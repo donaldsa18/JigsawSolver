@@ -61,7 +61,9 @@ public final class SyntheticPuzzle {
     }
 
     public record Options(int rows, int columns, long seed, Path image, Integer completionPercentage,
-            boolean scene, CutStyle cutStyle) {
+            boolean scene, CutStyle cutStyle, double sceneMegapixels) {
+        public static final double DEFAULT_SCENE_MEGAPIXELS = 12;
+
         public Options {
             Objects.requireNonNull(cutStyle, "cutStyle");
             if (rows < 2 || columns < 2
@@ -73,6 +75,14 @@ public final class SyntheticPuzzle {
             if (completionPercentage != null && (completionPercentage < 0 || completionPercentage > 100)) {
                 throw new IllegalArgumentException("Synthetic puzzle completion must be between 0 and 100 percent.");
             }
+            if (!Double.isFinite(sceneMegapixels) || sceneMegapixels < 0.1 || sceneMegapixels > 48) {
+                throw new IllegalArgumentException("Scene resolution must be between 0.1 and 48 megapixels.");
+            }
+        }
+
+        public Options(int rows, int columns, long seed, Path image, Integer completionPercentage,
+                boolean scene, CutStyle cutStyle) {
+            this(rows, columns, seed, image, completionPercentage, scene, cutStyle, DEFAULT_SCENE_MEGAPIXELS);
         }
 
         public Options(int rows, int columns, long seed, Path image, Integer completionPercentage, boolean scene) {
@@ -126,6 +136,11 @@ public final class SyntheticPuzzle {
     }
 
     public record Pixel(int x, int y) {
+    }
+
+    /** Conservative artwork sampling scale for a scene before its desk layout is known. */
+    public static int sceneArtworkScale(Options options) {
+        return SyntheticPuzzleGenerator.sceneArtworkScale(options);
     }
 
     public record Placement(String slotId, String pieceId, int rotationDegrees,

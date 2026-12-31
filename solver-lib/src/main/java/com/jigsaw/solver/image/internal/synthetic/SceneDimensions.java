@@ -20,6 +20,10 @@ final class SceneDimensions {
     private SceneDimensions() {
     }
 
+    static int photoWidth(double megapixels) {
+        return 4 * (int) Math.round(Math.sqrt(megapixels * 1_000_000 / 12));
+    }
+
     /** Side of one piece's grid cell, so that finished sizes match retail puzzles (500 pieces: about 49 x 36). */
     static double piecePitch(int pieces) {
         if (pieces <= 100) {

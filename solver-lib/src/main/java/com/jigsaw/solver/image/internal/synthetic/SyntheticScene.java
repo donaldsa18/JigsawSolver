@@ -26,6 +26,8 @@ import java.util.ArrayList;
 import java.util.List;
 import java.util.Random;
 import java.util.Set;
+import java.util.logging.Level;
+import java.util.logging.Logger;
 
 /** Renders a separate photograph-like scene without changing the oracle solve artifacts. */
 final class SyntheticScene {
@@ -38,14 +40,19 @@ final class SyntheticScene {
     // Side of one cell of the grid used to pack loose pieces, in plane pixels.
     private static final int PACKING_CELL = 3;
     private static final int SUPERSAMPLE = 2;
+    private static final Logger LOG = Logger.getLogger(SyntheticScene.class.getName());
     private static final ObjectMapper JSON = new ObjectMapper().enable(SerializationFeature.INDENT_OUTPUT);
 
     private SyntheticScene() {
     }
 
     static void write(Path output, Mat reference, Mat labels, Set<Integer> missing,
-            List<Placement> placements, long seed) throws IOException {
-        Desk desk = arrangeDesk(output, reference.cols(), reference.rows(), placements, seed);
+            List<Placement> placements, long seed, Path artwork, double megapixels) throws IOException {
+        Desk layout = arrangeDesk(output, reference.cols(), reference.rows(), placements, seed);
+        int photoWidth = SceneDimensions.photoWidth(megapixels);
+        int photoHeight = photoWidth / 4 * 3;
+        int scale = Math.max(1, (int) Math.ceil((double) photoWidth / layout.table().width));
+        Desk desk = scaled(layout, scale);
         Rect table = desk.table();
         Rect board = desk.board();
         Rect image = desk.image();
@@ -54,12 +61,11 @@ final class SyntheticScene {
         List<ScenePlacement> scenePlacements = desk.pieces();
         double ppc = desk.pixelsPerCm();
         int boxHeight = Math.max(4, (int) Math.round(desk.boxHeightCm() * ppc));
-        int width = table.width + 2 * PIECE_CANVAS;
-        int height = table.height + 2 * PIECE_CANVAS;
-        int photoWidth = (int) Math.min(4032, Math.max(640, Math.round(table.width * 1.1)));
-        int photoHeight = (int) Math.round(photoWidth * 3 / 4.0);
+        int width = table.width + 2 * PIECE_CANVAS * scale;
+        int height = table.height + 2 * PIECE_CANVAS * scale;
         Mat scene = new Mat(height, width, CvType.CV_8UC3);
         Mat silhouettes = Mat.zeros(height, width, CvType.CV_8UC1);
+        Mat sceneReference = null;
         Mat transform = null;
         Mat topTransform = null;
         Mat render = new Mat();
@@ -67,6 +73,7 @@ final class SyntheticScene {
         Mat renderTop = null;
         Mat photo = new Mat();
         try {
+            sceneReference = sceneReference(artwork, reference.cols() * scale, reference.rows() * scale);
             PointLight light = pointLight(width, height, seed);
             drawTable(scene, table, ppc);
             drawBoxShadow(scene, paper, boxHeight, light);
@@ -76,7 +83,12 @@ final class SyntheticScene {
                 for (int id = 1; id <= labels.rows() / 64 * (labels.cols() / 64); id++) {
                     if (!missing.contains(id)) {
                         Core.compare(labels, new Scalar(id), mask, Core.CMP_EQ);
-                        Core.bitwise_or(boardSilhouettes, mask, boardSilhouettes);
+                        Mat largeMask = scaledMask(mask, scale);
+                        try {
+                            Core.bitwise_or(boardSilhouettes, largeMask, boardSilhouettes);
+                        } finally {
+                            largeMask.release();
+                        }
                     }
                 }
             } finally {
@@ -84,7 +96,7 @@ final class SyntheticScene {
                 mask.release();
             }
             for (ScenePlacement placement : scenePlacements) {
-                Mat piece = readPiece(output, placement.source());
+                Mat piece = scenePiece(output, placement.source(), sceneReference, scale);
                 Mat alpha = new Mat();
                 Mat destination = silhouettes.submat(new Rect(placement.x(), placement.y(), piece.cols(), piece.rows()));
                 try {
@@ -96,10 +108,10 @@ final class SyntheticScene {
                     destination.release();
                 }
             }
-            drawPieceShadow(scene, silhouettes, light, SceneDimensions.PIECE_THICKNESS * ppc);
-            drawCardboardEdges(scene, silhouettes);
-            List<PieceOutline> placed = drawBoard(scene, reference, labels, missing, board);
-            List<PieceOutline> loose = drawLoosePieces(scene, output, scenePlacements);
+            drawPieceShadow(scene, silhouettes, light, SceneDimensions.PIECE_THICKNESS * ppc, 2.2 * scale);
+            drawCardboardEdges(scene, silhouettes, scale);
+            List<PieceOutline> placed = drawBoard(scene, sceneReference, labels, missing, board, scale);
+            List<PieceOutline> loose = drawLoosePieces(scene, output, scenePlacements, sceneReference, scale);
             applyIllumination(scene, light, 0, 0, 0);
 
             List<Point> outline = deskOutline(table, ppc);
@@ -108,15 +120,16 @@ final class SyntheticScene {
             Camera camera = camera(table, photoWidth, photoHeight, ppc, outline, paper, boxHeight);
             transform = camera.transform(0);
             topTransform = camera.transform(boxHeight);
-            Camera large = camera.scaled(SUPERSAMPLE);
+            int supersample = (long) photoWidth * photoHeight <= 1_500_000 ? SUPERSAMPLE : 1;
+            Camera large = camera.scaled(supersample);
             renderTransform = large.transform(0);
             renderTop = large.transform(boxHeight);
-            render.create(photoHeight * SUPERSAMPLE, photoWidth * SUPERSAMPLE, CvType.CV_8UC3);
+            render.create(photoHeight * supersample, photoWidth * supersample, CvType.CV_8UC3);
             drawFloor(render, large, outline, legs, ppc, light, seed);
             drawLegs(render, large, legs, ppc, light);
             drawDeskEdge(render, scene, large, outline, thickness, light);
             drawDeskTop(render, scene, outline, ppc, light, renderTransform);
-            drawBox(render, reference, image, paper, scene.size(), renderTransform, renderTop, boxHeight, light,
+            drawBox(render, sceneReference, image, paper, scene.size(), renderTransform, renderTop, boxHeight, light,
                     labels.rows() / 64 * (labels.cols() / 64));
             Imgproc.resize(render, photo, new Size(photoWidth, photoHeight), 0, 0, Imgproc.INTER_AREA);
             Path photoPath = output.resolve("scene.png");
@@ -133,6 +146,9 @@ final class SyntheticScene {
         } finally {
             scene.release();
             silhouettes.release();
+            if (sceneReference != null) {
+                sceneReference.release();
+            }
             photo.release();
             render.release();
             for (Mat matrix : new Mat[] {transform, topTransform, renderTransform, renderTop}) {
@@ -205,6 +221,17 @@ final class SyntheticScene {
 
     private record Desk(double pixelsPerCm, Rect table, Rect board, Rect image, Rect paper, Rect workspace,
             List<ScenePlacement> pieces, double boxHeightCm) {
+    }
+
+    private static Desk scaled(Desk desk, int scale) {
+        return new Desk(desk.pixelsPerCm() * scale, scaled(desk.table(), scale), scaled(desk.board(), scale),
+                scaled(desk.image(), scale), scaled(desk.paper(), scale), scaled(desk.workspace(), scale),
+                desk.pieces().stream().map(piece -> new ScenePlacement(piece.source(), piece.x() * scale,
+                        piece.y() * scale)).toList(), desk.boxHeightCm());
+    }
+
+    private static Rect scaled(Rect rect, int scale) {
+        return new Rect(rect.x * scale, rect.y * scale, rect.width * scale, rect.height * scale);
     }
 
     /** Desktop outline, clockwise: straight sides joined by rounded corners. */
@@ -734,6 +761,10 @@ final class SyntheticScene {
     }
 
     static void drawPieceShadow(Mat scene, Mat silhouette, PointLight light, double thickness) {
+        drawPieceShadow(scene, silhouette, light, thickness, 2.2);
+    }
+
+    private static void drawPieceShadow(Mat scene, Mat silhouette, PointLight light, double thickness, double sigma) {
         Mat shifted = new Mat();
         Mat offset = Mat.eye(2, 3, CvType.CV_64F);
         try {
@@ -745,7 +776,7 @@ final class SyntheticScene {
             Imgproc.warpAffine(silhouette, shifted, offset, scene.size(), Imgproc.INTER_LINEAR,
                     Core.BORDER_CONSTANT, Scalar.all(0));
             Core.bitwise_or(shifted, silhouette, shifted);
-            darkenShadow(scene, shifted, 2.2, 0.16);
+            darkenShadow(scene, shifted, sigma, 0.16);
         } finally {
             shifted.release();
             offset.release();
@@ -766,13 +797,13 @@ final class SyntheticScene {
         }
     }
 
-    private static void drawCardboardEdges(Mat scene, Mat silhouette) {
+    private static void drawCardboardEdges(Mat scene, Mat silhouette, int scale) {
         Mat shifted = new Mat();
         Mat edge = new Mat();
         Mat tint = new Mat();
         Mat offset = Mat.eye(2, 3, CvType.CV_64F);
         try {
-            offset.put(1, 2, 1);
+            offset.put(1, 2, scale);
             Imgproc.warpAffine(silhouette, shifted, offset, scene.size(), Imgproc.INTER_NEAREST,
                     Core.BORDER_CONSTANT, Scalar.all(0));
             Core.subtract(shifted, silhouette, edge);
@@ -787,7 +818,7 @@ final class SyntheticScene {
     }
 
     private static List<PieceOutline> drawBoard(Mat scene, Mat reference, Mat labels,
-            Set<Integer> missing, Rect board) throws IOException {
+            Set<Integer> missing, Rect board, int scale) throws IOException {
         List<PieceOutline> outlines = new ArrayList<>();
         Mat destination = scene.submat(board);
         Mat mask = new Mat();
@@ -801,20 +832,25 @@ final class SyntheticScene {
                     continue;
                 }
                 Core.compare(labels, new Scalar(id), mask, Core.CMP_EQ);
-                Core.bitwise_or(foreground, mask, foreground);
-                Point[] points = contour(mask);
-                MatOfPoint edge = new MatOfPoint(points);
+                Mat largeMask = scaledMask(mask, scale);
                 try {
-                    Imgproc.drawContours(seams, List.of(edge), -1, new Scalar(255), 1,
-                            Imgproc.LINE_AA);
+                    Core.bitwise_or(foreground, largeMask, foreground);
+                    Point[] points = contour(largeMask);
+                    MatOfPoint edge = new MatOfPoint(points);
+                    try {
+                        Imgproc.drawContours(seams, List.of(edge), -1, new Scalar(255), scale,
+                                Imgproc.LINE_AA);
+                    } finally {
+                        edge.release();
+                    }
+                    outlines.add(new PieceOutline(String.format("cell-%04d", id),
+                            translated(points, board.x, board.y), null));
                 } finally {
-                    edge.release();
+                    largeMask.release();
                 }
-                outlines.add(new PieceOutline(String.format("cell-%04d", id),
-                        translated(points, board.x, board.y), null));
             }
             reference.copyTo(destination, foreground);
-            restrictSeamsToInterior(foreground, seams);
+            restrictSeamsToInterior(foreground, seams, scale);
             destination.convertTo(darkened, -1, 0.78);
             darkened.copyTo(destination, seams);
             return outlines;
@@ -828,8 +864,12 @@ final class SyntheticScene {
     }
 
     static void restrictSeamsToInterior(Mat foreground, Mat seams) {
+        restrictSeamsToInterior(foreground, seams, 1);
+    }
+
+    private static void restrictSeamsToInterior(Mat foreground, Mat seams, int scale) {
         Mat interior = new Mat();
-        Mat kernel = Mat.ones(3, 3, CvType.CV_8UC1);
+        Mat kernel = Mat.ones(2 * scale + 1, 2 * scale + 1, CvType.CV_8UC1);
         try {
             Imgproc.erode(foreground, interior, kernel, new Point(-1, -1), 1,
                     Core.BORDER_CONSTANT, Scalar.all(0));
@@ -840,11 +880,11 @@ final class SyntheticScene {
         }
     }
 
-    private static List<PieceOutline> drawLoosePieces(Mat scene, Path output, List<ScenePlacement> placements)
-            throws IOException {
+    private static List<PieceOutline> drawLoosePieces(Mat scene, Path output, List<ScenePlacement> placements,
+            Mat reference, int scale) throws IOException {
         List<PieceOutline> outlines = new ArrayList<>();
         for (ScenePlacement placement : placements) {
-            Mat piece = readPiece(output, placement.source());
+            Mat piece = scenePiece(output, placement.source(), reference, scale);
             Mat alpha = new Mat();
             Mat color = new Mat();
             int x = placement.x();
@@ -864,6 +904,95 @@ final class SyntheticScene {
             }
         }
         return outlines;
+    }
+
+    private static Mat scaledMask(Mat mask, int scale) {
+        Mat result = new Mat();
+        if (scale == 1) {
+            mask.copyTo(result);
+        } else {
+            Imgproc.resize(mask, result, new Size(mask.cols() * scale, mask.rows() * scale),
+                    0, 0, Imgproc.INTER_LINEAR);
+            Imgproc.threshold(result, result, 127, 255, Imgproc.THRESH_BINARY);
+        }
+        return result;
+    }
+
+    static Mat sceneReference(Path artwork, int width, int height) throws IOException {
+        if (artwork == null) {
+            return new Mat(height, width, CvType.CV_8UC3, new Scalar(255, 255, 255));
+        }
+        Mat source = OpenCvImages.readColor(artwork);
+        Mat result = new Mat();
+        try {
+            Rect bounds = SyntheticPuzzleGenerator.centerCrop(source.cols(), source.rows(), width, height);
+            if ((bounds.width < width || bounds.height < height) && LOG.isLoggable(Level.WARNING)) {
+                LOG.warning("Scene artwork is smaller than the rendering plane; fine details may be blurred: "
+                        + artwork + " (" + bounds.width + "x" + bounds.height + " for " + width + "x" + height + ").");
+            }
+            Mat crop = source.submat(bounds);
+            try {
+                Imgproc.resize(crop, result, new Size(width, height), 0, 0,
+                        bounds.width >= width && bounds.height >= height ? Imgproc.INTER_AREA : Imgproc.INTER_CUBIC);
+            } finally {
+                crop.release();
+            }
+            return result;
+        } catch (RuntimeException | Error exception) {
+            result.release();
+            throw exception;
+        } finally {
+            source.release();
+        }
+    }
+
+    static Mat scenePiece(Path output, Placement placement, Mat reference, int scale) throws IOException {
+        Mat original = readPiece(output, placement);
+        if (scale == 1) {
+            return original;
+        }
+        Mat alpha = new Mat();
+        Mat largeAlpha = null;
+        Mat canvas = Mat.zeros(PIECE_CANVAS * scale, PIECE_CANVAS * scale, CvType.CV_8UC3);
+        Mat rotated = new Mat();
+        Mat result = new Mat();
+        MatOfPoint contour = new MatOfPoint(placement.slotContour().stream()
+                .map(pixel -> new Point(pixel.x(), pixel.y())).toArray(Point[]::new));
+        Mat transform = Imgproc.getRotationMatrix2D(
+                new Point(PIECE_CANVAS * scale / 2.0, PIECE_CANVAS * scale / 2.0),
+                placement.rotationDegrees(), 1);
+        try {
+            Core.extractChannel(original, alpha, 3);
+            largeAlpha = scaledMask(alpha, scale);
+            Rect bounds = Imgproc.boundingRect(contour);
+            Mat crop = reference.submat(scaled(bounds, scale));
+            Mat destination = canvas.submat(new Rect((PIECE_CANVAS - bounds.width) / 2 * scale,
+                    (PIECE_CANVAS - bounds.height) / 2 * scale, bounds.width * scale, bounds.height * scale));
+            try {
+                crop.copyTo(destination);
+            } finally {
+                crop.release();
+                destination.release();
+            }
+            Imgproc.warpAffine(canvas, rotated, transform, canvas.size(), Imgproc.INTER_LINEAR,
+                    Core.BORDER_CONSTANT, Scalar.all(0));
+            Imgproc.cvtColor(rotated, result, Imgproc.COLOR_BGR2BGRA);
+            Core.insertChannel(largeAlpha, result, 3);
+            return result;
+        } catch (RuntimeException | Error exception) {
+            result.release();
+            throw exception;
+        } finally {
+            original.release();
+            alpha.release();
+            if (largeAlpha != null) {
+                largeAlpha.release();
+            }
+            canvas.release();
+            rotated.release();
+            contour.release();
+            transform.release();
+        }
     }
 
     private static Rect pieceBounds(Path output, Placement placement) throws IOException {
