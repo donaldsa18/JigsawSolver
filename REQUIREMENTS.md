@@ -72,6 +72,14 @@ Status: Spotless, PMD, CPD, Error Prone, and SpotBugs run during `mvn clean veri
 
 GitHub Actions runs headless verification of the full reactor on Windows with Java 21 and the library on Linux with Java 17, and compiles the corresponding benchmark sources. Linux CLI tests are excluded because the bundled OpenCV runtime lacks the MP4 video backend; Windows runs those tests. CI publishes test and analysis reports and the Windows CLI JAR.
 
+CI MUST apply and check Spotless formatting on every push to `main` and on same-repository PRs,
+and push a Java-only bot commit when fixes are needed. Fork PRs MUST remain check-only with no write
+credentials. Formatter errors, rejected pushes and analyzer findings MUST fail explicitly; no force
+pushes or rule suppressions are allowed. CI MUST test the actual formatted commit, including its
+merge with the PR base, and publish `CI / formatted commit` on that SHA because bot pushes made with
+the built-in token do not automatically run another workflow. Branch rules must permit the bot push and can
+require that status. Regression tests MUST cover no-op runs, fixes, formatter failure and stale pushes.
+
 ### 0.4 Test-driven development
 
 Every behavior change and bug fix MUST follow red, green, refactor:
@@ -439,4 +447,189 @@ These projects are examples to study, not dependencies or accuracy guarantees:
 - [tiagompita/puzzle-piece-finder](https://github.com/tiagompita/puzzle-piece-finder) describes a physical-puzzle workflow that combines piece shape and artwork, produces ranked suggestions, and uses user confirmation/correction. Its architecture and feature log are especially relevant to piece identity, hole fitting, and feedback-driven ranking.
 - [ShouryMishra/jigsaw-puzzle-assistant](https://github.com/ShouryMishra/jigsaw-puzzle-assistant) describes a camera-based assistant with segmentation, tracking, feature matching, rotation search, and live guidance. These are useful architectural ideas for the later camera/AR phase; README claims should be independently tested before adoption.
 - [MaiHamed/Image_Puzzle_Solver](https://github.com/MaiHamed/Image_Puzzle_Solver) focuses on pre-cut square-grid puzzles, not physical scene detection. Its multi-feature edge compatibility, reciprocal matching, and confidence-margin ideas are relevant to the global assembly stage.
+
+## Contour solver performance experiment (2026-12-31)
+
+The contour assembly search now snapshots each piece's defensive-copy `knownEdges` mask once,
+then shares that private, never-mutated snapshot between search copies. This removes repeated
+four-boolean-array clones without changing edge-distance calculations, cache policy, traversal,
+floating-point operations, or tie breaking. Piece masks are immutable from the search's point of
+view: construction and the public accessor both clone them.
+
+**Scope and method.** JMH 1.37 `AssemblySearchBenchmark` compares the original `edgeCost`
+implementation (retained in the benchmark) with the production implementation. A deterministic
+4x4 or 30x30 synthetic grid uses six-point contours, 12 amplitudes, flat exterior sides and known
+edges. Each operation scans the first 64 directed edges against every edge, including the original
+bounded 200,000-entry LRU and original same-piece exclusions; it does not time the entire seed or
+solve. Before timing, the benchmark checks ordered score checksums against the original. Each of
+five paired runs uses independent JMH forks, three warmup iterations and one measured single-shot
+iteration per implementation and size; order alternates by pair. `-prof gc` reports allocated bytes
+per operation including JMH iteration setup. Intel i9-9940X (14 cores/28 logical), Windows,
+Zulu OpenJDK 17.0.14, 512 MiB initial/1 GiB maximum heap. Maven builds used Corretto 21.0.5.
+The timing mutex prevents other participating performance experiments from overlapping, but other
+builds and OS activity may coexist.
+
+| Pieces | Implementation | Five measured milliseconds | Median (range), ms | Median allocated bytes/op |
+|---|---|---|---|---|
+| 16 | baseline | 7.2463, 17.5972, 8.0707, 4.8488, 8.2165 | 8.0707 (4.8488–17.5972) | 894,528 |
+| 16 | candidate | 6.1499, 4.7469, 5.3740, 6.5935, 7.5621 | 6.1499 (4.7469–7.5621) | 710,208 |
+| 900 | baseline | 741.7476, 891.9601, 917.8129, 736.0663, 626.4192 | 741.7476 (626.4192–917.8129) | 73,073,144 |
+| 900 | candidate | 528.9915, 716.6513, 520.1162, 948.5257, 916.3384 | 716.6513 (520.1162–948.5257) | 62,026,288 |
+
+Allocation decreases by 20.6% and 15.1% respectively. Timing ranges overlap substantially,
+and only three of five 900-piece pairs favored the candidate; no reliable time or end-to-end
+speedup is claimed. The result supports retaining this bounded allocation reduction, not claiming
+an improvement to real-photo assembly or full compatibility-table construction.
+
+The small and large ordered-score checksums were `9028192301627916783` and
+`-1572983626614821702` respectively in both implementations. The characterization test also
+compares direct score bits, reversed calls, unknown edges and copied searches. Independently
+running the actual original and candidate classes on a 2x2 fixture produced identical ordered moves,
+placements, rotations, scores and summary; the exact output is now a regression test. An additional
+9x9 fixture with initially rotated edges and nonzero scores produced the same complete 81 ordered
+placements, rotations, scores and summary with the actual original (`0dc5577`) and candidate
+classes. Its captured original result is checked element by element in the regression suite. This
+fixture uses repeated contour shapes and does not establish real-photo solution quality. A shuffled
+variant also matched exactly, but both searches stopped with 77/81 placements.
+
+On the 900-piece fixture a separate, non-timed check compared all 12,960,000 ordered edge pairs
+element by element, using raw double bits from the benchmark's original and candidate scorers;
+every value matched, including pairs beyond the timed 64-edge scan and after LRU eviction. This
+checks edge scores only, not a complete 900-piece placement result. Reassess or reject this change
+if representative end-to-end trials show regressions or if future mutable piece masks invalidate
+the snapshot assumption.
+
+Run the non-timed elementwise check after compiling the benchmark profile:
+
+```powershell
+mvn -f solver-lib\pom.xml -Pbenchmarks exec:exec '-Dexec.executable=java' '-Dexec.args=-Xms512m -Xmx1g -classpath %classpath com.jigsaw.solver.image.internal.solve.contour.AssemblySearchBenchmark'
+```
+
+Reproduce the paired experiment from the repository root in PowerShell, after compiling with
+`mvn -pl solver-lib -am -Pbenchmarks '-DskipTests' package`:
+
+```powershell
+$m = [System.Threading.Mutex]::new($false, 'JigsawSolverPerformanceExperiments')
+$held = $false
+try {
+    try { $held = $m.WaitOne() } catch [System.Threading.AbandonedMutexException] { $held = $true }
+    foreach ($i in 1..5) {
+        $order = if ($i % 2 -eq 1) { 'baseline,candidate' } else { 'candidate,baseline' }
+        $json = (Join-Path (Get-Location) "solver-lib\target\contour-pair-$i.json")
+        $args = "-Xms512m -Xmx1g -classpath %classpath org.openjdk.jmh.Main AssemblySearchBenchmark -wi 3 -i 1 -f 1 -prof gc -p implementation=$order -rf json -rff $json"
+        mvn -f solver-lib\pom.xml -Pbenchmarks exec:exec '-Dexec.executable=java' "-Dexec.args=$args"
+        if ($LASTEXITCODE -ne 0) { throw "JMH failed in pair $i" }
+    }
+} finally {
+    if ($held) { $m.ReleaseMutex() }
+    $m.Dispose()
+}
+```
+
+No other optimization candidate was attempted. An initial targeted-test command failed because
+PowerShell split an unquoted Maven property, and an initial Spotless command supplied a glob where
+a regex was expected; both commands were corrected before measurements.
+
+Validation: `mvn '-Djava.awt.headless=true' clean verify` passed (library: 243 tests, six
+skipped; CLI: 108 tests, two skipped), including Spotless, PMD/CPD and SpotBugs. PMD warned that
+its auxiliary classpath did not provide the requested Java 27; shading warned about overlapping
+resources and module metadata. The benchmark profile compiled with
+`mvn -pl solver-lib -am -Pbenchmarks '-DskipTests' package`. The baseline targeted contour tests
+passed before the implementation change. After adding the larger equivalence checks, the benchmark
+profile compiled and 11 targeted contour tests passed using
+`mvn -pl solver-lib -am -Pbenchmarks '-Dtest=AssemblySearchEquivalenceTest,BestBuddyAssemblyTest,ContourEdgeTest' '-Dsurefire.failIfNoSpecifiedTests=false' test`.
+The full reactor verify above predates those test-only additions; no benchmark was rerun.
+Spotless passed. An extra PMD check with the benchmark profile failed on JMH-generated Java
+sources (29 generated files; no handwritten-source violations); a clean normal-profile
+`mvn -pl solver-lib -am clean test-compile 'pmd:check@pmd-check' 'pmd:cpd-check@cpd-check'`
+passed, with the same Java 27 auxiliary-classpath warning.
+
+## Warm-table annotation performance experiment (2026-12-31)
+
+On isolated branch `perf/warm-annotation-experiment-20261231`, the slicer now computes BGR-to-Lab once per selected workspace and uses that same Lab image to derive both table warmth and seam ridges. No thresholds, GrabCut iterations, masks, contour ordering, worker counts, or coordinate transforms changed. Ordered contour coordinates and byte-exact rasterized output masks matched the unoptimized revision. Returned `MatOfPoint` contours use `CV_32SC2` integer coordinates, so the contour fingerprints compare every coordinate exactly; the implementation's intermediate mapped points are quantized when stored in the returned contour. A regression test also compares the independently recomputed legacy warmth float bits and ridge bytes directly against the shared-Lab outputs. The existing scaled-piece test exercises crop enlargement and checks source-photo coordinates.
+
+Benchmark provenance: baseline `0dc5577`; Zulu OpenJDK 17.0.14; Intel i9-9940X (14 cores / 28 threads); JMH 1.37, `SingleShotTime`, one fork, 3 warmups and 5 measured invocations. Each invocation called `GrabCutPieceSlicer.slice` directly, and setup verified 80 and 900 returned contours, so neither workload used threshold fallback. The large 2560×1920 synthetic workspace uses 900 separated pieces and exercises the slicer's bounded small-piece upscaling; it remains synthetic and is not an end-to-end annotation measurement. Identical benchmark code, fixtures and runtime settings were used for baseline and candidate. The entire baseline suite ran before the candidate suite (not interleaved or independently paired); both were serialized with the .NET named mutex `JigsawSolverPerformanceExperiments`:
+
+```powershell
+$env:JAVA_HOME = 'C:\Program Files\Zulu\zulu-17'
+$env:PATH = "$env:JAVA_HOME\bin;$env:PATH"
+mvn -pl solver-lib -Pbenchmarks -DskipTests compile
+$classpathFile = Join-Path (Get-Location) 'solver-lib\target\benchmark-classpath.txt'
+mvn -pl solver-lib -Pbenchmarks dependency:build-classpath "-Dmdep.outputFile=$classpathFile" -Dmdep.includeScope=compile
+$classpath = 'solver-lib\target\classes;' + (Get-Content $classpathFile -Raw).Trim()
+& "$env:JAVA_HOME\bin\java.exe" -cp $classpath org.openjdk.jmh.Main GrabCutPieceSlicerBenchmark -wi 3 -i 5 -f 1
+```
+
+| Warm-table fixture | Baseline median [min, max] | Shared-Lab median [min, max] | Median change |
+| --- | ---: | ---: | ---: |
+| 80 pieces, 1280×960 | 1037.764 ms [945.162, 1121.545] | 1049.103 ms [987.007, 1207.403] | +1.1% (no measurable change; ranges overlap) |
+| 900 pieces, 2560×1920 | 7229.098 ms [6658.364, 7728.191] | 5737.161 ms [4931.897, 5824.976] | −20.6% |
+
+The 900-piece result is a measured synthetic win; the 80-piece result is inconclusive. Ordered whole-pixel contours and rasterized output-mask bytes matched for both benchmark fixtures. A separate two-piece regression test freezes exact source-coordinate contour ordering and output-mask bytes. No alternative code variant was tested in this pass. No additional parallel work was introduced: OpenCV's [parallel-backend documentation](https://docs.opencv.org/5.1.0/de/d55/group__core__parallel__backend.html) warns about oversubscription when OpenCV and application thread pools are combined; existing bounded worker behavior remains unchanged. Previously rejected parallel and image-round-trip experiments remain recorded in `README.md`. These synthetic measurements do not establish real-photo or end-to-end annotation gains.
+
+## Threshold annotation performance experiment (2026-12-31)
+
+`LoosePieceDetectionPipeline.findContours` passes its mask directly to OpenCV rather than cloning it first. OpenCV documents that `findContours` has not modified its source since version 3.2 ([OpenCV 4.5.3 contours tutorial](https://docs.opencv.org/4.5.3/d5/daa/tutorial_js_contours_begin.html)); the bundled OpenCV 4.9 runtime was also checked by a test that compares the source mask before and after the call. This removes one full-size native mask copy for each contour extraction without changing the segmentation or contour operations.
+
+The change was measured on Windows 10, Intel Core i9-9940X (14 cores/28 logical processors), Zulu OpenJDK 17.0.14 for JMH 1.37. The full Maven build used Amazon Corretto JDK 21.0.5; the compiler targets Java 17. JMH used the existing deterministic 1280x960/80-piece and 2560x1920/900-piece fixtures, with 3 warmups and 5 measured iterations in each of 2 forks, average time per operation. Baseline and candidate were run as separate batches in fixed order (baseline first, candidate second) under the named mutex; they were not alternated and the measurements are not statistically paired. The table reports the median of the 10 measurements and their full range; percentage changes compare the two batch medians only.
+
+| Fixture | Baseline median (range) | Candidate median (range) | Candidate median vs. baseline median |
+| --- | ---: | ---: | ---: |
+| 80 pieces | 45.45 ms (41.66–56.66) | 28.84 ms (25.86–40.21) | 36.6% lower |
+| 900 pieces | 241.25 ms (188.00–289.49) | 190.91 ms (117.40–206.35) | 20.9% lower |
+
+The timing runs used the same benchmark profile and JMH parameters; each returned the fixture's expected candidate count. Exact SHA-256 snapshots captured before the change and asserted afterward cover the foreground-mask bytes, ordered contour points, IDs, bounds, piece metadata, and confidence for both a separate-piece case (`0973351220c768713a55452f27052f2c071db65a57be59721c55793bbba2417e`) and a touching/split case (`f97f1bf4a3c29b27c7e8b0728fd015c3aa3e6f9724d799436640cfc0835b81f4`). Additional tests cover source-image immutability, native contour release through `DetectionResult.close()`, and cleanup after an OpenCV exception.
+
+Reproduction commands:
+
+```powershell
+mvn -pl solver-lib -Pbenchmarks test-compile
+mvn -f solver-lib\pom.xml -Pbenchmarks exec:exec '-Dexec.executable=java' '-Dexec.args=-classpath %classpath org.openjdk.jmh.Main LoosePieceDetectionBenchmark -wi 3 -i 5 -f 2 -bm avgt -tu ms -rf json -rff target\loose-detection.json'
+```
+
+An attempted `mvn -pl solver-lib -am -Pbenchmarks install -DskipTests` failed because PMD analyzed generated JMH harness sources and reported 728 `AvoidInstanceofChecksInCatchClause` violations. Benchmark compilation was therefore verified with the `test-compile` phase, and the ordinary full build was checked separately without the benchmark profile.
+
+The runs were serialized with the named `JigsawSolverPerformanceExperiments` mutex. Iteration ranges are wide and overlap, and the fixed batch order permits time-related confounding, so these synthetic timings are preliminary evidence, not a statistically paired result, release latency target, or end-to-end accuracy claim. No allocation profiler was used; the only memory claim is the explicit removal of one mask clone per `findContours` call. Reusing first-pass contours on the unchanged-mask branch was deferred to avoid combining another ownership/behavior change with this measurement. Threshold changes, pruning, and downsampling remain unacceptable for this behavior-preserving experiment because they can change detections.
+
+## Performance decision ledger
+
+Retain unsuccessful results as well as improvements. Do not repeat the following approaches
+without a materially different workload or hypothesis and a stated reason for reopening them.
+Historical real-photo results below come from the existing README benchmark record; they were
+not rerun in the 2026-12-31 experiments.
+
+| Approach | Evidence and decision |
+| --- | --- |
+| Shared Lab conversion, 900 loose pieces | Candidate for adoption: 20.6% lower synthetic stage median with exact returned contours and masks. No end-to-end claim. |
+| Shared Lab conversion, 80 loose pieces | Inconclusive: median increased 1.1% and ranges overlap. Do not claim a small-puzzle speedup. |
+| Direct contour extraction without defensive mask clone | Candidate for adoption: 20.9% lower 900-piece synthetic median, exact split/unsplit snapshots, and source-mask preservation. Fixed-order batches and overlapping ranges limit certainty. |
+| Cached contour edge masks | Candidate for adoption as an allocation reduction: 15.1% fewer allocated bytes per 900-piece edge scan. Timing is inconclusive; not evidence of a faster complete solve. |
+| 28 per-piece workers instead of 14 | Previously rejected: slightly faster slicing, but slot matching was about 60% slower. |
+| Parallel touching-blob splitting | Previously rejected: less than one second saved end-to-end. |
+| Parallel cutout export | Previously rejected: about 1.5 seconds saved, insufficient to justify complexity. |
+| Concurrent refinement evidence blurs | Previously rejected: microbenchmark improvement did not improve end-to-end time. |
+| One blurred weight channel instead of three | Previously rejected: output was not bit-identical. |
+| Reusing decoded photos or skipping intermediate JPEG round trips | Previously rejected: the large photo is already decoded once; removing JPEG round trips changes pixels. |
+| Benchmark-profile install/verification | Generated JMH harnesses triggered PMD findings. Compile benchmark sources with `test-compile`; validate production separately with normal `clean verify`, without bypassing quality gates. |
+
+The three current experiments were developed independently from local main `0dc5577`.
+Integration uses the newer main containing the solver-package reorganization and optional
+scene-board pieces. Search tests and benchmarks follow the new `solve.search` package, and
+the public `edgeCost` contract is retained. Measurements describe the original isolated
+experiments, not a new measurement of the combined branch. Improvements across different
+stages MUST NOT be added together or reported as total annotation/solve acceleration.
+
+Integrated validation: headless root `mvn clean verify` passed on the updated main layout
+with 263 library tests and 112 CLI tests, eight skipped and no failures or errors.
+Spotless, Error Prone compilation, PMD/CPD and SpotBugs passed; both production modules
+reported zero SpotBugs findings. The additional raw warmth/ridge regression was added
+after that full run and is covered by the final focused validation. The latest main
+instruction-only update was merged into the isolated integration branch; the performance
+experiments have not been merged into main.
+
+Final focused validation passed all 28 changed-algorithm tests and reran Spotless,
+Error Prone compilation, PMD/CPD and SpotBugs without bypass flags; SpotBugs again
+reported zero findings. Review of the combined production diff confirmed unchanged
+scoring arithmetic and tie ordering, private immutable edge-mask snapshots, unchanged
+contour extraction parameters, and release of the shared Lab image on success and failure.
 
