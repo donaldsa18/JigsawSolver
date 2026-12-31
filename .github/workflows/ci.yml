@@ -23,8 +23,10 @@ jobs:
         include:
           - os: ubuntu-24.04
             java: '17'
+            modules: -pl solver-lib -am
           - os: windows-2022
             java: '21'
+            modules: ''
     steps:
       - name: Check out source
         uses: actions/checkout@v6
@@ -37,10 +39,10 @@ jobs:
           cache: maven
 
       - name: Build, test, and run quality gates
-        run: mvn --batch-mode --no-transfer-progress "-Djava.awt.headless=true" clean verify
+        run: mvn --batch-mode --no-transfer-progress "-Djava.awt.headless=true" ${{ matrix.modules }} clean verify
 
       - name: Compile benchmark sources
-        run: mvn --batch-mode --no-transfer-progress "-Djava.awt.headless=true" -Pbenchmarks -DskipTests test-compile
+        run: mvn --batch-mode --no-transfer-progress "-Djava.awt.headless=true" ${{ matrix.modules }} -Pbenchmarks -DskipTests test-compile
 
       - name: Upload test and analysis reports
         if: always()
@@ -56,7 +58,7 @@ jobs:
           retention-days: 7
 
       - name: Upload packaged CLI
-        if: success()
+        if: success() && runner.os == 'Windows'
         uses: actions/upload-artifact@v4
         with:
           name: solver-cli-${{ matrix.os }}-java-${{ matrix.java }}
