@@ -78,6 +78,7 @@ jobs:
         uses: actions/checkout@v6
         with:
           ref: ${{ needs.format.outputs.sha || github.sha }}
+          fetch-depth: 0
 
       - name: Merge PR base into formatted head for verification
         if: github.event_name == 'pull_request' && needs.format.outputs.sha != ''
