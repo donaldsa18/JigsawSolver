@@ -426,7 +426,8 @@ public final class JigsawSolverCli {
                     Generate one input, run every solver on it (or one with -algorithm) and score each.
                     puzzle solves the clean generated board and pieces.
                     scene renders the photo, annotates it using its known regions, then solves what was detected.
-                    Defaults: -pieces 300 and -completion 0 (empty board); other options are as for generate.
+                    Defaults: -pieces 300 and -completion 80; other options are as for generate.
+                    zolver needs an empty board, so it only runs with -completion 0.
                     The output directory keeps the generated files; without it they are deleted.
                   java -jar jigsaw-solver.jar generate puzzle|scene <output-directory> [-white | -image <path>]
                     [-pieces <count>] [-seed <integer>] [-completion 0..100] [-cut <style>]

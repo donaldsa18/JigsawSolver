@@ -12,8 +12,7 @@ import java.util.List;
 /** Generates a puzzle or a rendered scene, then runs the solvers on that one input. */
 final class EvaluateCommand {
     static final int DEFAULT_PIECES = 300;
-    /** An empty board is the only input every solver supports. */
-    static final int DEFAULT_COMPLETION = 0;
+    static final int DEFAULT_COMPLETION = 80;
 
     record Settings(int repetitions, boolean json, SolveAlgorithm only) {
     }

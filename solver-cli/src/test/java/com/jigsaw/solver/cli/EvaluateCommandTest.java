@@ -11,12 +11,12 @@ import static org.junit.jupiter.api.Assertions.assertTrue;
 
 class EvaluateCommandTest {
     @Test
-    void defaultsToAnUnstartedThreeHundredPiecePuzzleAndEverySolver() {
+    void defaultsToAnEightyPercentCompleteThreeHundredPiecePuzzleAndEverySolver() {
         var arguments = EvaluateCommand.parse(new String[] {"evaluate", "scene"});
 
         var options = arguments.generate().options();
         assertEquals(300, options.rows() * options.columns(), 20);
-        assertEquals(0, options.completionPercentage());
+        assertEquals(80, options.completionPercentage());
         assertTrue(options.scene());
         assertNull(arguments.folder());
         assertNull(arguments.settings().only());
