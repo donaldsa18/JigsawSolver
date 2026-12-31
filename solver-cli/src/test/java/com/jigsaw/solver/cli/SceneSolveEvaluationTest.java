@@ -46,7 +46,7 @@ class SceneSolveEvaluationTest {
         assertEquals(2, report.path("expectedColumns").asInt());
         assertEquals(2, report.path("expectedLoosePieces").asInt());
         assertEquals("known-scene-regions", report.path("regionSelection").asText());
-        assertEquals("auto", report.path("annotationAlgorithm").asText());
+        assertEquals("grabcut", report.path("annotationAlgorithm").asText());
         assertFalse(report.path("groundTruthUsedForSolving").asBoolean());
         assertTrue(report.path("annotationSeconds").asDouble() >= 0);
         assertTrue(report.path("totalSeconds").asDouble() >= report.path("annotationSeconds").asDouble());
@@ -194,7 +194,7 @@ class SceneSolveEvaluationTest {
             System.setOut(new PrintStream(output, true));
             JigsawSolverCli.run(new String[]{
                     "evaluate", "scene", "-white", "-pieces", "16", "-seed", "42", "-completion", "50",
-                    "-algorithm", "genetic", "-json"
+                    "-algorithm", "genetic", "-json", "-annotation-algorithm", "auto"
             });
         } finally {
             System.setOut(original);
@@ -218,7 +218,8 @@ class SceneSolveEvaluationTest {
             System.setOut(new PrintStream(output, true));
             JigsawSolverCli.run(new String[]{
                     "evaluate", "scene", directory.resolve("scene").toString(), "-white", "-pieces", "16",
-                    "-seed", "42", "-completion", "80", "-algorithm", "genetic", "-json"
+                    "-seed", "42", "-completion", "80", "-algorithm", "genetic", "-json",
+                    "-annotation-algorithm", "auto", "-board-annotation-algorithm", "none"
             });
         } finally {
             System.setOut(original);

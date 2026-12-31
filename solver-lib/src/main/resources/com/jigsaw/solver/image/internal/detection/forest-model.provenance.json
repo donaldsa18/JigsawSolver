@@ -1,0 +1,6 @@
+{
+  "format" : 1,
+  "modelFingerprint" : "9bf9dfe27b2246ce83dba6165d509bdaff74efc43c851dc7c5a67ba07823288c",
+  "trainingFingerprints" : [ "0d2c4a6ea6f93aa92cbce1a106155ad91621117eb63d73cbd38c695c892356e9", "3e652cfb0caa68ffc4c88270af0e2a488ed5c7064858ed1ea0043bbf4e6fa8c5", "4002a293e835ef5c86144f33ad44857ec3a0b71905f56b08349fdac82a54a50c" ],
+  "trainingTruthFingerprints" : [ "077662dbb12217b8e1f5f7d189b20b4d85efbd6d25f8caf62451187ca2ed429d", "40eeaffd0b91293a0e8aaddb7e18c30e37ad2c145ba1bf4a3bf0c09108436d51", "f64ca9dd0b63d945d42cc070cab331ef6af0ce5f5aae0b46bdcb282863a0a7e3" ]
+}
