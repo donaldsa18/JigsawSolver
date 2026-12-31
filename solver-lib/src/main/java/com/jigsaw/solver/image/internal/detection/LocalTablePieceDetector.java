@@ -41,4 +41,26 @@ public final class LocalTablePieceDetector {
             Point[] referenceExclusion) {
         return GrabCutPieceSlicer.sliceLocalTable(photo, region, board, size, referenceExclusion);
     }
+
+    /**
+     * Detects outside-board outlines without a reference exclusion.
+     *
+     * @see #detectOutside(Mat, Point[], Point[], LoosePieceDetectionPipeline.PieceSizeEstimate, Point[])
+     */
+    public static Optional<List<MatOfPoint>> detectOutside(
+            Mat photo, Point[] region, Point[] board, LoosePieceDetectionPipeline.PieceSizeEstimate size) {
+        return detectOutside(photo, region, board, size, null);
+    }
+
+    /**
+     * Like {@link #detect(Mat, Point[], Point[], LoosePieceDetectionPipeline.PieceSizeEstimate, Point[])},
+     * but omits the on-board pass and rejects any refined outline intersecting the board, rather than clipping it.
+     * A present empty list is a successful detection with no outside pieces, not an unsuitable result.
+     * The caller must release every returned outline.
+     */
+    public static Optional<List<MatOfPoint>> detectOutside(
+            Mat photo, Point[] region, Point[] board, LoosePieceDetectionPipeline.PieceSizeEstimate size,
+            Point[] referenceExclusion) {
+        return GrabCutPieceSlicer.sliceLocalTableOutside(photo, region, board, size, referenceExclusion);
+    }
 }

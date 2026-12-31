@@ -74,23 +74,30 @@ public final class GrabCutPieceSlicer {
     public static Optional<List<MatOfPoint>> slice(
             Mat photo, Point[] region, Point[] board, LoosePieceDetectionPipeline.PieceSizeEstimate size,
             Point[] referenceExclusion) {
-        return slice(photo, region, board, size, referenceExclusion, false);
+        return slice(photo, region, board, size, referenceExclusion, false, true);
     }
 
     static Optional<List<MatOfPoint>> sliceLocalTable(
             Mat photo, Point[] region, Point[] board, LoosePieceDetectionPipeline.PieceSizeEstimate size,
             Point[] referenceExclusion) {
-        return slice(photo, region, board, size, referenceExclusion, true);
+        return slice(photo, region, board, size, referenceExclusion, true, true);
+    }
+
+    static Optional<List<MatOfPoint>> sliceLocalTableOutside(
+            Mat photo, Point[] region, Point[] board, LoosePieceDetectionPipeline.PieceSizeEstimate size,
+            Point[] referenceExclusion) {
+        return slice(photo, region, board, size, referenceExclusion, true, false);
     }
 
     private static Optional<List<MatOfPoint>> slice(
             Mat photo, Point[] region, Point[] board, LoosePieceDetectionPipeline.PieceSizeEstimate size,
-            Point[] referenceExclusion, boolean localTable) {
+            Point[] referenceExclusion, boolean localTable, boolean includeBoard) {
         if (size == null || Math.min(size.width(), size.height()) <= 0) {
             return Optional.empty();
         }
         if (Math.min(size.width(), size.height()) >= MINIMUM_PIECE_SIZE) {
-            return new GrabCutPieceSlicer(photo, size).slice(region, board, referenceExclusion, localTable);
+            return new GrabCutPieceSlicer(photo, size).slice(region, board, referenceExclusion, localTable,
+                    includeBoard);
         }
 
         MatOfPoint regionContour = new MatOfPoint(region);
@@ -122,7 +129,7 @@ public final class GrabCutPieceSlicer {
             Optional<List<MatOfPoint>> result = new GrabCutPieceSlicer(enlarged, scaledSize)
                     .slice(scaledRegion, scaledBoard, referenceExclusion == null
                             ? null
-                            : scalePoints(referenceExclusion, bounds, sx, sy), localTable);
+                            : scalePoints(referenceExclusion, bounds, sx, sy), localTable, includeBoard);
             if (result.isEmpty()) {
                 return Optional.empty();
             }
@@ -134,7 +141,17 @@ public final class GrabCutPieceSlicer {
                         point.x = point.x / sx + bounds.x;
                         point.y = point.y / sy + bounds.y;
                     }
-                    mapped.add(new MatOfPoint(points));
+                    MatOfPoint mappedOutline = new MatOfPoint(points);
+                    try {
+                        if (includeBoard || !overlapsPolygon(mappedOutline, board)) {
+                            mapped.add(mappedOutline);
+                            mappedOutline = null;
+                        }
+                    } finally {
+                        if (mappedOutline != null) {
+                            mappedOutline.release();
+                        }
+                    }
                 }
                 return Optional.of(mapped);
             } catch (RuntimeException | Error exception) {
@@ -156,7 +173,7 @@ public final class GrabCutPieceSlicer {
     }
 
     private Optional<List<MatOfPoint>> slice(
-            Point[] region, Point[] board, Point[] referenceExclusion, boolean localTable) {
+            Point[] region, Point[] board, Point[] referenceExclusion, boolean localTable, boolean includeBoard) {
         MatOfPoint regionContour = new MatOfPoint(region);
         Rect area = Imgproc.boundingRect(regionContour);
         regionContour.release();
@@ -202,10 +219,12 @@ public final class GrabCutPieceSlicer {
             Perspective perspective = new Perspective(board, new Point(area.x, area.y));
             try {
                 outlines.addAll(outlinesOf(image, warmth, outside, ridges, perspective, Double.MAX_VALUE));
-                Mat inside = new Mat();
-                passes.add(inside);
-                Core.bitwise_and(foreground, boardMask, inside);
-                outlines.addAll(outlinesOf(image, warmth, inside, ridges, perspective, 4));
+                if (includeBoard) {
+                    Mat inside = new Mat();
+                    passes.add(inside);
+                    Core.bitwise_and(foreground, boardMask, inside);
+                    outlines.addAll(outlinesOf(image, warmth, inside, ridges, perspective, 4));
+                }
             } finally {
                 perspective.release();
             }
@@ -215,6 +234,7 @@ public final class GrabCutPieceSlicer {
             try {
                 for (MatOfPoint outline : outlines) {
                     if (isWithin(outline, localRegion)
+                            && (includeBoard || !overlaps(outline, boardMask))
                             && (referenceMask == null || !overlaps(outline, referenceMask))) {
                         translated.add(translate(outline, offset));
                     }
@@ -1193,6 +1213,24 @@ public final class GrabCutPieceSlicer {
             local.release();
             filled.release();
             roi.release();
+        }
+    }
+
+    private static boolean overlapsPolygon(MatOfPoint outline, Point[] polygon) {
+        Rect bounds = Imgproc.boundingRect(outline);
+        Mat mask = null;
+        MatOfPoint local = null;
+        try {
+            mask = polygonMask(bounds.size(), shift(polygon, bounds));
+            local = new MatOfPoint(shift(outline.toArray(), bounds));
+            return overlaps(local, mask);
+        } finally {
+            if (local != null) {
+                local.release();
+            }
+            if (mask != null) {
+                mask.release();
+            }
         }
     }
 

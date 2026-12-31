@@ -180,6 +180,77 @@ class LocalTablePieceDetectorTest {
     }
 
     @Test
+    void outsideOnlySkipsBoardPiecesAndKeepsReferenceExclusionAfterUpscaling() {
+        Mat photo = new Mat(240, 400, CvType.CV_8UC3, new Scalar(80, 145, 200));
+        Point[] region = corners(50, 50, 350, 210);
+        Point[] board = corners(260, 140, 320, 200);
+        Point[] reference = corners(80, 80, 125, 125);
+        var size = new LoosePieceDetectionPipeline.PieceSizeEstimate(25, 22);
+        try {
+            Scalar pale = new Scalar(205, 195, 200);
+            Imgproc.rectangle(photo, new Point(90, 90), new Point(114, 111), pale, Imgproc.FILLED);
+            Imgproc.rectangle(photo, new Point(280, 160), new Point(304, 181), pale, Imgproc.FILLED);
+            List<MatOfPoint> all = LocalTablePieceDetector.detect(photo, region, board, size).orElseThrow();
+            try {
+                assertEquals(2, all.size(), "the original API still includes the on-board pass");
+            } finally {
+                all.forEach(MatOfPoint::release);
+            }
+            List<MatOfPoint> outside = LocalTablePieceDetector.detectOutside(photo, region, board, size).orElseThrow();
+            try {
+                assertEquals(1, outside.size());
+                Rect bounds = Imgproc.boundingRect(outside.get(0));
+                assertTrue(Math.abs(bounds.x - 90) <= 3, bounds.toString());
+                assertTrue(Math.abs(bounds.y - 90) <= 3, bounds.toString());
+            } finally {
+                outside.forEach(MatOfPoint::release);
+            }
+            List<MatOfPoint> excluded = LocalTablePieceDetector.detectOutside(
+                    photo, region, board, size, reference).orElseThrow();
+            try {
+                assertTrue(excluded.isEmpty(), "a suitable scene with no outside pieces stays present");
+            } finally {
+                excluded.forEach(MatOfPoint::release);
+            }
+        } finally {
+            photo.release();
+        }
+    }
+
+    @Test
+    void outsideOnlyNeverReturnsABoardOverlappingOutlineWithoutUpscaling() {
+        Mat photo = new Mat(400, 600, CvType.CV_8UC3, new Scalar(80, 145, 200));
+        Mat boardMask = Mat.zeros(photo.size(), CvType.CV_8UC1);
+        Mat detectedMask = Mat.zeros(photo.size(), CvType.CV_8UC1);
+        Point[] region = corners(5, 5, 595, 395);
+        Point[] board = corners(300, 120, 550, 350);
+        var size = new LoosePieceDetectionPipeline.PieceSizeEstimate(80, 80);
+        MatOfPoint boardContour = new MatOfPoint(board);
+        try {
+            Scalar pale = new Scalar(205, 195, 200);
+            Imgproc.rectangle(photo, new Point(80, 140), new Point(159, 219), pale, Imgproc.FILLED);
+            Imgproc.rectangle(photo, new Point(270, 180), new Point(349, 259), pale, Imgproc.FILLED);
+            Imgproc.fillPoly(boardMask, List.of(boardContour), new Scalar(255));
+            List<MatOfPoint> outlines = LocalTablePieceDetector.detectOutside(photo, region, board, size)
+                    .orElseThrow();
+            try {
+                assertTrue(outlines.stream().map(Imgproc::boundingRect)
+                        .anyMatch(bounds -> bounds.contains(new Point(120, 180))));
+                Imgproc.drawContours(detectedMask, outlines, -1, new Scalar(255), Imgproc.FILLED);
+                Core.bitwise_and(boardMask, detectedMask, detectedMask);
+                assertEquals(0, Core.countNonZero(detectedMask));
+            } finally {
+                outlines.forEach(MatOfPoint::release);
+            }
+        } finally {
+            boardContour.release();
+            photo.release();
+            boardMask.release();
+            detectedMask.release();
+        }
+    }
+
+    @Test
     void distinguishesUnsuitableFromSuitableEmptyResult() {
         Point[] region = corners(5, 5, 395, 235);
         Point[] board = corners(260, 140, 320, 200);
@@ -189,11 +260,19 @@ class LocalTablePieceDetectorTest {
         try {
             assertTrue(LocalTablePieceDetector.detect(wood, region, board, null).isEmpty());
             assertTrue(LocalTablePieceDetector.detect(neutral, region, board, size).isEmpty());
+            assertTrue(LocalTablePieceDetector.detectOutside(wood, region, board, null).isEmpty());
+            assertTrue(LocalTablePieceDetector.detectOutside(neutral, region, board, size).isEmpty());
             List<MatOfPoint> outlines = LocalTablePieceDetector.detect(wood, region, board, size).orElseThrow();
             try {
                 assertTrue(outlines.isEmpty());
             } finally {
                 outlines.forEach(MatOfPoint::release);
+            }
+            List<MatOfPoint> outside = LocalTablePieceDetector.detectOutside(wood, region, board, size).orElseThrow();
+            try {
+                assertTrue(outside.isEmpty());
+            } finally {
+                outside.forEach(MatOfPoint::release);
             }
         } finally {
             wood.release();
