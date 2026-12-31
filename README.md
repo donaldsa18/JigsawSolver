@@ -353,7 +353,7 @@ mvn clean verify
 GitHub Actions runs the same headless verification on Linux with Java 17 and Windows with Java 21
 for pushes and pull requests. It uploads test/coverage reports and the packaged CLI as workflow
 artifacts. The Maven quality gates include Spotless, PMD/CPD and Error Prone; JaCoCo reports coverage
-but does not currently enforce a minimum.
+but does not currently enforce a minimum. CI also compiles the optional benchmark sources.
 
 The image-library coverage report is written to `solver-lib\target\site\jacoco\index.html`; the CLI report is in `solver-cli\target\site\jacoco\index.html`. Swing selection behavior is tested through its panels; dialog-launch tests are skipped when running without a desktop.
 

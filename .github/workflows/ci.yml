@@ -39,6 +39,9 @@ jobs:
       - name: Build, test, and run quality gates
         run: mvn --batch-mode --no-transfer-progress "-Djava.awt.headless=true" clean verify
 
+      - name: Compile benchmark sources
+        run: mvn --batch-mode --no-transfer-progress "-Djava.awt.headless=true" -Pbenchmarks -DskipTests test-compile
+
       - name: Upload test and analysis reports
         if: always()
         uses: actions/upload-artifact@v4
