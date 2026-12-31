@@ -14,6 +14,7 @@ import java.util.Random;
 import java.util.Set;
 
 import javax.imageio.ImageIO;
+import javax.imageio.ImageReadParam;
 import javax.imageio.ImageReader;
 import javax.imageio.stream.ImageInputStream;
 
@@ -85,8 +86,13 @@ final class MetArtworkClient {
                 System.out.println("Met artwork " + id + " is unavailable: " + exception.getMessage());
                 continue;
             }
-            if (!suitableImage(image, rows, columns, artworkScale)) {
-                System.out.println("Met artwork " + id + " is not a suitable high-resolution JPEG; trying another.");
+            ImageAssessment assessment = assessImage(image, rows, columns, artworkScale);
+            if (assessment != ImageAssessment.SUITABLE) {
+                System.out.println("Met artwork " + id + " "
+                        + (assessment == ImageAssessment.POSSIBLE_FRAME
+                                ? "may have a frame or border"
+                                : "is not a suitable high-resolution JPEG")
+                        + "; trying another.");
                 continue;
             }
             Path file = Files.createTempFile("jigsaw-met-artwork-", ".jpg");
@@ -114,25 +120,26 @@ final class MetArtworkClient {
         return result;
     }
 
-    private static boolean suitableImage(byte[] bytes, int rows, int columns, int artworkScale) throws IOException {
+    private static ImageAssessment assessImage(byte[] bytes, int rows, int columns, int artworkScale)
+            throws IOException {
         try (ImageInputStream input = ImageIO.createImageInputStream(new ByteArrayInputStream(bytes))) {
             if (input == null) {
-                return false;
+                return ImageAssessment.UNSUITABLE;
             }
             Iterator<ImageReader> readers = ImageIO.getImageReaders(input);
             if (!readers.hasNext()) {
-                return false;
+                return ImageAssessment.UNSUITABLE;
             }
             ImageReader reader = readers.next();
             try {
                 if (!reader.getFormatName().equalsIgnoreCase("jpeg")) {
-                    return false;
+                    return ImageAssessment.UNSUITABLE;
                 }
                 reader.setInput(input, true, true);
                 int width = reader.getWidth(0);
                 int height = reader.getHeight(0);
                 if (width <= 0 || height <= 0 || (long) width * height > MAX_IMAGE_PIXELS) {
-                    return false;
+                    return ImageAssessment.UNSUITABLE;
                 }
                 long targetWidth = (long) columns * 64 * artworkScale;
                 long targetHeight = (long) rows * 64 * artworkScale;
@@ -144,11 +151,23 @@ final class MetArtworkClient {
                 } else {
                     cropHeight = (int) Math.floor(width / aspect);
                 }
-                return cropWidth >= targetWidth && cropHeight >= targetHeight;
+                if (cropWidth < targetWidth || cropHeight < targetHeight) {
+                    return ImageAssessment.UNSUITABLE;
+                }
+                ImageReadParam parameters = reader.getDefaultReadParam();
+                int subsampling = Math.max(1, (Math.max(width, height) + 479) / 480);
+                parameters.setSourceSubsampling(subsampling, subsampling, 0, 0);
+                return MetArtworkFrameDetector.hasLikelyFrame(reader.read(0, parameters))
+                        ? ImageAssessment.POSSIBLE_FRAME
+                        : ImageAssessment.SUITABLE;
             } finally {
                 reader.dispose();
             }
         }
+    }
+
+    private enum ImageAssessment {
+        SUITABLE, UNSUITABLE, POSSIBLE_FRAME
     }
 
     private static void requireAllowedHost(URI uri, Set<String> hosts) throws IOException {

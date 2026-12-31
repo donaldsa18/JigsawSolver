@@ -1,5 +1,6 @@
 package com.jigsaw.solver.cli;
 
+import java.awt.Color;
 import java.awt.image.BufferedImage;
 import java.io.ByteArrayOutputStream;
 import java.io.IOException;
@@ -148,6 +149,69 @@ class MetArtworkClientTest {
     }
 
     @Test
+    void skipsArtworkWithAVisibleRectangularBorder() throws Exception {
+        byte[] framed = framedJpeg();
+        byte[] unframed = jpeg(256, 256);
+        AtomicInteger downloads = new AtomicInteger();
+        var client = new MetArtworkClient((uri, maximum) -> {
+            if (uri.getPath().endsWith("/search")) {
+                int offset = Integer.parseInt(uri.getQuery().split("offset=", -1)[1]);
+                return bytes("{\"total\":3,\"objectIDs\":[" + (offset + 1) + "]}");
+            }
+            if (uri.getPath().contains("/objects/")) {
+                return bytes("{\"isPublicDomain\":true,\"primaryImage\":\"https://images.metmuseum.org/a.jpg\"}");
+            }
+            return downloads.getAndIncrement() == 0 ? framed : unframed;
+        });
+        try (var result = client.download(42, 2, 2)) {
+            assertArrayEquals(unframed, Files.readAllBytes(result.image()));
+            assertEquals(2, downloads.get());
+        }
+    }
+
+    @Test
+    void failsClearlyWhenAllAvailableArtworksHaveFrames() throws Exception {
+        byte[] framed = framedJpeg();
+        var client = new MetArtworkClient((uri, maximum) -> {
+            if (uri.getPath().endsWith("/search")) {
+                return bytes("{\"total\":1,\"objectIDs\":[1]}");
+            }
+            if (uri.getPath().contains("/objects/")) {
+                return bytes("{\"isPublicDomain\":true,\"primaryImage\":\"https://images.metmuseum.org/a.jpg\"}");
+            }
+            return framed;
+        });
+        IOException error = assertThrows(IOException.class, () -> client.download(42, 2, 2));
+        assertTrue(error.getMessage().contains("No suitable"));
+    }
+
+    @Test
+    void doesNotRejectASingleStrongEdgeInsideArtwork() {
+        BufferedImage image = new BufferedImage(256, 256, BufferedImage.TYPE_INT_RGB);
+        var graphics = image.createGraphics();
+        try {
+            graphics.setColor(Color.WHITE);
+            graphics.fillRect(0, 0, 256, 20);
+        } finally {
+            graphics.dispose();
+        }
+        assertFalse(MetArtworkFrameDetector.hasLikelyFrame(image));
+    }
+
+    @Test
+    void detectsANarrowHighContrastBorder() {
+        BufferedImage image = new BufferedImage(240, 240, BufferedImage.TYPE_INT_RGB);
+        var graphics = image.createGraphics();
+        try {
+            graphics.setColor(Color.WHITE);
+            graphics.fillRect(2, 2, 236, 236);
+        } finally {
+            graphics.dispose();
+        }
+        assertTrue(MetArtworkFrameDetector.hasLikelyFrame(image));
+    }
+
+    @Test
     void cliPublishesDownloadedImageAndProvenanceAndCleansUp(@TempDir Path directory) throws Exception {
         byte[] image = jpeg(256, 256);
         Path temporary = directory.resolve("download.jpg");
@@ -204,6 +268,26 @@ class MetArtworkClientTest {
 
     private static byte[] jpeg(int width, int height) throws IOException {
         BufferedImage image = new BufferedImage(width, height, BufferedImage.TYPE_INT_RGB);
+        ByteArrayOutputStream output = new ByteArrayOutputStream();
+        if (!ImageIO.write(image, "jpg", output)) {
+            throw new IOException("JPEG encoder is unavailable.");
+        }
+        return output.toByteArray();
+    }
+
+    private static byte[] framedJpeg() throws IOException {
+        BufferedImage image = new BufferedImage(256, 256, BufferedImage.TYPE_INT_RGB);
+        var graphics = image.createGraphics();
+        try {
+            graphics.setColor(new Color(55, 25, 10));
+            graphics.fillRect(0, 0, 256, 256);
+            graphics.setColor(new Color(170, 190, 210));
+            graphics.fillRect(12, 12, 232, 232);
+            graphics.setColor(new Color(25, 80, 120));
+            graphics.fillOval(50, 50, 155, 155);
+        } finally {
+            graphics.dispose();
+        }
         ByteArrayOutputStream output = new ByteArrayOutputStream();
         if (!ImageIO.write(image, "jpg", output)) {
             throw new IOException("JPEG encoder is unavailable.");
