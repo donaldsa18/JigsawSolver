@@ -1,5 +1,6 @@
 package com.jigsaw.solver.image.internal.synthetic;
 
+import edu.umd.cs.findbugs.annotations.SuppressFBWarnings;
 import com.fasterxml.jackson.databind.ObjectMapper;
 import com.fasterxml.jackson.databind.SerializationFeature;
 import com.jigsaw.solver.image.SyntheticPuzzle.Pixel;
@@ -251,7 +252,8 @@ final class SyntheticScene {
             }
             double[] next = corners[(corner + 1) % 4];
             double angle = Math.toRadians(current[2] + 90);
-            double nx = Math.cos(angle), ny = Math.sin(angle);
+            double nx = Math.cos(angle);
+            double ny = Math.sin(angle);
             // Short segments let the side faces be shaded and coloured along the edge.
             for (int step = 1; step < 64; step++) {
                 double t = step / 64.0;
@@ -277,8 +279,10 @@ final class SyntheticScene {
     /** Leg centres in plane pixels, far pair first so that nearer legs are drawn over them. */
     private static List<Point> legs(Rect table, double ppc) {
         double inset = SceneDimensions.LEG_INSET * ppc;
-        double left = table.x + inset, right = table.x + table.width - inset;
-        double far = table.y + inset, near = table.y + table.height - inset;
+        double left = table.x + inset;
+        double right = table.x + table.width - inset;
+        double far = table.y + inset;
+        double near = table.y + table.height - inset;
         return List.of(new Point(left, far), new Point(right, far), new Point(left, near), new Point(right, near));
     }
 
@@ -308,11 +312,13 @@ final class SyntheticScene {
             double toEye = Math.atan2(camera.eyeY() - leg.y, camera.eyeX() - leg.x);
             double toLight = Math.atan2(light.y() - leg.y, light.x() - leg.x);
             for (int i = 0; i < 16; i++) {
-                double left = i * Math.PI / 16 - Math.PI / 2, right = left + Math.PI / 16;
+                double left = i * Math.PI / 16 - Math.PI / 2;
+                double right = left + Math.PI / 16;
                 double angle = toEye - (left + right) / 2;
                 double sheen = Math.pow(Math.max(0, Math.cos(angle - (toEye + toLight) / 2)), 12);
                 double tone = 30 + 14 * Math.max(0, Math.cos(angle - toLight)) + 55 * sheen;
-                double x0 = shape.halfWidth() * Math.sin(left), x1 = shape.halfWidth() * Math.sin(right);
+                double x0 = shape.halfWidth() * Math.sin(left);
+                double x1 = shape.halfWidth() * Math.sin(right);
                 MatOfPoint strip = new MatOfPoint(
                         new Point(shape.top().x + x0, shape.top().y),
                         new Point(shape.top().x + x1, shape.top().y),
@@ -327,6 +333,8 @@ final class SyntheticScene {
         }
     }
 
+    @SuppressFBWarnings(value = "RV_RETURN_VALUE_IGNORED_INFERRED",
+            justification = "OpenCV Mat.setTo mutates the receiver; its returned Mat is the same object.")
     private static void drawFloor(Mat photo, Camera camera, List<Point> outline, List<Point> legs, double ppc,
             PointLight light, long seed) {
         Random random = new Random(seed ^ 0x464c4f4f52L);
@@ -392,13 +400,16 @@ final class SyntheticScene {
         top.release();
         for (int i = 0; i < outline.size(); i++) {
             int j = (i + 1) % outline.size();
-            Point a = outline.get(i), b = outline.get(j);
+            Point a = outline.get(i);
+            Point b = outline.get(j);
             double length = Math.hypot(b.x - a.x, b.y - a.y);
             if (length == 0) {
                 continue;
             }
-            double nx = (b.y - a.y) / length, ny = -(b.x - a.x) / length;
-            double midX = (a.x + b.x) / 2, midY = (a.y + b.y) / 2;
+            double nx = (b.y - a.y) / length;
+            double ny = -(b.x - a.x) / length;
+            double midX = (a.x + b.x) / 2;
+            double midY = (a.y + b.y) / 2;
             if (nx * (cameraX - midX) + ny * (cameraY - midY) <= 0) {
                 continue;
             }
@@ -450,7 +461,8 @@ final class SyntheticScene {
     }
 
     private static void blend(Mat destination, Mat source, Mat alpha) {
-        byte[] below = new byte[destination.cols() * 3], above = new byte[destination.cols() * 3];
+        byte[] below = new byte[destination.cols() * 3];
+        byte[] above = new byte[destination.cols() * 3];
         byte[] weight = new byte[destination.cols()];
         for (int y = 0; y < destination.rows(); y++) {
             destination.get(y, 0, below);
@@ -468,7 +480,9 @@ final class SyntheticScene {
         Mat distance = new Mat();
         try {
             Imgproc.distanceTransform(mask, distance, Imgproc.DIST_L2, 5);
-            float[] above = new float[scene.cols()], row = new float[scene.cols()], below = new float[scene.cols()];
+            float[] above = new float[scene.cols()];
+            float[] row = new float[scene.cols()];
+            float[] below = new float[scene.cols()];
             byte[] pixels = new byte[scene.cols() * 3];
             for (int y = 1; y < scene.rows() - 1; y++) {
                 distance.get(y - 1, 0, above);
@@ -479,9 +493,11 @@ final class SyntheticScene {
                     if (row[x] <= 0 || row[x] >= radius) {
                         continue;
                     }
-                    double gx = row[x + 1] - row[x - 1], gy = below[x] - above[x];
+                    double gx = row[x + 1] - row[x - 1];
+                    double gy = below[x] - above[x];
                     double length = Math.max(1e-6, Math.hypot(gx, gy));
-                    double lx = light.x() - x, ly = light.y() - y;
+                    double lx = light.x() - x;
+                    double ly = light.y() - y;
                     double lit = -(gx * lx + gy * ly) / (length * Math.max(1e-6, Math.hypot(lx, ly)));
                     double curve = 1 - row[x] / radius;
                     double factor = 1 + curve * (0.22 * lit - 0.08);
@@ -500,7 +516,8 @@ final class SyntheticScene {
         Mat mask = Mat.zeros(scene.size(), CvType.CV_8UC1);
         try {
             List<Pixel> base = rectangle(box);
-            Point[] foot = new Point[4], projected = new Point[4];
+            Point[] foot = new Point[4];
+            Point[] projected = new Point[4];
             for (int i = 0; i < 4; i++) {
                 foot[i] = new Point(base.get(i).x(), base.get(i).y());
                 projected[i] = light.shadow(foot[i].x, foot[i].y, height);
@@ -543,7 +560,9 @@ final class SyntheticScene {
         for (Pixel corner : rectangle(box)) {
             extremes.add(unit.view(corner.x(), corner.y(), boxHeight));
         }
-        double maxX = 0, minY = Double.MAX_VALUE, maxY = -Double.MAX_VALUE;
+        double maxX = 0;
+        double minY = Double.MAX_VALUE;
+        double maxY = -Double.MAX_VALUE;
         for (double[] view : extremes) {
             maxX = Math.max(maxX, Math.abs(view[0] / view[2]));
             minY = Math.min(minY, view[1] / view[2]);
@@ -557,7 +576,8 @@ final class SyntheticScene {
 
     /** Halfway between the angles down to the near and far desk edges. */
     private static double pitch(Rect table, double ppc) {
-        double behind = CAMERA_BEHIND_EDGE_CM * ppc, height = CAMERA_ABOVE_DESK_CM * ppc;
+        double behind = CAMERA_BEHIND_EDGE_CM * ppc;
+        double height = CAMERA_ABOVE_DESK_CM * ppc;
         return (Math.atan2(height, behind) + Math.atan2(height, behind + table.height)) / 2;
     }
 
@@ -579,14 +599,16 @@ final class SyntheticScene {
          * in a tilt-corrected photo, so that vertical edges stay vertical.
          */
         double[] view(double x, double y, double elevation) {
-            double sin = Math.sin(pitch), cos = Math.cos(pitch);
+            double sin = Math.sin(pitch);
+            double cos = Math.cos(pitch);
             return new double[] {x - eyeX, sin * (y - eyeY) + cos * (eyeZ - elevation),
                 -cos * (y - eyeY) + sin * eyeZ};
         }
 
         /** The desktop point that a point at {@code elevation} covers in the photo. */
         Point hiddenPoint(double x, double y, double elevation) {
-            double sin = Math.sin(pitch), cos = Math.cos(pitch);
+            double sin = Math.sin(pitch);
+            double cos = Math.cos(pitch);
             double[] view = view(x, y, elevation);
             double slope = view[1] / view[2];
             double forward = (slope * sin - cos) * eyeZ / (sin + slope * cos);
@@ -595,7 +617,8 @@ final class SyntheticScene {
 
         /** Homography from the horizontal plane at {@code elevation} to the photo. */
         Mat transform(double elevation) {
-            double sin = Math.sin(pitch), cos = Math.cos(pitch);
+            double sin = Math.sin(pitch);
+            double cos = Math.cos(pitch);
             double cx = photoWidth / 2.0;
             double offset = cos * eyeY + sin * eyeZ;
             Mat matrix = new Mat(3, 3, CvType.CV_64F);
@@ -614,7 +637,9 @@ final class SyntheticScene {
         List<Pixel> topCorners = project(rectangle(box), top);
         for (int i = 0; i < 4; i++) {
             int j = (i + 1) % 4;
-            Pixel a = topCorners.get(i), b = topCorners.get(j), base = bottomCorners.get(i);
+            Pixel a = topCorners.get(i);
+            Pixel b = topCorners.get(j);
+            Pixel base = bottomCorners.get(i);
             long cross = (long) (b.x() - a.x()) * (base.y() - a.y())
                     - (long) (b.y() - a.y()) * (base.x() - a.x());
             if (cross < 0) {
@@ -679,6 +704,8 @@ final class SyntheticScene {
         }
     }
 
+    @SuppressFBWarnings(value = "DMI_RANDOM_USED_ONLY_ONCE",
+            justification = "The seeded generator supplies deterministic light coordinates.")
     static PointLight pointLight(int width, int height, long seed) {
         Random random = new Random(seed ^ 0x4c49474854494e47L);
         return new PointLight(width * (0.18 + 0.08 * random.nextDouble()),
@@ -696,7 +723,9 @@ final class SyntheticScene {
         }
 
         double irradiance(double px, double py, double z, double nx, double ny, double nz) {
-            double dx = x - px, dy = y - py, dz = height - z;
+            double dx = x - px;
+            double dy = y - py;
+            double dz = height - z;
             double distance = Math.sqrt(dx * dx + dy * dy + dz * dz);
             return Math.max(0, nx * dx + ny * dy + nz * dz) * height * height
                     / (distance * distance * distance);
@@ -742,7 +771,8 @@ final class SyntheticScene {
             // The scan covers 120 cm, so it is scaled to true plank size and mirrored on wider desks.
             int side = (int) Math.round(120 * ppc);
             Imgproc.resize(texture, resized, new Size(side, side), 0, 0, Imgproc.INTER_AREA);
-            int cropWidth = Math.min(side, table.width), cropHeight = Math.min(side, table.height);
+            int cropWidth = Math.min(side, table.width);
+            int cropHeight = Math.min(side, table.height);
             Mat crop = resized.submat(new Rect(0, (side - cropHeight) / 2, cropWidth, cropHeight));
             try {
                 Core.copyMakeBorder(crop, image, table.y, image.rows() - table.y - cropHeight,
@@ -1064,7 +1094,8 @@ final class SyntheticScene {
         }
 
         boolean fits(long[] mask, int x, int y) {
-            int word = x >> 6, shift = x & 63;
+            int word = x >> 6;
+            int shift = x & 63;
             for (int row = 0; row < mask.length; row++) {
                 long[] line = occupied[y + row];
                 if ((line[word] & mask[row] << shift) != 0
@@ -1076,7 +1107,8 @@ final class SyntheticScene {
         }
 
         void occupy(long[] mask, int x, int y) {
-            int word = x >> 6, shift = x & 63;
+            int word = x >> 6;
+            int shift = x & 63;
             for (int row = 0; row < mask.length; row++) {
                 occupied[y + row][word] |= mask[row] << shift;
                 if (shift > 0) {
@@ -1089,7 +1121,8 @@ final class SyntheticScene {
     /** Blocks the puzzle and the box, including the tabletop hidden behind the box, with some clearance. */
     private static PackingGrid packingGrid(Rect table, Rect workspace, Rect board, Rect box, double boxHeight,
             double ppc) {
-        int columns = workspace.width / PACKING_CELL, rows = workspace.height / PACKING_CELL;
+        int columns = workspace.width / PACKING_CELL;
+        int rows = workspace.height / PACKING_CELL;
         Point3 eye = cameraPosition(table, ppc);
         Camera camera = new Camera(1, 1, 1, 0, eye.x, eye.y, eye.z, pitch(table, ppc));
         List<Point> boxArea = new ArrayList<>();
@@ -1157,14 +1190,17 @@ final class SyntheticScene {
         for (int index : order) {
             PieceShape shape = shapes.get(index);
             long[] mask = shape.widened(gap);
-            int maxX = grid.columns() - shape.columns() - 2 * gap, maxY = grid.rows() - mask.length;
+            int maxX = grid.columns() - shape.columns() - 2 * gap;
+            int maxY = grid.rows() - mask.length;
             if (maxX < 0 || maxY < 0) {
                 return null;
             }
-            int bestX = -1, bestY = -1;
+            int bestX = -1;
+            int bestY = -1;
             double bestDistance = -1;
             for (int attempt = 0, found = 0; spread && attempt < 300 && found < 12; attempt++) {
-                int x = random.nextInt(maxX + 1), y = random.nextInt(maxY + 1);
+                int x = random.nextInt(maxX + 1);
+                int y = random.nextInt(maxY + 1);
                 if (!grid.fits(mask, x, y)) {
                     continue;
                 }
@@ -1186,7 +1222,8 @@ final class SyntheticScene {
                     : (long) Math.min(filledRows, maxY) * (maxX + 1);
             for (long step = 0; bestX < 0 && step < positions; step++) {
                 long position = (start + step) % positions;
-                int x = (int) (position % (maxX + 1)), y = (int) (position / (maxX + 1));
+                int x = (int) (position % (maxX + 1));
+                int y = (int) (position / (maxX + 1));
                 if (grid.fits(mask, x, y)) {
                     bestX = x;
                     bestY = y;
