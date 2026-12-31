@@ -145,12 +145,15 @@ class JigsawImageServiceTest {
                 .path("annotationAlgorithm").asText());
         var noBoard = service.annotateSaved(photo, output, false, JigsawImageService.AnnotationAlgorithm.AUTO,
                 JigsawImageService.BoardAnnotationAlgorithm.NONE);
-        assertFalse(autoAgain.previewPath().equals(noBoard.previewPath()));
+        assertEquals(autoAgain.previewPath(), noBoard.previewPath());
         assertEquals("none", JSON.readTree(output.resolve("annotations.json").toFile())
                 .path("boardAnnotationAlgorithm").asText());
         assertEquals(noBoard.previewPath(), service.annotateSaved(photo, output, false,
                 JigsawImageService.AnnotationAlgorithm.AUTO, JigsawImageService.BoardAnnotationAlgorithm.NONE)
                 .previewPath());
+        var withBoard = service.annotateSaved(photo, output, false, JigsawImageService.AnnotationAlgorithm.AUTO,
+                JigsawImageService.BoardAnnotationAlgorithm.THRESHOLD);
+        assertFalse(noBoard.previewPath().equals(withBoard.previewPath()));
     }
 
     @Test

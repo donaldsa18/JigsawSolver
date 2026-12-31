@@ -24,6 +24,11 @@ class EvaluateCommandTest {
         assertTrue(options.scene());
         assertNull(arguments.folder());
         assertNull(arguments.settings().only());
+        assertEquals(BoardAnnotationAlgorithm.NONE, arguments.settings().boardAlgorithm());
+        assertEquals(BoardAnnotationAlgorithm.NONE,
+                EvaluateCommand.parse(new String[]{"evaluate", "annotation"}).settings().boardAlgorithm());
+        assertEquals(BoardAnnotationAlgorithm.NONE,
+                JigsawSolverCli.parseGenerateOptions("generate", new String[0], 16, 50, true).boardAlgorithm());
     }
 
     @Test

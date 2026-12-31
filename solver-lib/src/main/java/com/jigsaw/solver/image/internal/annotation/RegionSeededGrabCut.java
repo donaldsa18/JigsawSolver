@@ -118,10 +118,10 @@ final class RegionSeededGrabCut {
                 throw new UnsuitableException("Region GrabCut has inadequate foreground/background seeds (foreground="
                         + fgCount + ", background=" + bgCount + ", allowed=" + allowedCount + ").");
             }
-            labels.setTo(new Scalar(Imgproc.GC_BGD));
-            labels.setTo(new Scalar(Imgproc.GC_PR_BGD), allowed);
-            labels.setTo(new Scalar(Imgproc.GC_FGD), foregroundSeeds);
-            labels.setTo(new Scalar(Imgproc.GC_BGD), backgroundSeeds);
+            labels.setTo(new Scalar(Imgproc.GC_BGD)).release();
+            labels.setTo(new Scalar(Imgproc.GC_PR_BGD), allowed).release();
+            labels.setTo(new Scalar(Imgproc.GC_FGD), foregroundSeeds).release();
+            labels.setTo(new Scalar(Imgproc.GC_BGD), backgroundSeeds).release();
             Imgproc.grabCut(image, labels, new Rect(), backgroundModel, foregroundModel, 3,
                     Imgproc.GC_INIT_WITH_MASK);
             Core.compare(labels, new Scalar(Imgproc.GC_FGD), foreground, Core.CMP_EQ);
@@ -145,7 +145,7 @@ final class RegionSeededGrabCut {
                     if (Math.abs(Imgproc.contourArea(contour)) < 25) {
                         continue;
                     }
-                    filled.setTo(new Scalar(0));
+                    filled.setTo(new Scalar(0)).release();
                     Imgproc.drawContours(filled, List.of(contour), -1, new Scalar(255), Imgproc.FILLED);
                     Core.bitwise_and(filled, forbidden, filled);
                     if (Core.countNonZero(filled) != 0) {
@@ -206,7 +206,7 @@ final class RegionSeededGrabCut {
                 mode = i;
             }
         }
-        double[] center = {(mode / 256) * 16 + 8, (mode / 16 % 16) * 16 + 8, (mode % 16) * 16 + 8};
+        double[] center = {((mode >> 8) << 4) + 8, (((mode >> 4) & 15) << 4) + 8, ((mode & 15) << 4) + 8};
         double[] sum = new double[3];
         int inliers = 0;
         for (int i = 0; i < boundary.length; i++) {

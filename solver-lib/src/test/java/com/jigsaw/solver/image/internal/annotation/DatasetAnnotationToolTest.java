@@ -220,8 +220,13 @@ class DatasetAnnotationToolTest {
                 Path algorithmDirectory = outputDirectory.resolve(algorithm.name());
                 var withoutBoard = tool.process(photo, selection, algorithmDirectory.resolve("none"),
                         algorithm, JigsawImageService.BoardAnnotationAlgorithm.NONE);
+                var byDefault = tool.process(photo, selection, algorithmDirectory.resolve("default"), algorithm);
                 var withBoard = tool.process(photo, selection, algorithmDirectory.resolve("threshold"),
                         algorithm, JigsawImageService.BoardAnnotationAlgorithm.THRESHOLD);
+                assertEquals("none", byDefault.boardAnnotationAlgorithm(), algorithm.name());
+                assertTrue(byDefault.pieceCandidates().stream()
+                        .noneMatch(candidate -> candidate.bounds().x() >= 170 && candidate.bounds().x() < 220),
+                        algorithm.name());
                 assertTrue(
                         withoutBoard.pieceCandidates().stream()
                                 .noneMatch(candidate -> candidate.bounds().x() >= 170 && candidate.bounds().x() < 220),
@@ -406,7 +411,8 @@ class DatasetAnnotationToolTest {
                 List.of());
         try {
             AnnotationData.Annotations annotations = new DatasetAnnotationTool()
-                    .process(photo, selection, outputDirectory);
+                    .process(photo, selection, outputDirectory, JigsawImageService.AnnotationAlgorithm.GRABCUT,
+                            JigsawImageService.BoardAnnotationAlgorithm.THRESHOLD);
 
             assertEquals(400, annotations.coordinateMetadata().photoToWorkspace().sourceWidth());
             assertEquals(300, annotations.coordinateMetadata().photoToWorkspace().sourceHeight());

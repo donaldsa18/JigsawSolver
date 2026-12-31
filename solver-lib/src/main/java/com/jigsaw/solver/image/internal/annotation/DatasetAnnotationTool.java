@@ -142,7 +142,7 @@ public final class DatasetAnnotationTool {
     public Annotations process(Mat photo, Annotations selection, Path outputDirectory,
             JigsawImageService.AnnotationAlgorithm algorithm) throws IOException {
         return process(photo, selection, outputDirectory, algorithm,
-                JigsawImageService.BoardAnnotationAlgorithm.THRESHOLD);
+                JigsawImageService.BoardAnnotationAlgorithm.NONE);
     }
 
     public Annotations process(Mat photo, Annotations selection, Path outputDirectory,
@@ -276,7 +276,7 @@ public final class DatasetAnnotationTool {
         Point[] board = toOpenCvPoints(selection.board());
         if (algorithm == JigsawImageService.BoardAnnotationAlgorithm.THRESHOLD) {
             var warm = GrabCutPieceSlicer.sliceOnBoard(photo, toOpenCvPoints(selection.loosePieceRegion()), board,
-                    photoPieceSize(size, workspace), referenceExclusion(selection.referenceCorners()));
+                    photoPieceSize(size, workspace), optionalPoints(referenceExclusion(selection.referenceCorners())));
             if (warm.isPresent()) {
                 try {
                     progressListener.accept("Checking for additional board pieces with warm-table segmentation...");

@@ -83,7 +83,7 @@ final class ForestBoundaryRefiner {
             }
             Mat neighborKernel = track(mats, Imgproc.getStructuringElement(Imgproc.MORPH_ELLIPSE, new Size(3, 3)));
             Imgproc.dilate(others, others, neighborKernel);
-            allowed.setTo(OFF, others);
+            allowed.setTo(OFF, others).release();
             Mat blocked = track(mats, new Mat());
             Core.bitwise_not(allowed, blocked);
             Mat invalid = track(mats, new Mat());
@@ -104,10 +104,10 @@ final class ForestBoundaryRefiner {
                 return null;
             }
             Mat labels = track(mats, new Mat(roi.size(), CvType.CV_8UC1, new Scalar(Imgproc.GC_BGD)));
-            labels.setTo(new Scalar(Imgproc.GC_PR_BGD), expanded);
-            labels.setTo(new Scalar(Imgproc.GC_PR_FGD), initial);
-            labels.setTo(new Scalar(Imgproc.GC_FGD), core);
-            labels.setTo(new Scalar(Imgproc.GC_BGD), blocked);
+            labels.setTo(new Scalar(Imgproc.GC_PR_BGD), expanded).release();
+            labels.setTo(new Scalar(Imgproc.GC_PR_FGD), initial).release();
+            labels.setTo(new Scalar(Imgproc.GC_FGD), core).release();
+            labels.setTo(new Scalar(Imgproc.GC_BGD), blocked).release();
             Mat bgModel = track(mats, new Mat());
             Mat fgModel = track(mats, new Mat());
             Core.setRNGSeed(712367);
@@ -125,7 +125,7 @@ final class ForestBoundaryRefiner {
             Mat intersection = track(mats, new Mat());
             int bestOverlap = 0;
             for (MatOfPoint contour : found) {
-                scratch.setTo(OFF);
+                scratch.setTo(OFF).release();
                 Imgproc.fillPoly(scratch, List.of(contour), ON);
                 Core.bitwise_and(scratch, initial, intersection);
                 int overlap = Core.countNonZero(intersection);

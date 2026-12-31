@@ -101,7 +101,7 @@ public final class JigsawSolverCli {
         double megapixels = SyntheticPuzzle.Options.DEFAULT_SCENE_MEGAPIXELS;
         Path image = null;
         AnnotationAlgorithm annotationAlgorithm = AnnotationAlgorithm.GRABCUT;
-        BoardAnnotationAlgorithm boardAlgorithm = BoardAnnotationAlgorithm.THRESHOLD;
+        BoardAnnotationAlgorithm boardAlgorithm = BoardAnnotationAlgorithm.NONE;
         Set<String> seen = new HashSet<>();
         for (int index = 0; index < args.length; index++) {
             String option = args[index];
@@ -233,7 +233,7 @@ public final class JigsawSolverCli {
         boolean force = false;
         AnnotationAlgorithm algorithm = AnnotationAlgorithm.GRABCUT;
         boolean algorithmSpecified = false;
-        BoardAnnotationAlgorithm boardAlgorithm = BoardAnnotationAlgorithm.THRESHOLD;
+        BoardAnnotationAlgorithm boardAlgorithm = BoardAnnotationAlgorithm.NONE;
         boolean boardAlgorithmSpecified = false;
         for (int index = 2; index < args.length; index++) {
             if (args[index].equals("-silent")) {

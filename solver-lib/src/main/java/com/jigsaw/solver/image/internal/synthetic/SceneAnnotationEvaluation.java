@@ -41,7 +41,7 @@ public final class SceneAnnotationEvaluation {
 
     public static JigsawImageService.AnnotationResult annotate(Path groundTruth, Path output,
             JigsawImageService.AnnotationAlgorithm algorithm) throws IOException {
-        return annotate(groundTruth, output, algorithm, JigsawImageService.BoardAnnotationAlgorithm.THRESHOLD);
+        return annotate(groundTruth, output, algorithm, JigsawImageService.BoardAnnotationAlgorithm.NONE);
     }
 
     public static JigsawImageService.AnnotationResult annotate(Path groundTruth, Path output,

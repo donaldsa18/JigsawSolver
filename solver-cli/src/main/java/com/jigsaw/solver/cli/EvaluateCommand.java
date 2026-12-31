@@ -19,7 +19,7 @@ final class EvaluateCommand {
     record Settings(int repetitions, boolean json, SolveAlgorithm only, AnnotationAlgorithm annotationAlgorithm,
             BoardAnnotationAlgorithm boardAlgorithm) {
         Settings(int repetitions, boolean json, SolveAlgorithm only) {
-            this(repetitions, json, only, AnnotationAlgorithm.GRABCUT, BoardAnnotationAlgorithm.THRESHOLD);
+            this(repetitions, json, only, AnnotationAlgorithm.GRABCUT, BoardAnnotationAlgorithm.NONE);
         }
     }
 

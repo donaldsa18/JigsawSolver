@@ -249,7 +249,7 @@ public final class SyntheticPuzzle {
 
     public static JigsawImageService.AnnotationResult annotateScene(Path groundTruth, Path output,
             JigsawImageService.AnnotationAlgorithm algorithm) throws IOException {
-        return annotateScene(groundTruth, output, algorithm, JigsawImageService.BoardAnnotationAlgorithm.THRESHOLD);
+        return annotateScene(groundTruth, output, algorithm, JigsawImageService.BoardAnnotationAlgorithm.NONE);
     }
 
     public static JigsawImageService.AnnotationResult annotateScene(Path groundTruth, Path output,

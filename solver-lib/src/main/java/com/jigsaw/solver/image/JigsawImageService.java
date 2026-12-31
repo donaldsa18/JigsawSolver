@@ -135,7 +135,7 @@ public final class JigsawImageService {
 
     public AnnotationResult annotate(Path photoPath, Path outputDirectory, RegionSelector selector, boolean force,
             AnnotationAlgorithm algorithm) throws IOException {
-        return annotate(photoPath, outputDirectory, selector, force, algorithm, BoardAnnotationAlgorithm.THRESHOLD);
+        return annotate(photoPath, outputDirectory, selector, force, algorithm, BoardAnnotationAlgorithm.NONE);
     }
 
     public AnnotationResult annotate(Path photoPath, Path outputDirectory, RegionSelector selector, boolean force,
@@ -154,7 +154,7 @@ public final class JigsawImageService {
 
     public AnnotationResult annotateSaved(Path photoPath, Path outputDirectory, boolean force,
             AnnotationAlgorithm algorithm) throws IOException {
-        return annotateSaved(photoPath, outputDirectory, force, algorithm, BoardAnnotationAlgorithm.THRESHOLD);
+        return annotateSaved(photoPath, outputDirectory, force, algorithm, BoardAnnotationAlgorithm.NONE);
     }
 
     public AnnotationResult annotateSaved(Path photoPath, Path outputDirectory, boolean force,
