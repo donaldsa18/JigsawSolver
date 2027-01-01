@@ -670,6 +670,23 @@ Optimizations tried and not adopted (measured with `EndToEndBenchmark` on one re
 - Blurring one weight channel instead of three in the refiner: not bit-identical.
 - Reusing decoded photos: the large photo is already decoded once; skipping the JPEG round-trips of intermediate images would change pixels.
 
+Issue #33's first isolated experiment removes the duplicate alpha `Mat` clone used only while
+building a four-channel piece image. Zulu OpenJDK 17.0.14 on an Intel i9-9940X (14 cores,
+28 threads), JMH 1.37, one fork, 3 warmups and 5 single-shot measurements compared the old
+clone-based merge with the direct-channel merge. The 256×256 fixture improved from 0.179 ms
+to 0.128 ms (28.5% lower); the 1024×1024 fixture improved from 5.816 ms to 4.591 ms
+(21.1% lower). A regression test compares every old/direct BGR-alpha byte and confirms the
+alpha input is unchanged. This is a synthetic merge-stage result, not an end-to-end annotation
+or solve claim. Reproduction:
+
+```powershell
+mvn -pl solver-lib -Pbenchmarks test-compile
+mvn -pl solver-lib -Pbenchmarks dependency:build-classpath "-Dmdep.outputFile=target/benchmark-classpath.txt" "-Dmdep.includeScope=compile"
+$cp = 'solver-lib\target\classes;' + (Get-Content 'solver-lib\target\benchmark-classpath.txt' -Raw).Trim()
+java -cp $cp org.openjdk.jmh.Main PieceImageExporterBenchmark.merge '-p' 'side=256,1024' '-p' 'implementation=baseline' '-wi' '3' '-i' '5' '-f' '1'
+java -cp $cp org.openjdk.jmh.Main PieceImageExporterBenchmark.merge '-p' 'side=256,1024' '-p' 'implementation=candidate' '-wi' '3' '-i' '5' '-f' '1'
+```
+
 ## Supplied sample puzzle
 
 A reverse-image search of the partially completed puzzle identified it as Thomas Kinkade Studios' **MARVEL: Iron Man**, a 1,000-piece Schmidt puzzle (EAN 4001504599607). A matching full-image product photo is available from [Puzzle-USA](https://www.puzzle-usa.com/kinkade-marvel-iron-man-1000-pieces-schmidt); a local copy used for the sample run is in `jigsaw-output\reference-official.webp`.

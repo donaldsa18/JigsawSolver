@@ -917,6 +917,7 @@ not rerun in the 2026-12-31 experiments.
 
 | Approach | Evidence and decision |
 | --- | --- |
+| Direct four-channel cutout merge, 256×256 and 1024×1024 | Adopted: identical BGR-alpha bytes and unchanged alpha input; 28.5%/21.1% lower single-shot JMH median. Synthetic merge-stage result only, not an end-to-end claim. |
 | Shared Lab conversion, 900 loose pieces | Candidate for adoption: 20.6% lower synthetic stage median with exact returned contours and masks. No end-to-end claim. |
 | Shared Lab conversion, 80 loose pieces | Inconclusive: median increased 1.1% and ranges overlap. Do not claim a small-puzzle speedup. |
 | Direct contour extraction without defensive mask clone | Candidate for adoption: 20.9% lower 900-piece synthetic median, exact split/unsplit snapshots, and source-mask preservation. Fixed-order batches and overlapping ranges limit certainty. |

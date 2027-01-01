@@ -21,6 +21,7 @@ import com.jigsaw.solver.core.PuzzlePiece;
 
 import nu.pattern.OpenCV;
 
+import static org.junit.jupiter.api.Assertions.assertArrayEquals;
 import static org.junit.jupiter.api.Assertions.assertEquals;
 import static org.junit.jupiter.api.Assertions.assertTrue;
 
@@ -96,6 +97,56 @@ class PieceImageExporterTest {
             }
         }
         assertTrue(partialAlpha, "Expected smooth, partially transparent edge pixels");
+    }
+
+    @Test
+    void fourChannelMergePreservesPixelsAndLeavesAlphaUnchanged() {
+        Mat crop = new Mat(32, 32, CvType.CV_8UC3);
+        Mat alpha = new Mat(32, 32, CvType.CV_8UC1, new Scalar(17));
+        Mat piece = new Mat();
+        Mat baseline = new Mat();
+        byte[] alphaBefore = new byte[32 * 32];
+        alpha.get(0, 0, alphaBefore);
+        try {
+            for (int y = 0; y < crop.rows(); y++) {
+                for (int x = 0; x < crop.cols(); x++) {
+                    crop.put(y, x, x * 3.0, y * 2.0, (x + y) % 256);
+                }
+            }
+            alpha.get(0, 0, alphaBefore);
+            PieceImageExporter.mergeChannels(crop, alpha, piece);
+            java.util.List<Mat> channels = new java.util.ArrayList<>();
+            Core.split(crop, channels);
+            channels.add(alpha.clone());
+            try {
+                Core.merge(channels, baseline);
+            } finally {
+                channels.forEach(Mat::release);
+            }
+            byte[] alphaAfter = new byte[32 * 32];
+            alpha.get(0, 0, alphaAfter);
+            assertArrayEquals(alphaBefore, alphaAfter);
+            assertEquals(4, piece.channels());
+            byte[] pieceBytes = new byte[32 * 32 * 4];
+            byte[] baselineBytes = new byte[32 * 32 * 4];
+            piece.get(0, 0, pieceBytes);
+            baseline.get(0, 0, baselineBytes);
+            assertArrayEquals(baselineBytes, pieceBytes);
+            for (int y = 0; y < piece.rows(); y++) {
+                for (int x = 0; x < piece.cols(); x++) {
+                    double[] pixel = piece.get(y, x);
+                    assertEquals(x * 3.0, pixel[0], 0);
+                    assertEquals(y * 2.0, pixel[1], 0);
+                    assertEquals((x + y) % 256, pixel[2], 0);
+                    assertEquals(17, pixel[3], 0);
+                }
+            }
+        } finally {
+            crop.release();
+            alpha.release();
+            piece.release();
+            baseline.release();
+        }
     }
 
     @Test
