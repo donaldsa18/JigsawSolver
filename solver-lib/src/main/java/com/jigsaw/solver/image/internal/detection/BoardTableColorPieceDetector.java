@@ -1,7 +1,9 @@
 package com.jigsaw.solver.image.internal.detection;
 
 import java.util.ArrayList;
+import java.util.HashMap;
 import java.util.List;
+import java.util.Map;
 import java.util.Optional;
 
 import org.opencv.core.Core;
@@ -23,8 +25,8 @@ import com.jigsaw.solver.image.internal.geometry.PerspectiveCropper;
  * outside the board; islands that differ from it and touch neither the board edge nor the assembled puzzle are
  * loose pieces. Piece size is measured from the similar islands around the board, which lie on the same plane.
  *
- * <p>Pieces whose artwork matches the table colour, pieces touching the assembled puzzle, and placed pieces
- * disconnected from the border defeat this heuristic.
+ * <p>Pieces whose artwork matches the table colour, pieces touching or very close to the assembled puzzle,
+ * and placed pieces disconnected from the border by wider gaps defeat this heuristic.
  */
 public final class BoardTableColorPieceDetector {
     private static final double RING_MARGIN = 0.25;
@@ -205,6 +207,17 @@ public final class BoardTableColorPieceDetector {
             view.copyTo(boardMask);
             view.release();
             int kernel = kernelSize(side / 20);
+            int seamKernel = kernelSize(side / 10);
+            Mat connectivity = boardMask.clone();
+            smooth(connectivity, Imgproc.MORPH_CLOSE, seamKernel);
+            smooth(connectivity, Imgproc.MORPH_OPEN, kernel);
+            smooth(connectivity, Imgproc.MORPH_CLOSE, kernel);
+            Mat labels = new Mat();
+            Mat stats = new Mat();
+            Mat centroids = new Mat();
+            Imgproc.connectedComponentsWithStats(connectivity, labels, stats, centroids);
+            connectivity.release();
+            centroids.release();
             smooth(boardMask, Imgproc.MORPH_OPEN, kernel);
             smooth(boardMask, Imgproc.MORPH_CLOSE, kernel);
             List<MatOfPoint> contours = outerContoursOfAllIslands(boardMask);
@@ -217,7 +230,9 @@ public final class BoardTableColorPieceDetector {
                     if (bounds.x <= edge || bounds.y <= edge || bounds.x + bounds.width >= boardMask.cols() - edge
                             || bounds.y + bounds.height >= boardMask.rows() - edge
                             || area < pieceArea * 0.55 || area > pieceArea * 1.6
-                            || !compact(contour, area, 0.6, 2 * side / Math.sqrt(area))) {
+                            || !compact(contour, area, 0.6, 2 * side / Math.sqrt(area))
+                            || connectedAcrossSeam(boardMask, labels, stats, contour, bounds,
+                                    inside, pieceArea, side, seamKernel)) {
                         continue;
                     }
                     Point[] points = contour.toArray();
@@ -236,7 +251,79 @@ public final class BoardTableColorPieceDetector {
             } finally {
                 contours.forEach(MatOfPoint::release);
                 boardMask.release();
+                labels.release();
+                stats.release();
             }
+        }
+
+        private boolean connectedAcrossSeam(Mat boardMask, Mat labels, Mat stats, MatOfPoint contour, Rect bounds,
+                Rect inside, double pieceArea, double side, int seamKernel) {
+            int left = Math.max(0, bounds.x - seamKernel);
+            int top = Math.max(0, bounds.y - seamKernel);
+            int right = Math.min(boardMask.cols(), bounds.x + bounds.width + seamKernel);
+            int bottom = Math.min(boardMask.rows(), bounds.y + bounds.height + seamKernel);
+            Rect region = new Rect(left, top, right - left, bottom - top);
+            Point[] points = contour.toArray();
+            for (Point point : points) {
+                point.x -= left;
+                point.y -= top;
+            }
+            MatOfPoint local = new MatOfPoint(points);
+            Mat own = Mat.zeros(region.height, region.width, CvType.CV_8UC1);
+            Mat labelView = labels.submat(region);
+            Mat maskedLabels = new Mat();
+            Mat boardView = boardMask.submat(region);
+            Mat other = boardView.clone();
+            boardView.release();
+            Mat border = Mat.zeros(region.height, region.width, CvType.CV_8UC1);
+            Mat near = new Mat();
+            Mat proximityKernel = Imgproc.getStructuringElement(Imgproc.MORPH_ELLIPSE,
+                    new Size(2 * seamKernel + 1, 2 * seamKernel + 1));
+            try {
+                Imgproc.drawContours(own, List.of(local), 0, new Scalar(255), Imgproc.FILLED);
+                labelView.copyTo(maskedLabels, own);
+                int[] values = new int[region.width * region.height];
+                maskedLabels.get(0, 0, values);
+                Map<Integer, Integer> counts = new HashMap<>();
+                for (int value : values) {
+                    if (value > 0) {
+                        counts.merge(value, 1, Integer::sum);
+                    }
+                }
+                int label = counts.entrySet().stream().max(Map.Entry.comparingByValue())
+                        .map(Map.Entry::getKey).orElse(0);
+                if (label == 0 || stats.get(label, Imgproc.CC_STAT_AREA)[0] <= pieceArea * 1.6
+                        || !touchesBoardEdge(stats, label, inside)) {
+                    return false;
+                }
+                other.setTo(new Scalar(0), own);
+                Imgproc.dilate(other, near, proximityKernel);
+                Imgproc.drawContours(border, List.of(local), 0, new Scalar(255), 1);
+                Core.bitwise_and(near, border, near);
+                // A corner contact is not enough: require nearby perimeter totaling half a piece side.
+                return Core.countNonZero(near) >= side * 0.5;
+            } finally {
+                local.release();
+                own.release();
+                labelView.release();
+                maskedLabels.release();
+                other.release();
+                border.release();
+                near.release();
+                proximityKernel.release();
+            }
+        }
+
+        private boolean touchesBoardEdge(Mat stats, int label, Rect inside) {
+            int left = (int) stats.get(label, Imgproc.CC_STAT_LEFT)[0];
+            int top = (int) stats.get(label, Imgproc.CC_STAT_TOP)[0];
+            int right = left + (int) stats.get(label, Imgproc.CC_STAT_WIDTH)[0];
+            int bottom = top + (int) stats.get(label, Imgproc.CC_STAT_HEIGHT)[0];
+            // A clipped image edge is not evidence that the component reaches the board frame.
+            return (inside.x == board.x && left == 0)
+                    || (inside.y == board.y && top == 0)
+                    || (inside.x + inside.width == board.x + board.width && right == inside.width)
+                    || (inside.y + inside.height == board.y + board.height && bottom == inside.height);
         }
 
         @Override
