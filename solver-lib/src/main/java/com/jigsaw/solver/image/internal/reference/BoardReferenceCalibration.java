@@ -111,6 +111,12 @@ public final class BoardReferenceCalibration {
             flowAligned = ReferenceFlowAligner.align(boardSample, foregroundSample, alignedReference, flowMetrics);
             boolean flowApplied = flowAligned != null;
             metrics.put("flowApplied", flowApplied);
+            metrics.put("flowFallbackApplied", flowApplied && flowMetrics.containsKey("smoothFallback"));
+            if (flowApplied && flowMetrics.containsKey("smoothFallback")) {
+                metrics.put("validationProtocol",
+                        "8x8 spatial tiles; one quarter held out from flow and color fitting; "
+                                + "fallback flow is selected using those tiles, so final validation is not independent");
+            }
             if (flowAligned == null) {
                 flowAligned = alignedReference.clone();
             }
@@ -140,6 +146,7 @@ public final class BoardReferenceCalibration {
             lightness = localLightnessCorrection(training, mapping, sampleSize);
             double validationError = medianError(validation, mapping, lightness);
             metrics.put("heldOutMedianLabError", validationError);
+            metrics.put("heldOutClosenessScore", 100.0 / (1.0 + validationError / 10.0));
             if (validationError > MAXIMUM_MEDIAN_COLOR_ERROR) {
                 return new Result(false, null,
                         "Reference refinement rejected: held-out board/reference color error exceeds 40 Lab units.",

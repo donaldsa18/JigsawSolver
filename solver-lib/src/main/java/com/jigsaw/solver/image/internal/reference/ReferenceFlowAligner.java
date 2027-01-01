@@ -1,5 +1,6 @@
 package com.jigsaw.solver.image.internal.reference;
 
+import java.util.LinkedHashMap;
 import java.util.List;
 import java.util.Map;
 
@@ -31,10 +32,17 @@ final class ReferenceFlowAligner {
      * @return the warped reference at full resolution
      */
     static Mat align(Mat boardSample, Mat foregroundSample, Mat reference, Map<String, Object> metrics) {
-        Mat flow = estimateFlow(boardSample, foregroundSample, reference);
+        Mat flow = estimateFlow(boardSample, foregroundSample, reference, 0.01, false);
         try {
             if (!safeFlow(flow, metrics)) {
-                return null;
+                flow.release();
+                flow = null;
+                Map<String, Object> fallbackMetrics = new LinkedHashMap<>();
+                metrics.put("smoothFallback", fallbackMetrics);
+                flow = estimateFallbackFlow(boardSample, foregroundSample, reference, fallbackMetrics);
+                if (flow == null) {
+                    return null;
+                }
             }
             toFullResolutionMap(flow, reference.size());
             if (!safeMap(flow, metrics)) {
@@ -53,7 +61,124 @@ final class ReferenceFlowAligner {
             }
 
         } finally {
-            flow.release();
+            if (flow != null) {
+                flow.release();
+            }
+        }
+    }
+
+    static Mat estimateFallbackFlow(Mat board, Mat foreground, Mat reference, Map<String, Object> metrics) {
+        int width = board.cols();
+        int height = board.rows();
+        byte[] sourceMask = new byte[width * height];
+        byte[] trainingPixels = new byte[sourceMask.length];
+        byte[] validationPixels = new byte[sourceMask.length];
+        byte[] referencePixels = new byte[sourceMask.length * 3];
+        Mat coverageSample = new Mat();
+        try {
+            Imgproc.resize(reference, coverageSample, board.size(), 0, 0, Imgproc.INTER_AREA);
+            coverageSample.get(0, 0, referencePixels);
+        } finally {
+            coverageSample.release();
+        }
+        foreground.get(0, 0, sourceMask);
+        int trainingCount = 0;
+        int validationCount = 0;
+        for (int y = 0; y < height; y++) {
+            for (int x = 0; x < width; x++) {
+                int index = y * width + x;
+                int pixel = index * 3;
+                if ((sourceMask[index] & 0xff) == 0
+                        || ((referencePixels[pixel] & 0xff) <= 3 && (referencePixels[pixel + 1] & 0xff) <= 3
+                                && (referencePixels[pixel + 2] & 0xff) <= 3)) {
+                    continue;
+                }
+                if (((x * 8L / width + 2 * (y * 8L / height)) % 4) == 0) {
+                    validationPixels[index] = (byte) 255;
+                    validationCount++;
+                } else {
+                    trainingPixels[index] = (byte) 255;
+                    trainingCount++;
+                }
+            }
+        }
+        metrics.put("trainingPixels", trainingCount);
+        metrics.put("validationPixels", validationCount);
+        if (trainingCount < 100 || validationCount < 100) {
+            metrics.put("rejection", "Insufficient foreground for held-out flow validation.");
+            return null;
+        }
+
+        Mat training = new Mat(board.size(), CvType.CV_8UC1);
+        Mat validation = new Mat(board.size(), CvType.CV_8UC1);
+        Mat flow = null;
+        Mat sample = new Mat();
+        Mat map = null;
+        Mat emptyMap = new Mat();
+        Mat warped = new Mat();
+        Mat boardGray = new Mat();
+        Mat referenceGray = new Mat();
+        Mat warpedGray = new Mat();
+        Mat difference = new Mat();
+        Mat coverage = new Mat();
+        boolean transferred = false;
+        try {
+            training.put(0, 0, trainingPixels);
+            validation.put(0, 0, validationPixels);
+            flow = estimateTrainingFlow(board, training, reference);
+            if (!safeFlow(flow, metrics)) {
+                metrics.put("rejection", "Smooth flow did not meet deformation limits.");
+                return null;
+            }
+            Imgproc.resize(reference, sample, board.size(), 0, 0, Imgproc.INTER_AREA);
+            map = flow.clone();
+            toFullResolutionMap(map, board.size());
+            if (!safeMap(map, metrics)) {
+                metrics.put("rejection", "Smooth remap did not meet deformation limits.");
+                return null;
+            }
+            Imgproc.remap(sample, warped, map, emptyMap, Imgproc.INTER_CUBIC, Core.BORDER_REPLICATE);
+            Core.inRange(warped, new Scalar(0, 0, 0), new Scalar(3, 3, 3), coverage);
+            Core.bitwise_not(coverage, coverage);
+            Core.bitwise_and(validation, coverage, validation);
+            int validCount = Core.countNonZero(validation);
+            metrics.put("validationPixelsAfterWarp", validCount);
+            if (validCount < 100) {
+                metrics.put("rejection", "Insufficient valid reference coverage after smooth flow.");
+                return null;
+            }
+            equalizedGray(board, boardGray);
+            equalizedGray(sample, referenceGray);
+            equalizedGray(warped, warpedGray);
+            Core.absdiff(boardGray, referenceGray, difference);
+            double before = Core.mean(difference, validation).val[0];
+            Core.absdiff(boardGray, warpedGray, difference);
+            double after = Core.mean(difference, validation).val[0];
+            metrics.put("fallbackHeldOutBefore", before);
+            metrics.put("fallbackHeldOutAfter", after);
+            if (!(before > 0 && after <= before * 0.97)) {
+                metrics.put("rejection", "Smooth flow did not improve held-out grayscale error by 3%.");
+                return null;
+            }
+            transferred = true;
+            return flow;
+        } finally {
+            coverage.release();
+            difference.release();
+            warpedGray.release();
+            referenceGray.release();
+            boardGray.release();
+            warped.release();
+            emptyMap.release();
+            if (map != null) {
+                map.release();
+            }
+            sample.release();
+            if (!transferred && flow != null) {
+                flow.release();
+            }
+            validation.release();
+            training.release();
         }
     }
 
@@ -144,8 +269,14 @@ final class ReferenceFlowAligner {
                 && minJacobian >= 0.35 && maxJacobian <= 2.5;
     }
 
-    private static Mat estimateFlow(Mat boardSample, Mat foregroundSample, Mat reference) {
+    static Mat estimateTrainingFlow(Mat board, Mat foreground, Mat reference) {
+        return estimateFlow(board, foreground, reference, 0.03, true);
+    }
+
+    private static Mat estimateFlow(Mat boardSample, Mat foregroundSample, Mat reference, double smoothingFraction,
+            boolean isolateTraining) {
         Mat referenceSample = new Mat();
+        Mat trainingBoard = new Mat();
         Mat boardGray = new Mat();
         Mat referenceGray = new Mat();
         Mat filled = new Mat();
@@ -154,7 +285,13 @@ final class ReferenceFlowAligner {
         Mat flow = new Mat();
         try {
             Imgproc.resize(reference, referenceSample, boardSample.size(), 0, 0, Imgproc.INTER_AREA);
-            equalizedGray(boardSample, boardGray);
+            if (isolateTraining) {
+                referenceSample.copyTo(trainingBoard);
+                boardSample.copyTo(trainingBoard, foregroundSample);
+                equalizedGray(trainingBoard, boardGray);
+            } else {
+                equalizedGray(boardSample, boardGray);
+            }
             equalizedGray(referenceSample, referenceGray);
             // Gaps are filled with the reference itself so they show no motion.
             referenceGray.copyTo(filled);
@@ -169,7 +306,7 @@ final class ReferenceFlowAligner {
             foregroundSample.convertTo(weight, CvType.CV_32F, 1.0 / 255);
             Core.merge(List.of(weight, weight), weights);
             Core.multiply(flow, weights, flow);
-            double sigma = boardSample.cols() / 100.0;
+            double sigma = boardSample.cols() * smoothingFraction;
             ParallelBlur.gaussian(flow, flow, sigma);
             ParallelBlur.gaussian(weights, weights, sigma);
             Core.add(weights, new Scalar(1e-3, 1e-3), weights);
@@ -184,6 +321,7 @@ final class ReferenceFlowAligner {
             filled.release();
             referenceGray.release();
             boardGray.release();
+            trainingBoard.release();
             referenceSample.release();
         }
     }
