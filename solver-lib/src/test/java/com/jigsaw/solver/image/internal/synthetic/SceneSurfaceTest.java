@@ -91,4 +91,63 @@ class SceneSurfaceTest {
             seed.release();
         }
     }
+
+    @Test
+    void glossyHighlightsFollowTheSoftAreaLightFootprint() {
+        Mat mask = Mat.zeros(128, 128, CvType.CV_8UC1);
+        Mat face = mask.submat(8, 120, 8, 120);
+        face.setTo(Scalar.all(255));
+        face.release();
+        Mat pointLit = new Mat(128, 128, CvType.CV_8UC3, Scalar.all(100));
+        Mat areaLit = pointLit.clone();
+        Mat repeated = pointLit.clone();
+        try {
+            var point = new SyntheticScene.PointLight(64, 64, 60, 0, 1, 0);
+            var area = new SyntheticScene.PointLight(64, 64, 60, 30, 1, 0);
+            var eye = new Point3(64, 64, 60);
+            SceneSurface.paint(pointLit, mask, point, eye, 0, 0, 42, "a", 1, true, false);
+            SceneSurface.paint(areaLit, mask, area, eye, 0, 0, 42, "a", 1, true, false);
+            SceneSurface.paint(repeated, mask, area, eye, 0, 0, 42, "a", 1, true, false);
+
+            int pointPeak = maxHighlight(pointLit);
+            int areaPeak = maxHighlight(areaLit);
+            int pointCoverage = countHighlights(pointLit, pointPeak / 2);
+            int areaCoverage = countHighlights(areaLit, areaPeak / 2);
+            assertTrue(areaPeak < pointPeak,
+                    () -> "a broad source should distribute specular energy: area peak " + areaPeak
+                            + " should be below point peak " + pointPeak);
+            assertTrue(areaCoverage > pointCoverage,
+                    () -> "area-light highlight coverage " + areaCoverage
+                            + " should exceed point-light coverage " + pointCoverage);
+            assertEquals(0, Core.norm(areaLit, repeated, Core.NORM_INF));
+            assertEquals(100, areaLit.get(0, 0)[0]);
+        } finally {
+            mask.release();
+            pointLit.release();
+            areaLit.release();
+            repeated.release();
+        }
+    }
+
+    private static int maxHighlight(Mat image) {
+        int maximum = 0;
+        for (int y = 0; y < image.rows(); y++) {
+            for (int x = 0; x < image.cols(); x++) {
+                maximum = Math.max(maximum, (int) image.get(y, x)[0] - 100);
+            }
+        }
+        return maximum;
+    }
+
+    private static int countHighlights(Mat image, int threshold) {
+        int count = 0;
+        for (int y = 0; y < image.rows(); y++) {
+            for (int x = 0; x < image.cols(); x++) {
+                if (image.get(y, x)[0] - 100 >= threshold) {
+                    count++;
+                }
+            }
+        }
+        return count;
+    }
 }
