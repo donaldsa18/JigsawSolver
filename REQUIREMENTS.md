@@ -721,7 +721,7 @@ settings above and `-image <historical-image-path>` or `-white`. The image can b
 and extracting the archive. Compare
 `annotation-evaluation.json` and scene hashes; baseline and candidate must use separate output folders.
 
-**Bad-seed search validation:** On the post-#56 generator, a white 16-piece, 50%-complete,
+**Bad-seed search validation:** On the post-#56, pre-#57 generator, a white 16-piece, 50%-complete,
 rounded/spaced 0.5 MP GrabCut search ranked seeds 323 and 324 worst: each matched 8 of 8 pieces but
 detected 13 (object F1 0.7619). Seeds 321 and 322 detected 9 and 8 respectively. This rediscovers the
 previously reported seed 323 without conflating the five extras with matched-only IoU.
@@ -733,6 +733,12 @@ arguments reproduced the scene bytes and 8/13 matched/detected counts.
 The gradient is an artificial stress input, and clustered ground truth includes occluded silhouettes;
 these results do not estimate real-photo accuracy. The searches retained per-case artifacts and produced
 JSON stdout matching their saved summaries.
+
+After merging #57's expanded table catalog, the same white 16-piece search produced 8 matched and 18
+detected for seed 323, and 8 matched and 14 detected for seed 324; seeds 321 and 322 remained at 8/9
+and 8/8. The 64-piece threshold counts above were unchanged. In the clustered gradient search,
+seeds 341–343 respectively matched 0, 0 and 1 of 7 with 2, 1 and 4 detections. Changing the table
+catalog changes seeded fixtures, so compare scores only with the generator version stated.
 
 ## 6. Shared architecture and platforms
 
