@@ -28,6 +28,7 @@ import com.jigsaw.solver.image.internal.geometry.PerspectiveCropper;
 
 import nu.pattern.OpenCV;
 
+import static org.junit.jupiter.api.Assertions.assertArrayEquals;
 import static org.junit.jupiter.api.Assertions.assertEquals;
 import static org.junit.jupiter.api.Assertions.assertFalse;
 import static org.junit.jupiter.api.Assertions.assertNotNull;
@@ -385,7 +386,7 @@ class SyntheticPuzzleTest {
     void sceneProvidesRepeatablePhotoSpaceGroundTruth(@TempDir Path directory) throws Exception {
         Path first = directory.resolve("first");
         Path second = directory.resolve("second");
-        var options = new SyntheticPuzzle.Options(3, 3, 42, null, 50, true);
+        var options = boxScene(3, 3, 42, null, 50);
         SyntheticPuzzle.generate(first, options);
         SyntheticPuzzle.generate(second, options);
         Path firstRun = artifactDirectory(first);
@@ -547,8 +548,7 @@ class SyntheticPuzzleTest {
         for (int[] shape : new int[][]{{2, 8}, {8, 2}}) {
             for (int completion : new int[]{0, 100}) {
                 Path puzzle = directory.resolve(shape[0] + "-" + shape[1] + "-" + completion);
-                SyntheticPuzzle.generate(puzzle, new SyntheticPuzzle.Options(shape[0], shape[1], 42, null,
-                        completion, true, SyntheticPuzzle.CutStyle.CLASSIC));
+                SyntheticPuzzle.generate(puzzle, boxScene(shape[0], shape[1], 42, null, completion));
                 Path run = artifactDirectory(puzzle);
                 var truth = new ObjectMapper().readTree(run.resolve("scene-ground-truth.json").toFile());
                 assertBoxCamera(truth);
@@ -585,8 +585,7 @@ class SyntheticPuzzleTest {
             solid.release();
         }
         Path puzzle = directory.resolve("puzzle");
-        SyntheticPuzzle.generate(puzzle, new SyntheticPuzzle.Options(2, 2, 42, artwork, 100, true,
-                SyntheticPuzzle.CutStyle.CLASSIC));
+        SyntheticPuzzle.generate(puzzle, boxScene(2, 2, 42, artwork, 100));
         Path run = artifactDirectory(puzzle);
         var truth = new ObjectMapper().readTree(run.resolve("scene-ground-truth.json").toFile());
         var paper = truth.path("paperPlane");
@@ -619,11 +618,6 @@ class SyntheticPuzzleTest {
             Size planeSize = new Size(tableBounds.x + tableBounds.width, tableBounds.y + tableBounds.height);
             Imgproc.warpPerspective(photo, plane, transform, planeSize,
                     Imgproc.INTER_LINEAR | Imgproc.WARP_INVERSE_MAP);
-            int px = (paper.get(0).path("x").asInt() + reference.get(0).path("x").asInt()) / 2;
-            int py = (reference.get(0).path("y").asInt() + reference.get(2).path("y").asInt()) / 2;
-            double[] lidBackground = plane.get(py, px);
-            assertTrue(Math.abs(lidBackground[1] - lidBackground[2]) < 20,
-                    "lid outside the reference bounds is neutral");
             int ix = reference.get(0).path("x").asInt() + 4;
             int iy = reference.get(0).path("y").asInt() + 4;
             double[] printedArtwork = plane.get(iy, ix);
@@ -675,24 +669,38 @@ class SyntheticPuzzleTest {
 
     @Test
     void referenceArtworkStaysInsideInsetBoundsAcrossSeeds(@TempDir Path directory) throws Exception {
-        Path artwork = directory.resolve("art.png");
-        Mat solid = new Mat(128, 128, CvType.CV_8UC3, new Scalar(80, 140, 200));
+        Path orange = directory.resolve("orange.png");
+        Path blue = directory.resolve("blue.png");
+        Mat first = new Mat(128, 128, CvType.CV_8UC3, new Scalar(80, 140, 200));
+        Mat second = new Mat(128, 128, CvType.CV_8UC3, new Scalar(200, 140, 80));
         try {
-            assertTrue(Imgcodecs.imwrite(artwork.toString(), solid));
+            assertTrue(Imgcodecs.imwrite(orange.toString(), first));
+            assertTrue(Imgcodecs.imwrite(blue.toString(), second));
         } finally {
-            solid.release();
+            first.release();
+            second.release();
         }
 
         for (long seed : new long[]{5235602387639883825L, 42, 123, 2026}) {
-            Path puzzle = directory.resolve("scene-" + seed);
-            SyntheticPuzzle.generate(puzzle,
-                    new SyntheticPuzzle.Options(2, 2, seed, artwork, 100, true,
-                            SyntheticPuzzle.CutStyle.CLASSIC, 0.1));
-            assertReferenceArtworkBounds(artifactDirectory(puzzle), seed);
+            Path orangeScene = directory.resolve("orange-" + seed);
+            SyntheticPuzzle.generate(orangeScene, boxScene(2, 2, seed, orange, 100));
+            Path blueScene = directory.resolve("blue-" + seed);
+            SyntheticPuzzle.generate(blueScene, boxScene(2, 2, seed, blue, 100));
+
+            double[][] expected = referenceSamples(artifactDirectory(orangeScene));
+            double[][] actual = referenceSamples(artifactDirectory(blueScene));
+
+            for (int side = 0; side < 2; side++) {
+                assertArrayEquals(expected[side], actual[side], 12,
+                        "lid outside the inset reference depends on the artwork at seed " + seed);
+            }
+            assertTrue(expected[2][2] - expected[2][0] > 30 && actual[2][0] - actual[2][2] > 30,
+                    "artwork remains inside the inset reference at seed " + seed);
         }
     }
 
-    private static void assertReferenceArtworkBounds(Path run, long seed) throws Exception {
+    /** Lid pixels left and right of the reference, then the centre of the printed artwork. */
+    private static double[][] referenceSamples(Path run) throws Exception {
         var truth = new ObjectMapper().readTree(run.resolve("scene-ground-truth.json").toFile());
         assertProjected(truth.path("referencePlane"), truth.path("reference"), truth.path("boxTopToPhoto"));
         var paper = truth.path("paperPlane");
@@ -714,16 +722,8 @@ class SyntheticPuzzleTest {
             int y = (reference.get(0).path("y").asInt() + reference.get(2).path("y").asInt()) / 2;
             int leftX = (paper.get(0).path("x").asInt() + reference.get(0).path("x").asInt()) / 2;
             int rightX = (paper.get(1).path("x").asInt() + reference.get(1).path("x").asInt()) / 2;
-            for (int x : new int[]{leftX, rightX}) {
-                double[] lid = plane.get(y, x);
-                assertTrue(Math.abs(lid[1] - lid[2]) < 20,
-                        "lid outside the inset reference contains artwork at seed " + seed);
-            }
-
             int x = (reference.get(0).path("x").asInt() + reference.get(2).path("x").asInt()) / 2;
-            double[] printedArtwork = plane.get(y, x);
-            assertTrue(Math.abs(printedArtwork[1] - printedArtwork[2]) > 30,
-                    "artwork remains inside the inset reference at seed " + seed);
+            return new double[][]{plane.get(y, leftX), plane.get(y, rightX), plane.get(y, x)};
         } finally {
             photo.release();
             transform.release();
@@ -998,8 +998,7 @@ class SyntheticPuzzleTest {
             int completion = test[1];
             int seed = test[2];
             Path puzzle = directory.resolve(size + "-" + completion + "-" + seed);
-            SyntheticPuzzle.generate(puzzle, new SyntheticPuzzle.Options(size, size, seed, null, completion, true,
-                    SyntheticPuzzle.CutStyle.CLASSIC));
+            SyntheticPuzzle.generate(puzzle, boxScene(size, size, seed, null, completion));
             Path run = artifactDirectory(puzzle);
             var truth = new ObjectMapper().readTree(run.resolve("scene-ground-truth.json").toFile());
             assertBoxCamera(truth);
@@ -1101,8 +1100,9 @@ class SyntheticPuzzleTest {
     void sceneDoesNotChangeSolveReadyArtifacts(@TempDir Path directory) throws Exception {
         Path plain = directory.resolve("plain");
         Path scene = directory.resolve("scene");
-        SyntheticPuzzle.generate(plain, new SyntheticPuzzle.Options(3, 3, 42, null, 50, false));
-        SyntheticPuzzle.generate(scene, new SyntheticPuzzle.Options(3, 3, 42, null, 50, true));
+        SyntheticPuzzle.generate(plain, new SyntheticPuzzle.Options(3, 3, 42, null, 50, false,
+                SyntheticPuzzle.CutStyle.CLASSIC));
+        SyntheticPuzzle.generate(scene, boxScene(3, 3, 42, null, 50));
         Path first = artifactDirectory(plain);
         Path second = artifactDirectory(scene);
         for (String file : List.of("ground-truth.json", "workspace.png", "board.png", "reference.png",
@@ -1711,6 +1711,13 @@ class SyntheticPuzzleTest {
         assertEquals("runs/synthetic", current.path("previousRuns").get(0).path("artifactDirectory").asText());
         assertTrue(Files.isRegularFile(puzzle.resolve("ground-truth.json")));
         assertEquals(regenerated, SyntheticPuzzle.readGenerated(puzzle).dataset());
+    }
+
+    private static SyntheticPuzzle.Options boxScene(int rows, int columns, long seed, Path image, int completion) {
+        return new SyntheticPuzzle.Options(rows, columns, seed, image, completion, true,
+                SyntheticPuzzle.CutStyle.CLASSIC, SyntheticPuzzle.Options.DEFAULT_SCENE_MEGAPIXELS,
+                SyntheticPuzzle.SceneArrangement.SPACED, false, SyntheticPuzzle.ReferenceStyle.BOX,
+                SyntheticPuzzle.Manufacturer.EUROGRAPHICS);
     }
 
     private static Path artifactDirectory(Path puzzle) throws IOException {

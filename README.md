@@ -79,6 +79,9 @@ java -jar $jar generate scene scene-demo -white -pieces 36 -seed 42 -megapixels 
 java -jar $jar evaluate puzzle -white -pieces 36 -seed 42 -json
 ```
 
+Scenes show the artwork on a seeded puzzle brand's box or poster; choose one with
+`-manufacturer` and `-reference box|poster`.
+
 Use `-image path\to\artwork.jpg` for local artwork. Without `-white` or `-image`,
 generation downloads public-domain artwork from the Metropolitan Museum of Art.
 Scenes also download and cache a CC0 table texture. Use `-seed` to repeat a run with

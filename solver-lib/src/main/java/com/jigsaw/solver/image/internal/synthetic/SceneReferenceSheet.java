@@ -4,7 +4,6 @@ import java.util.Random;
 
 import org.opencv.core.CvType;
 import org.opencv.core.Mat;
-import org.opencv.core.Point;
 import org.opencv.core.Rect;
 import org.opencv.core.Scalar;
 import org.opencv.core.Size;
@@ -18,7 +17,7 @@ final class SceneReferenceSheet {
     }
 
     static void draw(Mat photo, Mat artwork, Rect image, Rect sheet, Size planeSize,
-            Mat plane, SyntheticScene.PointLight light, long seed) {
+            Mat plane, SyntheticScene.PointLight light, long seed, int pieces, SceneBrand brand) {
         if (sheet.x < 0 || sheet.y < 0 || sheet.width <= 0 || sheet.height <= 0
                 || sheet.x + sheet.width > planeSize.width || sheet.y + sheet.height > planeSize.height
                 || image.x < sheet.x || image.y < sheet.y
@@ -35,18 +34,7 @@ final class SceneReferenceSheet {
             try {
                 texture(paper, seed);
                 Rect print = new Rect(image.x - sheet.x, image.y - sheet.y, image.width, image.height);
-                Imgproc.rectangle(paper, new Point(print.x - 1, print.y - 1),
-                        new Point(print.x + print.width, print.y + print.height),
-                        new Scalar(105, 110, 112), 1, Imgproc.LINE_AA);
-                Mat printed = paper.submat(print);
-                Mat resized = new Mat();
-                try {
-                    Imgproc.resize(artwork, resized, print.size(), 0, 0, Imgproc.INTER_AREA);
-                    resized.copyTo(printed);
-                } finally {
-                    printed.release();
-                    resized.release();
-                }
+                SceneBoxPrint.poster(paper, artwork, print, pieces, brand);
                 SyntheticScene.applyIllumination(paper, light, 0, sheet.x, sheet.y);
             } finally {
                 paper.release();

@@ -90,22 +90,123 @@ public final class SyntheticPuzzle {
         }
     }
 
+    /** How a scene shows the reference picture. */
+    public enum ReferenceStyle {
+        RANDOM("random"), BOX("box"), POSTER("poster");
+
+        private final String cliName;
+
+        ReferenceStyle(String cliName) {
+            this.cliName = cliName;
+        }
+
+        @JsonValue
+        public String cliName() {
+            return cliName;
+        }
+
+        @JsonCreator
+        public static ReferenceStyle fromCliName(String name) {
+            for (ReferenceStyle style : values()) {
+                if (style.cliName.equals(name)) {
+                    return style;
+                }
+            }
+            throw new IllegalArgumentException("Unknown reference style: " + name
+                    + " (choose random, box, or poster)");
+        }
+    }
+
+    /**
+     * Puzzle brands whose packaging scenes imitate, with the closest available cut: varied grid cuts are
+     * {@code classic}, uniform ribbon cuts {@code rounded} and random cuts {@code jittered-grid}.
+     */
+    public enum Manufacturer {
+        RANDOM("random", "Random", CutStyle.RANDOM), RAVENSBURGER("ravensburger", "Ravensburger",
+                CutStyle.CLASSIC), CLEMENTONI("clementoni", "Clementoni", CutStyle.CLASSIC), EDUCA("educa", "Educa",
+                        CutStyle.CLASSIC), TREFL("trefl", "Trefl", CutStyle.CLASSIC), SCHMIDT("schmidt", "Schmidt",
+                                CutStyle.CLASSIC), HEYE("heye", "HEYE", CutStyle.CLASSIC), EUROGRAPHICS("eurographics",
+                                        "Eurographics", CutStyle.CLASSIC), CASTORLAND("castorland", "Castorland",
+                                                CutStyle.CLASSIC), JUMBO("jumbo", "Jumbo",
+                                                        CutStyle.CLASSIC), BUFFALO_GAMES("buffalo-games",
+                                                                "Buffalo Games", CutStyle.ROUNDED), CEACO("ceaco",
+                                                                        "Ceaco", CutStyle.ROUNDED), MASTERPIECES(
+                                                                                "masterpieces", "MasterPieces",
+                                                                                CutStyle.ROUNDED), GALISON("galison",
+                                                                                        "Galison",
+                                                                                        CutStyle.ROUNDED), POMEGRANATE(
+                                                                                                "pomegranate",
+                                                                                                "Pomegranate",
+                                                                                                CutStyle.ROUNDED), EEBOO(
+                                                                                                        "eeboo",
+                                                                                                        "eeBoo",
+                                                                                                        CutStyle.ROUNDED), COBBLE_HILL(
+                                                                                                                "cobble-hill",
+                                                                                                                "Cobble Hill",
+                                                                                                                CutStyle.JITTERED_GRID), SPRINGBOK(
+                                                                                                                        "springbok",
+                                                                                                                        "Springbok",
+                                                                                                                        CutStyle.JITTERED_GRID), WHITE_MOUNTAIN(
+                                                                                                                                "white-mountain",
+                                                                                                                                "White Mountain",
+                                                                                                                                CutStyle.CLASSIC), NEW_YORK_PUZZLE_COMPANY(
+                                                                                                                                        "new-york-puzzle-company",
+                                                                                                                                        "New York Puzzle Company",
+                                                                                                                                        CutStyle.JITTERED_GRID);
+
+        private final String cliName;
+        private final String displayName;
+        private final CutStyle cutStyle;
+
+        Manufacturer(String cliName, String displayName, CutStyle cutStyle) {
+            this.cliName = cliName;
+            this.displayName = displayName;
+            this.cutStyle = cutStyle;
+        }
+
+        @JsonValue
+        public String cliName() {
+            return cliName;
+        }
+
+        public String displayName() {
+            return displayName;
+        }
+
+        public CutStyle cutStyle() {
+            return cutStyle;
+        }
+
+        @JsonCreator
+        public static Manufacturer fromCliName(String name) {
+            for (Manufacturer manufacturer : values()) {
+                if (manufacturer.cliName.equals(name)) {
+                    return manufacturer;
+                }
+            }
+            throw new IllegalArgumentException("Unknown manufacturer: " + name + " (choose "
+                    + String.join(", ", java.util.Arrays.stream(values()).map(Manufacturer::cliName).toList()) + ")");
+        }
+    }
+
     public record Options(int rows, int columns, long seed, Path image, Integer completionPercentage,
             boolean scene, CutStyle cutStyle, double sceneMegapixels, SceneArrangement sceneArrangement,
-            boolean boardPieces, boolean referenceSheet) {
+            boolean boardPieces, ReferenceStyle referenceStyle, Manufacturer manufacturer) {
         public static final double DEFAULT_SCENE_MEGAPIXELS = 12;
 
         public Options {
             Objects.requireNonNull(cutStyle, "cutStyle");
             Objects.requireNonNull(sceneArrangement, "sceneArrangement");
+            Objects.requireNonNull(referenceStyle, "referenceStyle");
+            Objects.requireNonNull(manufacturer, "manufacturer");
             if (!scene && sceneArrangement != SceneArrangement.SPACED) {
                 throw new IllegalArgumentException(sceneArrangement.cliName() + " arrangement requires a scene.");
             }
             if (!scene && boardPieces) {
                 throw new IllegalArgumentException("Pieces on the board require a scene.");
             }
-            if (!scene && referenceSheet) {
-                throw new IllegalArgumentException("A reference sheet requires a scene.");
+            if (!scene && (referenceStyle != ReferenceStyle.RANDOM || manufacturer != Manufacturer.RANDOM)) {
+                throw new IllegalArgumentException("A reference style or manufacturer requires a scene.");
             }
             if (rows < 2 || columns < 2
                     || (long) rows * columns > Integer.MAX_VALUE
@@ -125,14 +226,46 @@ public final class SyntheticPuzzle {
         public Options(int rows, int columns, long seed, Path image, Integer completionPercentage,
                 boolean scene, CutStyle cutStyle, double sceneMegapixels, SceneArrangement sceneArrangement) {
             this(rows, columns, seed, image, completionPercentage, scene, cutStyle, sceneMegapixels,
-                    sceneArrangement, false, false);
+                    sceneArrangement, false);
         }
 
         public Options(int rows, int columns, long seed, Path image, Integer completionPercentage,
                 boolean scene, CutStyle cutStyle, double sceneMegapixels, SceneArrangement sceneArrangement,
                 boolean boardPieces) {
             this(rows, columns, seed, image, completionPercentage, scene, cutStyle, sceneMegapixels,
-                    sceneArrangement, boardPieces, false);
+                    sceneArrangement, boardPieces, ReferenceStyle.RANDOM, Manufacturer.RANDOM);
+        }
+
+        /** The seeded manufacturer, unless one was chosen. */
+        public Manufacturer resolvedManufacturer() {
+            if (manufacturer != Manufacturer.RANDOM) {
+                return manufacturer;
+            }
+            Manufacturer[] choices = Manufacturer.values();
+            return choices[1 + (int) Math.floorMod(mix(seed ^ 0x4d414b4552L), (long) choices.length - 1)];
+        }
+
+        /** Box or poster, chosen by the seed unless requested. */
+        public ReferenceStyle resolvedReference() {
+            if (referenceStyle != ReferenceStyle.RANDOM) {
+                return referenceStyle;
+            }
+            return Math.floorMod(mix(seed ^ 0x504f53544552L), 2L) == 0 ? ReferenceStyle.BOX : ReferenceStyle.POSTER;
+        }
+
+        /** In a scene, a random cut follows the manufacturer. */
+        public CutStyle resolvedCutStyle() {
+            if (scene && cutStyle == CutStyle.RANDOM) {
+                return resolvedManufacturer().cutStyle();
+            }
+            return cutStyle.resolve(seed);
+        }
+
+        // SplitMix64 finalizer: java.util.Random correlates badly across small, adjacent seeds.
+        private static long mix(long value) {
+            long mixed = (value ^ (value >>> 30)) * 0xbf58476d1ce4e5b9L;
+            mixed = (mixed ^ (mixed >>> 27)) * 0x94d049bb133111ebL;
+            return mixed ^ (mixed >>> 31);
         }
 
         public Options(int rows, int columns, long seed, Path image, Integer completionPercentage,
