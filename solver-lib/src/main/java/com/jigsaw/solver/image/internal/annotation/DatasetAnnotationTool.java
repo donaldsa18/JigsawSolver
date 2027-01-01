@@ -28,7 +28,6 @@ import com.jigsaw.solver.core.NormalizedBounds;
 import com.jigsaw.solver.core.PuzzlePiece;
 import com.jigsaw.solver.image.CoordinateTransform;
 import com.jigsaw.solver.image.JigsawImageService;
-import com.jigsaw.solver.image.internal.detection.BoardReferenceLoosePieceAdapter;
 import com.jigsaw.solver.image.internal.detection.GrabCutPieceSlicer;
 import com.jigsaw.solver.image.internal.detection.LoosePieceDetectionPipeline;
 import com.jigsaw.solver.image.internal.detection.PieceCandidate;

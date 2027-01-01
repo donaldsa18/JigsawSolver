@@ -1,4 +1,4 @@
-package com.jigsaw.solver.image.internal.detection;
+package com.jigsaw.solver.image.internal.annotation;
 
 import java.util.List;
 import java.util.Random;
