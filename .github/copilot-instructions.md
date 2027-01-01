@@ -1,6 +1,6 @@
 - Prefer to make changes in isolation, then make a report of what it did with pictures/data if applicable, and ask the user if they want to:
   1. Merge main into the branch locally, then merge the branch into main locally.
-  2. Make a pull request with justification, data, pictures in the description. Add "Fixes #" followed by the issue number if applicable so the PR is linked to the GitHub issue. Merge main into the PR branch before merging it back to main.
+  2. Make a pull request with justification, data, attach before/after pictures in the description if relevant. Add "Fixes #" followed by the issue number if applicable so the PR is linked to the GitHub issue. Merge main into the PR branch before merging it back to main.
 - A pull request should include any data supporting the decisions made, pictures of the changes, etc. in the description.
 - Run unit tests, linting, static analysis and review the results before merging changes back to main.
 - Update the requirements document to reflect any new features added to the project.
@@ -8,3 +8,4 @@
 - When adding files, review that all of the namespace placements make sense. Ensure that nothing would be better organized differently.
 - If you need to use a debugger, it does not work in a subagent. The debugging should be done in the main agent environment.
 - Use TDD
+- Update progress in the GitHub issue

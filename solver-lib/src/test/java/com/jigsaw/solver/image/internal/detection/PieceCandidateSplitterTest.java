@@ -10,7 +10,9 @@ import org.opencv.core.Mat;
 import org.opencv.core.MatOfPoint;
 import org.opencv.core.Point;
 import org.opencv.core.Rect;
+import org.opencv.core.RotatedRect;
 import org.opencv.core.Scalar;
+import org.opencv.core.Size;
 import org.opencv.imgproc.Imgproc;
 
 import com.jigsaw.solver.core.NormalizedBounds;
@@ -74,6 +76,60 @@ class PieceCandidateSplitterTest {
             assertEquals("piece-0001", split.get(0).piece().id());
             assertEquals(source.pixelBounds().x, split.get(0).pixelBounds().x);
             assertEquals(source.pixelBounds().y, split.get(0).pixelBounds().y);
+        } finally {
+            split.forEach(PieceCandidate::close);
+            source.close();
+            contours.forEach(MatOfPoint::release);
+            silhouette.release();
+            workspace.release();
+        }
+    }
+
+    @Test
+    void preservesRotatedSinglePieceCandidates() {
+        assertRotatedSinglePiecePreserved(-30);
+        assertRotatedSinglePiecePreserved(30);
+    }
+
+    private static void assertRotatedSinglePiecePreserved(double angle) {
+        Mat workspace = new Mat(150, 150, CvType.CV_8UC3, new Scalar(0, 0, 0));
+        Mat silhouette = Mat.zeros(150, 150, CvType.CV_8UC1);
+        Point[] corners = new Point[4];
+        new RotatedRect(new Point(75, 75), new Size(60, 48), angle).points(corners);
+        MatOfPoint outline = new MatOfPoint(corners);
+        Imgproc.fillConvexPoly(workspace, outline, new Scalar(20, 90, 230));
+        Imgproc.fillConvexPoly(silhouette, outline, new Scalar(255));
+        List<MatOfPoint> contours = findContours(silhouette);
+        PieceCandidate source = candidate(contours.get(0), workspace, "source");
+        List<PieceCandidate> split = new PieceCandidateSplitter().split(
+                workspace, source, new LoosePieceDetectionPipeline.PieceSizeEstimate(60, 80), "piece-0001");
+        try {
+            assertEquals(1, split.size());
+            assertEquals("piece-0001", split.get(0).piece().id());
+        } finally {
+            split.forEach(PieceCandidate::close);
+            source.close();
+            contours.forEach(MatOfPoint::release);
+            outline.release();
+            silhouette.release();
+            workspace.release();
+        }
+    }
+
+    @Test
+    void splitsDiagonallyTouchingPieces() {
+        Mat workspace = new Mat(150, 150, CvType.CV_8UC3, new Scalar(0, 0, 0));
+        Mat silhouette = Mat.zeros(150, 150, CvType.CV_8UC1);
+        Imgproc.circle(workspace, new Point(50, 50), 30, new Scalar(20, 90, 230), Imgproc.FILLED);
+        Imgproc.circle(workspace, new Point(90, 90), 30, new Scalar(230, 90, 20), Imgproc.FILLED);
+        Imgproc.circle(silhouette, new Point(50, 50), 30, new Scalar(255), Imgproc.FILLED);
+        Imgproc.circle(silhouette, new Point(90, 90), 30, new Scalar(255), Imgproc.FILLED);
+        List<MatOfPoint> contours = findContours(silhouette);
+        PieceCandidate source = candidate(contours.get(0), workspace, "source");
+        List<PieceCandidate> split = new PieceCandidateSplitter().split(
+                workspace, source, new LoosePieceDetectionPipeline.PieceSizeEstimate(80, 70), "piece-0001");
+        try {
+            assertEquals(2, split.size());
         } finally {
             split.forEach(PieceCandidate::close);
             source.close();

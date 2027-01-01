@@ -346,6 +346,12 @@ interpolation for upsampling and map the segmentation back to board coordinates.
 small-crop adjustment; it MUST NOT change the processing scale of larger contexts. The README records
 paired synthetic improvements, the observed recall and timing tradeoffs, and remaining limitations.
 
+When a usable piece-size estimate is available, board-background component filtering MUST scale its
+cutoff using the transformed board area, excluding the expanded table context. Retain components at
+least 1/16 of the estimated piece-cell area so disconnected artwork fragments are not discarded merely
+because they are smaller than a complete piece; continue rejecting smaller specks. This is a heuristic,
+not a guarantee that table-colored artwork survives GrabCut.
+
 **Isolated annotation evaluation:** `evaluate annotation` MUST include individually timed correctness measurements
 for rectification, loose detection, touching-component splitting, cutout export, board segmentation, reference
 refinement, grid inference, occupancy, board tracing and cumulative saved artifacts. Isolated runs MUST supply
@@ -362,6 +368,50 @@ Grid inference MUST be tested against true dimensions; uncertain occupancy MUST 
 Reference refinement MUST report preservation with an exact mask and before/after correction of controlled
 dilated/eroded masks. These perturbations MUST NOT be described as robustness to arbitrary upstream segmentation
 errors. Region selection and real-photo accuracy remain unverified.
+
+The oracle loose-detection stage MUST execute the saved outside-board strategy and its actual fallback sequence
+with oracle piece scale, report the selected strategy and the method actually used, and score threshold detection
+before candidate splitting. A missing or unknown saved strategy MUST be unavailable rather than guessed. When a
+loose-piece truth bounding-box center lies inside the board, this outside-only stage MUST be unavailable; cumulative
+detection continues to score the actual saved outputs. Earlier stage reports that substituted warm-table detection
+for other selected strategies are not valid strategy comparisons.
+
+**Initial loose-piece comparison (2026-12-31).** Generated white 4x4 puzzles, 50% complete, 0.3 MP, without
+loose pieces on the board, were evaluated against scene polygons using local baseline `cd62d92` with the corrected
+stage evaluator. That baseline includes low-resolution board-segmentation changes not included in this PR. Each
+strategy received the same generated scene for each row (verified with scene-image SHA-256);
+42 classic/spaced and 43 rounded/touching were tuning cases; 44 classic/spaced and 44 rounded/touching were
+held out before this comparison. The table shows cumulative matched/expected objects, detected count, conditional
+mean matched IoU and total annotation seconds from one run. False detections equal detected minus matched; missed
+pieces equal expected minus matched. Timings include the whole annotation, are not warmed up or replicated, and
+must not be treated as algorithm-only benchmarks.
+
+| Scene | Strategy | Actual method | Matched/expected | Detected | Matched IoU | Annotation s |
+|---|---|---|---:|---:|---:|---:|
+| 42 classic spaced | grabcut | grabcut | 8/8 | 8 | 0.797 | 3.64 |
+| 42 classic spaced | auto | warm-table | 8/8 | 8 | 0.834 | 4.18 |
+| 42 classic spaced | threshold | threshold | 8/8 | 8 | 0.742 | 4.51 |
+| 43 rounded touching | grabcut | grabcut | 6/8 | 9 | 0.926 | 4.97 |
+| 43 rounded touching | auto | warm-table | 8/8 | 8 | 0.894 | 4.12 |
+| 43 rounded touching | threshold | threshold | 8/8 | 8 | 0.731 | 4.06 |
+| 44 classic spaced | grabcut | grabcut | 8/8 | 8 | 0.797 | 5.37 |
+| 44 classic spaced | auto | threshold | 0/8 | 0 | unavailable | 2.88 |
+| 44 classic spaced | threshold | threshold | 0/8 | 0 | unavailable | 2.78 |
+| 44 rounded touching | grabcut | grabcut | 6/8 | 7 | 0.875 | 5.51 |
+| 44 rounded touching | auto | threshold | 0/8 | 0 | unavailable | 6.16 |
+| 44 rounded touching | threshold | threshold | 0/8 | 0 | unavailable | 3.16 |
+
+Across these four scenes GrabCut matched 28/32 truth pieces with four false detections; auto and threshold each
+matched 16/32 with none. GrabCut's poorer touching-scene recall and the others' complete failure on seed 44
+preclude selecting a universally best detector. IoU is conditional on matches and cannot compensate for missed
+pieces. A tuning-only threshold trial changed the minimum saturation from 55 to 25 and multiplier from 0.78 to 0.5
+(upper bound 115 unchanged): seed 42 remained 8/8 but IoU fell from 0.742 to 0.663 and boundary F1 from 0.984
+to 0.909; seed 43 remained 8/8 with IoU 0.731 and boundary F1 0.962. The parameter change was rejected and
+not evaluated on a new holdout. This is one parameter combination, not a complete sweep. The seed 44 outcomes
+were visible before that trial, so they cannot serve as its independent holdout. Tests use synthetic white scenes,
+known regions, two cut styles and one resolution; additional seeds, artwork, sizes, real photos and independent
+holdouts are needed. No complete pipeline rebuild, comprehensive parameter optimum, or real-photo accuracy is
+established by these measurements.
 
 Scene inputs MUST support opt-in `-arrangement spaced|touching|clustered`, preserving default spaced behavior. Touching
 fixtures MUST verify silhouette contact, retain per-piece truth and contact evidence, avoid meaningful occlusion
@@ -395,6 +445,47 @@ Cutout-mask supersampling MUST use pixel-center coordinates consistent with resi
 centroid alignment and bounded area loss. Seam counting MAY upsample small board crops by at most 3x; it MUST
 retain no-seam rejection and existing larger-grid behavior. The initial measured improvements and unresolved
 segmentation/registration limitations are recorded in the README; they do not certify every stage as optimal.
+
+**Splitter contour-width trial (2026-12-31).** The splitter MUST estimate the extent along its canonical
+axis from the contour itself, not the projection of its axis-aligned bounding rectangle. The latter can exaggerate
+the width of a rotated single piece and trigger an unnecessary split. The existing area estimate, watershed,
+and seed thresholds are unchanged. This affects the threshold detector's split stage; the current GrabCut
+photo-outline export does not invoke this splitter.
+
+The table compares baseline `a986992` and the contour-width change using generated white puzzles, 50% complete,
+known regions, threshold annotation, and no loose pieces on the board. The 16-piece cases use 0.3 MP; 64-piece
+seed 43 and 51 cases use 1 MP, and seed 44 and 52 cases use 0.5 MP. Seeds 43 and 44 were tuning cases; seeds 51
+and 52 were chosen as held-out checks before their results were examined. Each baseline/candidate pair used
+byte-identical scene images (SHA-256). `matched/detected` and IoU below are **oracle splitting-stage** scores:
+the splitter receives connected components of the exact truth union and the truth piece size, not actual
+detector outputs. Matched IoU is conditional on matches; `detected - matched` is the extra count.
+
+| Pieces, seed, cut, arrangement | Expected | Baseline matched/detected | Baseline IoU | Candidate matched/detected | Candidate IoU |
+|---|---:|---:|---:|---:|---:|
+| 16, 43, classic, spaced | 8 | 8/8 | 1.0000 | 8/8 | 1.0000 |
+| 16, 43, rounded, touching | 8 | 8/8 | 0.9550 | 8/8 | 0.9550 |
+| 16, 44, classic, spaced | 8 | 8/8 | 0.9959 | 8/8 | 0.9959 |
+| 16, 44, rounded, touching | 8 | 7/7 | 0.9303 | 7/7 | 0.9303 |
+| 64, 43, classic, spaced | 32 | 32/33 | 0.9915 | 32/32 | 1.0000 |
+| 64, 43, rounded, touching | 32 | 32/35 | 0.9684 | 32/34 | 0.9784 |
+| 64, 44, classic, spaced | 32 | 32/32 | 0.9996 | 32/32 | 0.9996 |
+| 64, 44, rounded, touching | 32 | 31/33 | 0.9624 | 31/33 | 0.9624 |
+| 64, 51, classic, spaced | 32 | 32/32 | 1.0000 | 32/32 | 1.0000 |
+| 64, 51, rounded, touching | 32 | 32/35 | 0.9688 | 32/32 | 0.9925 |
+| 64, 52, classic, spaced | 32 | 32/34 | 0.9783 | 32/32 | 0.9999 |
+| 64, 52, rounded, touching | 32 | 32/34 | 0.9691 | 32/33 | 0.9789 |
+
+Across the four held-out rows, matched pieces remained 128/128 while extra split components fell from seven to
+one; both touching pairs retained 2/2 contact recall. Actual saved-annotation matched/detected counts were
+unchanged in every row, including several scenes where threshold detection found no pieces. Therefore this is
+an isolated-stage improvement, not evidence of improved end-to-end annotation. One unwarmed timing per stage
+ranged from 0.009 to 0.113 seconds across both versions; it is not sufficient for a speed claim. Scenes use
+white artwork and a limited renderer, not real photographs or all piece counts and layouts.
+
+Reproduce each row with separate baseline and candidate builds and output folders:
+`java -jar solver-cli\target\solver-cli-0.1.0-SNAPSHOT.jar evaluate annotation <folder> -white -pieces <16|64> -seed <seed> -completion 50 -cut <classic|rounded> -megapixels <0.3|0.5|1> -arrangement <spaced|touching> -annotation-algorithm threshold`.
+Compare the `TOUCHING_SPLIT` stage in `annotation-evaluation.json`, the cumulative detection metrics, and the
+scene-image hashes; do not infer accuracy on real photos from this matrix.
 
 ## 6. Shared architecture and platforms
 
@@ -471,6 +562,19 @@ The stopped baseline's CPU recording reported 52,698 leaf samples in contour nea
 **Decision (issue #6): reuse identical board-cutout PNGs.** The annotation stage encoded the same full-board RGBA pixels up to three times: `board-reference-refined.png` and `board-region-background-removed.png` always matched after reference refinement, and `board-reference-original.png` matched both when refinement produced no mask. The stage now copies the already written file, saving one full-board PNG encode (two, plus a full-board copy, without a mask) with byte-identical files. `BoardReferenceEvidenceTest` checks the bytes against direct encoding; `BoardCutoutBenchmark` measures the stage. The gain is limited to this output step and is not an end-to-end claim.
 
 Alternatives not adopted: building the transparent loose-piece image with `cvtColor` and `insertChannel` instead of split/merge (prior draft; not ported or measured, so no benefit is claimed); changing PNG compression (rejected without trial because output bytes would differ); reusing the in-memory board instead of re-reading `board-region.jpg` and `reference-image.jpg` (rejected without trial because refinement consumes the JPEG-decoded pixels, so output could change).
+
+**Decision (issue #16): retain small board artwork fragments.** Nine isolated background-removal
+hypotheses were tested against the reported Garden View fixture. The selected component cutoff improves
+raw board recall from 22.60% to 30.08% and IoU from 22.58% to 30.06%, with precision improving from
+99.67% to 99.72%. Re-running the ordinary annotation pipeline on the identical photograph and selected
+regions improves saved board-mask recall from 20.96% to 30.08%. Three independent white/artwork controls
+are unchanged; a larger Millet control improves slightly. The narrower color, corner-only, texture and
+localized texture/color trials are not adopted because of table leakage or control regressions.
+Spatial closing is not adopted because it adds background and changes gap geometry. Raw boundary F1
+slightly decreases (25.65% to 25.38%), most missing artwork remains missing, and reference calibration
+still rejects this fixture. This is a partial synthetic-fixture improvement, not a complete fix or
+real-photo validation. [Individual comparisons, exact metrics and reproduction](docs/experiments/issue16-background-removal.md)
+record the evidence and remaining limitations.
 
 ## 9. Delivery phases
 
