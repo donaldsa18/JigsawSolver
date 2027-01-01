@@ -30,14 +30,16 @@ class SceneTableTest {
     void catalogueIncludesAdditionalDistinctWoodenConstructions() {
         var styles = SceneTable.candidates(42).stream().map(model -> model.style().name()).toList();
         assertTrue(styles.containsAll(List.of("FARMHOUSE", "WRITING_DESK", "SLATTED_COFFEE",
-                "PINE_COFFEE", "TRESTLE_DINING", "TRADITIONAL_DINING")),
+                "PINE_COFFEE", "TRESTLE_DINING", "TRADITIONAL_DINING",
+                "PANEL_COFFEE", "SQUARE_COFFEE", "OAK_END_DINING")),
                 "the catalogue must offer additional coffee and dining constructions");
         assertFalse(styles.contains("CONSOLE"), "the unwanted narrow console must not be generated");
     }
 
     @Test
     void additionalConstructionsRenderApronsAndReplayExactly() {
-        for (String style : List.of("FARMHOUSE", "WRITING_DESK", "PINE_COFFEE", "TRADITIONAL_DINING")) {
+        for (String style : List.of("FARMHOUSE", "WRITING_DESK", "PINE_COFFEE", "TRADITIONAL_DINING",
+                "SQUARE_COFFEE")) {
             var model = SceneTable.candidates(42).stream().filter(value -> value.style().name().equals(style))
                     .findFirst().orElseThrow();
             var withoutApron = new SceneTable.Model(model.style(), model.widthCm(), model.depthCm(),
@@ -61,6 +63,39 @@ class SceneTableTest {
                 assertEquals(0, Core.norm(first, repeat, Core.NORM_INF), style);
                 assertTrue(Core.norm(first, plain, Core.NORM_L1) > 10_000,
                         style + " must render its apron, not merely describe it in metadata");
+            } finally {
+                first.release();
+                repeat.release();
+                plain.release();
+            }
+        }
+    }
+
+    @Test
+    void panelCoffeeAndOakEndFramesRenderTheirDistinctConstructionAndReplay() {
+        for (String style : List.of("PANEL_COFFEE", "OAK_END_DINING")) {
+            var model = SceneTable.candidates(42).stream()
+                    .filter(value -> value.style().name().equals(style)).findFirst().orElseThrow();
+            var plainModel = new SceneTable.Model(style.equals("PANEL_COFFEE")
+                    ? SceneTable.Style.COFFEE
+                    : SceneTable.Style.DINING, model.widthCm(), model.depthCm(),
+                    model.heightCm(), model.thicknessCm(), model.cornerRadiusCm(), model.legWidthCm(),
+                    model.footWidthCm(), model.legInsetCm(), model.splayCm(), model.shelfHeightCm(),
+                    model.apronHeightCm());
+            Rect table = new Rect(320, 320, (int) (model.widthCm() * 2), (int) (model.depthCm() * 2));
+            var camera = camera(table, model);
+            var legs = SyntheticScene.legs(table, 2, model);
+            var light = new SyntheticScene.PointLight(280, 200, 250);
+            Mat first = new Mat(600, 800, CvType.CV_8UC3, Scalar.all(220));
+            Mat repeat = first.clone();
+            Mat plain = first.clone();
+            try {
+                SceneTable.drawWoodFrame(first, camera, table, legs, 2, model, light);
+                SceneTable.drawWoodFrame(repeat, camera, table, legs, 2, model, light);
+                SceneTable.drawWoodFrame(plain, camera, table, legs, 2, plainModel, light);
+                assertEquals(0, Core.norm(first, repeat, Core.NORM_INF), style);
+                assertTrue(Core.norm(first, plain, Core.NORM_L1) > 10_000,
+                        style + " must render panels or end-frame beams, not just four ordinary legs");
             } finally {
                 first.release();
                 repeat.release();

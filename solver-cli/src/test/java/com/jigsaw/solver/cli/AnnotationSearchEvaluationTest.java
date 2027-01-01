@@ -135,6 +135,7 @@ class AnnotationSearchEvaluationTest {
                     "-seed", "322", "-count", "2", "-pieces", "16", "-completion", "50",
                     "-megapixels", "0.5", "-annotation-algorithm", "threshold", "-json"},
                     (provider, seed, rows, columns, scale) -> {
+                        assertEquals(ArtworkProvider.RIJKSMUSEUM, provider);
                         if (seed == 322) {
                             Files.createFile(folder.resolve("seed-322").resolve("detected"));
                         }
