@@ -162,6 +162,7 @@ An optional live-camera mode highlights a detected loose piece and draws a guide
 - Support an explicit separate reference-image input when no reference is found in the scene.
 - Surface missing/ambiguous inputs instead of silently choosing a poor region.
 - Current CLI prototype: `annotate` asks the user to select board and loose-piece quadrilaterals and either select or skip the reference; automatic scene detection remains a target. `-silent` reuses saved regions and the saved reference choice without opening selection windows and requires annotations for the same photo and dimensions.
+- The desktop selector offers an optional **Auto-fix corners** action after the user draws a rough board or reference quadrilateral. It locally snaps edges toward nearby image evidence and presents the result for review, adjustment, or undo; it does not detect or choose a region automatically and is not a correctness guarantee.
 
 ### FR-2: Geometric and photometric correction
 
@@ -1127,3 +1128,124 @@ See [representative close-ups](tools/issue34-cutout-comparison.png) and
 [exact data](tools/issue34-cutout-comparison.csv). Failures are also recorded in
 the issue so they are not repeated.
 
+## 12. Supporting experiment records
+
+These observations, limitations, reproduction commands and fixture provenance were
+moved from [README.md](README.md). They preserve the originally reported evidence,
+not new measurements or additional accuracy guarantees. The functional requirements
+and decision records above remain authoritative. Detailed operational instructions
+are in [Design section 10](DESIGN.md#10-detailed-usage-and-operational-reference).
+
+### 12.1 Board-component validation
+
+The smaller board-component cutoff retains disconnected artwork fragments while still rejecting specks. In the reported Garden View fixture, ordinary saved-mask recall improves from 20.96% to 30.08%, with precision 99.65% to 99.72%; most missing artwork remains missing and boundary F1 slightly decreases. Three white/artwork controls are unchanged and a larger artwork control improves slightly. [Nine isolated hypotheses, before/after images and exact data](docs/experiments/issue16-background-removal.md) document this partial improvement; it is not validated real-photo accuracy.
+
+### 12.2 Generated-scene replay example
+
+[Example replayed scene, seed 42](docs/images/reproducible-scene-seed42.png): two independent JVM runs with `-pieces 9 -seed 42 -megapixels 0.1` produced identical generated images and ground truth. The sample uses public-domain Met artwork (object 437609) and a CC0 Poly Haven table texture; it is a stylized synthetic scene, not evidence of real-photo accuracy.
+
+### 12.3 Touching-splitter observations
+
+The [14-case results and decisions](REQUIREMENTS.md) include spaced controls, touching pairs and
+clusters with white/procedural artwork. See [raw scores](docs/experiments/issue7/splitter-scores.json)
+and [same-scene before/after outputs](docs/experiments/issue7/same-scene-splitters.png).
+The shape-only method found every contact-pair piece in this sample but also over-split single pieces;
+the comparison does not justify changing the default.
+
+### 12.4 Clustered-scene observations
+
+Example comparison with the same artwork, seed 42, 300 pieces, 50% completion, and 1 MP:
+149 of 150 loose pieces formed 52 clumps; 18 pieces had partial occlusion, with at least 96.59% visible.
+Board, box, camera transforms, placed-piece truth, and loose ID/draw order were unchanged. These are
+layout observations for one synthetic scene, not detection-accuracy measurements.
+
+### 12.5 Annotation-stage validation results
+
+Initial before/after measurements used 16 pieces, 50% completion, seeds 42–44 and the full 18-scene
+matrix per input mode. Scene images and scene truth were byte-identical across builds:
+
+| Input | Exact-mask cutout IoU, before → after | Correct oracle grids, before → after |
+| --- | --- | --- |
+| White, 0.3 MP | 0.8805 → 0.9006 | 0/18 → 18/18 |
+| Local generated artwork, 1 MP | 0.9282 → 0.9387 | 0/18 → 12/18 |
+
+The held-out seed's six grids were correct after tuning in each mode. Cumulative cutout fidelity also
+improved (white: 0.8633 → 0.8828; artwork: 0.8859 → 0.9048), while detection precision/recall and board
+mask IoU were unchanged. An additional 18 white scenes with 36 pieces, 75% completion, 0.6 MP and
+seeds 100–102 produced 18 correct oracle grids; these are a generalization check, not another
+before/after comparison. In that run, low-resolution white-board segmentation was weak, and reference refinement
+was unavailable throughout the 36 compared scenes. This is an initial tuning pass, not an optimum
+for every stage or evidence of real-photo accuracy.
+
+An evaluation against the seeded-table renderer used 16 pieces and 50% completion, with loose pieces
+on the board enabled (now `-board-pieces`). It predates the selectable annotation detectors, so
+cumulative results describe the earlier pipeline. Each row contains 18 paired, byte-identical
+scene/truth inputs over three cuts and both arrangements. The last seed in each row is held out:
+
+| Scene | Seeds | Oracle board IoU, all | Oracle board IoU, held out | Cumulative board IoU, all |
+| --- | --- | --- | --- | --- |
+| White, 0.3 MP | 42–44 | 0.7871 → 0.9031 | 0.9257 → 0.9683 | 0.7538 → 0.8585 |
+| Generated artwork, 0.3 MP | 100–102 | 0.6439 → 0.8395 | 0.6689 → 0.8587 | 0.5801 → 0.8147 |
+| Same artwork, 1 MP | 42–44 | 0.8830 → 0.8830 | 0.9285 → 0.9285 | 0.8507 → 0.8507 |
+
+Both low-resolution groups improved in 17/18 cases; the other cases regressed by 0.0023 and 0.0024
+IoU respectively. Artwork 0.3 MP mean oracle recall fell from 0.9468 to 0.9137 even as precision rose
+from 0.6792 to 0.9223. Average isolated segmentation time increased from about 0.12–0.14 s to
+0.95–0.96 s on this machine, under concurrent benchmark load; these are indicative, not a controlled
+performance benchmark. White seed 44 still detected no loose pieces, and touching, textured and
+real-photo failure modes remain. GrabCut's random initialization also affects results: a full test
+run scored the white seed 42 classic fixture at 0.571 IoU despite upsampling. The regression test
+fixes the OpenCV random seed to check one reproducible initialization; these aggregate results do not
+measure variation across random initializations. The local artwork is a generated 1024×1024 colored-ellipse image
+(SHA-256 `f101122b30b15e44e49d787d254dfc0d6e18a9aea091937cc8651d68df4e2fba`).
+
+```powershell
+java -jar solver-cli\target\solver-cli-0.1.0-SNAPSHOT.jar evaluate annotation annotation-eval -white -pieces 16 -seed 42 -completion 50
+```
+
+### 12.6 Performance experiments and reproduction
+
+Optimizations tried and not adopted (measured with `EndToEndBenchmark` on one real photo, 14-core/28-thread machine):
+
+- 28 per-piece workers: slicing improved slightly over 14, but slot matching took about 60% longer.
+- Splitting touching-piece blobs in parallel: saved less than 1 s.
+- Exporting piece cutouts in parallel: saved about 1.5 s, too little to justify the code.
+- Running the two refinement evidence blurs concurrently: faster in a microbenchmark, no end-to-end gain.
+- Blurring one weight channel instead of three in the refiner: not bit-identical.
+- Reusing decoded photos: the large photo is already decoded once; skipping the JPEG round-trips of intermediate images would change pixels.
+
+Issue #33's first isolated experiment removes the duplicate alpha `Mat` clone used only while
+building a four-channel piece image. Zulu OpenJDK 17.0.14 on an Intel i9-9940X (14 cores,
+28 threads), JMH 1.37, one fork, 3 warmups and 5 single-shot measurements compared the old
+clone-based merge with the direct-channel merge. The 256×256 fixture improved from 0.179 ms
+to 0.128 ms (28.5% lower); the 1024×1024 fixture improved from 5.816 ms to 4.591 ms
+(21.1% lower). A regression test compares every old/direct BGR-alpha byte and confirms the
+alpha input is unchanged. This is a synthetic merge-stage result, not an end-to-end annotation
+or solve claim. Reproduction:
+
+```powershell
+mvn -pl solver-lib -Pbenchmarks test-compile
+mvn -pl solver-lib -Pbenchmarks dependency:build-classpath "-Dmdep.outputFile=target/benchmark-classpath.txt" "-Dmdep.includeScope=compile"
+$cp = 'solver-lib\target\classes;' + (Get-Content 'solver-lib\target\benchmark-classpath.txt' -Raw).Trim()
+java -cp $cp org.openjdk.jmh.Main PieceImageExporterBenchmark.merge '-p' 'side=256,1024' '-p' 'implementation=baseline' '-wi' '3' '-i' '5' '-f' '1'
+java -cp $cp org.openjdk.jmh.Main PieceImageExporterBenchmark.merge '-p' 'side=256,1024' '-p' 'implementation=candidate' '-wi' '3' '-i' '5' '-f' '1'
+```
+
+### 12.7 Sample puzzle provenance
+
+A reverse-image search of the partially completed puzzle identified it as Thomas Kinkade Studios' **MARVEL: Iron Man**, a 1,000-piece Schmidt puzzle (EAN 4001504599607). A matching full-image product photo is available from [Puzzle-USA](https://www.puzzle-usa.com/kinkade-marvel-iron-man-1000-pieces-schmidt); a local copy used for the sample run is in `jigsaw-output\reference-official.webp`.
+
+### 12.8 Cutout-cleanup measurements
+
+On 141 held-out generated cutouts, guarded GrabCut removed 12.43% of strict weighted
+non-piece spill while retaining 99.84% of baseline true-piece mass (worst 98.73%).
+Ignoring a one-pixel boundary uncertainty band, it removed 19.44% of definite spill
+and retained 99.96% of definite piece mass. The independent small scene retained
+99.87% (worst 98.61%). Real photographs have no labelled truth, so no real accuracy
+claim is made. More aggressive methods are rejected because their averages hide
+damaged individual pieces.
+
+![Representative before/after cutouts, including worst losses](tools/issue34-cutout-comparison.png)
+
+[Exact comparison data](tools/issue34-cutout-comparison.csv) and the requirements'
+issue #34 decision record describe the rejected approaches and evaluation limits.
