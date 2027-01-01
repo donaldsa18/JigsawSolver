@@ -1371,19 +1371,25 @@ Each seed ran with and without pieces on the board. "Found" counts on-board loos
 
 | Seeds and condition | `table` found | `table` false | `threshold` found | `threshold` false |
 | --- | --- | --- | --- | --- |
-| 301–308 | 21/24 | 0 + 0 | 8/24 | 42 + 40 |
-| 401–410, held out | 24/30 | 2 + 2 | not run | not run |
-| 501–508, rounded cut | 22/24 | 2 + 2 | not run | not run |
-| 601–606, white puzzle | 18/18 | 0 + 0 | 9/18 | 29 + 15 |
-| 611–616, 25% complete | 19/24 | 1 + 0 | 11/24 | 24 + 19 |
-| 621–626, 75% complete | 6/6 | 1 + 1 | 1/6 | 67 + 53 |
-| 631–636, touching | 14/18 | 1 + 1 | 8/18 | 52 + 40 |
-| 641–646, 1 MP | 16/18 | 1 + 1 | 10/18 | 21 + 9 |
-| 651–654, 12 MP | 9/12 | 0 + 0 | 4/12 | 23 + 18 |
-| 661–664, 300 pieces, 12 MP | 23/32 | 0 + 3 | 21/32 | 74 + 63 |
+| 301–308 | 19/24 | 0 + 0 | 7/24 | 55 + 34 |
+| 401–410, held out (one control failed) | 25/30 | 0 + 0 | 9/30 | 50 + 45 |
+| 501–508, rounded cut | 22/24 | 2 + 2 | 9/24 | 50 + 43 |
+| 601–606, white puzzle | 18/18 | 0 + 0 | 9/18 | 22 + 4 |
+| 611–616, 25% complete | 19/24 | 0 + 0 | 9/24 | 16 + 15 |
+| 621–626, 75% complete | 6/6 | 1 + 1 | 0/6 | 97 + 54 |
+| 631–636, touching | 17/18 | 1 + 1 | 9/18 | 30 + 34 |
+| 641–646, 1 MP | 15/18 | 0 + 0 | 10/18 | 24 + 6 |
+| 651–654, 12 MP | 11/12 | 0 + 0 | 3/12 | 26 + 46 |
+| 661–664, 300 pieces, 12 MP | 24/32 | 0 + 0 | 20/32 | 75 + 68 |
+| **Total** | **176/206** | **4 + 4** | **85/206** | **445 + 349** |
 
-`shadow` and `reference` found 0/24 on seeds 301–308. Seeds 301–308 were used to tune the method; the
-other rows were not, but all use the same renderer. The real photo from the issue has not been tested.
+These runs used this branch merged with `main` at 4203d42. Later `main` added more table styles and a
+splitter change; on that newer code `table` found 16/24 (301–308) and 20/30 (401–410), with 3 + 2 and
+1 + 2 false, against 6/24 and 9/30 for `threshold`.
+
+`shadow` and `reference` found 0/24 on seeds 301–308 during the initial baseline. Seeds 301–308 were
+used to tune the method; the other rows were not, but all use the same renderer. The real photo from the
+issue has not been tested.
 
 A before/after image is attached to the pull request.
 
