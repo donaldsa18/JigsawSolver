@@ -93,7 +93,7 @@ public final class BoardForegroundRefiner {
                     scope.release(calibration.correctedReference());
                 }
                 calibration = next;
-                if (Boolean.FALSE.equals(calibration.metrics().get("flowApplied"))) {
+                if (requiresRestorationOnly(calibration.metrics())) {
                     restorationOnly = true;
                     if (mask != original) {
                         scope.release(mask);
@@ -147,6 +147,11 @@ public final class BoardForegroundRefiner {
                             + calibration.note() + rejectedIteration,
                     report);
         }
+    }
+
+    static boolean requiresRestorationOnly(Map<String, Object> metrics) {
+        return Boolean.FALSE.equals(metrics.get("flowApplied"))
+                || Boolean.TRUE.equals(metrics.get("flowFallbackApplied"));
     }
 
     private static Map<String, Object> calibrationReport(BoardReferenceCalibration.Result calibration) {
