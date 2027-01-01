@@ -104,6 +104,10 @@ Outside-board annotation supports `GRABCUT`, `AUTO`, and `THRESHOLD`. Board anno
 `THRESHOLD`, `SHADOW`, `REFERENCE`, and `NONE`. These choices are independent of the solver
 algorithm.
 
+Annotation strategies return typed outcomes: produced candidates (including a successful empty
+list), unavailability that permits fallback, or a failure that stops the strategy chain.
+Candidate outcomes own native contours until closed or transferred to a caller.
+
 Reference registration tries ORB first, then mutual-nearest SIFT matches if ORB is rejected;
 both use the same spatial, geometric and held-out checks. Reference calibration never applies
 unsafe optical flow, but can retain a separately validated homography and color correction.
