@@ -1223,14 +1223,18 @@ class SyntheticPuzzleTest {
 
         annotations.remove("referenceAvailable");
         json.writeValue(annotationPath.toFile(), annotations);
-        assertNotNull(service.solveWithoutPublishing(puzzle, options).referenceImage());
+        assertEquals(reference.toAbsolutePath().normalize(),
+                service.solveWithoutPublishing(puzzle, options).referenceImage());
+        Path savedReference = artifacts.resolve("reference-image.jpg");
+        Files.delete(reference);
+        assertEquals(savedReference.toAbsolutePath().normalize(),
+                service.solveWithoutPublishing(puzzle, options).referenceImage());
         annotations.put("referenceAvailable", "false");
         json.writeValue(annotationPath.toFile(), annotations);
         assertThrows(IOException.class, () -> service.solveWithoutPublishing(puzzle, options));
         annotations.put("referenceAvailable", true);
         json.writeValue(annotationPath.toFile(), annotations);
-        Files.delete(reference);
-        Files.delete(artifacts.resolve("reference-image.jpg"));
+        Files.delete(savedReference);
         assertThrows(IOException.class, () -> service.solveWithoutPublishing(puzzle, options));
     }
 

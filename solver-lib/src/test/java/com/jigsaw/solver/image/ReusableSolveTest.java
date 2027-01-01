@@ -36,6 +36,30 @@ class ReusableSolveTest {
     }
 
     @Test
+    void rejectsInvalidSavedInputsBeforePreparingAssets(@TempDir Path directory) throws Exception {
+        Path annotations = directory.resolve("annotations.json");
+        var stages = new java.util.ArrayList<JigsawImageService.ProcessingStage>();
+        var service = new JigsawImageService(message -> {
+        }, stages::add);
+        var options = JigsawImageService.SolveOptions.defaults();
+        Files.writeString(annotations, "{\"formatVersion\":1,\"pieceCandidates\":[]}");
+        IOException incomplete = assertThrows(IOException.class, () -> service.inspectReadiness(directory, options));
+        assertTrue(incomplete.getMessage().contains("Unsupported or incomplete annotation format"));
+        assertEquals(List.of(JigsawImageService.ProcessingStage.SOLVE_INPUTS), stages);
+
+        Files.writeString(annotations,
+                "{\"formatVersion\":1,\"pieceCandidates\":[],\"artifactDirectory\":\"../outside\"}");
+        IOException invalidPath = assertThrows(IOException.class, () -> service.inspectReadiness(directory, options));
+        assertTrue(invalidPath.getMessage().contains("Invalid annotation artifact directory"));
+        Files.createDirectories(directory.resolve("runs").resolve("fixture"));
+        Files.writeString(annotations, "{\"formatVersion\":1,\"pieceCandidates\":[],"
+                + "\"artifactDirectory\":\"runs/fixture\",\"referenceAvailable\":false,"
+                + "\"referenceImage\":{\"x\":0,\"y\":0,\"width\":1,\"height\":1}}");
+        IOException inconsistent = assertThrows(IOException.class, () -> service.inspectReadiness(directory, options));
+        assertTrue(inconsistent.getMessage().contains("reference unavailable but contain reference regions"));
+    }
+
+    @Test
     void solvesWithoutDesktopRendererOrPublishedFiles(@TempDir Path directory) throws Exception {
         Path puzzle = directory.resolve("puzzle");
         SyntheticPuzzle.generate(puzzle, new SyntheticPuzzle.Options(2, 2, 42, null, 50));
