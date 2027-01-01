@@ -198,7 +198,8 @@ class SceneSolveEvaluationTest {
             JigsawSolverCli.run(new String[]{
                     "evaluate", "scene", directory.resolve("scene").toString(),
                     "-white", "-pieces", "16", "-seed", "42", "-completion", "50",
-                    "-algorithm", "genetic", "-json", "-annotation-algorithm", "auto"
+                    "-algorithm", "genetic", "-json", "-annotation-algorithm", "auto",
+                    "-no-board-pieces", "-board-annotation-algorithm", "none"
             });
         } finally {
             System.setOut(original);

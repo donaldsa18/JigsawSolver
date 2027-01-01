@@ -214,12 +214,45 @@ class BoardCornerRefinerTest {
                 + shapeBeforeTotal / seeds.length + "->" + shapeAfterTotal / seeds.length);
     }
 
+    @Test
+    void referenceArtworkAutoFixFindsItsTexturedEdges() {
+        BufferedImage image = new BufferedImage(300, 260, BufferedImage.TYPE_INT_RGB);
+        Graphics2D graphics = image.createGraphics();
+        try {
+            graphics.setColor(Color.GRAY);
+            graphics.fillRect(0, 0, image.getWidth(), image.getHeight());
+            for (int y = 60; y < 200; y++) {
+                for (int x = 80; x < 220; x++) {
+                    image.setRGB(x, y, new Color((x * 17 + y * 13) % 256,
+                            (x * 7 + y * 19) % 256, (x * 11 + y * 5) % 256).getRGB());
+                }
+            }
+        } finally {
+            graphics.dispose();
+        }
+        List<Point> expected = List.of(
+                new Point(80, 60),
+                new Point(220, 60),
+                new Point(220, 200),
+                new Point(80, 200));
+        List<Point> approximate = expected.stream()
+                .map(point -> new Point(point.x + 5, point.y + 5))
+                .toList();
+
+        List<Point> refined = new BoardCornerRefiner().refineReference(image, approximate);
+
+        double before = meanCornerError(expected, approximate);
+        double after = meanCornerError(expected, refined);
+        assertTrue(after < before && after <= 2.5,
+                "reference corner refinement must improve truth agreement; error=" + before + "->" + after);
+    }
+
     private static double meanCornerError(List<Point> expected, List<Point> actual) {
         double total = 0;
-        for (int index = 0; index < 4; index++) {
+        for (int index = 0; index < expected.size(); index++) {
             total += expected.get(index).distance(actual.get(index));
         }
-        return total / 4;
+        return total / expected.size();
     }
 
     private static void assertNear(Point expected, Point actual) {
