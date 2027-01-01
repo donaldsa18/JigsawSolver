@@ -381,10 +381,17 @@ share existing piece-count/seed and minimum-area/coverage gates.
 
 Read `objectF1` (one-to-one matches at IoU >= 0.5; misses and extras lower it), precision, recall,
 conditional `meanMatchedIou`/`matchedBoundaryF1`, and `contactRecall` together. Contact recall is
-omitted when no contacting truth pieces exist. Full silhouettes are scored, including occluded
+omitted when no contacting truth pieces exist; explicit contact pairs and clustered groups both count.
+Full silhouettes are scored, including occluded
 regions. This is an **isolated synthetic comparison**, not detector performance or real-photo
 accuracy. A `FAILED` report produces a nonzero exit status. No annotation outputs or solver
 behavior change; production continues using color watershed.
+
+The [14-case results and decisions](REQUIREMENTS.md) include spaced controls, touching pairs and
+clusters with white/procedural artwork. See [raw scores](docs/experiments/issue7/splitter-scores.json)
+and [same-scene before/after outputs](docs/experiments/issue7/same-scene-splitters.png).
+The shape-only method found every contact-pair piece in this sample but also over-split single pieces;
+the comparison does not justify changing the default.
 
 Scene generation and evaluation accept `-arrangement spaced|touching|clustered` (default `spaced`). Touching deliberately
 brings a loose-piece pair into silhouette contact, retains separate truth polygons, and records contact evidence.

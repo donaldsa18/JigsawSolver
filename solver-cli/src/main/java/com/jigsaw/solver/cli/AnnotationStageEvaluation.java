@@ -75,7 +75,8 @@ final class AnnotationStageEvaluation {
         return report.stages().stream().anyMatch(stage -> stage.status() == Status.FAILED) ? 1 : 0;
     }
 
-    private static int runSplitters(Path truth, Path annotations, Path outputDirectory, boolean json) throws IOException {
+    private static int runSplitters(Path truth, Path annotations, Path outputDirectory, boolean json)
+            throws IOException {
         var reports = SyntheticPuzzle.evaluateTouchingSplitters(truth, annotations);
         Path output = outputDirectory.resolve("touching-splitter-evaluation.json");
         JSON.writerWithDefaultPrettyPrinter().writeValue(output.toFile(), reports);

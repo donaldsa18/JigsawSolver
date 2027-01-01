@@ -649,6 +649,7 @@ public final class ScenePipelineEvaluation {
                     contactIds.add(contact.path("firstPieceId").asText());
                     contactIds.add(contact.path("secondPieceId").asText());
                 });
+                truth.path("clusters").forEach(cluster -> cluster.forEach(id -> contactIds.add(id.asText())));
                 board = own(PerspectiveCropper.rectify(photo, boardCorners));
                 photoToBoard = PerspectiveCropper.photoToBoard(boardCorners, width, height, board.cols(), board.rows());
                 foreground = own(mask(placed, board.cols(), board.rows(), photoToBoard));

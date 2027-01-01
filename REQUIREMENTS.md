@@ -420,7 +420,7 @@ oracle connected components and truth-derived piece scale. Save a named array of
 `touching-splitter-evaluation.json` beside the unchanged annotations; expose the same native-free results via
 `SyntheticPuzzle.evaluateTouchingSplitters`. Reject stage-selection/unknown options and return nonzero for
 failed algorithms. Each report MUST retain object precision/recall, matched IoU/boundary scores, input component
-counts and contact recall, and add `objectF1 = 2 * matched / (expected + detected)` with one-to-one IoU >= 0.5
+counts and contact recall (including clustered group members), and add `objectF1 = 2 * matched / (expected + detected)` with one-to-one IoU >= 0.5
 matching. Missing denominators remain omitted; matched-only quality MUST NOT conceal misses or extras.
 Full silhouettes, including hidden regions, remain the evaluation target.
 
@@ -430,6 +430,42 @@ dependence but assumes suitable seed locations and does not reconstruct occluded
 distance-watershed variant was rejected because it created a narrow wrong region in the touching-circle
 regression. Comparison is evaluation-only: no truth enters annotation or solving, and synthetic results
 MUST NOT be presented as real-photo correctness or proof of a generally optimal algorithm.
+
+**Measured comparison:** 14 generated scenes, 4x4 / 50% complete / 0.3 MP, with white and committed
+procedural artwork. Seeds 42 and 44 use classic cuts; seed 43 uses rounded cuts. Both textures run
+all three seeds spaced and touching, plus seed 44 clustered. Each case scores all algorithms against
+identical saved inputs. Aggregate object F1 below uses summed match/expected/detected counts, not an
+average of case percentages.
+
+| Arrangement (expected objects) | Algorithm | Matched / detected | Object F1 | Contact matches / expected |
+| --- | --- | --- | --- | --- |
+| Spaced (48) | none | 48 / 48 | 1.000 | unavailable |
+| Spaced (48) | color-watershed | 46 / 50 | 0.939 | unavailable |
+| Spaced (48) | distance-partition | 48 / 56 | 0.923 | unavailable |
+| Touching (48) | none | 42 / 42 | 0.933 | 6 / 12 |
+| Touching (48) | color-watershed | 45 / 49 | 0.928 | 10 / 12 |
+| Touching (48) | distance-partition | 48 / 56 | 0.923 | 12 / 12 |
+| Clustered (16) | none | 2 / 6 | 0.182 | 2 / 16 |
+| Clustered (16) | color-watershed | 10 / 12 | 0.714 | 10 / 16 |
+| Clustered (16) | distance-partition | 10 / 12 | 0.714 | 10 / 16 |
+
+The alternative finds all contact-pair pieces here, but false splits reduce precision; neither method
+is a universal improvement. Clustered scenes expose missed pieces despite high matched-only IoU.
+The next tuning target is piece-count/seed validity, with spaced controls retained to detect over-splitting.
+No thresholds or production selection were changed from these exploratory results.
+
+[Raw per-case scores](docs/experiments/issue7/splitter-scores.json) retain IoU, boundary quality and
+single-run stage latency (Zulu Java 17.0.14 / OpenCV 4.9); timings are not warmed performance benchmarks.
+[Before/after](docs/experiments/issue7/same-scene-splitters.png) shows the identical seed-42 contact crop
+in every column: unsplit oracle union on the left, each actual splitter output in the middle, and truth
+on the right. The extra distance-partition cut is intentionally visible, not hidden.
+
+Reproduce a white case with
+`java -jar solver-cli\target\solver-cli-0.1.0-SNAPSHOT.jar evaluate annotation <folder> -white -pieces 16 -seed 42 -completion 50 -cut classic -megapixels 0.3 -arrangement touching -annotation-algorithm threshold -json`,
+then use `evaluate splitters` with the report's `groundTruth` and saved `annotations.json`.
+For artwork, replace `-white` with `-image docs\experiments\issue7\procedural-art.png`; vary seed, cut and
+arrangement as listed above. Results use cached renderer textures and these synthetic conditions only;
+they do not establish correctness on photographed real puzzles.
 
 Scene inputs MUST support opt-in `-arrangement spaced|touching|clustered`, preserving default spaced behavior. Touching
 fixtures MUST verify silhouette contact, retain per-piece truth and contact evidence, avoid meaningful occlusion
