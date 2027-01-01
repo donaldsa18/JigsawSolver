@@ -658,6 +658,61 @@ Reproduce with separate baseline and candidate CLI builds and output folders:
 -arrangement <spaced|touching> -annotation-algorithm grabcut`. Compare detection metrics and scene PNG hashes
 in `annotation-evaluation.json`; the saved `END_TO_END_MASKS` measurement includes the actual split contours.
 
+**Bad-seed search: distance-split oversegmentation (issue #8).** The distance-partition splitter MUST use
+0.6 times the estimated piece bounding-box area as its expected foreground area, rather than 0.5. Keep the
+existing 0.5 assumption for color watershed. On white seed 301, a pair with approximately 863 foreground
+pixels and estimated box size 28 x 24 was estimated as three pieces by the old area rule, although its
+projected width suggested two. The revised heuristic avoids the extra split; it is not a universal model
+of piece area. This applies wherever distance partition is selected, including the GrabCut integration.
+
+Comparison with baseline `2079132` used GrabCut, known regions, 50% completion, identical scene-image
+SHA-256 hashes for each of 68 baseline/candidate pairs, and the end-to-end photo-polygon scores. Counts
+are matched/detected out of expected pieces, summed over cases. Seed 301 was used to choose the change;
+301-303 are exploratory. Seeds 321-323, 331-333, 341-346 and 351-354 were chosen for validation after fixing
+the candidate. The suite's own tuning/holdout labels do not imply that these validation sets were used
+for tuning this change.
+
+| Cases | Settings | Baseline matched/detected/expected | Candidate matched/detected/expected |
+|---|---|---:|---:|
+| 301-303, 18 scenes | white, 64 pieces, 0.5 MP, 3 cuts x 2 arrangements | 575/576/576 | 575/575/576 |
+| 321-323, 18 scenes | white, 16 pieces, 0.5 MP, 3 cuts x 2 arrangements | 142/169/144 | 142/169/144 |
+| 331-333, 18 scenes | white, 64 pieces, 1 MP, 3 cuts x 2 arrangements | 575/614/576 | 575/612/576 |
+| 341-346, 6 scenes | colored image, 16 or 64 requested pieces, 0.3-1 MP, varied cuts/layouts | 85/131/117 | 85/130/117 |
+| 351-354, 4 scenes | white/colored, 64 requested pieces, 0.5-1 MP, clustered | 85/131/126 | 86/115/126 |
+| 61-64, 4 earlier cases | white, 64 pieces, 1 MP, rounded/touching | 128/131/128 | 128/131/128 |
+
+Seed 301 jittered/touching improved from 32/33 to 32/32; conditional mean IoU rose from 0.8631 to 0.8716
+and boundary F1 from 0.9923 to 0.9995. On validation seed 333, rounded/spaced and rounded/touching each
+improved from 32/37 to 32/36; conditional IoU declined from 0.9304 to 0.9276 and 0.9315 to 0.9286
+respectively, while boundary F1 declined from 0.9817 to 0.9815 and 0.9812 to 0.9809. Colored validation
+seed 345 improved from 8/14 to 8/13, with conditional IoU 0.8879 to 0.9162 and boundary F1 0.9528 to
+0.9816. Clustered seed 352 improved from 32/40 to 32/32 (IoU 0.8613 to 0.9353); colored clustered seed 354
+improved from 30/52 to 31/44 (IoU 0.8147 to 0.8790). Other detection counts in the matrix were unchanged.
+IoU and boundary scores exclude misses and extras; these tradeoffs do not establish improved real-photo
+performance.
+
+The colored input was `experiments/issue31-brand-boxes.jpg` from baseline `2079132` (SHA-256
+`9949c173c7da31c8c2db4df2b90990750fc4e60a79d4f20e7ae5a2449c827d81`); this file was later removed from
+main. Its aspect ratio generated 9 x 7 puzzles for the 64-piece requests and 4 x 4 for the 16-piece
+requests. Seeds 341-346 respectively used classic/spaced 0.5 MP, jittered/touching 0.5 MP, rounded/touching
+1 MP, classic/spaced 0.5 MP, jittered/touching 0.5 MP, and rounded/touching 0.3 MP. Strong failures remain:
+seed 323 rounded/spaced detects 13 objects for 8
+pieces, including small wood-grain contours, while colored seed 341 matches only 19 of 31 and clustered
+seed 351 matches 1 of 32. Clustered seeds 351-354 respectively use white classic 0.5 MP, white rounded 1 MP,
+colored jittered 0.5 MP and colored rounded 1 MP. Clustered scores compare full silhouettes even where
+pieces overlap, so they also reflect occlusion. No filter or general fix for those cases is claimed. These
+synthetic scenes have limited artwork, table, lighting and camera variety; matching uses IoU >= 0.5.
+
+Reproduce the white matrices with separate builds:
+`java -jar solver-cli\target\solver-cli-0.1.0-SNAPSHOT.jar evaluate annotation-suite <folder> -white
+-pieces <16|64> -seed <301|321|331> -completion 50 -megapixels <0.5|1>
+-annotation-algorithm grabcut`. Use 64/0.5, 16/0.5 and 64/1 respectively; the suite spans each seed and
+the following two. For colored, clustered or earlier individual cases, use `evaluate annotation` with the
+settings above and `-image <historical-image-path>` or `-white`. The image can be obtained from baseline
+`2079132` with `git archive --format=tar --output=<archive.tar> 2079132 experiments/issue31-brand-boxes.jpg`
+and extracting the archive. Compare
+`annotation-evaluation.json` and scene hashes; baseline and candidate must use separate output folders.
+
 ## 6. Shared architecture and platforms
 
 **Decision (periodic namespace review, issue #21; baseline `8a37bdf`):** move
