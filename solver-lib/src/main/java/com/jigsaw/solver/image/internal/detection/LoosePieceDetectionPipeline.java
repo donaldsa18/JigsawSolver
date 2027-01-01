@@ -7,6 +7,8 @@ import java.util.List;
 import org.opencv.core.Core;
 import org.opencv.core.CvType;
 import org.opencv.core.Mat;
+import org.opencv.core.MatOfFloat;
+import org.opencv.core.MatOfInt;
 import org.opencv.core.MatOfPoint;
 import org.opencv.core.MatOfPoint2f;
 import org.opencv.core.Point;
@@ -21,6 +23,8 @@ import com.jigsaw.solver.core.PuzzlePiece;
 public final class LoosePieceDetectionPipeline {
     private static final int MAXIMUM_PIECES = 1500;
     private static final int MINIMUM_DIMENSION = 12;
+    private static final int MINIMUM_TABLE_CONTRAST = 12;
+    private static final int TABLE_BLUR_SIZE = 5;
 
     public DetectionResult detect(Mat image, Point[] excludedPolygon, Point[] includedPolygon) {
         return detect(image, excludedPolygon, includedPolygon, null);
@@ -78,6 +82,9 @@ public final class LoosePieceDetectionPipeline {
                     new Scalar(180, saturationThreshold, 255),
                     colorMask);
             Core.bitwise_and(colorMask, allowedMask, foreground);
+            if (isNeutralTable(foreground, borderMask)) {
+                segmentByTableContrast(image, borderMask, allowedMask, foreground);
+            }
 
             Mat cleanupKernel = Imgproc.getStructuringElement(Imgproc.MORPH_ELLIPSE, new Size(3, 3));
             try {
@@ -162,6 +169,70 @@ public final class LoosePieceDetectionPipeline {
             }
             releaseUnretainedContours(firstPassContours, List.of());
             releaseUnretainedContours(finalContours, accepted);
+        }
+    }
+
+    // The saturation rule cannot work when it also selects most of the table itself.
+    private static boolean isNeutralTable(Mat foreground, Mat borderMask) {
+        Mat selectedBorder = new Mat();
+        try {
+            Core.bitwise_and(foreground, borderMask, selectedBorder);
+            return Core.countNonZero(selectedBorder) > Core.countNonZero(borderMask) / 2;
+        } finally {
+            selectedBorder.release();
+        }
+    }
+
+    private static void segmentByTableContrast(Mat image, Mat borderMask, Mat allowedMask, Mat foreground) {
+        Mat lab = new Mat();
+        Mat difference = new Mat();
+        Mat squared = new Mat();
+        Mat summed = new Mat();
+        Mat distance = new Mat();
+        Mat channelSum = new Mat(1, 3, CvType.CV_32FC1, new Scalar(1));
+        try {
+            // Median blur removes thin wood grain that would otherwise join the pieces together.
+            Imgproc.medianBlur(image, lab, TABLE_BLUR_SIZE);
+            Imgproc.cvtColor(lab, lab, Imgproc.COLOR_BGR2Lab);
+            Core.absdiff(lab, medianColor(lab, borderMask), difference);
+            difference.convertTo(difference, CvType.CV_32F);
+            Core.multiply(difference, difference, squared);
+            Core.transform(squared, summed, channelSum);
+            Core.sqrt(summed, summed);
+            summed.convertTo(distance, CvType.CV_8U);
+            Core.bitwise_and(distance, allowedMask, distance);
+            Imgproc.threshold(distance, foreground, MINIMUM_TABLE_CONTRAST, 255, Imgproc.THRESH_BINARY);
+        } finally {
+            lab.release();
+            difference.release();
+            squared.release();
+            summed.release();
+            distance.release();
+            channelSum.release();
+        }
+    }
+
+    private static Scalar medianColor(Mat image, Mat mask) {
+        List<Mat> channels = new ArrayList<>();
+        Mat histogram = new Mat();
+        try {
+            Core.split(image, channels);
+            double half = Core.countNonZero(mask) / 2.0;
+            double[] median = new double[3];
+            for (int channel = 0; channel < median.length; channel++) {
+                Imgproc.calcHist(List.of(channels.get(channel)), new MatOfInt(0), mask, histogram,
+                        new MatOfInt(256), new MatOfFloat(0, 256));
+                double count = 0;
+                int value = 0;
+                while (value < 255 && (count += histogram.get(value, 0)[0]) < half) {
+                    value++;
+                }
+                median[channel] = value;
+            }
+            return new Scalar(median);
+        } finally {
+            channels.forEach(Mat::release);
+            histogram.release();
         }
     }
 

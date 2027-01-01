@@ -118,7 +118,7 @@ Reference-assisted changes now require spatially distributed evidence, held-out 
 
 Loose-piece slicing detects whether warm pixels dominate the selected area outside the board before using its warm-table-specific algorithm; estimated pieces smaller than 40 pixels are first enlarged (up to 3×, with a limit on the enlarged image size). Otherwise it reports that it is using the threshold detector instead. Neither method handles all table and piece colors: similar colors, shadows, a crowded selection, or warm artwork can mislead detection. Include exposed table around the pieces and review `annotations-preview.jpg` and the exported cutouts; the threshold fallback is also heuristic.
 
-The threshold detector retains at most 1,500 candidates per board or outside-board pass and reports any omitted candidates. Per-piece matching and slicing use half the logical processors (at least four where available, at most 14) to bound native-memory pressure. There is no application-imposed maximum photo size; available memory and decoder limits still apply.
+The threshold detector treats low-saturation areas as pieces on colorful tables; when the table itself is low-saturation (for example grey), it instead separates pieces by color difference from the table, so pieces close to the table color can be missed. The threshold detector retains at most 1,500 candidates per board or outside-board pass and reports any omitted candidates. Per-piece matching and slicing use half the logical processors (at least four where available, at most 14) to bound native-memory pressure. There is no application-imposed maximum photo size; available memory and decoder limits still apply.
 
 To solve from those saved candidates instead of detecting the photo again:
 
