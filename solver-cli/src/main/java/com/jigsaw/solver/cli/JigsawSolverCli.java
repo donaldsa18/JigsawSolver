@@ -59,6 +59,13 @@ public final class JigsawSolverCli {
             return 0;
         }
         return switch (args[0]) {
+            case "--version" -> {
+                if (args.length != 1) {
+                    throw new IllegalArgumentException("--version does not accept arguments");
+                }
+                System.out.println("Jigsaw Solver version: " + CliVersion.current());
+                yield 0;
+            }
             case "help", "--help", "-h" -> {
                 printUsage();
                 yield 0;
@@ -498,6 +505,7 @@ public final class JigsawSolverCli {
         System.err.println(
                 """
                         Usage:
+                          java -jar jigsaw-solver.jar --version
                           java -jar jigsaw-solver.jar help
                           java -jar jigsaw-solver.jar annotate <photo> [output-folder] [-silent] [-force]
                             [-annotation-algorithm grabcut|auto|threshold]

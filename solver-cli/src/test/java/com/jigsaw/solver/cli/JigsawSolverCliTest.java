@@ -1010,4 +1010,18 @@ class JigsawSolverCliTest {
         assertThrows(IllegalArgumentException.class,
                 () -> JigsawSolverCli.run(new String[]{"solve", "annotations", "one.png", "two.png"}));
     }
+
+    @Test
+    void printsVersionDerivedFromGitTags() throws IOException {
+        var console = new ByteArrayOutputStream();
+        PrintStream original = System.out;
+        try {
+            System.setOut(new PrintStream(console, true, UTF_8));
+            assertEquals(0, JigsawSolverCli.run(new String[]{"--version"}));
+        } finally {
+            System.setOut(original);
+        }
+        assertTrue(console.toString(UTF_8).trim().matches(
+                "Jigsaw Solver version: v\\d+\\.\\d+\\.\\d+(?:-\\d+-g[0-9a-f]+)?(?:-dirty)?"));
+    }
 }

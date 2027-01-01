@@ -75,7 +75,7 @@ class SyntheticPuzzleTest {
         var truth = new ObjectMapper().readTree(firstRun.resolve("scene-ground-truth.json").toFile());
         var model = truth.path("tableModel");
         assertTrue(model.isObject(), "the selected construction must be saved for scene replay");
-        assertTrue(model.path("heightCm").asDouble() >= 40 && model.path("heightCm").asDouble() <= 80);
+        assertTrue(model.path("heightCm").asDouble() >= 37 && model.path("heightCm").asDouble() <= 80);
         var table = truth.path("tablePlane");
         double ppc = 64 / 4.2;
         int depth = (int) Math.round(model.path("depthCm").asDouble() * ppc);

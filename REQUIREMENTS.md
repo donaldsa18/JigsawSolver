@@ -278,6 +278,7 @@ Contour edges MUST include both snapped corner endpoints when calculating their 
 - Never overwrite original photos.
 - Version persisted session/result schemas and define compatibility or migration behavior before saved data becomes a supported cross-version contract.
 - Store complete per-run reports separately and retain compact report references in `previousRuns`. Migrate embedded legacy history on the next successful publication without modifying previous run artifacts.
+- `java -jar <cli.jar> --version` MUST report the nearest reachable `vMAJOR.MINOR.PATCH` Git tag, including commit distance and abbreviated hash when built after that tag. It MUST use build-time Git metadata rather than a separately maintained version file or manually updated Maven version; missing or invalid tag metadata MUST fail clearly.
 
 ### Non-functional requirements
 
@@ -296,7 +297,7 @@ Contour edges MUST include both snapped corner endpoints when calculating their 
 - **Cardboard material:** Scene piece edges MUST show subtle thickness, warm cut-edge tint, fine texture and fiber-like variation, confined to the existing rendered edge band so silhouettes, ground-truth geometry and solve artifacts remain unchanged.
 - **Scene texture variation:** generated scenes MUST select a table texture deterministically from the seed, use the texture's physical scale, and cache and validate each downloaded texture independently. Add subtle seed-dependent, physically scaled directional grain, pores and scratches, and anisotropic highlight variation over the selected texture without changing texture selection or scene geometry. The microdetail is procedural rather than evidence of a specific measured material, and preserves black and white texture endpoints.
 - **Scene camera finish:** the generated photo MUST use seed-deterministic mild vignette and sensor noise followed by high-quality JPEG quantization, while retaining PNG output and unchanged geometric truth coordinates. No lens distortion is applied so the saved homographies remain valid.
-- **Seeded furniture construction:** table choice MUST use a separate random stream from puzzle cuts, texture selection and piece rotations. The catalogue MUST include coffee tables, dining tables, farmhouse tables, wooden writing desks and narrow console tables. Record the selected style and physical dimensions in `tableModel`, including apron height. Coffee tables MUST have square legs and a low shelf; dining tables MUST have tapered, outward-splayed wooden legs. The old metal-leg desk MUST NOT be generated. Farmhouse tables, writing desks and consoles MUST render wooden aprons below the tabletop; farmhouse legs are chunky and square, writing-desk legs taper without splay, and consoles have square legs and a low shelf. Floor height, projected feet and contact shadows MUST use the selected table height. Retain the previous tabletop sizes as wooden dining-table candidates, including the 200 × 80 cm fallback, and explicit packing failure without shrinking pieces. Removing the old style and expanding the catalogue intentionally change historical seeded scenes; replay remains deterministic for the same generator version and inputs.
+- **Seeded furniture construction:** table choice MUST use a separate random stream from puzzle cuts, texture selection and piece rotations. The catalogue MUST include coffee tables, dining tables, farmhouse tables and wooden writing desks; the old metal-leg desk and narrow console MUST NOT be generated. Record the selected style and physical dimensions in `tableModel`, including apron height. Coffee constructions include the existing square-leg/shelf model, a low rounded-top model with an open slatted shelf, and a pine-inspired model with an apron and raised shelf rails. Dining constructions include tapered outward-splayed legs, chunky farmhouse legs, dark trestles with floor crossbars and a central stretcher, and a traditional apron frame with tapered unsplayed legs. Trestle feet MUST spread only across table depth, and rendering/framing/contact geometry MUST share their positions. Farmhouse tables, writing desks, pine coffee tables and traditional dining tables MUST render wooden aprons below the tabletop. Floor height, projected feet and contact shadows MUST use the selected table height. Retain the previous tabletop sizes as wooden dining-table candidates, including the 200 × 80 cm fallback, and explicit packing failure without shrinking pieces. Removing styles and expanding the catalogue intentionally change historical seeded scenes; replay remains deterministic for the same generator version and inputs.
 - **Handheld scene viewpoint:** frame the table from 105 cm above its surface and 20 cm behind its near edge, with small seed-dependent roll and a true pinhole projection rather than forced vertical alignment. Rendering and truth MUST use the same elevation-aware homographies; box occlusion footprints MUST follow the same camera rays. Bias the framing below centre while keeping the fitted tabletop, raised reference and leg-foot centres visible. The view is a reproducible fixture, not a calibrated phone-camera model.
 - **Framing evidence and limits:** two manually inspected repository photos of the same room have far desktop-edge midpoints near 0.338 and 0.408 of image height. For 100-piece artwork scenes at seeds 42 and 43 (0.3 and 1.2 megapixels respectively), the old far-edge midpoint was approximately 0.179 and the revised midpoint approximately 0.340. This follows the framing cue without matching camera intrinsics, room contents, table dimensions or artwork. The photos are correlated and manually measured; this narrow comparison does not establish broader realism. Color is unchanged because no matched artwork or calibrated color target is available.
 - **Combined scene comparison:** the [before](docs/experiments/issue1-scene-before.png) and [after](docs/experiments/issue1-scene-after.png) use the same artwork, box, 300 pieces, seed 42, 50% completion, rounded cut, clustered layout and 1 MP output. The after combines the revised framing, clustered layout and gloss; changed piece positions follow from the revised clustering. The optional sheet is not shown. These images illustrate the changes, not a measured realism improvement.
@@ -330,8 +331,16 @@ Contour edges MUST include both snapped corner endpoints when calculating their 
   | Farmhouse leg width / inset / apron height | 7 / 6 / 9 |
   | Writing-desk top / height / thickness / corner radius | 155 × 65 / 74 / 3 / 0.8 |
   | Writing-desk leg width / foot width / inset / apron height | 4.5 / 3.5 / 5 / 6 |
-  | Console top / height / thickness / corner radius | 157 × 40 / 74 / 2.5 / 0.6 |
-  | Console leg width / inset / shelf height / apron height | 4 / 5 / 12 / 7 |
+  | Slatted coffee top / height / thickness / corner radius | 140 × 60 / 37 / 3 / 8 |
+  | Slatted coffee leg width / inset / shelf height | 4.5 / 5 / 12 |
+  | Slatted shelf | 12 planks; 70% of each evenly spaced bay occupied |
+  | Pine coffee top / height / thickness / corner radius | 100 × 75 / 48 / 3 / 0.6 |
+  | Pine coffee leg width / inset / shelf height / apron height / shelf rim height | 6 / 5 / 12 / 6 / 3 |
+  | Trestle dining top / height / thickness / corner radius | 160 × 81 or 235 × 100 / 74 / 3 / 0.8 |
+  | Trestle leg width / foot width / lengthwise inset | 7 / 5 / 18 |
+  | Trestle depthwise splay / floor crossbar / stretcher | depth / 2 − 21.5; 8 wide × 4 high; 6 thick, 25–31 above floor |
+  | Traditional dining top / height / thickness / corner radius | 155 × 87 or 215 × 87 / 74 / 3 / 1 |
+  | Traditional dining leg width / foot width / inset / apron height | 5 / 3.5 / 6 / 8 |
   | Wooden apron rail thickness | 2 |
 
 - **Generated artifacts and image input:** Include `board-region-background-removed.png` with transparent gaps derived from the exact generated piece masks. Image mode center-crops to the board aspect ratio. For puzzle generation, the cropped image must be at least 64 pixels per column by 64 pixels per row. Scene generation MUST warn and continue if local artwork is too small for its rendering plane. Do not modify the source image.
@@ -1445,6 +1454,7 @@ outside the board.
 
 The following section records the original experiment. The metal-leg desk was subsequently
 removed; its former tabletop sizes are now available with the wooden dining construction.
+The narrow console added in PR #57 was also removed in the coffee/dining follow-up below.
 
 ### Research and modeling decisions
 
@@ -1659,3 +1669,105 @@ PMD/CPD and SpotBugs passed; full-reactor packaging and packaged-CLI checks pass
 The local build retained PMD's JDK auxiliary-classpath warning and JaCoCo warnings
 about stale execution data from earlier builds; no coverage result or full-suite
 pass is claimed.
+
+### Coffee and dining follow-up after PR #57
+
+Remove the narrow 157 × 40 cm console at the user's request. Add two coffee-table
+and two dining-table constructions, yielding eight styles/seventeen size candidates.
+The existing coffee, splayed dining, farmhouse and writing-desk constructions remain,
+including the 200 × 80 cm wooden dining fallback.
+
+| Generic construction | Manufacturer reference | Published footprint × height (cm) |
+| --- | --- | --- |
+| Slatted coffee | [IKEA LISTERBY](https://www.ikea.com/gb/en/p/listerby-coffee-table-dark-brown-beech-veneer-90562246/) | 140 × 60 × 37 |
+| Pine coffee | [IKEA HAVSTA](https://www.ikea.com.cy/en/products/havsta-coffee-table/00414203/) | 100 × 75 × 48 |
+| Trestle dining | [IKEA SKOGSTA small](https://www.ikea.com/qa/en/p/skogsta-table-acacia-black-00452643/) and [large](https://www.ikea.com/bh/en/p/skogsta-dining-table-acacia-black-70419264/) | 160 × 81 × 74 or 235 × 100 × 74 |
+| Traditional dining | [IKEA INGATORP](https://www.ikea.com/jo/en/p/ingatorp-extendable-table-black-90222407/) | 155 × 87 × 74 or static extended 215 × 87 × 74 |
+
+LISTERBY's solid-wood slatted shelf motivates twelve separated planks; HAVSTA's
+solid-pine construction and high-edged shelf motivate an apron and raised shelf
+rails. SKOGSTA's dark wooden trestle underframe motivates depthwise A-shaped
+supports with floor crossbars, upper cross-ties and a longitudinal stretcher.
+INGATORP's solid-wood underframe motivates a dark traditional apron frame.
+
+Only published footprints and overall heights are manufacturer dimensions.
+Leg widths, insets, taper/splay, top thickness, corners, rail sizes and elevations
+are explicit procedural modeling assumptions, listed in the scene size guidelines.
+The slatted shelf occupies 70% of each bay. Trestle feet spread only across depth;
+the cross-ties attach the stretcher to both A-shaped supports rather than leaving
+it floating. Floor crossbars are 4 cm high; upper ties and the stretcher span
+25–31 cm above the floor. Rendering, camera framing and contact geometry reuse
+the same leg and foot points.
+
+These are generic rectangular constructions, not product replicas. LISTERBY's
+rounded legs and INGATORP's turned-leg detail are approximated by prisms; tabletop
+textures remain seed-selected and need not match the reference finish. Extension
+sizes are static, not mechanisms. Horizontal trestle beams do not have separate
+floor-shadow footprints; contact shading still uses the four feet. High-angle
+views can hide shelves, ties and far legs. Round/oval tabletops, moving extensions,
+chairs and calibrated materials remain deferred. No manufacturer photos, logos,
+meshes or new dependencies are bundled.
+
+The catalogue changes intentionally alter historical seed-to-style mappings,
+scene photos and scene truth. The removed console is absent from new candidate
+selection; old scene files are retained, not rewritten. Clean puzzle generation
+and annotation/solve algorithms are unchanged. Replay requires fixed generator,
+native library, options and input files. At the user's subsequent request, the
+final comparison pictures and CSV are committed under
+`docs/experiments/issue47-coffee-dining`; full generated datasets and scratch
+comparison tools remain outside the source tree. Earlier deleted experiments
+are not restored.
+
+#### Follow-up validation and examples
+
+Compared against merged main `2cd680e` using the same procedural artwork
+(SHA-256 `f101122b30b15e44e49d787d254dfc0d6e18a9aea091937cc8651d68df4e2fba`).
+The 25-case matrix covers an example of each retained construction; each new
+construction at 9 pieces/0%, 36 pieces/50% and 144 pieces/90%; touching and
+clustered 36-piece layouts; and a white 1,300-piece/90% wide-table case.
+Example photos use 0.6 MP; other cases use 0.1 MP. Cuts are classic throughout.
+
+- All 760 non-scene generated run files are byte-identical to baseline, with
+  matching complete run-file inventories. Root publication reports and their
+  timestamps are outside this comparison.
+- All 25 candidate scene PNGs and scene truth files replay byte-for-byte in a
+  fresh JVM with OpenCV RNG seed 987 rather than 1.
+- All recorded board, reference and piece polygons remain within the table
+  plane, allowing one pixel for boundary rounding.
+- Every example selects its intended construction; none selects the removed
+  console. The wide puzzle advances to the 235 × 100 cm trestle top.
+- Test-first catalogue/rendering regressions failed before implementation.
+  A further failing pixel regression exposed a floating trestle stretcher;
+  adding upper cross-ties fixed it without changing existing frame geometry.
+
+Final affected library `verify` passed 73 tests, zero failures/errors/skips,
+Spotless, Error Prone, PMD/CPD and SpotBugs. Full-reactor packaging and the
+packaged-CLI check passed. PMD retained its auxiliary-classpath/JDK warning;
+small artwork fixtures also emit their expected resolution warning.
+No full-suite, annotation-accuracy, performance or photorealism claim is made.
+Scene photos and truth intentionally change with the new catalogue; clean
+puzzle equivalence is not a promise that downstream detections on changed
+photos will be identical.
+
+![Same-seed baseline and new construction scenes](docs/experiments/issue47-coffee-dining/coffee-dining-comparison.png)
+
+[All eight construction examples](docs/experiments/issue47-coffee-dining/coffee-dining-catalogue.png),
+[underframe-only diagnostics](docs/experiments/issue47-coffee-dining/coffee-dining-underframes.png)
+and [exact 25-case results](docs/experiments/issue47-coffee-dining/coffee-dining-validation.csv)
+are included for review. Diagnostic views omit the tabletop to expose shelves,
+rails and ties hidden in the real high-angle scene; they use the production
+frame renderer, not another proposed scene renderer.
+
+Reproduce representative scenes with your own image after packaging:
+
+```powershell
+foreach ($seed in 0, 3, -1, -4) {
+    java -jar solver-cli\target\solver-cli-0.1.0-SNAPSHOT.jar generate scene "coffee-dining-$seed" -image artwork.png -pieces 36 -completion 50 -cut classic -seed $seed -megapixels 0.6
+}
+mvn -B -pl solver-lib "-Dtest=Scene*Test,SyntheticPuzzleTest#sceneRecordsPhysicalTableConstructionAndPreservesReplay,AnnotationPipelineEvaluationTest" "-Djacoco.append=false" verify
+mvn -B -DskipTests package
+```
+
+Those seeds select slatted coffee, pine coffee, trestle dining and traditional
+dining respectively for this example. Different puzzle sizes can require a
+different fitting construction. Keep issue #47 open for additional options.
