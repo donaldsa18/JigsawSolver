@@ -126,6 +126,7 @@ class GeneratedSolveEvaluationTest {
         } finally {
             System.setOut(original);
         }
+        Path generatedDirectory = root.resolve("generated");
         var report = new ObjectMapper().readTree(output.toByteArray());
         assertEquals(42, report.path("seed").asInt());
         assertEquals(2, report.path("placedPieces").asInt());
@@ -141,11 +142,11 @@ class GeneratedSolveEvaluationTest {
                 assertTrue(algorithm.path("stable").asBoolean());
             }
         }
-        assertFalse(Files.exists(root.resolve("matches.json")));
+        assertFalse(Files.exists(generatedDirectory.resolve("matches.json")));
         output.reset();
         try {
             System.setOut(new PrintStream(output, true));
-            assertEquals(0, GeneratedSolveEvaluation.run(root,
+            assertEquals(0, GeneratedSolveEvaluation.run(generatedDirectory,
                     new EvaluateCommand.Settings(1, true, SolveAlgorithm.ZOLVER)));
         } finally {
             System.setOut(original);
@@ -153,7 +154,8 @@ class GeneratedSolveEvaluationTest {
         var single = new ObjectMapper().readTree(output.toByteArray()).path("algorithms");
         assertEquals(1, single.size());
         assertEquals("unsupported", single.get(0).path("status").asText());
-        Path truthPath = root.resolve(SyntheticPuzzle.readGenerated(root).annotationArtifacts())
+        Path truthPath = generatedDirectory
+                .resolve(SyntheticPuzzle.readGenerated(generatedDirectory).annotationArtifacts())
                 .resolve("ground-truth.json");
         var mapper = new ObjectMapper();
         var truth = mapper.readTree(truthPath.toFile());
@@ -161,7 +163,7 @@ class GeneratedSolveEvaluationTest {
                 .path("slotContour").get(0);
         point.put("x", point.path("x").asInt() == 0 ? 1 : point.path("x").asInt() - 1);
         mapper.writeValue(truthPath.toFile(), truth);
-        var error = assertThrows(IOException.class, () -> SyntheticPuzzle.readGenerated(root));
+        var error = assertThrows(IOException.class, () -> SyntheticPuzzle.readGenerated(generatedDirectory));
         assertTrue(error.getMessage().contains("gap contours disagree"));
     }
 

@@ -69,8 +69,16 @@ public final class DatasetAnnotationTool {
     public Annotations annotate(
             Mat photo, Path photoPath, Path outputDirectory, JigsawImageService.RegionSelector selector)
             throws IOException {
-        InitialRegions initial = loadExistingRegions(
-                outputDirectory.resolve("annotations.json"), photoPath, photo.cols(), photo.rows());
+        return annotate(photo, photoPath, outputDirectory, selector, true);
+    }
+
+    public Annotations annotate(
+            Mat photo, Path photoPath, Path outputDirectory, JigsawImageService.RegionSelector selector,
+            boolean loadPrevious) throws IOException {
+        InitialRegions initial = loadPrevious
+                ? loadExistingRegions(outputDirectory.resolve("annotations.json"), photoPath, photo.cols(),
+                        photo.rows())
+                : null;
         List<PixelPoint> savedReferenceCorners = initial == null ? null : initial.referenceCorners();
         if (savedReferenceCorners == null && initial != null && initial.referenceImage() != null) {
             savedReferenceCorners = cornersOf(initial.referenceImage());

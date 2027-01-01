@@ -18,7 +18,7 @@ class ColorCheckCliTest {
                 "generate", "puzzle", puzzle.toString(), "-white", "-pieces", "4", "-seed", "42", "-completion", "0"
         }));
         assertEquals(0, JigsawSolverCli.run(new String[]{"solve", puzzle.toString(), "-gif", "-color-check"}));
-        var report = new ObjectMapper().readTree(puzzle.resolve("matches.json").toFile());
+        var report = new ObjectMapper().readTree(puzzle.resolve("generated").resolve("matches.json").toFile());
         assertEquals("UNAVAILABLE", report.path("colorCheck").path("status").asText());
         assertThrows(IllegalArgumentException.class,
                 () -> JigsawSolverCli.run(new String[]{"solve", "missing", "-color-check", "-color-check"}));

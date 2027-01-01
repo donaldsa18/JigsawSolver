@@ -10,9 +10,11 @@ import java.util.Map;
 import java.util.UUID;
 
 import org.junit.jupiter.api.Test;
+import org.junit.jupiter.api.io.TempDir;
 import org.opencv.core.Core;
 
 import com.fasterxml.jackson.databind.ObjectMapper;
+import com.jigsaw.solver.image.SyntheticPuzzle;
 
 import nu.pattern.OpenCV;
 
@@ -25,6 +27,23 @@ import static org.junit.jupiter.api.Assertions.assertTrue;
 import static org.junit.jupiter.api.Assumptions.assumeTrue;
 
 class EndToEndBenchmarkHarnessTest {
+    @Test
+    void solveOnlyBenchmarkUsesGeneratedProjectDataset(@TempDir Path directory) throws Exception {
+        Class<?> benchmark = benchmarkClass();
+        OpenCV.loadLocally();
+        ProjectLayout source = ProjectLayout.openOrCreate(directory.resolve("source"), "puzzle");
+        SyntheticPuzzle.generate(source.generated(),
+                new SyntheticPuzzle.Options(2, 2, 42, null, 0, false, SyntheticPuzzle.CutStyle.CLASSIC, 0.3));
+        Path manifest = directory.resolve("manifest.txt");
+
+        benchmark.getMethod("main", String[].class).invoke(null, (Object) new String[]{"-",
+                source.generated().resolve("annotations.json").toString(),
+                directory.resolve("work").toString(), manifest.toString()});
+
+        assertTrue(Files.readAllLines(manifest).stream()
+                .anyMatch(line -> line.endsWith(Path.of("generated", "annotations.json").toString())));
+    }
+
     @Test
     void seedsReferencedAnnotationHistoryInFreshBenchmarkOutput() throws Exception {
         Class<?> benchmark = benchmarkClass();
