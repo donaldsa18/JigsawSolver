@@ -8,6 +8,9 @@ import org.opencv.core.Mat;
 import org.opencv.core.Point;
 import org.opencv.core.Rect;
 import org.opencv.core.Scalar;
+import org.opencv.core.Size;
+
+import com.jigsaw.solver.image.SyntheticPuzzle.Manufacturer;
 
 import nu.pattern.OpenCV;
 
@@ -45,10 +48,10 @@ class SceneRoomPrintTest {
         Mat lid = new Mat(140, 180, CvType.CV_8UC3);
         Rect image = new Rect(30, 30, 100, 80);
         try {
-            SceneBoxPrint.lid(lid, artwork, image, 300);
+            SceneBoxPrint.lid(lid, artwork, image, 300, SceneBrand.of(Manufacturer.RAVENSBURGER));
             assertEquals(50, lid.get(70, 80)[0]);
             assertEquals(90, lid.get(70, 80)[1]);
-            assertTrue(lid.get(8, 8)[0] < 150, "outer lid must not remain white");
+            assertTrue(lid.get(8, 8)[1] < 150, "outer lid must not remain white");
             Mat actual = lid.submat(image);
             try {
                 assertEquals(0, Core.norm(actual, artwork, Core.NORM_INF));
@@ -69,11 +72,14 @@ class SceneRoomPrintTest {
         Point b = new Point(220, 20);
         Point c = new Point(220, 60);
         Point d = new Point(20, 60);
+        Mat artwork = new Mat(40, 60, CvType.CV_8UC3, new Scalar(50, 90, 130));
+        SceneBrand brand = SceneBrand.of(Manufacturer.RAVENSBURGER);
         try {
-            SceneBoxPrint.side(forward, new Point[]{a, b, c, d}, 200, 40, 300, 1);
-            SceneBoxPrint.side(reverse, new Point[]{b, a, d, c}, 200, 40, 300, 1);
+            SceneBoxPrint.side(forward, new Point[]{a, b, c, d}, new Size(200, 40), artwork, 300, 1, brand);
+            SceneBoxPrint.side(reverse, new Point[]{b, a, d, c}, new Size(200, 40), artwork, 300, 1, brand);
             assertEquals(0, Core.norm(forward, reverse, Core.NORM_INF));
         } finally {
+            artwork.release();
             forward.release();
             reverse.release();
         }

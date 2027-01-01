@@ -99,7 +99,7 @@ final class ImageAnnotationDialog {
                 fixCorners.addActionListener(event -> {
                     List<java.awt.Point> current = selectionPanel.value();
                     if (current == null || !QuadrilateralSelectionPanel.isValid(current)) {
-                        status.setText("Draw a rough board selection first.");
+                        status.setText("Draw a rough quadrilateral first.");
                         return;
                     }
                     List<java.awt.Point> adjusted = autoFix.apply(current);

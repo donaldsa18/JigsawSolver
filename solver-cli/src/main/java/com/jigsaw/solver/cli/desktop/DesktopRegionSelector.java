@@ -37,9 +37,9 @@ public final class DesktopRegionSelector implements RegionSelector {
             throw new IOException("Could not decode the annotation preview.");
         }
         AnnotationRegions saved = previous.orElse(null);
-        List<Point> initialReference = saved == null || saved.referenceCorners() == null
-                ? null
-                : toPreview(saved.referenceCorners(), preview, selectionPreview);
+        List<Point> initialReference = saved != null && saved.referenceCorners() != null
+                ? toPreview(saved.referenceCorners(), preview, selectionPreview)
+                : null;
         List<Point> initialBoard = saved == null ? null : toPreview(saved.board(), preview, selectionPreview);
         List<Point> initialLoose = saved == null
                 ? null
@@ -48,12 +48,16 @@ public final class DesktopRegionSelector implements RegionSelector {
         List<Point> reference = selector.select(
                 preview, "Select reference artwork",
                 savedWithoutReference
-                        ? "No reference artwork was saved. Click Submit to keep this, or draw an outline to add one."
+                        ? "No reference artwork was saved. Click Submit to keep this, or draw an outline to add one; "
+                                + "Auto-fix corners can suggest nearby edges."
                         : initialReference == null
-                                ? "Draw and adjust the reference artwork outline, then click Submit; "
-                                        + "or click Skip reference if there is no reference artwork."
-                                : "Adjust the saved reference-artwork corners if needed, then click Submit.",
-                null, initialReference, true, savedWithoutReference);
+                                ? "Draw a rough box around the reference artwork, then adjust its four corners. "
+                                        + "Use Auto-fix corners to suggest nearby image edges; review or adjust "
+                                        + "the result, or skip if there is no reference."
+                                : "Adjust the saved reference-artwork corners if needed; Auto-fix corners can "
+                                        + "suggest nearby image edges. Review the result before submitting.",
+                corners -> new BoardCornerRefiner().refineReference(preview, corners),
+                initialReference, true, savedWithoutReference);
         List<Point> board = selector.select(
                 preview, "Select puzzle board",
                 initialBoard == null

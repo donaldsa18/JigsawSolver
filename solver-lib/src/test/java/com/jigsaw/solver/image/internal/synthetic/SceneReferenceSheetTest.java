@@ -9,12 +9,16 @@ import org.opencv.core.Rect;
 import org.opencv.core.Scalar;
 import org.opencv.imgproc.Imgproc;
 
+import com.jigsaw.solver.image.SyntheticPuzzle.Manufacturer;
+
 import nu.pattern.OpenCV;
 
 import static org.junit.jupiter.api.Assertions.assertEquals;
 import static org.junit.jupiter.api.Assertions.assertTrue;
 
 class SceneReferenceSheetTest {
+    private static final SceneBrand BRAND = SceneBrand.of(Manufacturer.RAVENSBURGER);
+
     @BeforeAll
     static void loadOpenCv() {
         OpenCV.loadLocally();
@@ -30,7 +34,7 @@ class SceneReferenceSheetTest {
         Rect image = new Rect(55, 45, 100, 70);
         try {
             SceneReferenceSheet.draw(photo, artwork, image, sheet, photo.size(), transform,
-                    new SyntheticScene.PointLight(100, 50, 1_000_000), 42);
+                    new SyntheticScene.PointLight(100, 50, 1_000_000), 42, 500, BRAND);
             Mat printed = photo.submat(image);
             try {
                 assertTrue(Core.norm(printed, expected, Core.NORM_INF) < 100);
@@ -58,8 +62,8 @@ class SceneReferenceSheetTest {
             Rect sheet = new Rect(30, 30, 150, 100);
             Rect image = new Rect(55, 45, 100, 70);
             SyntheticScene.PointLight light = new SyntheticScene.PointLight(100, 50, 1_000_000);
-            SceneReferenceSheet.draw(first, artwork, image, sheet, first.size(), transform, light, 42);
-            SceneReferenceSheet.draw(second, artwork, image, sheet, second.size(), transform, light, 42);
+            SceneReferenceSheet.draw(first, artwork, image, sheet, first.size(), transform, light, 42, 500, BRAND);
+            SceneReferenceSheet.draw(second, artwork, image, sheet, second.size(), transform, light, 42, 500, BRAND);
             assertEquals(0, Core.norm(first, second, Core.NORM_INF));
         } finally {
             first.release();
@@ -82,8 +86,9 @@ class SceneReferenceSheetTest {
             Rect sheet = new Rect(30, 30, 150, 100);
             Rect image = new Rect(55, 45, 100, 70);
             SyntheticScene.PointLight light = new SyntheticScene.PointLight(100, 50, 1_000_000);
-            SceneReferenceSheet.draw(flat, artwork, image, sheet, flat.size(), identity, light, 42);
-            SceneReferenceSheet.draw(projected, artwork, image, sheet, projected.size(), perspective, light, 42);
+            SceneReferenceSheet.draw(flat, artwork, image, sheet, flat.size(), identity, light, 42, 500, BRAND);
+            SceneReferenceSheet.draw(projected, artwork, image, sheet, projected.size(), perspective, light, 42, 500,
+                    BRAND);
             Imgproc.warpPerspective(flat, expected, perspective, flat.size(), Imgproc.INTER_LINEAR);
             Mat actualInterior = projected.submat(new Rect(70, 60, 60, 40));
             Mat expectedInterior = expected.submat(new Rect(70, 60, 60, 40));

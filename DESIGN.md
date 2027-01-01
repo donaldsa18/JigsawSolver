@@ -715,7 +715,7 @@ and artworks, then validate on independently annotated real puzzles before remov
 | Piece cell, by puzzle count | up to 100: 4.2 cm; up to 200: 3.0 cm; up to 300: 2.4 cm; more: 1.9 cm |
 | Finished puzzle | cells × piece size (500 pieces: about 47.5 × 38 cm; retail is 49 × 36 cm) |
 | Piece thickness | 0.2 cm |
-| Box lid | up to 500 pieces: 33.5 × 23 × 3.7 cm; up to 1000: 37 × 27 × 5.5 cm; more: 43 × 30 × 6 cm |
+| Box lid | standard: up to 500 pieces: 33.5 × 23 × 3.7 cm; up to 1000: 37 × 27 × 5.5 cm; more: 43 × 30 × 6 cm. Each brand scales these by its 1000-piece box |
 | Desk | 120 × 60, 140 × 70, 160 × 80, 180 × 80 or 200 × 80 cm; 73 cm high, 3 cm top |
 | Coffee table | 90 × 55 or 118 × 78 cm; 45 cm high, 5 cm top, square 5 cm legs and a shelf 16 cm above the floor |
 | Dining table | 140 × 78 cm; 74 cm high, 2.5 cm top, wooden legs tapering from 4.5 to 2.5 cm with 4 cm outward splay |
@@ -744,9 +744,31 @@ construction. Neither framing is a calibrated camera model or evidence of improv
 photorealism. The plain wall does not reproduce the real background; there is no
 corresponding color calibration.
 
-Procedural planks, a wall and baseboard furnish the background. The box has a neutral lid outside the inset reference artwork, with generic printed identification. This keeps the visible artwork inside its recorded bounds.
+Procedural planks, a wall and baseboard furnish the background.
 
-For a loose paper reference instead of the printed box, pass `-reference-sheet` to `generate scene`, `evaluate annotation`, or `evaluate scene`. The single matte sheet uses the same artwork and reserved tabletop footprint as the box, stays clear of the puzzle and loose pieces, and is projected onto the tabletop plane; no duplicate reference is added. The option is off by default, so existing scene layouts remain unchanged. In this mode `boxHeight` is zero and the reference/sheet coordinates use `planeToPhoto`. No extra household props are synthesized: the room stays intentionally quiet, since the real photos show very different clutter and generic geometric furniture would add false detail or compete with the puzzle.
+The reference is packaged like a real brand's puzzle: either a box or a loose poster (a matte sheet with a brand footer), chosen by the seed. `-reference random|box|poster` fixes the choice, and `-manufacturer <name>` fixes the brand (`random` by default). The undistorted reference always remains inside its recorded bounds, with brand print only around it. Names are printed as plain text in brand-like colours and layouts; no official logos or artwork are used, and box sizes are approximate.
+
+| `-manufacturer` | Box layout | Cut used with `-cut random` |
+|---|---|---|
+| `ravensburger`, `educa` | bottom band | `classic` |
+| `clementoni`, `schmidt`, `jumbo` | top band | `classic` |
+| `trefl`, `eurographics` | framed | `classic` |
+| `heye` | left spine | `classic` |
+| `castorland` | title above, count below | `classic` |
+| `white-mountain` | top band | `classic` |
+| `buffalo-games` | top band | `rounded` |
+| `ceaco` | left spine | `rounded` |
+| `masterpieces` | title above, count below | `rounded` |
+| `galison`, `eeboo` | square, framed | `rounded` |
+| `pomegranate` | bottom band | `rounded` |
+| `cobble-hill` | bottom band | `jittered-grid` |
+| `springbok`, `new-york-puzzle-company` | title above, count below | `jittered-grid` |
+
+![Brand boxes](experiments/issue31-brand-boxes.jpg)
+
+For `generate scene`, the brand therefore decides a `random` cut, so the same seed can give a different cut than `generate puzzle`; an explicit `-cut` always wins.
+
+The poster applies to `generate scene`, `evaluate annotation`, and `evaluate scene`; `-reference-sheet` is an alias for `-reference poster`. It uses the same artwork and reserved tabletop footprint as the box, stays clear of the puzzle and loose pieces, and is projected onto the tabletop plane; no duplicate reference is added. For a poster `boxHeight` is zero and the reference/sheet coordinates use `planeToPhoto`. Ground truth records `manufacturer` and `referenceStyle`. No extra household props are synthesized: the room stays intentionally quiet, since the real photos show very different clutter and generic geometric furniture would add false detail or compete with the puzzle.
 
 Piece faces have a light- and camera-dependent glossy reflection, with independently seeded microscopic tilt per piece. Each highlight averages five samples over the existing area light (one-half weight at the center and one-eighth at each corner), spreading a point-source glint into a broader, softer response. This appearance-only approximation is motivated by the broad sheen visible on puzzle faces in the repository photos, but is not a measured coating, reflected environment, or photometric calibration.
 
@@ -756,7 +778,7 @@ The landscape photo defaults to 12 megapixels (4000 × 3000). Set `-megapixels` 
 
 The loose pieces surround the box, so `loosePieceRegion` covers the whole usable desktop, including the puzzle and box. Annotation excludes the selected artwork and an approximate lid margin, but any remaining lid outside that margin can still affect loose-piece detection.
 
-Scene ground truth format 2 retains photo-space `board`, `reference`, `loosePieceRegion`, and piece polygons. `planeToPhoto` and the corresponding board, workspace and piece plane coordinates describe the tabletop; `table` and `tablePlane` give the corners of the desk rectangle (the drawn corners are rounded). In default box mode, `referencePlane` and the legacy-named `paperPlane` give the printed image and outer box coordinates in the parallel box-top plane, using the same x/y coordinates as their vertical footprints; use **`boxTopToPhoto`**, not `planeToPhoto`, to project them. With `-reference-sheet`, the same fields describe the printed image and sheet on the tabletop, and `boxHeight` is zero. `reference` bounds the printed image; legacy-named `paper` bounds the box top or sheet, and `boxBase` its tabletop footprint. `boxHeight` is in the same units as plane coordinates. Both transforms come from the same rolled pinhole camera, with elevation affecting both perspective depth and vertical position. Pixel points are rounded after projection; shadows and side faces are excluded. The light is an approximation: ambient fill, artistic highlight compression and blurred shadows soften the point-source shadow model; piece faces remain on the annotated tabletop plane with a thin simulated edge rather than a 3D extrusion. The table texture retains its original baked-in lighting. `generate scene` and `evaluate scene` supply the exact generated regions to the normal annotation pipeline; they do **not** evaluate automatic region selection.
+Scene ground truth format 2 retains photo-space `board`, `reference`, `loosePieceRegion`, and piece polygons. `planeToPhoto` and the corresponding board, workspace and piece plane coordinates describe the tabletop; `table` and `tablePlane` give the corners of the desk rectangle (the drawn corners are rounded). In box mode, `referencePlane` and the legacy-named `paperPlane` give the printed image and outer box coordinates in the parallel box-top plane, using the same x/y coordinates as their vertical footprints; use **`boxTopToPhoto`**, not `planeToPhoto`, to project them. For a poster, the same fields describe the printed image and sheet on the tabletop, and `boxHeight` is zero. `reference` bounds the printed image; legacy-named `paper` bounds the box top or sheet, and `boxBase` its tabletop footprint. `boxHeight` is in the same units as plane coordinates. Both transforms come from the same rolled pinhole camera, with elevation affecting both perspective depth and vertical position. Pixel points are rounded after projection; shadows and side faces are excluded. The light is an approximation: ambient fill, artistic highlight compression and blurred shadows soften the point-source shadow model; piece faces remain on the annotated tabletop plane with a thin simulated edge rather than a 3D extrusion. The table texture retains its original baked-in lighting. `generate scene` and `evaluate scene` supply the exact generated regions to the normal annotation pipeline; they do **not** evaluate automatic region selection.
 
 These are stylized scenes, not photorealistic or validated substitutes for real photos: they use a small set of table textures, one camera transform, simple piece shapes and lighting, approximate piece-face sheen, and no camera-space flare/bloom or human occluders. Results measure these fixtures only; appearance changes may also change annotation metrics, which are not a standalone measure of visual realism. The selected 8K texture ([Oak Wood Planks](https://polyhaven.com/a/oak_wood_planks), [American Walnut Veneer](https://polyhaven.com/a/american_walnut_veneer), or [Coated Pine](https://polyhaven.com/a/coated_pine), all [CC0](https://polyhaven.com/license)) is downloaded from Poly Haven into the user's `JigsawSolver/scene-textures` cache when needed. Subsequent runs selecting that texture reuse it offline; generation fails if it cannot be downloaded and no valid cached copy exists.
 
