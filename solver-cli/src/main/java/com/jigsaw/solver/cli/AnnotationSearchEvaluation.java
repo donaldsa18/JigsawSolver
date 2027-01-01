@@ -20,7 +20,7 @@ final class AnnotationSearchEvaluation {
     private static final int MAX_COUNT = 1000;
     private static final Set<String> VALUE_OPTIONS = Set.of("-image", "-pieces", "-seed", "-completion", "-cut",
             "-megapixels", "-annotation-algorithm", "-board-annotation-algorithm", "-arrangement", "-reference",
-            "-manufacturer", "-repeat", "-algorithm");
+            "-manufacturer", "-artwork-source", "-repeat", "-algorithm");
 
     record Settings(long startSeed, int count, List<String> options) {
     }
