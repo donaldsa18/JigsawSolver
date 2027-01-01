@@ -345,8 +345,8 @@ The root POM uses Java 17 as the release target and a Maven reactor with `solver
 - Error Prone runs with `-Werror`; only `ArrayRecordComponent` is disabled.
 - PMD/CPD inspect production and test Java and exclude generated JMH sources.
 - SpotBugs runs with max effort and low threshold.
-- JaCoCo prepares coverage data and publishes reports during `verify`; the current build does
-  not enforce the document's aspirational 80% line/70% branch targets.
+- JaCoCo prepares coverage data and publishes reports during `verify`. The Windows CI job enforces
+  80% line/70% branch coverage per module and 90% line coverage of a PR's changed lines.
 - Maven package verifies the shaded JAR, CLI help, adapter discovery, and native loading.
 - Checkstyle is not currently implemented.
 
@@ -1048,8 +1048,13 @@ GitHub Actions runs headless verification for the library on Linux with Java 17 
 reactor on Windows with Java 21, on pushes and pull requests. The Windows job tests the CLI and its
 MP4 rendering; the bundled Linux OpenCV runtime lacks the required video backend, so Linux does not
 run the CLI tests. CI uploads test/coverage reports and the Windows CLI JAR as workflow artifacts.
-The Maven quality gates include Spotless, PMD/CPD and Error Prone; JaCoCo reports coverage but does
-not currently enforce a minimum. CI also compiles the optional benchmark sources in each job's scope.
+The Maven quality gates include Spotless, PMD/CPD and Error Prone. CI also compiles the optional
+benchmark sources in each job's scope.
+
+Coverage is gated after the Windows build, the only job that runs every test.
+[coverage-gate.cjs](.github/scripts/coverage-gate.cjs) reads each module's JaCoCo XML and requires 80%
+line and 70% branch coverage; on pull requests `diff-cover` requires 90% line coverage of changed lines.
+Both tables appear in the job summary, and a failure fails `CI / formatted commit`.
 
 On pushes to `main` and same-repository pull requests, CI first runs `spotless:apply` and
 `spotless:check`, committing and pushing Java formatting fixes only when needed. Fork PRs remain
@@ -1063,7 +1068,8 @@ therefore verifies the formatted SHA itself (merged with the PR base for PRs) an
 `CI / formatted commit` on that SHA. Use that status as the required check for auto-formatted branches,
 and allow the Actions bot to push if repository branch rules would otherwise block it. No additional
 token is required. The formatting script's regression tests run with
-`node --test .github/scripts/format-and-push.test.cjs`.
+`node --test .github/scripts/format-and-push.test.cjs`, and the coverage gate's with
+`node --test .github/scripts/coverage-gate.test.cjs`.
 
 The image-library coverage report is written to `solver-lib\target\site\jacoco\index.html`; the CLI report is in `solver-cli\target\site\jacoco\index.html`. Swing selection behavior is tested through its panels; dialog-launch tests are skipped when running without a desktop.
 

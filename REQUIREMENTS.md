@@ -47,7 +47,7 @@ Each feature is complete only when its acceptance criteria are testable, relevan
 | SpotBugs | Max-effort, low-threshold bytecode analysis for likely bugs, including resource and null-handling errors; unsuppressed findings fail verification. |
 | PMD | Unused code, duplication (CPD), and overly complex methods. |
 | Error Prone | Compile-time detection of common Java mistakes. Compilation uses `-Werror`, so Error Prone and javac warnings fail the build as well as errors. |
-| JaCoCo | Test coverage of at least **80% of lines and 70% of branches**. |
+| JaCoCo | Reports test coverage; the CI coverage gate below enforces the minimums. |
 
 - Keep tool versions and rule sets in version control, wired into Maven. SpotBugs MUST analyze all production modules and fail `verify` on every unsuppressed finding.
 - Fix violations rather than disabling rules. A suppression MUST be as narrow as possible and state its reason; it MUST document an intentional API/ownership contract or a verified analyzer false positive, never conceal a real defect.
@@ -70,7 +70,18 @@ PMD is the coding standard check. [config/pmd/ruleset.xml](config/pmd/ruleset.xm
 - CPD: production code MUST NOT contain duplicated blocks of 100 tokens or more. Test duplication MAY remain where sharing it would make a test harder to read.
 - Rules excluded from the whole rule set, each with its reason in the file, are the only blanket exceptions. Any other suppression MUST be `@SuppressWarnings("PMD.RuleName")` on the smallest declaration, with a comment explaining why.
 
-Status: Spotless, PMD, CPD, Error Prone, and SpotBugs run during `mvn clean verify` and fail on violations. Checkstyle is not implemented, and JaCoCo generates reports without a minimum.
+Coverage gate (GitHub Actions, full Windows test run; part of the `CI / formatted commit` status):
+
+- **Overall:** `solver-lib` and `solver-cli` MUST each cover at least **80% of lines and 70% of branches**.
+- **New code:** on pull requests, at least **90% of the changed production lines** (against the PR base) MUST be covered. Changes without executable Java lines pass.
+
+Decision (issue #71): overall is checked per module because the larger library would hide a low CLI in a
+combined figure (combined was 90.8% lines / 75.4% branches while the CLI was below both minimums, at
+79.5% / 69.5%; the library was 93.3% / 76.9%). CLI tests raised it to about 82% / 72% before the gate was
+enabled. The gate lives in CI rather than `jacoco:check`, so focused local `-Dtest=` runs do not fail.
+New code is measured by line, with a higher bar so that coverage does not erode.
+
+Status: Spotless, PMD, CPD, Error Prone, and SpotBugs run during `mvn clean verify` and fail on violations. Checkstyle is not implemented. Coverage minimums are enforced by CI, not by `mvn verify`.
 
 GitHub Actions runs headless verification of the full reactor on Windows with Java 21 and the library on Linux with Java 17, and compiles the corresponding benchmark sources. Linux CLI tests are excluded because the bundled OpenCV runtime lacks the MP4 video backend; Windows runs those tests. CI publishes test and analysis reports and the Windows CLI JAR.
 
