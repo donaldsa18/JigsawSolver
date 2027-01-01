@@ -12,6 +12,7 @@ import org.junit.jupiter.api.io.TempDir;
 import org.opencv.core.CvType;
 import org.opencv.core.Mat;
 import org.opencv.core.Point;
+import org.opencv.core.Rect;
 import org.opencv.core.Scalar;
 import org.opencv.imgcodecs.Imgcodecs;
 import org.opencv.imgproc.Imgproc;
@@ -26,6 +27,7 @@ import nu.pattern.OpenCV;
 
 import static org.junit.jupiter.api.Assertions.assertEquals;
 import static org.junit.jupiter.api.Assertions.assertFalse;
+import static org.junit.jupiter.api.Assertions.assertNotNull;
 import static org.junit.jupiter.api.Assertions.assertThrows;
 import static org.junit.jupiter.api.Assertions.assertTrue;
 
@@ -162,6 +164,45 @@ class DatasetAnnotationToolTest {
         } finally {
             photo.release();
         }
+    }
+
+    @Test
+    void grabCutSplitsTouchingPiecesUsingTheEstimatedPieceSize(@TempDir Path outputDirectory) throws Exception {
+        Mat photo = new Mat(360, 500, CvType.CV_8UC3, new Scalar(80, 90, 100));
+        Scalar pieceColor = new Scalar(240, 240, 240);
+        drawPlus(photo, 60, 70, pieceColor);
+        drawPlus(photo, 420, 70, pieceColor);
+        drawPlus(photo, 60, 290, pieceColor);
+        drawPlus(photo, 420, 290, pieceColor);
+        drawPlus(photo, 330, 180, pieceColor);
+        drawPlus(photo, 390, 180, pieceColor);
+        AnnotationData.Annotations selection = new AnnotationData.Annotations(
+                "photo.jpg", photo.cols(), photo.rows(),
+                List.of(new AnnotationData.PixelPoint(180, 130), new AnnotationData.PixelPoint(280, 130),
+                        new AnnotationData.PixelPoint(280, 230), new AnnotationData.PixelPoint(180, 230)),
+                List.of(new AnnotationData.PixelPoint(10, 10), new AnnotationData.PixelPoint(490, 10),
+                        new AnnotationData.PixelPoint(490, 350), new AnnotationData.PixelPoint(10, 350)),
+                null, null, null, List.of());
+        try {
+            AnnotationData.Annotations result = new DatasetAnnotationTool().process(
+                    photo, selection, outputDirectory, JigsawImageService.AnnotationAlgorithm.GRABCUT);
+
+            assertEquals("grabcut", result.annotationMethod());
+            assertNotNull(result.estimatedPieceSize());
+            assertEquals(6, result.pieceCandidates().size(),
+                    "method=" + result.annotationMethod() + ", size=" + result.estimatedPieceSize());
+            assertEquals(2, result.pieceCandidates().stream()
+                    .filter(candidate -> candidate.bounds().x() > 300 && candidate.bounds().x() < 420
+                            && candidate.bounds().y() > 150 && candidate.bounds().y() < 210)
+                    .count());
+        } finally {
+            photo.release();
+        }
+    }
+
+    private static void drawPlus(Mat image, int centerX, int centerY, Scalar color) {
+        Imgproc.rectangle(image, new Rect(centerX - 7, centerY - 25, 14, 50), color, Imgproc.FILLED);
+        Imgproc.rectangle(image, new Rect(centerX - 25, centerY - 7, 50, 14), color, Imgproc.FILLED);
     }
 
     @Test

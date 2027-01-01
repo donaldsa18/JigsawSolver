@@ -213,7 +213,10 @@ public final class DatasetAnnotationTool {
                         }
                         deletePieceImages(outputDirectory.resolve("pieces"));
                         List<PieceCandidateAnnotation> pieces = outlines.isPresent()
-                                ? exportSlicedPieces(photo, rectified, outlines.get(), candidates, outputDirectory)
+                                ? exportSlicedPieces(
+                                        photo, rectified, outlines.get(),
+                                        "grabcut".equals(detection.method()) ? size : null,
+                                        candidates, outputDirectory)
                                 : exportDetectedPieces(
                                         photo, rectified, looseDetection, candidates, outputDirectory);
                         if (boardAlgorithm == JigsawImageService.BoardAnnotationAlgorithm.THRESHOLD) {
@@ -221,9 +224,9 @@ public final class DatasetAnnotationTool {
                                     outputDirectory, workspaceReference));
                             pieces.addAll(exportSlicedPieces(photo, rectified,
                                     withoutDuplicateBoardOutlines(boardOutlines, rectified, candidates),
-                                    candidates, outputDirectory));
+                                    null, candidates, outputDirectory));
                         } else if (boardAlgorithm != JigsawImageService.BoardAnnotationAlgorithm.NONE) {
-                            pieces.addAll(exportSlicedPieces(photo, rectified, boardOutlines, candidates,
+                            pieces.addAll(exportSlicedPieces(photo, rectified, boardOutlines, null, candidates,
                                     outputDirectory));
                         }
                         Annotations processed = new Annotations(
@@ -469,12 +472,14 @@ public final class DatasetAnnotationTool {
             Mat photo,
             PerspectiveCropper.RectifiedRegion rectified,
             List<MatOfPoint> outlines,
+            LoosePieceDetectionPipeline.PieceSizeEstimate pieceSize,
             List<PieceCandidate> candidates,
             Path outputDirectory) throws IOException {
         Mat toWorkspace = new Mat();
         Mat enlarge = Mat.eye(3, 3, CvType.CV_64F);
         Mat toNative = new Mat();
         Mat empty = new Mat();
+        PieceCandidateSplitter splitter = new PieceCandidateSplitter();
         try {
             Core.invert(rectified.inverseTransform(), toWorkspace);
             enlarge.put(0, 0, 1 / rectified.scale());
@@ -487,13 +492,38 @@ public final class DatasetAnnotationTool {
             List<PieceCandidateAnnotation> pieces = new ArrayList<>();
             for (MatOfPoint outline : ordered) {
                 String id = String.format("piece-%04d", candidates.size() + 1);
-                PieceCandidate candidate = workspaceCandidate(rectified.image(), transform(outline, toWorkspace), id);
-                candidates.add(candidate);
-                PieceImageExporter.Metadata image = writeNativeCutout(photo, outline, toNative, candidate.piece(),
-                        outputDirectory, rectified);
-                pieces.add(toAnnotation(
-                        candidate, id, rectified.inverseTransform(), photo.cols(), photo.rows(), image,
-                        image.canonicalToSource()));
+                PieceCandidate source = workspaceCandidate(
+                        rectified.image(), transform(outline, toWorkspace), id);
+                List<PieceCandidate> split;
+                try {
+                    split = pieceSize == null
+                            ? List.of(source)
+                            : splitter.split(rectified.image(), source, pieceSize, id,
+                                    PieceCandidateSplitter.Algorithm.DISTANCE_PARTITION);
+                } finally {
+                    if (pieceSize != null) {
+                        source.close();
+                    }
+                }
+                candidates.addAll(split);
+                for (PieceCandidate candidate : split) {
+                    boolean transformedOutline = split.size() != 1;
+                    MatOfPoint sourceOutline = transformedOutline
+                            ? transform(candidate.contour(), rectified.inverseTransform())
+                            : outline;
+                    try {
+                        String candidateId = candidate.piece().id();
+                        PieceImageExporter.Metadata image = writeNativeCutout(
+                                photo, sourceOutline, toNative, candidate.piece(), outputDirectory, rectified);
+                        pieces.add(toAnnotation(
+                                candidate, candidateId, rectified.inverseTransform(), photo.cols(), photo.rows(), image,
+                                image.canonicalToSource()));
+                    } finally {
+                        if (transformedOutline) {
+                            sourceOutline.release();
+                        }
+                    }
+                }
             }
             return pieces;
         } finally {

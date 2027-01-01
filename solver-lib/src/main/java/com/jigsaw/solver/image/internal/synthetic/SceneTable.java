@@ -1,0 +1,147 @@
+package com.jigsaw.solver.image.internal.synthetic;
+
+import java.util.ArrayList;
+import java.util.Collections;
+import java.util.List;
+import java.util.Random;
+
+import org.opencv.core.Mat;
+import org.opencv.core.MatOfPoint;
+import org.opencv.core.Point;
+import org.opencv.core.Rect;
+import org.opencv.core.Scalar;
+import org.opencv.imgproc.Imgproc;
+
+/** Seeded furniture proportions and projected wooden construction, in centimetres. */
+final class SceneTable {
+    enum Style {
+        DESK, COFFEE, DINING
+    }
+
+    record Model(Style style, double widthCm, double depthCm, double heightCm, double thicknessCm,
+            double cornerRadiusCm, double legWidthCm, double footWidthCm, double legInsetCm,
+            double splayCm, double shelfHeightCm) {
+        int pixelWidth(double ppc) {
+            return (int) Math.round(Math.round(depthCm * ppc) * widthCm / depthCm);
+        }
+    }
+
+    private SceneTable() {
+    }
+
+    static List<Model> candidates(long seed) {
+        List<Style> styles = new ArrayList<>(List.of(Style.DESK, Style.COFFEE, Style.DINING));
+        Collections.shuffle(styles, new Random(seed ^ 0x5441424c45545950L));
+        List<Model> models = new ArrayList<>();
+        for (Style style : styles) {
+            List<SceneDimensions.Desk> sizes = switch (style) {
+                case DESK -> SceneDimensions.DESKS;
+                case COFFEE -> List.of(new SceneDimensions.Desk(90, 55), new SceneDimensions.Desk(118, 78));
+                case DINING -> List.of(new SceneDimensions.Desk(140, 78));
+            };
+            for (SceneDimensions.Desk size : sizes) {
+                models.add(model(style, size.width(), size.depth()));
+            }
+        }
+        return List.copyOf(models);
+    }
+
+    private static Model model(Style style, double width, double depth) {
+        return switch (style) {
+            case DESK -> new Model(style, width, depth, 73, 3, 4, 4, 4, 7, 0, 0);
+            case COFFEE -> new Model(style, width, depth, 45, 5, 0.6, 5, 5, 4, 0, 16);
+            case DINING -> new Model(style, width, depth, 74, 2.5, 5, 4.5, 2.5, 7, 4, 0);
+        };
+    }
+
+    static Point foot(Point leg, Rect table, double ppc, Model model) {
+        double dx = Math.signum(leg.x - table.x - table.width / 2.0) * model.splayCm() * ppc;
+        double dy = Math.signum(leg.y - table.y - table.height / 2.0) * model.splayCm() * ppc;
+        return new Point(leg.x + dx, leg.y + dy);
+    }
+
+    static void drawWoodFrame(Mat photo, SyntheticScene.Camera camera, Rect table, List<Point> legs,
+            double ppc, Model model, SyntheticScene.PointLight light) {
+        for (int i = 0; i < 2; i++) {
+            drawWoodLeg(photo, camera, table, legs.get(i), ppc, model, light);
+        }
+        if (model.shelfHeightCm() > 0) {
+            double inset = (model.legInsetCm() + model.legWidthCm() / 2) * ppc;
+            Point centre = new Point(table.x + table.width / 2.0, table.y + table.height / 2.0);
+            double z = -(model.heightCm() - model.shelfHeightCm()) * ppc;
+            drawPrism(photo, camera, centre, centre, table.width - 2 * inset, table.height - 2 * inset,
+                    table.width - 2 * inset, table.height - 2 * inset, z, z - 1.8 * ppc,
+                    new Scalar(65, 88, 108), light, ppc);
+        }
+        for (int i = 2; i < legs.size(); i++) {
+            drawWoodLeg(photo, camera, table, legs.get(i), ppc, model, light);
+        }
+    }
+
+    private static void drawWoodLeg(Mat photo, SyntheticScene.Camera camera, Rect table, Point leg,
+            double ppc, Model model, SyntheticScene.PointLight light) {
+        Scalar wood = model.style() == Style.COFFEE ? new Scalar(65, 88, 108) : new Scalar(125, 161, 185);
+        drawPrism(photo, camera, leg, foot(leg, table, ppc, model),
+                model.legWidthCm() * ppc, model.legWidthCm() * ppc,
+                model.footWidthCm() * ppc, model.footWidthCm() * ppc,
+                -model.thicknessCm() * ppc, -model.heightCm() * ppc, wood, light, ppc);
+    }
+
+    private static void drawPrism(Mat photo, SyntheticScene.Camera camera, Point top, Point foot,
+            double topWidth, double topDepth, double footWidth, double footDepth,
+            double topZ, double footZ, Scalar wood, SyntheticScene.PointLight light, double ppc) {
+        List<Point> upper = corners(top, topWidth, topDepth);
+        List<Point> lower = corners(foot, footWidth, footDepth);
+        Mat topTransform = camera.transform(topZ);
+        Mat footTransform = camera.transform(footZ);
+        try {
+            Point[] a = SyntheticScene.projectPoints(upper, topTransform);
+            Point[] b = SyntheticScene.projectPoints(lower, footTransform);
+            for (int i = 0; i < 4; i++) {
+                int j = (i + 1) % 4;
+                double nx = upper.get(j).y - upper.get(i).y;
+                double ny = upper.get(i).x - upper.get(j).x;
+                double norm = Math.hypot(nx, ny);
+                nx /= norm;
+                ny /= norm;
+                if (nx * (camera.eyeX() - top.x) + ny * (camera.eyeY() - top.y) <= 0) {
+                    continue;
+                }
+                double lighting = 0.58 + 0.35 * light.irradiance(top.x, top.y, topZ, nx, ny, 0);
+                // Narrow strips keep the wood grain attached to the projected face.
+                for (int strip = 0; strip < 12; strip++) {
+                    double t0 = strip / 12.0;
+                    double t1 = (strip + 1) / 12.0;
+                    double grain = 1 + 0.035 * Math.sin((top.x / ppc + strip * 0.7) * 2.1);
+                    fill(photo, List.of(interpolate(a[i], a[j], t0), interpolate(a[i], a[j], t1),
+                            interpolate(b[i], b[j], t1), interpolate(b[i], b[j], t0)), wood, lighting * grain);
+                }
+            }
+            fill(photo, List.of(a), wood, 0.85);
+        } finally {
+            topTransform.release();
+            footTransform.release();
+        }
+    }
+
+    private static List<Point> corners(Point centre, double width, double depth) {
+        return List.of(new Point(centre.x - width / 2, centre.y - depth / 2),
+                new Point(centre.x + width / 2, centre.y - depth / 2),
+                new Point(centre.x + width / 2, centre.y + depth / 2),
+                new Point(centre.x - width / 2, centre.y + depth / 2));
+    }
+
+    private static Point interpolate(Point a, Point b, double t) {
+        return new Point(a.x + (b.x - a.x) * t, a.y + (b.y - a.y) * t);
+    }
+
+    private static void fill(Mat photo, List<Point> points, Scalar wood, double tone) {
+        MatOfPoint polygon = new MatOfPoint(points.toArray(Point[]::new));
+        try {
+            Imgproc.fillConvexPoly(photo, polygon,
+                    new Scalar(wood.val[0] * tone, wood.val[1] * tone, wood.val[2] * tone), Imgproc.LINE_AA, 0);
+        } finally {
+            polygon.release();
+        }
+    }
+}
