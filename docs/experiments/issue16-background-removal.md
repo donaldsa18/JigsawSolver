@@ -110,3 +110,10 @@ run. Run the after build against the same photograph and selections. Do not over
 - The reference-assisted stage remains unavailable for this fixture; its rejection is not suppressed.
 - The trials do not establish accuracy on independently annotated real photographs.
 - Runtime measurements were not serialized, so no performance improvement is claimed.
+
+## Verification
+
+Full `mvn -B -Djava.io.tmpdir=R:\tmp verify` passed: 459 tests passed, 17 skipped, zero failures/errors.
+Spotless, compilation with Error Prone, PMD/CPD, SpotBugs and the packaged CLI smoke checks passed.
+The focused background-removal suite passed all three cases, including colored and white fragments
+with speck rejection. The complete implementation and branch diff were reviewed directly.
