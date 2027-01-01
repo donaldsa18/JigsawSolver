@@ -11,17 +11,87 @@ final class BoardCornerRefiner {
     private static final int LOCAL_SEARCH_RADIUS = 2;
     private static final int TEXTURE_OFFSET = 8;
     private static final int REFERENCE_TEXTURE_OFFSET = 4;
+    private static final double TRANSLATION_MINIMUM_IMPROVEMENT = 1.30;
+    private static final double TRANSLATION_MINIMUM_EDGE_SUPPORT = 0.75;
 
     List<Point> refine(BufferedImage image, List<Point> corners) {
-        return refine(image, corners, SEARCH_RANGE_FRACTION, TEXTURE_OFFSET);
+        return refine(image, corners, SEARCH_RANGE_FRACTION, TEXTURE_OFFSET, false);
     }
 
     List<Point> refineReference(BufferedImage image, List<Point> corners) {
-        return refine(image, corners, REFERENCE_SEARCH_RANGE_FRACTION, REFERENCE_TEXTURE_OFFSET);
+        return refine(image, corners, REFERENCE_SEARCH_RANGE_FRACTION, REFERENCE_TEXTURE_OFFSET, true);
+    }
+
+    private static List<Point> translateReference(
+            BufferedImage image, List<Point> corners, List<Line> lines, byte[] gray, double shortestSide) {
+        int range = Math.min(20, Math.max(8, (int) Math.round(shortestSide * REFERENCE_SEARCH_RANGE_FRACTION)));
+        double[][] scores = new double[4][range * 2 + 1];
+        double[] maxima = new double[4];
+        double originalScore = 0;
+        for (int index = 0; index < lines.size(); index++) {
+            Line line = lines.get(index);
+            int sampleCount = Math.max(24, Math.min(320, (int) Math.round(line.length() * 0.65)));
+            for (int offset = -range; offset <= range; offset++) {
+                scores[index][offset + range] = score(
+                        line, offset, gray, image.getWidth(), image.getHeight(), sampleCount, 0);
+                maxima[index] = Math.max(maxima[index], scores[index][offset + range]);
+            }
+            originalScore += scores[index][range];
+        }
+        double bestScore = originalScore;
+        int bestX = 0;
+        int bestY = 0;
+        // Approximate translation scores using each edge's normal displacement.
+        for (int dx = -range; dx <= range; dx++) {
+            for (int dy = -range; dy <= range; dy++) {
+                boolean inside = true;
+                for (Point corner : corners) {
+                    if (corner.x + dx < 0 || corner.x + dx >= image.getWidth()
+                            || corner.y + dy < 0 || corner.y + dy >= image.getHeight()) {
+                        inside = false;
+                        break;
+                    }
+                }
+                if (!inside) {
+                    continue;
+                }
+                double candidate = 0;
+                for (int index = 0; index < lines.size(); index++) {
+                    Line line = lines.get(index);
+                    int offset = (int) Math.round(line.normalX() * dx + line.normalY() * dy);
+                    if (Math.abs(offset) > range) {
+                        inside = false;
+                        break;
+                    }
+                    double edgeScore = scores[index][offset + range];
+                    if (edgeScore < maxima[index] * TRANSLATION_MINIMUM_EDGE_SUPPORT) {
+                        inside = false;
+                        break;
+                    }
+                    candidate += edgeScore;
+                }
+                int comparison = Double.compare(candidate, bestScore);
+                if (inside && (comparison > 0 || (comparison == 0
+                        && dx * dx + dy * dy < bestX * bestX + bestY * bestY))) {
+                    bestScore = candidate;
+                    bestX = dx;
+                    bestY = dy;
+                }
+            }
+        }
+        if (bestScore <= originalScore * TRANSLATION_MINIMUM_IMPROVEMENT + 2.0) {
+            return copy(corners);
+        }
+        List<Point> translated = new ArrayList<>(4);
+        for (Point corner : corners) {
+            translated.add(new Point(corner.x + bestX, corner.y + bestY));
+        }
+        return List.copyOf(translated);
     }
 
     private List<Point> refine(
-            BufferedImage image, List<Point> corners, double searchRangeFraction, int textureOffset) {
+            BufferedImage image, List<Point> corners, double searchRangeFraction, int textureOffset,
+            boolean searchTranslation) {
         if (corners == null || corners.size() != 4 || !isValidQuad(corners)) {
             throw new IllegalArgumentException("A valid four-corner selection is required.");
         }
@@ -37,6 +107,13 @@ final class BoardCornerRefiner {
             double length = Math.hypot(dx, dy);
             shortestSide = Math.min(shortestSide, length);
             lines.add(new Line(start, end, -dy / length, dx / length));
+        }
+
+        if (searchTranslation) {
+            List<Point> translated = translateReference(image, corners, lines, gray, shortestSide);
+            if (!translated.equals(corners)) {
+                return translated;
+            }
         }
 
         int searchRange = Math.max(2, (int) Math.round(shortestSide * searchRangeFraction));
@@ -110,14 +187,18 @@ final class BoardCornerRefiner {
                 strongestGradient = Math.max(strongestGradient,
                         Math.abs(gradientX * line.normalX() + gradientY * line.normalY()));
             }
-            double insideTexture = textureAt(
-                    gray, width, height,
-                    x + line.normalX() * (offset + textureOffset),
-                    y + line.normalY() * (offset + textureOffset));
-            double outsideTexture = textureAt(
-                    gray, width, height,
-                    x + line.normalX() * (offset - textureOffset),
-                    y + line.normalY() * (offset - textureOffset));
+            double insideTexture = textureOffset == 0
+                    ? 0
+                    : textureAt(
+                            gray, width, height,
+                            x + line.normalX() * (offset + textureOffset),
+                            y + line.normalY() * (offset + textureOffset));
+            double outsideTexture = textureOffset == 0
+                    ? 0
+                    : textureAt(
+                            gray, width, height,
+                            x + line.normalX() * (offset - textureOffset),
+                            y + line.normalY() * (offset - textureOffset));
             total += strongestGradient + 0.8 * Math.max(0, insideTexture - outsideTexture);
             samples++;
         }
