@@ -16,42 +16,103 @@ import com.jigsaw.solver.image.internal.detection.LocalTablePieceDetector;
 import com.jigsaw.solver.image.internal.detection.LoosePieceDetectionPipeline;
 import com.jigsaw.solver.image.internal.detection.RefinedForestDetector;
 
-/**
- * Selects photo-space outlines; an empty result requests the shared threshold pipeline.
- * Returned contours belong to the caller, which must release them.
- */
+import edu.umd.cs.findbugs.annotations.SuppressFBWarnings;
+
+/** Selects photo-space outlines. Inputs are borrowed; the returned result must be closed. */
 @FunctionalInterface
 public interface AnnotationStrategy {
     Result detect(Mat photo, Point[] loose, Point[] board,
             LoosePieceDetectionPipeline.PieceSizeEstimate size, Point[] reference) throws IOException;
 
-    record Result(String method, Optional<List<MatOfPoint>> outlines, String fallbackReason) {
-        Result(String method, Optional<List<MatOfPoint>> outlines) {
-            this(method, outlines, null);
+    sealed interface Outcome permits Candidates, Unavailable, Failed {
+    }
+
+    /**
+     * Owns the produced contours, including an empty successful list. Borrowed contours remain valid until
+     * close or transfer. After transfer, the recipient must release every contour.
+     */
+    final class Candidates implements Outcome, AutoCloseable {
+        private List<MatOfPoint> contours;
+        private boolean closed;
+
+        Candidates(List<MatOfPoint> contours) {
+            this.contours = List.copyOf(contours);
         }
 
+        public List<MatOfPoint> contours() {
+            ensureOpen();
+            return contours;
+        }
+
+        public List<MatOfPoint> takeContours() {
+            ensureOpen();
+            List<MatOfPoint> transferred = contours;
+            contours = List.of();
+            return transferred;
+        }
+
+        private void ensureOpen() {
+            if (closed) {
+                throw new IllegalStateException("Detector candidates are closed.");
+            }
+        }
+
+        @Override
+        public void close() {
+            if (!closed) {
+                contours.forEach(MatOfPoint::release);
+                contours = List.of();
+                closed = true;
+            }
+        }
+    }
+
+    record Unavailable(String reason, boolean genericUnsuitable) implements Outcome {
+        Unavailable(String reason) {
+            this(reason, false);
+        }
+
+        public Unavailable {
+            Objects.requireNonNull(reason, "reason");
+        }
+    }
+
+    record Failed(IOException failure) implements Outcome {
+        @SuppressFBWarnings(value = "EI_EXPOSE_REP2", justification = "The original exception is propagated unchanged.")
+        public Failed {
+            Objects.requireNonNull(failure, "failure");
+        }
+
+        @Override
+        @SuppressFBWarnings(value = "EI_EXPOSE_REP", justification = "The original exception is propagated unchanged.")
+        public IOException failure() {
+            return failure;
+        }
+    }
+
+    /** Owns any candidate contours until closed or transferred. */
+    record Result(String method, Outcome outcome, String fallbackReason) implements AutoCloseable {
         public Result {
             if (method == null || method.isBlank()) {
                 throw new IllegalArgumentException("Annotation method must be named.");
             }
-            Objects.requireNonNull(outlines, "outlines");
+            Objects.requireNonNull(outcome, "outcome");
+        }
+
+        @Override
+        public void close() {
+            if (outcome instanceof Candidates candidates) {
+                candidates.close();
+            }
         }
     }
 
     @FunctionalInterface
     interface Attempt {
-        Optional<List<MatOfPoint>> detect() throws IOException;
+        Outcome detect() throws IOException;
     }
 
     record NamedAttempt(String method, Attempt attempt) {
-    }
-
-    final class UnavailableException extends IOException {
-        private static final long serialVersionUID = 1L;
-
-        UnavailableException(IOException cause) {
-            super(cause.getMessage(), cause);
-        }
     }
 
     static AnnotationStrategy forAlgorithm(AnnotationAlgorithm algorithm) {
@@ -59,50 +120,60 @@ public interface AnnotationStrategy {
             case GRABCUT -> (photo, loose, board, size, reference) -> ranked(List.of(
                     new NamedAttempt("grabcut", () -> {
                         try {
-                            return Optional.of(RegionSeededGrabCut.slice(photo, loose, board, reference));
+                            return new Candidates(RegionSeededGrabCut.slice(photo, loose, board, reference));
                         } catch (RegionSeededGrabCut.UnsuitableException failure) {
-                            throw new UnavailableException(failure);
+                            return new Unavailable(String.valueOf(failure.getMessage()));
                         }
                     }),
                     new NamedAttempt("forest-refined", () -> forest(photo, loose, board, reference, true)),
                     new NamedAttempt("forest", () -> forest(photo, loose, board, reference, false)),
                     new NamedAttempt("warm-table",
-                            () -> GrabCutPieceSlicer.sliceOutsideBoard(photo, loose, board, size, reference)),
+                            () -> fromOptional(
+                                    GrabCutPieceSlicer.sliceOutsideBoard(photo, loose, board, size, reference))),
                     new NamedAttempt("local-table",
-                            () -> LocalTablePieceDetector.detectOutside(photo, loose, board, size, reference))));
+                            () -> fromOptional(
+                                    LocalTablePieceDetector.detectOutside(photo, loose, board, size, reference)))));
             case AUTO -> (photo, loose, board, size, reference) -> {
-                var outlines = GrabCutPieceSlicer.sliceOutsideBoard(photo, loose, board, size, reference);
-                return new Result(outlines.isPresent() ? "warm-table" : "threshold", outlines);
+                Outcome outcome = fromOptional(
+                        GrabCutPieceSlicer.sliceOutsideBoard(photo, loose, board, size, reference));
+                return new Result(outcome instanceof Candidates ? "warm-table" : "threshold", outcome, null);
             };
-            case THRESHOLD -> (photo, loose, board, size, reference) -> new Result("threshold", Optional.empty());
+            case THRESHOLD -> (photo, loose, board, size, reference) -> new Result("threshold",
+                    new Unavailable("threshold selected"), null);
         };
     }
 
-    private static Optional<List<MatOfPoint>> forest(
-            Mat photo, Point[] loose, Point[] board, Point[] reference, boolean refined) throws UnavailableException {
+    private static Outcome fromOptional(Optional<List<MatOfPoint>> outlines) {
+        return outlines.<Outcome>map(Candidates::new).orElseGet(() -> new Unavailable("was unsuitable", true));
+    }
+
+    private static Outcome forest(Mat photo, Point[] loose, Point[] board, Point[] reference, boolean refined) {
         try {
-            return Optional.of(refined
+            return new Candidates(refined
                     ? RefinedForestDetector.detectRefined(photo, loose, board, reference)
                     : RefinedForestDetector.detectUnrefined(photo, loose, board, reference));
         } catch (IOException failure) {
-            throw new UnavailableException(failure);
+            return new Unavailable(String.valueOf(failure.getMessage()));
         }
     }
 
-    static Result ranked(List<NamedAttempt> attempts) throws IOException {
+    static Result ranked(List<NamedAttempt> attempts) {
         List<String> reasons = new ArrayList<>();
         for (NamedAttempt named : attempts) {
+            Outcome outcome;
             try {
-                var outlines = named.attempt().detect();
-                if (outlines.isPresent()) {
-                    return new Result(named.method(), outlines,
-                            reasons.isEmpty() ? null : String.join("; ", reasons));
-                }
-                reasons.add(named.method() + " was unsuitable");
-            } catch (UnavailableException failure) {
-                reasons.add(named.method() + ": " + failure.getMessage());
+                outcome = named.attempt().detect();
+            } catch (IOException failure) {
+                outcome = new Failed(failure);
+            }
+            if (outcome instanceof Unavailable unavailable) {
+                reasons.add(named.method() + (unavailable.genericUnsuitable() ? " " : ": ")
+                        + unavailable.reason());
+            } else {
+                return new Result(named.method(), outcome, reasons.isEmpty() ? null : String.join("; ", reasons));
             }
         }
-        return new Result("threshold", Optional.empty(), String.join("; ", reasons));
+        String reason = String.join("; ", reasons);
+        return new Result("threshold", new Unavailable(reason), reason);
     }
 }
