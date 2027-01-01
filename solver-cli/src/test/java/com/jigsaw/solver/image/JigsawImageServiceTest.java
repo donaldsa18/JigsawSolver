@@ -145,7 +145,7 @@ class JigsawImageServiceTest {
                 .path("annotationAlgorithm").asText());
         var noBoard = service.annotateSaved(photo, output, false, JigsawImageService.AnnotationAlgorithm.AUTO,
                 JigsawImageService.BoardAnnotationAlgorithm.NONE);
-        assertEquals(autoAgain.previewPath(), noBoard.previewPath());
+        assertFalse(autoAgain.previewPath().equals(noBoard.previewPath()));
         assertEquals("none", JSON.readTree(output.resolve("annotations.json").toFile())
                 .path("boardAnnotationAlgorithm").asText());
         assertEquals(noBoard.previewPath(), service.annotateSaved(photo, output, false,

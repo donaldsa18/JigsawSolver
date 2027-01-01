@@ -25,10 +25,10 @@ class EvaluateCommandTest {
         assertTrue(options.scene());
         assertNull(arguments.folder());
         assertNull(arguments.settings().only());
-        assertEquals(BoardAnnotationAlgorithm.NONE, arguments.settings().boardAlgorithm());
-        assertEquals(BoardAnnotationAlgorithm.NONE,
+        assertEquals(BoardAnnotationAlgorithm.TABLE, arguments.settings().boardAlgorithm());
+        assertEquals(BoardAnnotationAlgorithm.TABLE,
                 EvaluateCommand.parse(new String[]{"evaluate", "annotation"}).settings().boardAlgorithm());
-        assertEquals(BoardAnnotationAlgorithm.NONE,
+        assertEquals(BoardAnnotationAlgorithm.TABLE,
                 JigsawSolverCli.parseGenerateOptions("generate", new String[0], 16, 50, true).boardAlgorithm());
     }
 
@@ -61,12 +61,18 @@ class EvaluateCommandTest {
     }
 
     @Test
-    void placesPiecesOnTheBoardOnlyWhenAskedForAScene() {
-        assertFalse(EvaluateCommand.parse(new String[]{"evaluate", "scene", "-white"})
+    void placesPiecesOnTheBoardOfScenesUnlessOptedOut() {
+        assertTrue(EvaluateCommand.parse(new String[]{"evaluate", "scene", "-white"})
                 .generate().options().boardPieces());
         assertTrue(EvaluateCommand.parse(new String[]{"evaluate", "scene", "-board-pieces", "-white"})
                 .generate().options().boardPieces());
+        assertFalse(EvaluateCommand.parse(new String[]{"evaluate", "scene", "-no-board-pieces", "-white"})
+                .generate().options().boardPieces());
+        assertFalse(EvaluateCommand.parse(new String[]{"evaluate", "puzzle"}).generate().options().boardPieces());
         expect("Unknown evaluate option: -board-pieces", "puzzle", "-board-pieces");
+        expect("Unknown evaluate option: -no-board-pieces", "puzzle", "-no-board-pieces");
+        expect("Choose at most one of -board-pieces or -no-board-pieces",
+                "scene", "-board-pieces", "-no-board-pieces");
     }
 
     @Test
@@ -115,7 +121,8 @@ class EvaluateCommandTest {
         expect("-annotation-algorithm requires a value", "annotation", "-annotation-algorithm");
         expect("evaluate accepts -annotation-algorithm only once", "scene",
                 "-annotation-algorithm", "auto", "-annotation-algorithm", "threshold");
-        expect("Unknown board annotation algorithm: wrong (expected threshold, shadow, reference or none)", "scene",
+        expect("Unknown board annotation algorithm: wrong (expected table, threshold, shadow, reference or none)",
+                "scene",
                 "-board-annotation-algorithm", "wrong");
         expect("-board-annotation-algorithm requires a value", "scene", "-board-annotation-algorithm");
         expect("evaluate accepts -board-annotation-algorithm only once", "scene",

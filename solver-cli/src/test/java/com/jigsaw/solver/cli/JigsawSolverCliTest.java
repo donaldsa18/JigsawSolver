@@ -135,9 +135,7 @@ class JigsawSolverCliTest {
             });
             List<String> options = new java.util.ArrayList<>(List.of("-pieces", "9", "-seed", args[2],
                     "-cut", args[3], "-arrangement", args[4], "-megapixels", "0.1"));
-            if (Boolean.parseBoolean(args[5])) {
-                options.add("-board-pieces");
-            }
+            options.add(Boolean.parseBoolean(args[5]) ? "-board-pieces" : "-no-board-pieces");
             var arguments = JigsawSolverCli.parseGenerateOptions("generate", options.toArray(String[]::new),
                     16, 50, true);
             JigsawSolverCli.generateDataset(Path.of(args[0]), arguments, client::download, System.out);

@@ -6,9 +6,11 @@ import java.nio.file.Files;
 import java.nio.file.Path;
 import java.util.ArrayList;
 import java.util.Comparator;
+import java.util.HashSet;
 import java.util.List;
 import java.util.Objects;
 import java.util.Optional;
+import java.util.Set;
 import java.util.function.Consumer;
 
 import org.opencv.core.Core;
@@ -28,6 +30,7 @@ import com.jigsaw.solver.core.NormalizedBounds;
 import com.jigsaw.solver.core.PuzzlePiece;
 import com.jigsaw.solver.image.CoordinateTransform;
 import com.jigsaw.solver.image.JigsawImageService;
+import com.jigsaw.solver.image.internal.detection.BoardTableColorPieceDetector;
 import com.jigsaw.solver.image.internal.detection.GrabCutPieceSlicer;
 import com.jigsaw.solver.image.internal.detection.LoosePieceDetectionPipeline;
 import com.jigsaw.solver.image.internal.detection.PieceCandidate;
@@ -141,7 +144,7 @@ public final class DatasetAnnotationTool {
     public Annotations process(Mat photo, Annotations selection, Path outputDirectory,
             JigsawImageService.AnnotationAlgorithm algorithm) throws IOException {
         return process(photo, selection, outputDirectory, algorithm,
-                JigsawImageService.BoardAnnotationAlgorithm.NONE);
+                JigsawImageService.BoardAnnotationAlgorithm.DEFAULT);
     }
 
     public Annotations process(Mat photo, Annotations selection, Path outputDirectory,
@@ -208,6 +211,7 @@ public final class DatasetAnnotationTool {
                                 ? exportSlicedPieces(photo, rectified, outlines.get(), candidates, outputDirectory)
                                 : exportDetectedPieces(
                                         photo, rectified, looseDetection, candidates, outputDirectory);
+                        Set<String> confirmedLooseIds = new HashSet<>();
                         if (boardAlgorithm == JigsawImageService.BoardAnnotationAlgorithm.THRESHOLD) {
                             pieces.addAll(exportBoardPieces(photo, rectified, looseDetection.pieceSize(), candidates,
                                     outputDirectory, workspaceReference));
@@ -215,8 +219,13 @@ public final class DatasetAnnotationTool {
                                     withoutDuplicateBoardOutlines(boardOutlines, rectified, candidates),
                                     candidates, outputDirectory));
                         } else if (boardAlgorithm != JigsawImageService.BoardAnnotationAlgorithm.NONE) {
-                            pieces.addAll(exportSlicedPieces(photo, rectified, boardOutlines, candidates,
-                                    outputDirectory));
+                            List<PieceCandidateAnnotation> onBoard = exportSlicedPieces(photo, rectified,
+                                    boardOutlines, candidates, outputDirectory);
+                            pieces.addAll(onBoard);
+                            // Table surrounds these, so they are loose even if they match the artwork below.
+                            if (boardAlgorithm == JigsawImageService.BoardAnnotationAlgorithm.TABLE) {
+                                onBoard.forEach(piece -> confirmedLooseIds.add(piece.id()));
+                            }
                         }
                         Annotations processed = new Annotations(
                                 selection.photo(),
@@ -234,7 +243,7 @@ public final class DatasetAnnotationTool {
                             BoardPieceTraceReport boardTrace = imageStages.process(
                                     new DatasetAnnotationImageStages.BoardStageInput(
                                             photo, processed, rectified, foregroundMask, outputDirectory,
-                                            boardCut));
+                                            boardCut, confirmedLooseIds));
                             processed = new Annotations(
                                     processed.photo(), processed.imageWidth(), processed.imageHeight(),
                                     processed.board(), processed.loosePieceRegion(), processed.referenceImage(),
@@ -279,6 +288,17 @@ public final class DatasetAnnotationTool {
             PerspectiveCropper.RectifiedRegion workspace, LoosePieceDetectionPipeline.PieceSizeEstimate size,
             JigsawImageService.BoardAnnotationAlgorithm algorithm) throws IOException {
         Point[] board = toOpenCvPoints(selection.board());
+        if (algorithm == JigsawImageService.BoardAnnotationAlgorithm.TABLE) {
+            progressListener.accept("Checking the table inside the puzzle for loose pieces...");
+            var found = BoardTableColorPieceDetector.detect(photo, board,
+                    toOpenCvPoints(selection.loosePieceRegion()),
+                    optionalPoints(referenceExclusion(selection.referenceCorners())));
+            if (found.isEmpty()) {
+                progressListener.accept("Pieces inside the puzzle were not checked: too few pieces around the "
+                        + "board to measure a piece.");
+            }
+            return found.orElse(List.of());
+        }
         if (algorithm == JigsawImageService.BoardAnnotationAlgorithm.THRESHOLD) {
             var warm = GrabCutPieceSlicer.sliceOnBoard(photo, toOpenCvPoints(selection.loosePieceRegion()), board,
                     photoPieceSize(size, workspace), optionalPoints(referenceExclusion(selection.referenceCorners())));
