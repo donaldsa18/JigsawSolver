@@ -97,6 +97,7 @@ jobs:
           cache: maven
 
       - name: Build, test, and run quality gates
+        id: build
         run: mvn --batch-mode --no-transfer-progress "-Djava.awt.headless=true" ${{ matrix.modules }} clean verify
 
       # Windows is the only job that runs every test, so coverage is gated there.
@@ -105,7 +106,7 @@ jobs:
         run: node .github/scripts/coverage-gate.cjs solver-lib solver-cli
 
       - name: Enforce coverage of changed lines
-        if: ${{ !cancelled() && runner.os == 'Windows' && github.event_name == 'pull_request' }}
+        if: ${{ !cancelled() && steps.build.outcome == 'success' && runner.os == 'Windows' && github.event_name == 'pull_request' }}
         shell: bash
         env:
           BASE_SHA: ${{ github.event.pull_request.base.sha }}
