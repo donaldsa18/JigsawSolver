@@ -301,6 +301,7 @@ Contour edges MUST include both snapped corner endpoints when calculating their 
 - **Scene camera finish:** the generated photo MUST use seed-deterministic mild vignette and sensor noise followed by high-quality JPEG quantization, while retaining PNG output and unchanged geometric truth coordinates. No lens distortion is applied so the saved homographies remain valid.
 - **Seeded furniture construction:** table choice MUST use a separate random stream from puzzle cuts, texture selection and piece rotations. The catalogue MUST include coffee tables, dining tables, farmhouse tables and wooden writing desks; the old metal-leg desk and narrow console MUST NOT be generated. Record the selected style and physical dimensions in `tableModel`, including apron height. Coffee constructions include the existing square-leg/shelf model, a low rounded-top model with an open slatted shelf, and a pine-inspired model with an apron and raised shelf rails. Dining constructions include tapered outward-splayed legs, chunky farmhouse legs, dark trestles with floor crossbars and a central stretcher, and a traditional apron frame with tapered unsplayed legs. Trestle feet MUST spread only across table depth, and rendering/framing/contact geometry MUST share their positions. Farmhouse tables, writing desks, pine coffee tables and traditional dining tables MUST render wooden aprons below the tabletop. Floor height, projected feet and contact shadows MUST use the selected table height. Retain the previous tabletop sizes as wooden dining-table candidates, including the 200 × 80 cm fallback, and explicit packing failure without shrinking pieces. Removing styles and expanding the catalogue intentionally change historical seeded scenes; replay remains deterministic for the same generator version and inputs.
 - **Handheld scene viewpoint:** frame the table from 105 cm above its surface and 20 cm behind its near edge, with small seed-dependent roll and a true pinhole projection rather than forced vertical alignment. Rendering and truth MUST use the same elevation-aware homographies; box occlusion footprints MUST follow the same camera rays. Bias the framing below centre while keeping the fitted tabletop, raised reference and leg-foot centres visible. The view is a reproducible fixture, not a calibrated phone-camera model.
+- **Additional panel/square furniture:** include an open-storage coffee construction with full-depth end panels, a centre partition and raised bottom shelf; a square coffee construction with an apron and shelf; and an oak-inspired dining construction with straight end-frame legs, crossbars/ties and a longitudinal stretcher. Reuse existing seeded selection, face rendering and support/framing geometry. The narrow console and metal-leg desk MUST remain excluded.
 - **Framing evidence and limits:** two manually inspected repository photos of the same room have far desktop-edge midpoints near 0.338 and 0.408 of image height. For 100-piece artwork scenes at seeds 42 and 43 (0.3 and 1.2 megapixels respectively), the old far-edge midpoint was approximately 0.179 and the revised midpoint approximately 0.340. This follows the framing cue without matching camera intrinsics, room contents, table dimensions or artwork. The photos are correlated and manually measured; this narrow comparison does not establish broader realism. Color is unchanged because no matched artwork or calibrated color target is available.
 - **Combined scene comparison:** the [before](docs/experiments/issue1-scene-before.png) and [after](docs/experiments/issue1-scene-after.png) use the same artwork, box, 300 pieces, seed 42, 50% completion, rounded cut, clustered layout and 1 MP output. The after combines the revised framing, clustered layout and gloss; changed piece positions follow from the revised clustering. The optional sheet is not shown. These images illustrate the changes, not a measured realism improvement.
 - **Scene artwork scan margins:** conservatively trim narrow near-black scan borders before both puzzle and high-resolution scene sampling, without changing source files or non-scene generation. Require a near-black outer edge and a bright transition within 5% of that dimension. Log accepted crops; retain ambiguous or wide borders. Deliberately black frames may resemble scans, so this heuristic does not establish artwork fidelity.
@@ -343,6 +344,12 @@ Contour edges MUST include both snapped corner endpoints when calculating their 
   | Trestle depthwise splay / floor crossbar / stretcher | depth / 2 − 21.5; 8 wide × 4 high; 6 thick, 25–31 above floor |
   | Traditional dining top / height / thickness / corner radius | 155 × 87 or 215 × 87 / 74 / 3 / 1 |
   | Traditional dining leg width / foot width / inset / apron height | 5 / 3.5 / 6 / 8 |
+  | Panel coffee top / height / thickness / corner radius | 90 × 55 / 40 / 3 / 0.6 |
+  | Panel thickness / support inset / bottom shelf top / shelf thickness | 3 / 4 / 10 / 3 |
+  | Square coffee top / height / thickness / corner radius | 90 × 90 / 46 / 3 / 0.6 |
+  | Square coffee leg width / inset / shelf top / apron height | 4.5 / 5 / 15 / 6 |
+  | Oak end-frame dining top / height / thickness / corner radius | 220 × 100 / 74 / 4 / 0.8 |
+  | Oak end-frame leg width / foot width / inset / splay | 10 / 10 / 18 / 0 |
   | Wooden apron rail thickness | 2 |
 
 - **Generated artifacts and image input:** Include `board-region-background-removed.png` with transparent gaps derived from the exact generated piece masks. Image mode center-crops to the board aspect ratio. For puzzle generation, the cropped image must be at least 64 pixels per column by 64 pixels per row. Scene generation MUST warn and continue if local artwork is too small for its rendering plane. Do not modify the source image.
@@ -1773,6 +1780,107 @@ mvn -B -DskipTests package
 Those seeds select slatted coffee, pine coffee, trestle dining and traditional
 dining respectively for this example. Different puzzle sizes can require a
 different fitting construction. Keep issue #47 open for additional options.
+
+### Open-storage, square coffee and oak dining follow-up after PR #66
+
+Add three more constructions from merged main `21a0394`, yielding eleven styles
+and twenty size candidates. All eight previous constructions and sizes remain;
+the removed narrow console and metal-leg desk remain excluded.
+
+| Generic construction | Official manufacturer reference | Published footprint × height (cm) |
+| --- | --- | --- |
+| Open-storage panel coffee | [IKEA HOLMERUD](https://www.ikea.com/ph/en/p/holmerud-coffee-table-oak-effect-20530094/) | 90 × 55 × 40; 7 cm clearance underneath |
+| Square coffee | [IKEA HEMNES](https://www.ikea.com/ma/en/p/hemnes-coffee-table-white-stain-light-brown-30413495/) | 90 × 90 × 46 |
+| Oak end-frame dining | [IKEA MÖRBYLÅNGA](https://www.ikea.com/ph/en/p/moerbylanga-table-oak-veneer-brown-stained-80365802/) | 220 × 100 × 74 |
+
+HOLMERUD's documented side panels, partition, bottom panel and open storage motivate
+two end walls and a centre divider instead of another four-post coffee table.
+The bottom shelf is 3 cm thick with its top 10 cm above the floor, leaving the
+published 7 cm clearance below it. HEMNES motivates a square solid-pine-inspired
+apron/shelf frame; MÖRBYLÅNGA's oak underframe/cross rail motivates broad, straight
+end-frame legs with connecting beams, distinct from SKOGSTA-inspired splayed trestles.
+
+Only footprint, overall height and HOLMERUD's clearance are manufacturer measurements.
+Panel thickness, insets, shelf elevations, leg widths, beam placement and top thickness
+are procedural assumptions. The oak model reuses the existing crossbar/cross-tie/
+stretcher geometry; this is not a claim that the detailed product joinery is replicated.
+All new geometry uses the existing prism renderer. Framing and contact samples share
+support positions; panel walls and horizontal beams do not add continuous floor-shadow
+footprints. High-angle complete scenes can hide shelves and partitions, so separate
+underframe diagnostics explicitly omit the tabletop.
+
+The catalogue changes historical seed-to-style choices and scene packing intentionally.
+The separate puzzle RNG, clean puzzle generation and annotation/solve algorithms remain
+unchanged. The smallest supported width remains 90 cm, preserving artwork sizing.
+No product photos, logos, meshes or new dependencies are added. Finishes remain
+seed-selected generic textures, not manufacturer-matched materials.
+
+#### Panel/square follow-up evidence
+
+Compared the three additions against `21a0394` using the same original procedural
+artwork and classic cuts. Sixteen cases cover each new construction at 9 pieces/0%,
+36 pieces/50% and 144 pieces/90%, touching and clustered 36-piece layouts, and
+a white 1,300-piece/90% wide-table case. Representative photos use 0.6 MP; other
+cases use 0.1 MP.
+
+- All 521 non-scene run files match baseline bytes, with identical complete
+  run-file inventories. Root publication reports/timestamps are excluded.
+- All 16 scene PNGs and truth files replay byte-for-byte in a fresh JVM with
+  OpenCV RNG seed 987 rather than 1.
+- All board, reference and piece polygons fit inside the tabletop, allowing
+  one pixel for rounding. All examples select the intended new construction;
+  none selects the removed console. The wide case selects the 220 × 100 cm oak model.
+- Catalogue, apron and distinct-frame regressions fail before implementation
+  and pass after it; frame comparisons use identical dimensions and palettes
+  to distinguish real geometry from a color-only change.
+
+![Same-seed panel, square and oak before/after scenes](docs/experiments/issue47-panel-square/panel-square-comparison.png)
+
+[New scene examples](docs/experiments/issue47-panel-square/panel-square-examples.png),
+[underframe-only diagnostic views](docs/experiments/issue47-panel-square/panel-square-underframes.png)
+and [exact 16-case CSV](docs/experiments/issue47-panel-square/panel-square-validation.csv)
+are committed for review. The diagnostics omit the tabletop and are not complete
+scene proposals. Scene photos/truth intentionally change; clean-file equivalence
+does not promise identical downstream detections on different photos.
+
+Reproduce the three representative scenes with your own artwork:
+
+```powershell
+foreach ($seed in 0, 10, 1) {
+    java -jar solver-cli\target\solver-cli.jar generate scene "panel-square-$seed" -image artwork.png -pieces 36 -completion 50 -cut classic -seed $seed -megapixels 0.6 -no-board-pieces -board-annotation-algorithm none
+}
+```
+
+Those seeds select panel coffee, square coffee and oak end-frame dining respectively
+for this fixture; different puzzle sizes may need a different fitting construction.
+No annotation-accuracy, performance, calibrated-photorealism or full-suite claim is made.
+Keep issue #47 open for further table options.
+
+The affected scene suite passed 75 tests with zero failures/errors/skips. Static
+analysis initially caught duplicate palette switch branches; grouping the identical
+branches preserves the pixels. The final ten frame tests and library Spotless,
+Error Prone, PMD/CPD and SpotBugs gates passed after that correction.
+
+Full-reactor packaging also exposed an inherited integration error: annotation-search
+still constructed the old four-argument `GenerateArguments` after artwork-provider
+support added a fifth field. Forward the parsed provider, as annotation-suite already
+does, and update its two offline downloader mocks to the current signature/result
+type. Existing failure-path regressions now also check explicit Met and default
+Rijksmuseum forwarding. This repair is required to build the CLI on merged main;
+it does not change table geometry or clean puzzle generation.
+
+After the repair, all 13 targeted CLI tests passed (annotation-search and evaluation
+parsing), with zero failures/errors/skips. Reactor formatting, Error Prone, PMD/CPD
+and SpotBugs passed; full-reactor packaging and the packaged-CLI check passed.
+PMD retained its JDK auxiliary-classpath warning, and shading reported its existing
+module/resource overlaps. No checks or analyzer rules were disabled.
+
+```powershell
+mvn -B -pl solver-lib "-Dtest=Scene*Test,SyntheticPuzzleTest#sceneRecordsPhysicalTableConstructionAndPreservesReplay,AnnotationPipelineEvaluationTest" "-Djacoco.append=false" verify
+mvn -B -pl solver-lib "-Dtest=SceneTableTest" "-Djacoco.append=false" verify
+mvn -B -pl solver-cli -am "-Dtest=AnnotationSearchEvaluationTest,EvaluateCommandTest" "-Dsurefire.failIfNoSpecifiedTests=false" "-Djacoco.append=false" verify
+mvn -B -DskipTests package
+```
 
 ## 14. Issue #50: Versioning
 
