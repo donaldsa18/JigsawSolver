@@ -103,10 +103,8 @@ final class ProjectLayout {
             Path run = source.getParent();
             Path runs = run == null ? null : run.getParent();
             Path generated = runs == null ? null : runs.getParent();
-            if (source.getFileName() != null && source.getFileName().toString().equals("scene.png")
-                    && runs != null && generated != null
-                    && runs.getFileName().toString().equals("runs")
-                    && generated.getFileName() != null && generated.getFileName().toString().equals("generated")) {
+            if (hasName(source, "scene.png") && runs != null && generated != null
+                    && hasName(runs, "runs") && hasName(generated, "generated")) {
                 throw new IOException("Detected annotations refer to a generated scene outside this project; "
                         + "regenerate or reannotate the scene: " + root);
             }
@@ -127,9 +125,14 @@ final class ProjectLayout {
         }
         Path parent = path.getParent();
         if (parent != null && Files.isRegularFile(parent.resolve("project.json"))
-                && "detected".equals(path.getFileName().toString())) {
+                && hasName(path, "detected")) {
             open(parent).validateDetectedScene();
         }
         return path;
+    }
+
+    private static boolean hasName(Path path, String name) {
+        Path fileName = path.getFileName();
+        return fileName != null && name.equals(fileName.toString());
     }
 }

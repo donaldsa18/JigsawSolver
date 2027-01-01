@@ -498,7 +498,7 @@ GrabCut estimates table color from the selected region boundary; when reliable s
 
 New photo annotations record `annotationAlgorithm`, `annotationMethod`, and `boardAnnotationAlgorithm`; scene evaluation JSON also identifies the selected methods. Older JSON without these fields remains readable. Both selections are included in annotation cache fingerprints. Strategies transfer ownership of returned native contours to the annotation tool.
 
-The CLI stores a `project.json` marker at the project root and keeps each dataset under `detected` or `generated`. Real-photo annotation creates only `detected`; puzzle generation creates `generated`; scene generation creates both. Annotation publishes `annotations.json` inside its dataset; solving publishes `matches.json` there. `solve <project>` selects `detected` when available, otherwise `generated`; either dataset may be named explicitly. Scene projects reject detected annotations referring to an older generated scene. Existing nonempty directories without a project marker are not adopted by generation or annotation; use a new project directory. Public library APIs continue to operate on dataset directories.
+The CLI stores a `project.json` marker at the project root and keeps each dataset under `detected` or `generated`. Real-photo annotation creates only `detected`; puzzle generation creates `generated`; scene generation creates both. Annotation publishes `annotations.json` inside its dataset; solving publishes `matches.json` there. `solve <project>` selects `detected` when available, otherwise `generated`, except that a scene project without detections requires an explicit `generated` selection; either dataset may be named explicitly. Scene projects reject detected annotations referring to an older generated scene. Existing nonempty directories without a project marker are not adopted by generation or annotation; use a new project directory. Public library APIs continue to operate on dataset directories.
 
 Board traces are in `annotations.json` under `boardTrace`, and assembly results are in `matches.json` under `boardSlotReport`. Each report names its current run's files under that dataset's `runs`. Complete per-run report snapshots are stored under that dataset's `history\annotations` or `history\matches`; `report` points to the current snapshot and `previousRuns` is a compact index whose entries have their own `report` paths. Consumers that previously read full results from `previousRuns` must follow those paths. Existing embedded history is migrated when the next run is published; its contents and existing run artifacts are preserved. A solve report also records the annotation run it used.
 
@@ -1004,16 +1004,16 @@ The saved annotations must use the current format. The consolidated JSON and run
 
 ```powershell
 mvn -Pbenchmarks -DskipTests package
-java -cp solver-cli\target\solver-cli-0.1.0-SNAPSHOT.jar com.jigsaw.solver.cli.EndToEndBenchmark photo.jpg puzzle-data\annotations.json work before.txt
-java -cp solver-cli\target\solver-cli-0.1.0-SNAPSHOT.jar com.jigsaw.solver.cli.EndToEndBenchmark photo.jpg puzzle-data\annotations.json work after.txt before.txt
+java -cp solver-cli\target\solver-cli-0.1.0-SNAPSHOT.jar com.jigsaw.solver.cli.EndToEndBenchmark photo.jpg puzzle-data\detected\annotations.json work before.txt
+java -cp solver-cli\target\solver-cli-0.1.0-SNAPSHOT.jar com.jigsaw.solver.cli.EndToEndBenchmark photo.jpg puzzle-data\detected\annotations.json work after.txt before.txt
 ```
 
 The default OpenCV thread count is unchanged unless `-Dbenchmark.opencv.threads=N` is explicitly passed; an override is restored after the trial. Use a separate JVM to compare settings serially. `-XX:ActiveProcessorCount=N` is a JVM-level control for Java worker pools that size themselves from `Runtime.availableProcessors()`; it is independent of the benchmark-only OpenCV override:
 
 ```powershell
 $jar = "solver-cli\target\solver-cli-0.1.0-SNAPSHOT.jar"
-$small = "data-9\annotations.json"
-$annotations = "data-500\annotations.json"
+$small = "data-9\generated\annotations.json"
+$annotations = "data-500\generated\annotations.json"
 $work = "thread-bench"
 java -jar $jar generate puzzle data-9 -white -pieces 9 -seed 42 -completion 50
 java -cp $jar com.jigsaw.solver.cli.EndToEndBenchmark - $small $work $work\small-default-a.txt
@@ -1072,7 +1072,7 @@ These guards reduce damage but do not prove tab preservation.
 ```powershell
 mvn -pl solver-cli -am package '-DskipTests'
 $cp = 'solver-cli\target\test-classes;solver-cli\target\solver-cli-0.1.0-SNAPSHOT.jar'
-java -cp $cp com.jigsaw.solver.cli.CutoutCleanupExperiment jigsaw-generated cutout-comparison
+java -cp $cp com.jigsaw.solver.cli.CutoutCleanupExperiment jigsaw-generated\detected cutout-comparison
 ```
 
 Use an existing **current-format photo annotation folder** and a new output folder.
