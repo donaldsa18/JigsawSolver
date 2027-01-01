@@ -1,7 +1,7 @@
 # Jigsaw Solver Design
 
 This document describes the implementation that exists in this repository. It complements
-[REQUIREMENTS.md](../REQUIREMENTS.md), which is the source of truth for product behavior and
+[REQUIREMENTS.md](REQUIREMENTS.md), which is the source of truth for product behavior and
 acceptance criteria. The design is for Java 17+ developers who need to understand or recreate the
 application.
 
@@ -48,8 +48,8 @@ Implementation packages are under `com.jigsaw.solver.image.internal`:
 
 | Package | Responsibility |
 | --- | --- |
-| `annotation` | Region orchestration and annotation strategies |
-| `detection` | Loose-piece masks, contours, splitting, filtering, and cutouts |
+| `annotation` | Region orchestration, annotation strategies, and board-detector coordinate adapters |
+| `detection` | Image-only piece detectors, masks, contours, splitting, filtering, and cutouts |
 | `board` | Board analysis, foreground masks, grid/slot inference, and gap traces |
 | `reference` | Artwork extraction, registration, rectification, and calibration |
 | `geometry` | Perspective and coordinate helpers |
@@ -66,6 +66,10 @@ Implementation packages are under `com.jigsaw.solver.image.internal`:
 | `solve.pipeline` | Solver dispatch and contour solve stages |
 | `synthetic` | Generated puzzles, scenes, truth, and evaluation |
 | `model` | Saved annotation result types independent of processing |
+
+`BoardReferenceLoosePieceAdapter` and `BoardShadowAnnotationAdapter` belong in `annotation`:
+they coordinate selected regions and map detector results to annotation coordinates.
+Their image-only board-reference and board-shadow detectors remain in `detection`.
 
 Domain types in `com.jigsaw.solver.core` represent pieces, assembly summaries, normalized bounds,
 and assembly validation. They are reused across library and CLI code without native dependencies.
@@ -103,6 +107,33 @@ The shaded executable is `solver-cli/target/solver-cli-0.1.0-SNAPSHOT.jar`.
 Outside-board annotation supports `GRABCUT`, `AUTO`, and `THRESHOLD`. Board annotation supports
 `THRESHOLD`, `SHADOW`, `REFERENCE`, and `NONE`. These choices are independent of the solver
 algorithm.
+
+Annotation strategies return typed outcomes: produced candidates (including a successful empty
+list), unavailability that permits fallback, or a failure that stops the strategy chain.
+Candidate outcomes own native contours until closed or transferred to a caller.
+
+#### Annotation stage contract
+
+`ProcessingStage` callbacks mark entry into work; they are not completion signals or resumable
+checkpoints. The annotation data flow is:
+
+| Stage | Inputs | Outputs |
+| --- | --- | --- |
+| `RECTIFY_WORKSPACE` | Photo and selected board/loose-piece regions | Rectified workspace, exclusion polygons, and photo/workspace transforms |
+| `DETECT_PIECES` | Workspace image and selected/excluded regions | Outside-board detection result and estimated piece size |
+| `CUT_PIECES` | Photo, workspace, size estimate, and selected detector outcomes | Piece candidate annotations and cutout artifacts |
+| `PREPARE_BOARD` | Photo, selected board, annotations, and pending board cut | Board image and background-removed board artifacts |
+| `REFINE_BOARD` | Board foreground and optional registered reference | Corrected reference and refinement evidence; omitted when no reference is selected |
+| `TRACE_BOARD` | Board masks, cutout annotations, and piece-size estimate | Board trace report and trace evidence |
+| `WRITE_PREVIEWS` | Photo, workspace, masks, and candidate annotations | Loose-piece and annotation previews |
+| `PUBLISH_ANNOTATION` | Processed annotations and temporary artifacts | Current `annotations.json` and the published run directory |
+
+`REFINE_BOARD` is conditional; the other processing stages run in order. A failure is surfaced by
+the operation and prevents later stages and publication. Current reruns are whole-operation only:
+the cache key includes the photo, selected regions, algorithm choices, compiled library/dependency
+code, and runtime identity, while reuse also checks the report and published artifact fingerprints.
+Any cache miss reruns all processing stages. Per-stage checkpointing and invalidation are not
+implemented; publication remains transactional.
 
 Reference registration tries ORB first, then mutual-nearest SIFT matches if ORB is rejected;
 both use the same spatial, geometric and held-out checks. Reference calibration never applies
@@ -142,6 +173,10 @@ Readiness never substitutes ground-truth piece IDs or repairs missing grid data.
 6. Optionally run a post-solve artwork diagnostic.
 7. For the file-backed `solve`, render an animation through the supplied or discovered renderer,
    then publish `matches.json`. A renderer is required for this workflow.
+
+The public service delegates saved annotation loading and artifact, artwork, and reference
+resolution to the package-private `internal.solve.SolveInputLoader`. This file-backed boundary
+returns the immutable `SolveInputs` contract; matching and run publication remain separate.
 
 `solveWithoutPublishing` stops after typed computation. `measureAlgorithms` warms each
 algorithm once and repeats 1-10 measurements without publication or rendering.

@@ -1,4 +1,4 @@
-package com.jigsaw.solver.image.internal.detection;
+package com.jigsaw.solver.image.internal.annotation;
 
 import java.util.ArrayList;
 import java.util.List;
@@ -12,6 +12,7 @@ import org.opencv.core.Scalar;
 import org.opencv.imgproc.Imgproc;
 
 import com.jigsaw.solver.image.CoordinateTransform;
+import com.jigsaw.solver.image.internal.detection.BoardReferenceLoosePieceDetector;
 import com.jigsaw.solver.image.internal.detection.LoosePieceDetectionPipeline.PieceSizeEstimate;
 import com.jigsaw.solver.image.internal.geometry.PerspectiveCropper;
 import com.jigsaw.solver.image.internal.geometry.PerspectiveCropper.RectifiedRegion;

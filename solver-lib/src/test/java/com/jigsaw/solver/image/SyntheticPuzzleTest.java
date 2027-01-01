@@ -28,6 +28,7 @@ import com.jigsaw.solver.image.internal.geometry.PerspectiveCropper;
 
 import nu.pattern.OpenCV;
 
+import static org.junit.jupiter.api.Assertions.assertArrayEquals;
 import static org.junit.jupiter.api.Assertions.assertEquals;
 import static org.junit.jupiter.api.Assertions.assertFalse;
 import static org.junit.jupiter.api.Assertions.assertNotNull;
@@ -618,12 +619,12 @@ class SyntheticPuzzleTest {
             Size planeSize = new Size(tableBounds.x + tableBounds.width, tableBounds.y + tableBounds.height);
             Imgproc.warpPerspective(photo, plane, transform, planeSize,
                     Imgproc.INTER_LINEAR | Imgproc.WARP_INVERSE_MAP);
-            int px = (paper.get(0).path("x").asInt() + reference.get(0).path("x").asInt()) / 2;
-            int py = (reference.get(0).path("y").asInt() + reference.get(2).path("y").asInt()) / 2;
-            assertTrue(plane.get(py, px)[0] < 150, "full-bleed artwork beyond the reference");
             int ix = reference.get(0).path("x").asInt() + 4;
             int iy = reference.get(0).path("y").asInt() + 4;
-            assertTrue(plane.get(iy, ix)[0] < 130, "artwork begins inside annotated image");
+            double[] printedArtwork = plane.get(iy, ix);
+            assertTrue(printedArtwork[0] < 130, "artwork begins inside annotated image");
+            assertTrue(Math.abs(printedArtwork[1] - printedArtwork[2]) > 30,
+                    "printed artwork remains inside its reference bounds");
             Rect imageBounds = polygonBounds(reference);
             int midX = imageBounds.x + imageBounds.width / 2;
             int midY = imageBounds.y + imageBounds.height / 2;
@@ -660,6 +661,70 @@ class SyntheticPuzzleTest {
             assertTrue(darkPixels > 50 * scale * scale && darkPixels < 1500 * scale * scale,
                     "thin visible seams: " + darkPixels);
             assertTrue(plane.get(by + 24 * scale, bx + 24 * scale)[0] > 75, "unaffected piece face");
+        } finally {
+            photo.release();
+            transform.release();
+            plane.release();
+        }
+    }
+
+    @Test
+    void referenceArtworkStaysInsideInsetBoundsAcrossSeeds(@TempDir Path directory) throws Exception {
+        Path orange = directory.resolve("orange.png");
+        Path blue = directory.resolve("blue.png");
+        Mat first = new Mat(128, 128, CvType.CV_8UC3, new Scalar(80, 140, 200));
+        Mat second = new Mat(128, 128, CvType.CV_8UC3, new Scalar(200, 140, 80));
+        try {
+            assertTrue(Imgcodecs.imwrite(orange.toString(), first));
+            assertTrue(Imgcodecs.imwrite(blue.toString(), second));
+        } finally {
+            first.release();
+            second.release();
+        }
+
+        for (long seed : new long[]{5235602387639883825L, 42, 123, 2026}) {
+            Path orangeScene = directory.resolve("orange-" + seed);
+            SyntheticPuzzle.generate(orangeScene, boxScene(2, 2, seed, orange, 100));
+            Path blueScene = directory.resolve("blue-" + seed);
+            SyntheticPuzzle.generate(blueScene, boxScene(2, 2, seed, blue, 100));
+
+            double[][] expected = referenceSamples(artifactDirectory(orangeScene));
+            double[][] actual = referenceSamples(artifactDirectory(blueScene));
+
+            for (int side = 0; side < 2; side++) {
+                assertArrayEquals(expected[side], actual[side], 12,
+                        "lid outside the inset reference depends on the artwork at seed " + seed);
+            }
+            assertTrue(expected[2][2] - expected[2][0] > 30 && actual[2][0] - actual[2][2] > 30,
+                    "artwork remains inside the inset reference at seed " + seed);
+        }
+    }
+
+    /** Lid pixels left and right of the reference, then the centre of the printed artwork. */
+    private static double[][] referenceSamples(Path run) throws Exception {
+        var truth = new ObjectMapper().readTree(run.resolve("scene-ground-truth.json").toFile());
+        assertProjected(truth.path("referencePlane"), truth.path("reference"), truth.path("boxTopToPhoto"));
+        var paper = truth.path("paperPlane");
+        var reference = truth.path("referencePlane");
+        Mat photo = Imgcodecs.imread(run.resolve("scene.png").toString());
+        Mat transform = new Mat(3, 3, CvType.CV_64F);
+        Mat plane = new Mat();
+        try {
+            for (int row = 0; row < 3; row++) {
+                for (int col = 0; col < 3; col++) {
+                    transform.put(row, col, truth.path("boxTopToPhoto").get(row).get(col).asDouble());
+                }
+            }
+            Rect tableBounds = polygonBounds(truth.path("tablePlane"));
+            Size planeSize = new Size(tableBounds.x + tableBounds.width, tableBounds.y + tableBounds.height);
+            Imgproc.warpPerspective(photo, plane, transform, planeSize,
+                    Imgproc.INTER_LINEAR | Imgproc.WARP_INVERSE_MAP);
+
+            int y = (reference.get(0).path("y").asInt() + reference.get(2).path("y").asInt()) / 2;
+            int leftX = (paper.get(0).path("x").asInt() + reference.get(0).path("x").asInt()) / 2;
+            int rightX = (paper.get(1).path("x").asInt() + reference.get(1).path("x").asInt()) / 2;
+            int x = (reference.get(0).path("x").asInt() + reference.get(2).path("x").asInt()) / 2;
+            return new double[][]{plane.get(y, leftX), plane.get(y, rightX), plane.get(y, x)};
         } finally {
             photo.release();
             transform.release();
@@ -1221,14 +1286,18 @@ class SyntheticPuzzleTest {
 
         annotations.remove("referenceAvailable");
         json.writeValue(annotationPath.toFile(), annotations);
-        assertNotNull(service.solveWithoutPublishing(puzzle, options).referenceImage());
+        assertEquals(reference.toAbsolutePath().normalize(),
+                service.solveWithoutPublishing(puzzle, options).referenceImage());
+        Path savedReference = artifacts.resolve("reference-image.jpg");
+        Files.delete(reference);
+        assertEquals(savedReference.toAbsolutePath().normalize(),
+                service.solveWithoutPublishing(puzzle, options).referenceImage());
         annotations.put("referenceAvailable", "false");
         json.writeValue(annotationPath.toFile(), annotations);
         assertThrows(IOException.class, () -> service.solveWithoutPublishing(puzzle, options));
         annotations.put("referenceAvailable", true);
         json.writeValue(annotationPath.toFile(), annotations);
-        Files.delete(reference);
-        Files.delete(artifacts.resolve("reference-image.jpg"));
+        Files.delete(savedReference);
         assertThrows(IOException.class, () -> service.solveWithoutPublishing(puzzle, options));
     }
 

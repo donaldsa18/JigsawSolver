@@ -188,19 +188,20 @@ public final class ScenePipelineEvaluation {
         Point[] referenceExclusion = DatasetAnnotationTool.referenceExclusion(Arrays.stream(input.referenceCorners)
                 .map(point -> new AnnotationData.PixelPoint((int) point.x, (int) point.y)).toList());
         List<Shape> predicted = new ArrayList<>();
-        var result = AnnotationStrategy.forAlgorithm(algorithm).detect(input.photo, input.workspaceCorners,
-                input.boardCorners, input.photoPieceSize, referenceExclusion);
-        String note = "Selected algorithm: " + algorithm.cliName() + ". Actual method: " + result.method()
-                + ". Oracle piece scale; outside-board detection only; source-photo pixels."
-                + (result.fallbackReason() == null ? "" : " Fallback: " + result.fallbackReason());
-        if (result.outlines().isPresent()) {
-            try {
-                for (MatOfPoint outline : result.outlines().get()) {
+        String note;
+        try (var result = AnnotationStrategy.forAlgorithm(algorithm).detect(input.photo, input.workspaceCorners,
+                input.boardCorners, input.photoPieceSize, referenceExclusion)) {
+            if (result.outcome() instanceof AnnotationStrategy.Failed failed) {
+                throw failed.failure();
+            }
+            note = "Selected algorithm: " + algorithm.cliName() + ". Actual method: " + result.method()
+                    + ". Oracle piece scale; outside-board detection only; source-photo pixels."
+                    + (result.fallbackReason() == null ? "" : " Fallback: " + result.fallbackReason());
+            if (result.outcome() instanceof AnnotationStrategy.Candidates candidates) {
+                for (MatOfPoint outline : candidates.contours()) {
                     predicted.add(shape("detected-" + predicted.size(), outline.toArray()));
                 }
                 return detected(input.loose, predicted, note);
-            } finally {
-                result.outlines().get().forEach(MatOfPoint::release);
             }
         }
         try (var rectified = PerspectiveCropper.rectifyRegion(input.photo, input.boardCorners,

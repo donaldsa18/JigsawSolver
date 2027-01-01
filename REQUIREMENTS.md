@@ -1,7 +1,7 @@
 # Jigsaw Solver Specification
 
 Status: living product and engineering specification. It distinguishes target behavior from verified implementation; it does not claim that every feature is already implemented.
-The implementation design and module boundaries are described in [docs/DESIGN.md](docs/DESIGN.md).
+The implementation design and module boundaries are described in [DESIGN.md](DESIGN.md).
 
 ## 0. Project constitution and spec-driven workflow
 
@@ -11,6 +11,7 @@ This specification is the version-controlled source of truth for product behavio
 
 - **Stack:** Java 17 or newer, Maven, and OpenCV for image processing. Keep Java-only domain value types free of image dependencies; image processing and matching live in `solver-lib` behind its public service API. Platform-specific runtime and UI concerns require adapters.
 - **Current layout:** the Maven reactor contains `solver-lib` and `solver-cli`. `solver-lib` owns OpenCV-backed processing, the file-backed run adapter, and the public path-based `JigsawImageService` API; `solver-cli` owns argument parsing, console output, desktop selections, animation and native-runtime adapters, and the executable, and depends on the library. Keep Java-only domain types free of OpenCV imports. Do not create a third solver-core module unless a reviewed platform/dependency need justifies it.
+- **Solve input boundary:** the public service delegates saved annotation loading and artifact, artwork and reference resolution to an internal file-backed collaborator. Its inputs are the annotation directory and optional reference override; matching and publication remain separate. This keeps the existing path-based API and saved-run behavior; the collaborator is not a supported client API.
 - **Coding style:** use explicit imports, standard Java naming, four-space indentation, and braces on the same line. Keep methods focused, prefer immutable value types (including records where appropriate), and keep implementation types no more visible than required. Do not expose mutable arrays, collections, or geometry objects: defensively copy them at API boundaries, including nested mutable elements. Keep tests and benchmarks in their subject's package, except external-client contract tests. Linting tools MUST enforce these conventions as described in §0.3.
 - **Types and boundaries:** represent domain concepts with meaningful types rather than loosely structured strings or positional values. Keep image coordinates and transforms explicit; do not mix source-photo, rectified-board, and reference-image coordinate spaces.
 - **Errors:** reject invalid inputs with actionable errors. Do not swallow exceptions, silently substitute invalid data, or report success after an incomplete operation. CLI failures must retain a nonzero exit status and useful stderr output.
@@ -300,7 +301,7 @@ Contour edges MUST include both snapped corner endpoints when calculating their 
 - **Brand packaging (issue #31):** scene references MUST look like a real brand's puzzle. `-manufacturer random|<name>` selects Ravensburger, Clementoni, Educa, Trefl, Schmidt, Heye, Eurographics, Castorland, Jumbo, Buffalo Games, Ceaco, MasterPieces, Galison, Pomegranate, eeBoo, Cobble Hill, Springbok, White Mountain or New York Puzzle Company; `-reference random|box|poster` selects the presentation. Random choices MUST be derived from the seed, be reproducible, and be recorded in ground truth as `manufacturer` and `referenceStyle`. With `-cut random`, a scene MUST use its brand's cut; an explicit cut wins, and `generate puzzle` is unchanged.
   - **Decisions:** print real brand names as plain text with brand-like colour schemes and layouts, without official logos or artwork, to keep scenes recognisable without shipping third-party assets. The brand picks the cut so packaging and pieces agree: grid-cut brands use `classic`, ribbon/interlocking-style brands `rounded`, and random-cut brands `jittered-grid` (an approximation; no true random cut exists). White Mountain's cut was not confirmed and is assumed grid. Box sizes and colours are approximations from web research, not measurements.
   - **Not yet supported:** Gibsons, Cra-Z-Art, Dowdle, Lang, Anatolian, Melissa & Doug, wooden puzzles (for example Liberty), Wasgij (its box shows a different scene from the puzzle), Heye's triangular box and a true random cut.
-  - **Evidence:** [before/after scenes](docs/experiments/issue31-before-after.jpg), [all boxes](docs/experiments/issue31-brand-boxes.jpg) and [all posters](docs/experiments/issue31-brand-posters.jpg). Using one Met painting, 100 pieces, 50% completion, classic cut and seeds 1–6, missed loose pieces totalled 81 of 300 with the old box and 74 of 300 with random brand packaging. The grid was inferred in 6/6 old scenes and 4/6 new ones: seed 6's poster also fails with the previous reference sheet; seed 1 fails with a Clementoni box but not with Ravensburger, Eurographics or Heye boxes. The sample is too small to claim a change in accuracy.
+  - **Evidence:** [before/after scenes](experiments/issue31-before-after.jpg), [all boxes](experiments/issue31-brand-boxes.jpg) and [all posters](experiments/issue31-brand-posters.jpg). Using one Met painting, 100 pieces, 50% completion, classic cut and seeds 1–6, missed loose pieces totalled 81 of 300 with the old box and 74 of 300 with random brand packaging. The grid was inferred in 6/6 old scenes and 4/6 new ones: seed 6's poster also fails with the previous reference sheet; seed 1 fails with a Clementoni box but not with Ravensburger, Eurographics or Heye boxes. The sample is too small to claim a change in accuracy.
 
 - **Glossy piece faces:** render a light- and camera-dependent specular response on assembled and loose faces, with independently seeded per-piece surface tilt. Evaluate each face highlight over the same five-point area-light footprint as diffuse illumination (half weight at the center and one-eighth at each corner); this distributes the point-source lobe across a soft source without introducing a new random stream. The approximation is motivated by broad, soft face sheen visible in the repository photos, but does not model reflected surroundings or measured coating properties and is not photometrically calibrated. It must not change geometry, point-light shadow projection, or ground truth.
 
@@ -334,6 +335,7 @@ Contour edges MUST include both snapped corner endpoints when calculating their 
 - **Native library cache:** the CLI MUST extract OpenCV to a per-user cache once per library build, verify it by size and CRC, and publish it atomically.
 - **Portability:** the Java-only domain/ranking code must not depend on Android objects. Platform adapters must preserve the same coordinate, score, and result contracts.
 - **Repeat runs:** reuse a completed annotation or solve only when its input, compiled-library/dependency, and output fingerprints match. Interactive annotation collects selections before checking the cache; `-silent` uses saved selections. The `-force` option bypasses reuse for either command; incomplete, modified, or older unversioned cache metadata must cause a fresh run.
+- **Annotation stage contract (current behavior):** `ProcessingStage` notifications mark ordered work entry points and are not resumable checkpoints. The stage inputs and outputs are documented in [DESIGN.md](DESIGN.md#annotation-stage-contract). Annotation cache misses rerun the complete processing pipeline; partial stage reuse/invalidation is not implemented. Keep run publication transactional.
 - **Usability and accessibility:** uncertainty and errors must be visible and understandable. Future desktop/mobile controls must not rely on color alone to communicate status and must support the platform's standard accessibility and input conventions.
 - **Observability:** each stage must expose structured status, warnings, and evidence needed to diagnose failures without logging sensitive image contents by default.
 - **CLI progress:** annotation and solve must display stage starts and elapsed times, indicate failed stages, and report a processing total separately from interactive region-selection time. Cached runs must show only stages actually performed.
@@ -606,11 +608,20 @@ The renderer is synthetic; no real-photo accuracy is claimed. Reproduce with
 
 ## 6. Shared architecture and platforms
 
+**Decision (periodic namespace review, issue #21; baseline `8a37bdf`):** move
+`BoardReferenceLoosePieceAdapter` and its tests from `detection` to `annotation`.
+It coordinates selected regions, reference registration and photo-space mapping, rather than implementing
+the image-only detector. Keep `BoardReferenceLoosePieceDetector` in `detection`. No solver relocation is
+needed: shared contour/search models are already separate, and `ZolverColorCenter` intentionally remains
+Zolver-specific because the common color checker uses it only for Zolver's pose pivot.
+The new scene-reference renderer and splitter evaluation belong in `synthetic`. This is a namespace-only
+change, not a new feature; validate existing behavior and use a clean build to discard old-package classes.
+
 - `solver-lib` MUST expose processing through a stable library API rather than requiring callers to invoke CLI commands. Keep image paths, options, results, and progress reporting at this public boundary; keep OpenCV `Mat` values and implementation classes internal.
 - Keep public entry points in `com.jigsaw.solver.image` and implementation packages under `com.jigsaw.solver.image.internal`. Give each solver its own package, separate from the contour models and search they share; shared solve models MUST NOT belong to a particular algorithm, and solver packages MUST NOT depend on the pipeline that dispatches to them. Separate annotation, detection, board/reference processing, geometry, run storage and synthetic generation by responsibility. Keep desktop selection, native runtime loading and rendering in their respective CLI adapter packages. Java public visibility needed between internal packages does not make those types a supported client API.
 - Keep Zolver, PuzzleSolver, best-buddy, loop-constraints and genetic assembly implementations in their respective `solve.zolver`, `solve.puzzlesolver`, `solve.bestbuddy`, `solve.loop` and `solve.genetic` packages. Shared contour extraction and edge/assembly models belong in `solve.contour`; shared grid search belongs in `solve.search`. The shared contour-to-report adapter and dispatcher belong in `solve.pipeline`, since they coordinate multiple algorithms rather than implement one. The CLI MUST use public library APIs rather than importing library internals. Experiments used only by tests belong in test sources.
 - The internal `PreparedPuzzle` boundary MUST contain computational board, occupancy, cutout and scale inputs without artifact filenames or hidden native ownership transfers. File-backed adapters own and release borrowed native inputs after preparation, assembly and validation. Shared contour models/extraction and grid search MUST NOT live in a solver-specific namespace.
-- Image-only loose-piece detectors, including the board-shadow detector, belong in `detection`. Annotation-coordinate adapters and orchestration belong in `annotation`; board segmentation, grid analysis and placed-piece tracing belong in `board`. Tests follow the subject's package. Namespace-only relocations MUST preserve algorithm behavior and the public library API.
+- Image-only loose-piece detectors, including the board-shadow and board-reference detectors, belong in `detection`. Their annotation-coordinate adapters and orchestration belong in `annotation`; board segmentation, grid analysis and placed-piece tracing belong in `board`. Tests follow the subject's package. Namespace-only relocations MUST preserve algorithm behavior and the public library API.
 - Board tracing computation MUST remain callable independently of preview writing and JSON publication through a borrowed-image `BoardAnalysis` boundary. New photo annotations MUST persist a lossless grayscale `board-foreground-mask.png` after loose-piece exclusions; readiness and assembly MUST read it rather than decorated preview alpha. Existing supported annotations without it retain the legacy preview-alpha path; a present but invalid mask MUST fail explicitly. Existing artifact fingerprints MUST cover the mask.
 - `solver-cli` MUST remain an adapter: parse arguments, collect CLI-side file selections, call the image library, render results/errors to the console, and supply desktop animation and OpenCV runtime integrations.
 - The image library receives region selections from its caller rather than opening selection windows. It exposes typed solve results without publication and accepts a renderer adapter for the file-backed solve workflow. Clients initialize OpenCV or provide a runtime adapter; the library does not bundle the desktop runtime or AWT renderer. Android bindings and device compatibility still require implementation and validation.
@@ -921,6 +932,7 @@ not rerun in the 2026-12-31 experiments.
 
 | Approach | Evidence and decision |
 | --- | --- |
+| Direct four-channel cutout merge, 256×256 and 1024×1024 | Adopted: identical BGR-alpha bytes and unchanged alpha input; 28.5%/21.1% lower single-shot JMH median. Synthetic merge-stage result only, not an end-to-end claim. |
 | Shared Lab conversion, 900 loose pieces | Candidate for adoption: 20.6% lower synthetic stage median with exact returned contours and masks. No end-to-end claim. |
 | Shared Lab conversion, 80 loose pieces | Inconclusive: median increased 1.1% and ranges overlap. Do not claim a small-puzzle speedup. |
 | Direct contour extraction without defensive mask clone | Candidate for adoption: 20.9% lower 900-piece synthetic median, exact split/unsplit snapshots, and source-mask preservation. Fixed-order batches and overlapping ranges limit certainty. |
@@ -1042,4 +1054,76 @@ findings; no SpotBugs rules were weakened or bypassed to make it pass. Shared ci
 fixture drawing removes the handwritten CPD duplication without changing layouts,
 backgrounds or colors; both detector setups still verified their 80/900-piece counts.
 Changes remain on the isolated topic branch pending review.
+
+### Piece-cutout cleanup trials (issue #34)
+
+**Decision: keep cleanup opt-in pending selection and real-photo validation.**
+An independent experiment MUST preserve the source dataset and refuse an existing
+output folder. It MUST use persisted photo/canonical transforms, keep PNG dimensions
+and RGB unchanged, prohibit alpha expansion, protect its interior, cap total alpha
+removal at 1.5%, and reject newly split significant components. Missing metadata or
+invalid inputs MUST fail, not invent geometry. Independent cutouts are not a
+solve-ready dataset. Default annotation, tracing and solve behavior remain unchanged.
+
+Three isolated branches started at `49d1c43`. Java/OpenCV 4.9 trials used identical
+inputs: 421 published cutouts from a 31-by-33 generated puzzle with 511 true loose
+pieces; an independent seed-43 classic scene with 35 total/17 loose pieces and
+26 detections; and 85 actual cutouts from a fresh threshold annotation of a
+4080-by-3060 real photograph. Nine unmatched small-scene detections are retained
+in the gallery but excluded from matched-pixel accuracy. The large scene's 280
+exploratory and 141 held-out cutouts share one scene; they are not independent
+photograph-level validation. Generated truth is used only for scoring, never cleanup.
+
+| Method | Held-out strict spill removed | True piece retained | Worst piece retained | Decision |
+| --- | ---: | ---: | ---: | --- |
+| One-pixel erosion | 65.62% | 88.48% | 64.12% | Reject: shaves real edges/tabs |
+| Local color, conservative | 56.27% | 97.87% | 79.66% | Reject: color ambiguity damages pieces |
+| Edge-guided, 2px | 24.65% | 99.33% | 96.06% | Do not enable: individual losses |
+| GrabCut + 1.5% mass/component guards | 12.43% | 99.84% | 98.73% | Promising opt-in diagnostic only |
+
+Strict spill is alpha-weighted area outside projected generated piece footprints,
+not an RGB table-color classifier. Ground truth excludes shadows and side faces;
+one-pixel boundary quantization/interpolation is therefore reported separately.
+For guarded GrabCut the tolerance-band scores are 19.44% definite-spill removal
+and 99.96% definite-piece retention. Retention is relative to true foreground
+already present in the baseline, not detection recall or complete-piece correctness.
+The independent small scene retained 99.87% strictly, worst 98.61%.
+Fresh-real guarded cleanup removed 0.172% of alpha mass, changing 74/85 cutouts;
+without labelled real truth this is not evidence of accuracy.
+
+Rejected additional paths:
+- Two-pixel erosion loses 26.47% of held-out true-piece mass.
+- Unguarded trimap GrabCut's gentlest Python trial retained 99.37% on average but
+  only 88.39% on its worst held-out cutout. Wider bands worsened losses.
+- Wider 4px/6px edge-guided bands reduced worst large-scene retention to
+  86.09%/70.36%; balanced local-color cleanup reduced it to 70.49%.
+- A 0.5% mass guard nearly disabled cleanup: edge-guided strict spill removal was
+  only 0.64% on held-out cutouts; 0.5%-guarded GrabCut rejected 408/421 large trials.
+- Old real-photo metadata referenced a missing artifact run. Reconstructed
+  polygons were diagnostic only, not presented as actual published before images.
+- Fresh real-photo GrabCut failed after forest fallback with invalid normalized
+  bounds in the frozen baseline; this pre-existing failure was not changed.
+  The successful threshold baseline is labelled separately.
+
+Research distinguishes hard segmentation from RGB edge decontamination/matting.
+The [original GrabCut paper](https://doi.org/10.1145/1015706.1015720) and
+[OpenCV's mask initialization](https://github.com/opencv/opencv/blob/4.9.0/doc/py_tutorials/py_imgproc/py_grabcut/py_grabcut.markdown)
+motivate protected foreground and sampled background, not blanket erosion.
+[Closed-form matting](https://people.csail.mit.edu/alevin/papers/Matting-Levin-Lischinski-Weiss-PAMI-o.pdf)
+requires reliable constraints and local color assumptions; it was researched but
+not trialled, and must not be recorded as a failed experiment. Warm artwork,
+cardboard, shadows and similar table colors remain ambiguous. None of these
+trials proves complete tab retention or fixes missed/merged detections.
+
+The opt-in Java tool has focused preservation/error regressions. Isolated method
+tests passed (GrabCut 5, edge-guided 6, local-color 4); targeted production
+formatting, Error Prone, PMD/CPD, SpotBugs and package gates passed before main
+integration. After integrating main `da41783`, all ten affected tests and the
+same production gates passed again. A fresh JVM reproduced all 26 small-scene
+after PNGs byte-for-byte. All 532 actual before copies matched their source PNG
+bytes, RGB/size stayed unchanged, alpha never grew, and per-cutout alpha removal
+stayed within 1.5%. No full-suite result is claimed.
+See [representative close-ups](tools/issue34-cutout-comparison.png) and
+[exact data](tools/issue34-cutout-comparison.csv). Failures are also recorded in
+the issue so they are not repeated.
 

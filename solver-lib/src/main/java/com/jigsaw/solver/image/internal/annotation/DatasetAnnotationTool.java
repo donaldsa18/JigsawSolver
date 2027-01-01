@@ -28,7 +28,6 @@ import com.jigsaw.solver.core.NormalizedBounds;
 import com.jigsaw.solver.core.PuzzlePiece;
 import com.jigsaw.solver.image.CoordinateTransform;
 import com.jigsaw.solver.image.JigsawImageService;
-import com.jigsaw.solver.image.internal.detection.BoardReferenceLoosePieceAdapter;
 import com.jigsaw.solver.image.internal.detection.GrabCutPieceSlicer;
 import com.jigsaw.solver.image.internal.detection.LoosePieceDetectionPipeline;
 import com.jigsaw.solver.image.internal.detection.PieceCandidate;
@@ -175,10 +174,17 @@ public final class DatasetAnnotationTool {
                         ? null
                         : new EstimatedPieceSize(size.width(), size.height());
                 try (DatasetAnnotationImageStages.PendingBoardCut boardCut = DatasetAnnotationImageStages
-                        .startBoardCut(photo, selection.board(), rectified, estimatedSize)) {
-                    AnnotationStrategy.Result detection = strategy.detect(
-                            photo, looseCorners, boardCorners, photoPieceSize(size, rectified), referenceExclusion);
-                    Optional<List<MatOfPoint>> outlines = detection.outlines();
+                        .startBoardCut(photo, selection.board(), rectified, estimatedSize);
+                        AnnotationStrategy.Result detection = strategy.detect(
+                                photo, looseCorners, boardCorners, photoPieceSize(size, rectified),
+                                referenceExclusion)) {
+                    if (detection.outcome() instanceof AnnotationStrategy.Failed failed) {
+                        throw failed.failure();
+                    }
+                    Optional<List<MatOfPoint>> outlines = detection
+                            .outcome() instanceof AnnotationStrategy.Candidates found
+                                    ? Optional.of(found.contours())
+                                    : Optional.empty();
                     List<PieceCandidate> candidates = new ArrayList<>();
                     List<MatOfPoint> boardOutlines = List.of();
                     try {
@@ -242,7 +248,6 @@ public final class DatasetAnnotationTool {
                         return processed;
                     } finally {
                         candidates.forEach(PieceCandidate::close);
-                        outlines.ifPresent(list -> list.forEach(MatOfPoint::release));
                         boardOutlines.forEach(MatOfPoint::release);
                     }
                 }

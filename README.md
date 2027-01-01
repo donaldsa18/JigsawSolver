@@ -3,7 +3,7 @@
 A Java 17+ Maven project with a reusable OpenCV-backed image-processing library and a Windows command-line client. Java-only domain types remain free of OpenCV imports.
 
 See [REQUIREMENTS.md](REQUIREMENTS.md) for the project constitution and coding standards, target workflow, requirements, architecture, validation plan, and GitHub prior art.
-See [docs/DESIGN.md](docs/DESIGN.md) for the implementation design that describes how the current repository is organized and how to recreate the application.
+See [DESIGN.md](DESIGN.md) for the implementation design that describes how the current repository is organized and how to recreate the application.
 
 ## Build
 
@@ -31,7 +31,7 @@ The public library entry points remain in `com.jigsaw.solver.image`; Java-only d
 - `solve.bestbuddy`, `solve.loop`, `solve.genetic`, `solve.puzzlesolver` and `solve.zolver` each hold one algorithm. `solve.contour` holds the contour edge, extraction and assembly models they share, and `solve.search` the grid search used by best-buddy, loop-constraints and genetic.
 - `solve` owns computational preparation, readiness reconciliation, common assembly screening, board matching models and file-backed adapters. `solve.pipeline` routes a prepared puzzle to its solver and adapts the shared contour assemblers to solve reports; the Zolver-specific adapter stays in `solve.zolver`. `model` owns saved annotation records, independent of annotation processing or a particular solver.
 - `annotation`, `detection`, `board` and `reference` separate annotation orchestration, loose-piece processing, board processing and reference alignment/correction.
-- Image-only loose-piece detectors, including board-shadow detection, live in `detection`; the board-shadow adapter that maps results to annotation coordinates stays in `annotation`.
+- Image-only loose-piece detectors, including board-shadow and board-reference detection, live in `detection`; their adapters that orchestrate annotation selections and map results to photo/workspace coordinates stay in `annotation`.
 - `geometry` and `opencv` contain shared image/coordinate helpers; `run` owns caching, history and publication; `synthetic` implements the public synthetic-puzzle facade. Diagnostic experiments used only by tests live in test sources.
 
 Internal types are not a supported client API. Cross-package collaborators have public visibility where Java requires it, while algorithm-local helpers remain package-private. Scene detection details and synthetic scene variants are available through `SyntheticPuzzle`, without requiring CLI imports of library internals. The CLI keeps desktop selection in `cli.desktop`, native loading in `cli.runtime`, and animation in `cli.render`. Tests and benchmarks follow their subject's package; external-client tests intentionally use a separate package to check the public boundary.
@@ -336,7 +336,7 @@ The reference is packaged like a real brand's puzzle: either a box or a loose po
 | `cobble-hill` | bottom band | `jittered-grid` |
 | `springbok`, `new-york-puzzle-company` | title above, count below | `jittered-grid` |
 
-![Brand boxes](docs/experiments/issue31-brand-boxes.jpg)
+![Brand boxes](experiments/issue31-brand-boxes.jpg)
 
 For `generate scene`, the brand therefore decides a `random` cut, so the same seed can give a different cut than `generate puzzle`; an explicit `-cut` always wins.
 
@@ -692,6 +692,23 @@ Optimizations tried and not adopted (measured with `EndToEndBenchmark` on one re
 - Blurring one weight channel instead of three in the refiner: not bit-identical.
 - Reusing decoded photos: the large photo is already decoded once; skipping the JPEG round-trips of intermediate images would change pixels.
 
+Issue #33's first isolated experiment removes the duplicate alpha `Mat` clone used only while
+building a four-channel piece image. Zulu OpenJDK 17.0.14 on an Intel i9-9940X (14 cores,
+28 threads), JMH 1.37, one fork, 3 warmups and 5 single-shot measurements compared the old
+clone-based merge with the direct-channel merge. The 256×256 fixture improved from 0.179 ms
+to 0.128 ms (28.5% lower); the 1024×1024 fixture improved from 5.816 ms to 4.591 ms
+(21.1% lower). A regression test compares every old/direct BGR-alpha byte and confirms the
+alpha input is unchanged. This is a synthetic merge-stage result, not an end-to-end annotation
+or solve claim. Reproduction:
+
+```powershell
+mvn -pl solver-lib -Pbenchmarks test-compile
+mvn -pl solver-lib -Pbenchmarks dependency:build-classpath "-Dmdep.outputFile=target/benchmark-classpath.txt" "-Dmdep.includeScope=compile"
+$cp = 'solver-lib\target\classes;' + (Get-Content 'solver-lib\target\benchmark-classpath.txt' -Raw).Trim()
+java -cp $cp org.openjdk.jmh.Main PieceImageExporterBenchmark.merge '-p' 'side=256,1024' '-p' 'implementation=baseline' '-wi' '3' '-i' '5' '-f' '1'
+java -cp $cp org.openjdk.jmh.Main PieceImageExporterBenchmark.merge '-p' 'side=256,1024' '-p' 'implementation=candidate' '-wi' '3' '-i' '5' '-f' '1'
+```
+
 ## Supplied sample puzzle
 
 A reverse-image search of the partially completed puzzle identified it as Thomas Kinkade Studios' **MARVEL: Iron Man**, a 1,000-piece Schmidt puzzle (EAN 4001504599607). A matching full-image product photo is available from [Puzzle-USA](https://www.puzzle-usa.com/kinkade-marvel-iron-man-1000-pieces-schmidt); a local copy used for the sample run is in `jigsaw-output\reference-official.webp`.
@@ -705,3 +722,37 @@ A reverse-image search of the partially completed puzzle identified it as Thomas
 - This milestone is a CLI, not an Android, Windows desktop, or live-camera AR app. The pure-Java core is the shared foundation for those clients.
 
 OpenCV Java desktop bindings are provided by [OpenPnP's OpenCV package](https://github.com/openpnp/opencv). The CLI supplies the desktop OpenCV loader and AWT-based animation renderer; Android integration requires platform-specific adapters and has not been validated.
+
+## Experimental piece-cutout cleanup (issue #34)
+
+Cleanup is **not enabled in `annotate` or `solve`**. The isolated comparison tool uses
+the saved photo/canonical transforms and original PNGs, protects the interior, and
+applies a two-pixel trimap GrabCut band with one iteration. It rejects a result that
+removes more than 1.5% of original alpha mass or creates another significant component.
+These guards reduce damage but do not prove tab preservation.
+
+```powershell
+mvn -pl solver-cli -am package '-DskipTests'
+$cp = 'solver-cli\target\test-classes;solver-cli\target\solver-cli-0.1.0-SNAPSHOT.jar'
+java -cp $cp com.jigsaw.solver.cli.CutoutCleanupExperiment jigsaw-generated cutout-comparison
+```
+
+Use an existing **current-format photo annotation folder** and a new output folder.
+The tool writes byte-identical `before` copies, independent `after` cutouts and
+`cleanup-report.json`; it never replaces annotations or creates a solve-ready dataset.
+Missing transforms, bad images, duplicate IDs and existing output folders fail explicitly.
+The tool resets native RNG before each cutout in its own JVM. Timing is cleanup-only,
+not annotation or solve performance.
+
+On 141 held-out generated cutouts, guarded GrabCut removed 12.43% of strict weighted
+non-piece spill while retaining 99.84% of baseline true-piece mass (worst 98.73%).
+Ignoring a one-pixel boundary uncertainty band, it removed 19.44% of definite spill
+and retained 99.96% of definite piece mass. The independent small scene retained
+99.87% (worst 98.61%). Real photographs have no labelled truth, so no real accuracy
+claim is made. More aggressive methods are rejected because their averages hide
+damaged individual pieces.
+
+![Representative before/after cutouts, including worst losses](tools/issue34-cutout-comparison.png)
+
+[Exact comparison data](tools/issue34-cutout-comparison.csv) and the requirements'
+issue #34 decision record describe the rejected approaches and evaluation limits.

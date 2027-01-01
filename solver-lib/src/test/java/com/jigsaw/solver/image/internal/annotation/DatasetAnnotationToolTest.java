@@ -5,7 +5,6 @@ import java.nio.file.Files;
 import java.nio.file.Path;
 import java.util.ArrayList;
 import java.util.List;
-import java.util.Optional;
 
 import org.junit.jupiter.api.BeforeAll;
 import org.junit.jupiter.api.Test;
@@ -171,35 +170,38 @@ class DatasetAnnotationToolTest {
         var result = AnnotationStrategy.ranked(List.of(
                 new AnnotationStrategy.NamedAttempt("grabcut", () -> {
                     visited.add("grabcut");
-                    throw new AnnotationStrategy.UnavailableException(new IOException("insufficient seeds"));
+                    return new AnnotationStrategy.Unavailable("insufficient seeds");
                 }),
                 new AnnotationStrategy.NamedAttempt("forest-refined", () -> {
                     visited.add("forest-refined");
-                    throw new AnnotationStrategy.UnavailableException(new IOException("model unavailable"));
+                    return new AnnotationStrategy.Unavailable("model unavailable");
                 }),
                 new AnnotationStrategy.NamedAttempt("forest", () -> {
                     visited.add("forest");
-                    return Optional.of(List.of());
+                    return new AnnotationStrategy.Candidates(List.of());
                 }),
                 new AnnotationStrategy.NamedAttempt("warm-table", () -> {
                     visited.add("warm-table");
-                    return Optional.empty();
+                    return new AnnotationStrategy.Unavailable("was unsuitable", true);
                 })));
         assertEquals(List.of("grabcut", "forest-refined", "forest"), visited);
         assertEquals("forest", result.method());
-        assertTrue(result.outlines().orElseThrow().isEmpty());
+        assertTrue(((AnnotationStrategy.Candidates) result.outcome()).contours().isEmpty());
         assertTrue(result.fallbackReason().contains("insufficient seeds"));
         assertTrue(result.fallbackReason().contains("model unavailable"));
         var terminal = AnnotationStrategy.ranked(List.of(
-                new AnnotationStrategy.NamedAttempt("warm-table", Optional::empty),
-                new AnnotationStrategy.NamedAttempt("local-table", Optional::empty)));
+                new AnnotationStrategy.NamedAttempt("warm-table",
+                        () -> new AnnotationStrategy.Unavailable("was unsuitable", true)),
+                new AnnotationStrategy.NamedAttempt("local-table",
+                        () -> new AnnotationStrategy.Unavailable("was unsuitable", true))));
         assertEquals("threshold", terminal.method());
-        assertTrue(terminal.outlines().isEmpty());
+        assertTrue(terminal.outcome() instanceof AnnotationStrategy.Unavailable);
         assertTrue(terminal.fallbackReason().contains("local-table was unsuitable"));
-        IOException failure = assertThrows(IOException.class, () -> AnnotationStrategy.ranked(List.of(
+        var failed = AnnotationStrategy.ranked(List.of(
                 new AnnotationStrategy.NamedAttempt("grabcut", () -> {
                     throw new IOException("invalid input");
-                }))));
+                })));
+        IOException failure = ((AnnotationStrategy.Failed) failed.outcome()).failure();
         assertEquals("invalid input", failure.getMessage());
     }
 
