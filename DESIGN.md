@@ -143,6 +143,10 @@ Readiness never substitutes ground-truth piece IDs or repairs missing grid data.
 7. For the file-backed `solve`, render an animation through the supplied or discovered renderer,
    then publish `matches.json`. A renderer is required for this workflow.
 
+The public service delegates saved annotation loading and artifact, artwork, and reference
+resolution to the package-private `internal.solve.SolveInputLoader`. This file-backed boundary
+returns the immutable `SolveInputs` contract; matching and run publication remain separate.
+
 `solveWithoutPublishing` stops after typed computation. `measureAlgorithms` warms each
 algorithm once and repeats 1-10 measurements without publication or rendering.
 
