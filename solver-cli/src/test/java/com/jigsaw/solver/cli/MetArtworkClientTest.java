@@ -149,28 +149,36 @@ class MetArtworkClientTest {
     }
 
     @Test
-    void skipsArtworkWithAVisibleRectangularBorder() throws Exception {
+    void cropsArtworkWithAVisibleRectangularBorder() throws Exception {
         byte[] framed = framedJpeg();
-        byte[] unframed = jpeg(256, 256);
         AtomicInteger downloads = new AtomicInteger();
         var client = new MetArtworkClient((uri, maximum) -> {
             if (uri.getPath().endsWith("/search")) {
-                int offset = Integer.parseInt(uri.getQuery().split("offset=", -1)[1]);
-                return bytes("{\"total\":3,\"objectIDs\":[" + (offset + 1) + "]}");
+                return bytes("{\"total\":1,\"objectIDs\":[1]}");
             }
             if (uri.getPath().contains("/objects/")) {
                 return bytes("{\"isPublicDomain\":true,\"primaryImage\":\"https://images.metmuseum.org/a.jpg\"}");
             }
-            return downloads.getAndIncrement() == 0 ? framed : unframed;
+            downloads.incrementAndGet();
+            return framed;
         });
+        Path croppedFile;
+        Path originalFile;
         try (var result = client.download(42, 2, 2)) {
-            assertArrayEquals(unframed, Files.readAllBytes(result.image()));
-            assertEquals(2, downloads.get());
+            croppedFile = result.image();
+            originalFile = result.originalImage();
+            assertArrayEquals(framed, Files.readAllBytes(result.originalImage()));
+            BufferedImage cropped = ImageIO.read(result.image().toFile());
+            assertTrue(cropped.getWidth() < 240 && cropped.getWidth() > 200);
+            assertTrue(cropped.getHeight() < 240 && cropped.getHeight() > 200);
+            assertEquals(1, downloads.get());
         }
+        assertFalse(Files.exists(croppedFile));
+        assertFalse(Files.exists(originalFile));
     }
 
     @Test
-    void failsClearlyWhenAllAvailableArtworksHaveFrames() throws Exception {
+    void failsClearlyWhenCroppingLeavesInsufficientResolution() throws Exception {
         byte[] framed = framedJpeg();
         var client = new MetArtworkClient((uri, maximum) -> {
             if (uri.getPath().endsWith("/search")) {
@@ -181,7 +189,7 @@ class MetArtworkClientTest {
             }
             return framed;
         });
-        IOException error = assertThrows(IOException.class, () -> client.download(42, 2, 2));
+        IOException error = assertThrows(IOException.class, () -> client.download(42, 4, 4));
         assertTrue(error.getMessage().contains("No suitable"));
     }
 
@@ -209,6 +217,64 @@ class MetArtworkClientTest {
             graphics.dispose();
         }
         assertTrue(MetArtworkFrameDetector.hasLikelyFrame(image));
+    }
+
+    @Test
+    void doesNotCropToAStrongLineFurtherInsideThePicture() {
+        BufferedImage image = new BufferedImage(240, 240, BufferedImage.TYPE_INT_RGB);
+        var graphics = image.createGraphics();
+        try {
+            graphics.setColor(Color.GRAY);
+            graphics.fillRect(6, 6, 228, 228);
+            graphics.setColor(Color.WHITE);
+            graphics.fillRect(6, 205, 228, 5);
+        } finally {
+            graphics.dispose();
+        }
+        var bounds = MetArtworkFrameDetector.cropBounds(image);
+        assertTrue(bounds != null && bounds.y + bounds.height >= 220, String.valueOf(bounds));
+    }
+
+    @Test
+    void cliPreservesOriginalAndCroppedArtwork(@TempDir Path directory) throws Exception {
+        byte[] framed = framedJpeg();
+        var client = new MetArtworkClient((uri, maximum) -> {
+            if (uri.getPath().endsWith("/search")) {
+                return bytes("{\"total\":1,\"objectIDs\":[1]}");
+            }
+            if (uri.getPath().contains("/objects/")) {
+                return bytes("{\"isPublicDomain\":true,\"primaryImage\":\"https://images.metmuseum.org/a.jpg\"}");
+            }
+            return framed;
+        });
+        Path puzzle = directory.resolve("puzzle");
+        assertEquals(0, JigsawSolverCli.run(
+                new String[]{"generate", "puzzle", puzzle.toString(), "-pieces", "4", "-seed", "42"},
+                client::download));
+        var annotations = new ObjectMapper().readTree(puzzle.resolve("annotations.json").toFile());
+        Path run = puzzle.resolve(annotations.path("artifactDirectory").asText());
+        assertArrayEquals(framed, Files.readAllBytes(run.resolve("source-artwork.jpg")));
+        BufferedImage cropped = ImageIO.read(run.resolve("cropped-artwork.png").toFile());
+        assertTrue(cropped.getWidth() < 240 && cropped.getHeight() < 240);
+        BufferedImage reference = ImageIO.read(run.resolve("reference.png").toFile());
+        assertTrue(new Color(reference.getRGB(0, 0)).getBlue() > 150);
+    }
+
+    @Test
+    void rejectsNonPngPreparedArtworkWithoutPublishing(@TempDir Path directory) throws Exception {
+        Path original = directory.resolve("original.jpg");
+        Path prepared = directory.resolve("prepared.jpg");
+        Files.write(original, jpeg(256, 256));
+        Files.write(prepared, jpeg(256, 256));
+        ArtworkSource source = new ArtworkSource("The Metropolitan Museum of Art", 1, "", "", "", "", "");
+        Path puzzle = directory.resolve("puzzle");
+        var error = assertThrows(IOException.class, () -> JigsawSolverCli.run(
+                new String[]{"generate", "puzzle", puzzle.toString(), "-pieces", "4"},
+                (seed, rows, columns, scale) -> new MetArtworkClient.Downloaded(prepared, source, original)));
+        assertTrue(error.getMessage().contains("PNG"));
+        assertFalse(Files.exists(puzzle));
+        assertFalse(Files.exists(original));
+        assertFalse(Files.exists(prepared));
     }
 
     @Test
