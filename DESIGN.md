@@ -499,6 +499,22 @@ Silent mode requires an existing `detected\annotations.json` for the same photo 
 
 GrabCut estimates table color from the selected region boundary; when reliable seeds are unavailable, annotation reports the reason and falls back to another detector. Segmentation is limited to one million pixels. Similar-colored pieces, shadows, textured backgrounds, touching pieces and pieces near exclusions can still be missed or merged; review the output.
 
+Outside-piece distance splitting calibrates its working size from the detected outlines projected
+into the rectified workspace. With at least ten outlines, each estimated dimension is raised to
+the corresponding median bounding-box dimension when smaller; with fewer outlines or no initial
+estimate, the existing estimate is retained. This prevents an undersized threshold estimate from
+splitting ordinary colored pieces into fragments. It changes only outside splitting, not the
+board/grid scale, detector selection or scene truth. Merged outlines can still bias the median;
+the measurements and limitations are recorded in REQUIREMENTS.md.
+
+The table-based board detector retains its original candidate contours when checking narrow
+seams. A separately closed mask supplies connectivity evidence: reject a candidate only when
+its dominant component is larger than a piece, reaches a real board edge, and another foreground
+region is near at least half a typical piece side along its perimeter. A clipped image edge does
+not count as a board edge. This distinguishes placed pieces separated by narrow seams without
+joining independent loose pieces or turning separate small islands into a new candidate.
+Corner-only proximity is insufficient. Wider disconnected placed groups remain a limitation.
+
 New photo annotations record `annotationAlgorithm`, `annotationMethod`, and `boardAnnotationAlgorithm`; scene evaluation JSON also identifies the selected methods. Older JSON without these fields remains readable. Both selections are included in annotation cache fingerprints. Strategies transfer ownership of returned native contours to the annotation tool.
 
 The CLI stores a `project.json` marker at the project root and keeps each dataset under `detected` or `generated`. Real-photo annotation creates only `detected`; puzzle generation creates `generated`; scene generation creates both. Annotation publishes `annotations.json` inside its dataset; solving publishes `matches.json` there. `solve <project>` selects `detected` when available, otherwise `generated`, except that a scene project without detections requires an explicit `generated` selection; either dataset may be named explicitly. Scene projects reject detected annotations referring to an older generated scene. Existing nonempty directories without a project marker are not adopted by generation or annotation; use a new project directory. Public library APIs continue to operate on dataset directories.

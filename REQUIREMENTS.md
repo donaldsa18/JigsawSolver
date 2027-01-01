@@ -755,6 +755,222 @@ and 8/8. The 64-piece threshold counts above were unchanged. In the clustered gr
 seeds 341–343 respectively matched 0, 0 and 1 of 7 with 2, 1 and 4 detections. Changing the table
 catalog changes seeded fixtures, so compare scores only with the generator version stated.
 
+**Larger photographed-scene investigation (issue #8; baseline `308ac5f`).** Run the production
+`evaluate scene` path, not just annotation scoring, at 300, 600 and 1000 requested pieces. This
+investigation fixed 80% completion, 12 MP, classic cuts, spaced layout, default loose pieces inside
+the board, GrabCut outside detection, `table` board detection, `best-buddy`, and one measured
+repetition. The near-square white grids contain 306, 600 and 1023 actual pieces; the historical
+colored stress image produces 304, 594 and 1015. Compare actual loose inventory, not requested
+piece count. All cases use known generated regions; no ground truth is substituted into solving.
+
+The packaged CLI SHA-256 was
+`0c8ab779c6d9093f07ca5a524ed659dde5b4b202a7f43012d12b8af7aea60e9b`.
+The colored input is the same historical `2079132` image and SHA-256 documented above, not a
+representative painting or real photograph. Seeds 42-44 were paired across white sizes; colored
+cases use only seed 42 and therefore establish a reproducible stress failure, not a population trend.
+
+| Input | Seed | Requested / actual pieces | Matched / detected / expected loose | Misses / extras | Object F1 | Matched IoU | Matched boundary F1 | Correct grid |
+|---|---:|---:|---:|---:|---:|---:|---:|---|
+| White | 42 | 300 / 306 | 59 / 62 / 61 | 2 / 3 | 0.9593 | 0.8642 | 0.9395 | yes |
+| White | 42 | 600 / 600 | 117 / 117 / 120 | 3 / 0 | 0.9873 | 0.8590 | 0.9362 | yes |
+| White | 42 | 1000 / 1023 | 205 / 245 / 205 | 0 / 40 | 0.9111 | 0.8568 | 0.8500 | yes |
+| White | 43 | 300 / 306 | 59 / 76 / 61 | 2 / 17 | 0.8613 | 0.8722 | 0.9021 | yes |
+| White | 43 | 600 / 600 | 114 / 123 / 120 | 6 / 9 | 0.9383 | 0.8843 | 0.9207 | yes |
+| White | 43 | 1000 / 1023 | 204 / 208 / 205 | 1 / 4 | 0.9879 | 0.8609 | 0.9103 | yes |
+| White | 44 | 300 / 306 | 61 / 61 / 61 | 0 / 0 | 1.0000 | 0.8353 | 0.8909 | no |
+| White | 44 | 600 / 600 | 120 / 120 / 120 | 0 / 0 | 1.0000 | 0.8264 | 0.8798 | no |
+| White | 44 | 1000 / 1023 | 205 / 205 / 205 | 0 / 0 | 1.0000 | 0.8236 | 0.8728 | no |
+| Colored | 42 | 300 / 304 | 47 / 69 / 61 | 14 / 22 | 0.7231 | 0.7884 | 0.8145 | yes |
+| Colored | 42 | 600 / 594 | 82 / 143 / 119 | 37 / 61 | 0.6260 | 0.6756 | 0.6771 | yes |
+| Colored | 42 | 1000 / 1015 | 52 / 322 / 203 | 151 / 270 | 0.1981 | 0.6074 | 0.5746 | yes |
+
+Object F1 is `2 * matched / (expected + detected)`; IoU and boundary F1 are conditional on
+matched pairs, not substitutes for misses/extras. Pooled white object F1 is 0.9372, 0.9750 and
+0.9647 respectively. Thus more pieces do not monotonically worsen detection on this white set,
+although the 1000-piece seed-42 case reveals 40 additional false detections. The colored case
+does worsen markedly with size. At fixed photo resolution, size also changes projected piece
+scale, layout and random-number consumption; these are paired seeds, not identical physical
+scenes with additional pieces inserted.
+
+All 12 CLI invocations returned exit status 1 and reported a failed `best-buddy` stage. These
+are genuine evaluation failures, not completed assemblies or successful solves. White seed 42
+at 300 pieces, white seed 43 at 300 and 600 pieces, all seed-44 cases and all colored cases fail
+readiness checks for uncertain occupancy and/or inconsistent inventory. White seed 42 at 600
+and 1000 pieces and white seed 43 at 1000 pieces instead report board foreground outside
+placed-piece cells. Annotation itself succeeds and produces measurable segmentation in every case.
+Reported evaluation duration excludes generation;
+white annotation durations range from 8.45 to 35.44 seconds.
+
+Stage isolation separates failures that a detection score alone hides:
+
+- White seed 44 has perfect loose inventory at every size but infers 11 x 18, 16 x 25 and
+  30 x 33 rather than 17 x 18, 24 x 25 and 31 x 33. At 1000 pieces, `GRID_INFERENCE` still
+  returns 30 x 33 with exact board foreground. This is a grid-estimation failure independent
+  of production segmentation. Oracle occupancy with the true grid is perfect.
+- Colored seed 42 at 1000 pieces infers the correct 35 x 29 grid, but production readiness
+  reports 138 uncertain cells and expects 448 loose pieces rather than the true 203.
+  Oracle grid inference and true-mask/true-grid occupancy both pass, locating additional
+  error in production mask/occupancy inputs rather than the oracle occupancy calculation.
+- White seed 42 at 1000 pieces matches all 205 loose pieces. All 40 extras have bounding-box
+  centers inside the board, rather than in the outside loose region. The table detector's
+  documented inability to distinguish disconnected placed islands from loose pieces is
+  consistent with this result; no individual island classification is claimed from this test.
+
+**Rejected default change:** Reannotating the identical retained 1000-piece white images with
+the existing `threshold` board detector preserves the outside GrabCut selection. It gives:
+
+| Seed | Default table matched / detected / expected | Threshold matched / detected / expected | Default / threshold object F1 |
+|---:|---:|---:|---:|
+| 42 | 205 / 245 / 205 | 205 / 219 / 205 | 0.9111 / 0.9670 |
+| 43 | 204 / 208 / 205 | 204 / 233 / 205 | 0.9879 / 0.9315 |
+| 44 | 205 / 205 / 205 | 197 / 217 / 205 | 1.0000 / 0.9336 |
+
+The apparent seed-42 improvement fails validation on seeds 43 and 44; do not switch the default
+or claim a general accuracy improvement. The alternate runs only measure reannotation and
+`END_TO_END_MASKS`; they do not demonstrate a successful production assembly. No production
+algorithm or threshold was changed during this initial measurement phase.
+
+Reproduce each baseline in a new, short output path:
+
+```text
+java -Xmx4g -jar solver-cli\target\solver-cli.jar evaluate scene <new-folder>
+  -white -pieces <300|600|1000> -seed <42|43|44> -completion 80 -megapixels 12
+  -cut classic -algorithm best-buddy -json
+```
+
+For colored cases replace `-white` with `-image <historical-image-path>` and use seed 42.
+Retain stdout JSON, stderr and generated/annotation artifacts even on nonzero exit. Native
+image writing failed with the deeply nested session output path on this Windows environment;
+shortening the output path allowed the same baseline to complete annotation. That filesystem
+failure is excluded from the 12 scene measurements.
+
+**Colored-scene follow-up holdouts (issue #8).** Before changing the detector, retain two additional
+1000-piece colored scenes with seeds 43 and 44, using the same historical image, baseline generator
+and settings above. Both have 1015 actual pieces and 203 loose pieces:
+
+| Seed | Matched / detected / expected | Misses / extras | Object F1 | Correct production grid |
+|---:|---:|---:|---:|---|
+| 43 | 198 / 207 / 203 | 5 / 9 | 0.9659 | yes |
+| 44 | 133 / 174 / 203 | 70 / 41 | 0.7056 | no |
+
+Both production solves fail. Seed 43 is strong regression protection: a change that helps exploratory
+seed 42 must not discard its already correctly detected pieces. Seed 44 adds a second substantial
+failure without using the seed-42 scene to choose every threshold. Evaluate outside segmentation
+and inside-board loose detection separately, then validate any combined change on the original
+scene bytes. Replaying the ordinary production scene evaluator on seed 43's saved generated input,
+without regeneration, reproduces its 198 / 207 / 203 detection counts and failed solver stage.
+
+**Initial board-seam candidate (issue #8; `b29d1e6`, rejected as a standalone change).** Close narrow foreground
+seams before opening the board mask, using a kernel derived from the measured piece area.
+The candidate removes all 40 false board detections on white 1000-piece seed 42, preserving
+205 matches and leaving 205 detections. However, white 300-piece seed 43 drops from 59 / 76 / 61
+to 58 / 75 / 61, and colored 1000-piece seed 42 changes from 52 / 322 / 203 to 52 / 323 / 203.
+The other 11 cases retain their matching/detection counts. Seven focused detector tests and
+the targeted quality gates pass, but those tests do not negate the measured regressions.
+Do not integrate this initial candidate solely on the aggregate removal of false detections.
+
+Spatial accounting also limits its relevance to the colored failure: colored 1000-piece seed 42
+has 195 expected outside pieces and 8 inside pieces, while its baseline has 317 outside detections
+and 5 inside detections. Its 52 matches comprise 47 outside and 5 inside. Improving board
+classification alone cannot address the large outside segmentation/splitting failure.
+
+**Outside splitter-scale calibration (issue #8; `6d12ca9`).** An undersized threshold-derived
+piece estimate caused distance partition to split ordinary colored pieces into multiple detections.
+For outside splitting only, project detected outlines into workspace coordinates and, when at
+least ten outlines are available, raise each estimated dimension to the median outline bounding-box
+dimension if larger. Retain the existing estimate for smaller samples or an absent estimate.
+Do not change board/grid scale, detector choice, or production inputs to use generated truth.
+The estimate is robust to an occasional merged-outline outlier, not to a majority of merged
+or spurious outlines; it remains an image-derived heuristic rather than a physical piece-size model.
+
+Simply switching outside algorithms on colored 1000-piece seed 42 was not a fix: `auto` used
+warm-table detection and produced 32 / 103 / 203 matched/detected/expected (object F1 0.2092,
+matched IoU 0.7493, boundary F1 0.7781); `threshold` produced 21 / 246 / 203 (object F1 0.0935,
+matched IoU 0.6535, boundary F1 0.6900). Both lose matches relative to baseline GrabCut's
+52 / 322 / 203. Retain GrabCut and correct the splitter's input scale instead of hiding its
+over-splitting by selecting an algorithm that detects fewer genuine pieces.
+
+An exact-image replay of the ordinary production scene evaluator compares baseline `308ac5f`
+with the outside fix across all 14 retained scenes. No case loses matched pieces or object F1:
+
+| Case | Baseline matched / detected / expected | Candidate matched / detected / expected | Baseline / candidate object F1 | Baseline / candidate matched IoU | Baseline / candidate matched boundary F1 |
+|---|---:|---:|---:|---:|---:|
+| Colored 1000, seed 42 | 52 / 322 / 203 | 118 / 174 / 203 | 0.1981 / 0.6260 | 0.6074 / 0.7994 | 0.5746 / 0.7619 |
+| Colored 1000, seed 43 | 198 / 207 / 203 | unchanged | 0.9659 / 0.9659 | 0.8381 / 0.8381 | 0.8616 / 0.8616 |
+| Colored 1000, seed 44 | 133 / 174 / 203 | unchanged | 0.7056 / 0.7056 | 0.7722 / 0.7722 | 0.7963 / 0.7963 |
+| Colored 600, seed 42 | 82 / 143 / 119 | 82 / 109 / 119 | 0.6260 / 0.7193 | 0.6756 / 0.7704 | 0.6771 / 0.7885 |
+| Colored 300, seed 42 | 47 / 69 / 61 | 47 / 68 / 61 | 0.7231 / 0.7287 | 0.7884 / 0.7884 | 0.8145 / 0.8145 |
+| White, all nine cases above | See baseline table | unchanged | unchanged | unchanged | unchanged |
+
+Colored 1000-piece seed 42 still misses 85 pieces and has 56 extras. Its inside matches/detections
+remain 5 / 5 out of 8; outside matches rise from 47 to 113 and detections fall from 317 to 169
+out of 195 expected. IoU and boundary F1 remain conditional on matched pairs. All 14 production
+solver stages still fail; do not report successful assembly or real-photo improvement.
+The evaluated CLI snapshot SHA-256 is
+`96ddf2fd0f1793bd4880c904f0b065905e17a8e1400010bbfeef7ee9a17164c4`.
+Two additional touching-scene checks in the isolated outside investigation retain their object
+counts, but they do not establish correctness for every touching/clustered arrangement.
+These use the historical colored image, 600 requested / 594 actual pieces, 80% completion,
+classic cuts, touching layout and 4 MP. Seeds 42 and 43 respectively retain 79 / 106 / 119
+and 113 / 119 / 119 matched/detected/expected; no solver runs in these two checks.
+Seed 43 has 107 raw outside contours and its splitter estimate changes from 44 x 36 to
+46 x 38. A raw contour covers almost all of two true silhouettes; both pieces remain split
+and matched. This exercises active calibration with a genuine merged contour, rather than
+only the fewer-than-ten-outlines guard. Seed 42 has 96 raw contours but its estimate is unchanged.
+
+Validation passed 12 `DatasetAnnotationToolTest` cases and 13 scene/command evaluator cases,
+plus packaging, Spotless, PMD/CPD and SpotBugs. The first integrated verification failed native
+extraction under the shared Windows temporary directory. A task-local temporary directory
+resolved it; setting `JAVA_TOOL_OPTIONS` additionally produced a startup banner that invalidated
+the packaged CLI's strict stdout smoke check. The final successful verification uses local
+`TEMP`/`TMP` and Maven's `-Djava.io.tmpdir` property without that banner. No production workaround
+or disabled check was added. Full-suite verification is not claimed.
+
+**Corrected board-seam ownership (issue #8; through `ecd59bb`).** Preserve original contours
+and use a separately closed mask only to classify connectivity. Require a dominant closed
+component larger than 1.6 measured piece areas, substantial neighboring foreground along the
+candidate's perimeter (at least half a typical piece side), and contact with a real board edge.
+Contact with an image-clipped edge is not sufficient. This prevents narrow seams from making
+placed pieces appear loose while retaining corner-near pieces and two loose pieces separated
+by a thin gap. Do not create candidate shapes from the closed mask.
+
+The initial closure-only candidate lost a genuine match and introduced an extra, as recorded
+above. A perimeter-based follow-up fixed those two cases, but review found that it could reject
+two independent nearby loose pieces if their combined component exceeded the area threshold.
+The added board-edge ownership check and focused loose-pair counterexample address that bug
+before integration. On the isolated 14-case board comparison, white 1000-piece seed 42 changes
+from 205 / 245 / 205 to 205 / 205 / 205 matched/detected/expected; all other cases retain their
+counts and no matching/object-F1 score decreases. Ten targeted board detector tests pass.
+
+**Combined production validation (issue #8; `ecd59bb`).** The final combined fixes were replayed
+through the ordinary photographed-scene annotation and production solve evaluator on all 14
+retained generated inputs. Each pair uses the same scene-image path and loose inventory, and
+both reports declare that generated truth is not used for solving. No case loses matched pieces
+or object F1; the four improved cases are:
+
+| Case | Baseline matched / detected / expected | Combined matched / detected / expected | Baseline / combined object F1 |
+|---|---:|---:|---:|
+| Colored 1000, seed 42 | 52 / 322 / 203 | 118 / 174 / 203 | 0.1981 / 0.6260 |
+| Colored 600, seed 42 | 82 / 143 / 119 | 82 / 109 / 119 | 0.6260 / 0.7193 |
+| Colored 300, seed 42 | 47 / 69 / 61 | 47 / 68 / 61 | 0.7231 / 0.7287 |
+| White 1000, seed 42 | 205 / 245 / 205 | 205 / 205 / 205 | 0.9111 / 1.0000 |
+
+All other ten cases retain their matching/detection counts. Across this specific matrix,
+matched/detected/expected improves from 1656 / 2132 / 1947 to 1722 / 1909 / 1947; pooled object
+F1 rises from 0.8120 to 0.8932, misses decline from 291 to 225 and extras from 476 to 187.
+This pooled score does not replace individual holdout evidence or establish real-photo accuracy.
+The final CLI snapshot SHA-256 is
+`d35bd941784f39154077b334c704c7630b0d38cc3fb4654dbe285bc9f8905289`.
+The exploratory colored seed-42 scene SHA-256 remains
+`9617c6503a3d00be6af01cb685fdae99dc0b204a2f6091883862821a3011b93d`.
+
+All 14 solver stages still fail. White 1000-piece seed 42 now passes evaluation-only inventory
+and grid agreement, but `best-buddy` still reports board foreground outside placed-piece cells.
+Do not relax readiness checks, substitute truth masks, or claim completed assembly from this
+annotation improvement. The final combined `verify` passes 35 focused tests (12 annotation-tool,
+10 board-detector, 5 scene-evaluator and 8 command-parser tests), stable-JAR smoke verification,
+Spotless, PMD/CPD and SpotBugs. No full-suite, real-photo or speed improvement is claimed.
+
 ## 6. Shared architecture and platforms
 
 **Decision (periodic namespace review, issue #21; baseline `8a37bdf`):** move
