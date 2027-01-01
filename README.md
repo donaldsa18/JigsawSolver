@@ -25,6 +25,7 @@ mvn clean verify
 ```
 
 This builds the CLI, runs tests and quality checks, and generates coverage reports.
+Pull requests must keep each module at 80% line and 70% branch coverage, and cover 90% of changed lines.
 The executable is `solver-cli\target\solver-cli.jar`.
 To format Java sources, run `mvn spotless:apply`.
 
