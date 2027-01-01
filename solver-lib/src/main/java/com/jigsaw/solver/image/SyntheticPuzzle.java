@@ -273,6 +273,12 @@ public final class SyntheticPuzzle {
         return SyntheticPuzzleGenerator.generate(output, options, source);
     }
 
+    /** Copies the original artwork alongside a separately prepared PNG used for generation. */
+    public static Dataset generate(Path output, Options options, ArtworkSource source, Path originalArtwork)
+            throws IOException {
+        return SyntheticPuzzleGenerator.generate(output, options, source, originalArtwork);
+    }
+
     /** Reads and validates the ground truth belonging to the current generated annotation run. */
     public static Generated readGenerated(Path directory) throws IOException {
         return SyntheticPuzzleGenerator.readGenerated(directory);
