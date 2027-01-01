@@ -884,6 +884,19 @@ This is a partial mask-area improvement, not full-piece recovery or a complete r
 [Before/after comparison](docs/experiments/issue16-reference-restoration-before-after.jpg) includes
 the unchanged input and an evaluation-only ground-truth silhouette.
 
+**Board-mask regression gates (issue #16).** The saved end-to-end board alpha is scored against
+generated scene truth for three fixed seeds, using separate minimum precision, recall, IoU and
+boundary-F1 values per scene. Seed 42 uses a white 4x4 puzzle at 0.5 MP; seeds 17 and 23 use
+procedural artwork at 1 MP. All use 50% completion, spaced pieces, no loose pieces on the board,
+and explicit reference style, manufacturer and cut style. On Windows/Java 21, the respective
+precision/recall/IoU/boundary-F1 baselines are 0.984/0.980/0.964/0.884,
+0.987/0.971/0.959/0.876 and 0.987/0.994/0.981/0.862. The test floors allow small numerical
+variation; missing measurements fail. Review and raise floors when validated gains are established,
+and investigate fixture changes rather than silently relaxing them. These limited generated scenes
+do not guarantee monotonic improvement on every commit or accuracy on other scenes or real photos.
+The original Garden scene file was unavailable for this follow-up, so it is not included in this CI
+gate; its saved rectified inputs were used only for offline hypothesis screening.
+
 ## 9. Delivery phases
 
 1. **Data/evaluation foundation:** define session/result contracts and build a reviewed image set.
