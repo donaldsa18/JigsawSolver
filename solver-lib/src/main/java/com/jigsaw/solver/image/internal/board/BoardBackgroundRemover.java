@@ -104,14 +104,7 @@ public final class BoardBackgroundRemover {
             Core.compare(mask, new Scalar(Imgproc.GC_PR_FGD), probableForeground, Core.CMP_EQ);
             Core.bitwise_or(foreground, probableForeground, alpha);
             if (pieceSize != null && pieceSize.width() > 0 && pieceSize.height() > 0) {
-                Point[] board = contextBoardPoints.toArray();
-                double boardArea = 0;
-                for (int index = 0; index < board.length; index++) {
-                    Point current = board[index];
-                    Point next = board[(index + 1) % board.length];
-                    boardArea += current.x * next.y - current.y * next.x;
-                }
-                double areaScale = Math.abs(boardArea) * 0.5
+                double areaScale = Imgproc.contourArea(contextBoardPoints)
                         * workImage.cols() / context.cols() * workImage.rows() / context.rows()
                         / ((double) image.cols() * image.rows());
                 double minimumComponentArea = (double) pieceSize.width() * pieceSize.height() * areaScale
