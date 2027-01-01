@@ -173,6 +173,9 @@ class BoardReferenceCalibrationTest {
                 assertTrue(result.reliable(), result.note());
                 assertEquals(false, result.metrics().get("flowApplied"));
                 assertTrue(((Number) result.metrics().get("heldOutPreFlowMedianLabError")).doubleValue() <= 40);
+                double error = ((Number) result.metrics().get("heldOutMedianLabError")).doubleValue();
+                double score = ((Number) result.metrics().get("heldOutClosenessScore")).doubleValue();
+                assertEquals(100.0 / (1.0 + error / 10.0), score, 1e-9);
                 assertNotNull(result.correctedReference());
                 assertTrue(result.note().contains("homography"), result.note());
             } finally {

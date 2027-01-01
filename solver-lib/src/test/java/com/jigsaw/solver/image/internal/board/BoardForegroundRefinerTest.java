@@ -1,6 +1,7 @@
 package com.jigsaw.solver.image.internal.board;
 
 import java.util.List;
+import java.util.Map;
 
 import org.junit.jupiter.api.BeforeAll;
 import org.junit.jupiter.api.Test;
@@ -31,6 +32,16 @@ class BoardForegroundRefinerTest {
     @BeforeAll
     static void loadOpenCv() {
         OpenCV.loadLocally();
+    }
+
+    @Test
+    void experimentalFallbackDoesNotEnableDestructiveClassification() {
+        assertTrue(BoardForegroundRefiner.requiresRestorationOnly(
+                Map.of("flowApplied", true, "flowFallbackApplied", true)));
+        assertTrue(BoardForegroundRefiner.requiresRestorationOnly(
+                Map.of("flowApplied", false, "flowFallbackApplied", false)));
+        assertFalse(BoardForegroundRefiner.requiresRestorationOnly(
+                Map.of("flowApplied", true, "flowFallbackApplied", false)));
     }
 
     @Test
