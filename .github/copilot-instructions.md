@@ -8,4 +8,4 @@
 - When adding files, review that all of the namespace placements make sense. Ensure that nothing would be better organized differently.
 - If you need to use a debugger, it does not work in a subagent. The debugging should be done in the main agent environment.
 - Use TDD
-- Update progress in the GitHub issue
+- Update progress in the GitHub issue, add comments, change the status, etc.
