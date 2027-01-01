@@ -1,7 +1,7 @@
 # Jigsaw Solver Design
 
 This document describes the implementation that exists in this repository. It complements
-[REQUIREMENTS.md](../REQUIREMENTS.md), which is the source of truth for product behavior and
+[REQUIREMENTS.md](REQUIREMENTS.md), which is the source of truth for product behavior and
 acceptance criteria. The design is for Java 17+ developers who need to understand or recreate the
 application.
 

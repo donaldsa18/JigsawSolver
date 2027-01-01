@@ -3,7 +3,7 @@
 A Java 17+ Maven project with a reusable OpenCV-backed image-processing library and a Windows command-line client. Java-only domain types remain free of OpenCV imports.
 
 See [REQUIREMENTS.md](REQUIREMENTS.md) for the project constitution and coding standards, target workflow, requirements, architecture, validation plan, and GitHub prior art.
-See [docs/DESIGN.md](docs/DESIGN.md) for the implementation design that describes how the current repository is organized and how to recreate the application.
+See [DESIGN.md](DESIGN.md) for the implementation design that describes how the current repository is organized and how to recreate the application.
 
 ## Build
 

@@ -1,7 +1,7 @@
 # Jigsaw Solver Specification
 
 Status: living product and engineering specification. It distinguishes target behavior from verified implementation; it does not claim that every feature is already implemented.
-The implementation design and module boundaries are described in [docs/DESIGN.md](docs/DESIGN.md).
+The implementation design and module boundaries are described in [DESIGN.md](DESIGN.md).
 
 ## 0. Project constitution and spec-driven workflow
 
