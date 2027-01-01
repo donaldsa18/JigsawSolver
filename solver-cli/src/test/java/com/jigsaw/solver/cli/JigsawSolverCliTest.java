@@ -75,8 +75,9 @@ class JigsawSolverCliTest {
     void regeneratingSceneRetainsDetectionHistory(@TempDir Path directory) throws IOException {
         Path project = directory.resolve("scene");
         assertEquals(0, JigsawSolverCli.run(new String[]{
-                "generate", "scene", project.toString(), "-white", "-pieces", "4", "-seed", "42",
-                "-megapixels", "0.3", "-annotation-algorithm", "threshold"
+                "generate", "scene", project.toString(), "-white", "-pieces", "16", "-seed", "42",
+                "-megapixels", "1.0", "-annotation-algorithm", "threshold",
+                "-no-board-pieces", "-board-annotation-algorithm", "none"
         }));
         Path annotations = project.resolve("detected").resolve("annotations.json");
         var json = new com.fasterxml.jackson.databind.ObjectMapper();
@@ -84,8 +85,9 @@ class JigsawSolverCliTest {
         Path previousScene = Path.of(previous.path("photo").asText());
 
         assertEquals(0, JigsawSolverCli.run(new String[]{
-                "generate", "scene", project.toString(), "-white", "-pieces", "4", "-seed", "123",
-                "-megapixels", "0.3", "-annotation-algorithm", "threshold"
+                "generate", "scene", project.toString(), "-white", "-pieces", "16", "-seed", "123",
+                "-megapixels", "1.0", "-annotation-algorithm", "threshold",
+                "-no-board-pieces", "-board-annotation-algorithm", "none"
         }));
 
         var current = json.readTree(annotations.toFile());
@@ -99,8 +101,9 @@ class JigsawSolverCliTest {
         byte[] generatedBeforeFailure = Files.readAllBytes(generatedReport);
         Files.writeString(annotations, "{");
         assertThrows(IOException.class, () -> JigsawSolverCli.run(new String[]{
-                "generate", "scene", project.toString(), "-white", "-pieces", "4", "-seed", "2026",
-                "-megapixels", "0.3", "-annotation-algorithm", "threshold"
+                "generate", "scene", project.toString(), "-white", "-pieces", "16", "-seed", "2026",
+                "-megapixels", "1.0", "-annotation-algorithm", "threshold",
+                "-no-board-pieces", "-board-annotation-algorithm", "none"
         }));
         assertArrayEquals(generatedBeforeFailure, Files.readAllBytes(generatedReport));
         assertEquals("{", Files.readString(annotations));
