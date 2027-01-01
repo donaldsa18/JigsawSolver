@@ -182,17 +182,28 @@ class JigsawSolverCliTest {
     }
 
     @Test
-    void referenceSheetIsOptInAndRequiresAScene() {
+    void scenePackagingIsSeededUnlessChosenAndRequiresAScene() {
         var defaults = JigsawSolverCli.parseGenerateOptions("generate",
                 new String[]{"-white"}, 16, 50, true);
-        var sheet = JigsawSolverCli.parseGenerateOptions("generate",
-                new String[]{"-white", "-reference-sheet"}, 16, 50, true);
-        assertFalse(defaults.options().referenceSheet());
-        assertTrue(sheet.options().referenceSheet());
-        assertThrows(IllegalArgumentException.class, () -> JigsawSolverCli.parseGenerateOptions("generate",
-                new String[]{"-white", "-reference-sheet"}, 16, 50, false));
-        assertThrows(IllegalArgumentException.class, () -> JigsawSolverCli.parseGenerateOptions("generate",
-                new String[]{"-white", "-reference-sheet", "-reference-sheet"}, 16, 50, true));
+        assertEquals(SyntheticPuzzle.ReferenceStyle.RANDOM, defaults.options().referenceStyle());
+        assertEquals(SyntheticPuzzle.Manufacturer.RANDOM, defaults.options().manufacturer());
+        var chosen = JigsawSolverCli.parseGenerateOptions("generate",
+                new String[]{"-white", "-reference", "box", "-manufacturer", "cobble-hill"}, 16, 50, true);
+        assertEquals(SyntheticPuzzle.ReferenceStyle.BOX, chosen.options().referenceStyle());
+        assertEquals(SyntheticPuzzle.Manufacturer.COBBLE_HILL, chosen.options().manufacturer());
+        assertEquals(SyntheticPuzzle.ReferenceStyle.POSTER, JigsawSolverCli.parseGenerateOptions("generate",
+                new String[]{"-white", "-reference-sheet"}, 16, 50, true).options().referenceStyle());
+        for (String[] options : new String[][]{{"-white", "-reference-sheet", "-reference-sheet"},
+                {"-white", "-reference-sheet", "-reference", "box"}, {"-white", "-reference", "tin"},
+                {"-white", "-manufacturer", "acme"}}) {
+            assertThrows(IllegalArgumentException.class,
+                    () -> JigsawSolverCli.parseGenerateOptions("generate", options, 16, 50, true));
+        }
+        for (String[] options : new String[][]{{"-white", "-reference-sheet"}, {"-white", "-reference", "box"},
+                {"-white", "-manufacturer", "trefl"}}) {
+            assertThrows(IllegalArgumentException.class,
+                    () -> JigsawSolverCli.parseGenerateOptions("generate", options, 16, 50, false));
+        }
     }
 
     @Test
@@ -284,7 +295,8 @@ class JigsawSolverCliTest {
         Path sheet = directory.resolve("sheet");
         String[] common = {"-white", "-pieces", "4", "-seed", "42", "-completion", "50",
                 "-megapixels", "0.3", "-annotation-algorithm", "threshold"};
-        assertEquals(0, JigsawSolverCli.run(append(new String[]{"generate", "scene", box.toString()}, common)));
+        assertEquals(0, JigsawSolverCli.run(append(new String[]{"generate", "scene", box.toString()},
+                append(common, "-reference", "box"))));
         assertEquals(0, JigsawSolverCli.run(append(new String[]{"generate", "scene", sheet.toString()}, common,
                 "-reference-sheet")));
 

@@ -133,9 +133,8 @@ public final class SyntheticPuzzleGenerator {
     public static int sceneArtworkScale(Options options) {
         int pieces = options.rows() * options.columns();
         double ppc = (double) TILE / SceneDimensions.piecePitch(pieces);
-        int depth = (int) Math.round(SceneDimensions.DESKS.get(0).depth() * ppc);
-        int tableWidth = (int) Math.round(depth * SceneDimensions.DESKS.get(0).width()
-                / SceneDimensions.DESKS.get(0).depth());
+        int tableWidth = SceneTable.candidates(options.seed()).stream()
+                .mapToInt(model -> model.pixelWidth(ppc)).min().orElseThrow();
         int photoWidth = SceneDimensions.photoWidth(options.sceneMegapixels());
         return Math.max(1, (int) Math.ceil((double) photoWidth / tableWidth));
     }
@@ -148,7 +147,7 @@ public final class SyntheticPuzzleGenerator {
         int height = options.rows() * TILE;
         Mat reference = createReference(options.image(), width, height, options.scene());
         Random random = new Random(options.seed());
-        CutStyle cutStyle = options.cutStyle().resolve(options.seed());
+        CutStyle cutStyle = options.resolvedCutStyle();
         Mat labels = null;
         Mat board = null;
         try {
@@ -257,7 +256,7 @@ public final class SyntheticPuzzleGenerator {
                 if (options.scene()) {
                     SyntheticScene.write(output, reference, labels, missingIds, placements, options.seed(),
                             options.image(), options.sceneMegapixels(), options.sceneArrangement(),
-                            options.boardPieces(), options.referenceSheet());
+                            options.boardPieces(), options.resolvedReference(), options.resolvedManufacturer());
                 }
                 if (source != null) {
                     Files.copy(originalArtwork, output.resolve("source-artwork.jpg"));
