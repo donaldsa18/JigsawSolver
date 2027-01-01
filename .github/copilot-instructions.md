@@ -1,6 +1,7 @@
 - Prefer to make changes in isolation, then make a report of what it did with pictures/data if applicable, and ask the user if they want to:
   1. Merge main into the branch locally, then merge the branch into main locally.
   2. Make a pull request with justification, data, attach before/after pictures in the description if relevant. Add "Fixes #" followed by the issue number if applicable so the PR is linked to the GitHub issue. Make the PR first, then merge main into the PR branch to fix any conflicts.
+- Avoid being in a loop where you detect new changes from main, so you never create the PR and keep recompiling and gathering data. Make the PR first, then fix those merge conflicts.
 - A pull request should include any data supporting the decisions made, pictures of the changes, etc. in the description.
 - Run unit tests, linting, static analysis and review the results before merging changes back to main.
 - Update the requirements document to reflect any new features added to the project.
