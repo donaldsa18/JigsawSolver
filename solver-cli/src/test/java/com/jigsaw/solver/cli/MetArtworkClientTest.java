@@ -22,20 +22,40 @@ import com.jigsaw.solver.image.SyntheticPuzzle.ArtworkSource;
 import static org.junit.jupiter.api.Assertions.assertArrayEquals;
 import static org.junit.jupiter.api.Assertions.assertEquals;
 import static org.junit.jupiter.api.Assertions.assertFalse;
+import static org.junit.jupiter.api.Assertions.assertNotEquals;
 import static org.junit.jupiter.api.Assertions.assertThrows;
 import static org.junit.jupiter.api.Assertions.assertTrue;
 
 class MetArtworkClientTest {
+    @Test
+    void replaysArtworkFromStaticIdsWithoutConsultingLiveSearch() throws Exception {
+        byte[] image = jpeg(256, 256);
+        MetArtworkClient.Transport transport = (uri, maximum) -> {
+            assertFalse(uri.getPath().endsWith("/search"), "Live search order/count must not affect a seed");
+            if (uri.getPath().contains("/objects/")) {
+                return bytes("{\"isPublicDomain\":true,\"primaryImage\":\"https://images.metmuseum.org/a.jpg\"}");
+            }
+            return image;
+        };
+        for (long seed : new long[]{42, -42, Long.MIN_VALUE, Long.MAX_VALUE}) {
+            try (var first = new MetArtworkClient(transport).download(seed, 2, 2);
+                    var replay = new MetArtworkClient(transport).download(seed, 2, 2)) {
+                assertEquals(first.source(), replay.source());
+                assertArrayEquals(Files.readAllBytes(first.image()), Files.readAllBytes(replay.image()));
+            }
+        }
+        try (var first = new MetArtworkClient(transport).download(42, 2, 2);
+                var different = new MetArtworkClient(transport).download(43, 2, 2)) {
+            assertNotEquals(first.source().objectId(), different.source().objectId());
+        }
+    }
+
     @Test
     void selectsOnlyPublicDomainArtworkAndKeepsItsMetadata() throws Exception {
         byte[] image = jpeg(256, 256);
         List<URI> requests = new ArrayList<>();
         var client = new MetArtworkClient((uri, maximum) -> {
             requests.add(uri);
-            if (uri.getPath().endsWith("/search")) {
-                int offset = Integer.parseInt(uri.getQuery().split("offset=", -1)[1]);
-                return bytes("{\"total\":3,\"objectIDs\":[" + (offset + 1) + "]}");
-            }
             if (uri.getPath().contains("/objects/")) {
                 int id = Integer.parseInt(uri.getPath().substring(uri.getPath().lastIndexOf('/') + 1));
                 return bytes("{\"isPublicDomain\":" + (id != 3)
@@ -44,7 +64,7 @@ class MetArtworkClientTest {
                         + "\"creditLine\":\"Gift\",\"objectURL\":\"https://www.metmuseum.org/art/1\"}");
             }
             return image;
-        });
+        }, List.of(1, 2, 3));
         Path temporary;
         try (var result = client.download(42, 2, 2)) {
             temporary = result.image();
@@ -60,13 +80,14 @@ class MetArtworkClientTest {
 
     @Test
     void rejectsUntrustedImageUrlsAndExhaustedSearch() {
-        var untrusted = new MetArtworkClient((uri, maximum) -> uri.getPath().endsWith("/search")
-                ? bytes("{\"total\":1,\"objectIDs\":[1]}")
-                : bytes("{\"isPublicDomain\":true,\"primaryImage\":\"https://example.com/image.jpg\"}"));
+        var untrusted = new MetArtworkClient(
+                (uri, maximum) -> bytes("{\"isPublicDomain\":true,\"primaryImage\":\"https://example.com/image.jpg\"}"),
+                List.of(1));
         assertThrows(IOException.class, () -> untrusted.download(1, 2, 2));
-        var unavailable = new MetArtworkClient((uri, maximum) -> uri.getPath().endsWith("/search")
-                ? bytes("{\"total\":1,\"objectIDs\":[1]}")
-                : bytes("{\"isPublicDomain\":false,\"primaryImage\":\"https://images.metmuseum.org/a.jpg\"}"));
+        var unavailable = new MetArtworkClient(
+                (uri, maximum) -> bytes(
+                        "{\"isPublicDomain\":false,\"primaryImage\":\"https://images.metmuseum.org/a.jpg\"}"),
+                List.of(1));
         assertThrows(IOException.class, () -> unavailable.download(1, 2, 2));
     }
 
@@ -74,15 +95,11 @@ class MetArtworkClientTest {
     void rejectsAnImageTooSmallForTheRequestedPuzzle() throws Exception {
         byte[] image = jpeg(100, 100);
         var client = new MetArtworkClient((uri, maximum) -> {
-            if (uri.getPath().endsWith("/search")) {
-                return bytes("{\"total\":1,\"objectIDs\":[1]}");
-            }
-
             if (uri.getPath().contains("/objects/")) {
                 return bytes("{\"isPublicDomain\":true,\"primaryImage\":\"https://images.metmuseum.org/a.jpg\"}");
             }
             return image;
-        });
+        }, List.of(1));
         IOException error = assertThrows(IOException.class, () -> client.download(1, 2, 2));
         assertTrue(error.getMessage().contains("No suitable"));
     }
@@ -93,15 +110,11 @@ class MetArtworkClientTest {
         byte[] large = jpeg(256, 256);
         AtomicInteger downloads = new AtomicInteger();
         var client = new MetArtworkClient((uri, maximum) -> {
-            if (uri.getPath().endsWith("/search")) {
-                int offset = Integer.parseInt(uri.getQuery().split("offset=", -1)[1]);
-                return bytes("{\"total\":3,\"objectIDs\":[" + (offset + 1) + "]}");
-            }
             if (uri.getPath().contains("/objects/")) {
                 return bytes("{\"isPublicDomain\":true,\"primaryImage\":\"https://images.metmuseum.org/a.jpg\"}");
             }
             return downloads.getAndIncrement() == 0 ? small : large;
-        });
+        }, List.of(1, 2, 3));
         try (var result = client.download(42, 2, 2, 2)) {
             assertArrayEquals(large, Files.readAllBytes(result.image()));
             assertEquals(2, downloads.get());
@@ -125,14 +138,10 @@ class MetArtworkClientTest {
     }
 
     @Test
-    void triesAnotherPaintingWhenAnImageIsUnavailable() throws Exception {
+    void failsInsteadOfChangingArtworkWhenAnImageIsUnavailable() throws Exception {
         byte[] image = jpeg(256, 256);
         AtomicInteger downloads = new AtomicInteger();
         var client = new MetArtworkClient((uri, maximum) -> {
-            if (uri.getPath().endsWith("/search")) {
-                int offset = Integer.parseInt(uri.getQuery().split("offset=", -1)[1]);
-                return bytes("{\"total\":3,\"objectIDs\":[" + (offset + 1) + "]}");
-            }
             if (uri.getPath().contains("/objects/")) {
                 return bytes("{\"isPublicDomain\":true,\"primaryImage\":\"https://images.metmuseum.org/a.jpg\"}");
             }
@@ -140,11 +149,14 @@ class MetArtworkClientTest {
                 throw new MetArtworkClient.ImageUnavailableException("HTTP 404");
             }
             return image;
+        }, List.of(1, 2, 3));
+        IOException error = assertThrows(IOException.class, () -> {
+            try (var result = client.download(42, 2, 2)) {
+                assertTrue(Files.exists(result.image()));
+            }
         });
-        try (var result = client.download(42, 2, 2)) {
-            assertEquals(1, result.source().objectId());
-            assertEquals(2, downloads.get());
-        }
+        assertTrue(error.getMessage().contains("42"));
+        assertEquals(1, downloads.get());
     }
 
     @Test
