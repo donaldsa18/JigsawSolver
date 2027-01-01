@@ -45,7 +45,7 @@ public final class JigsawSolverCli {
     }
 
     static int run(String[] args) throws IOException {
-        return run(args, new MetArtworkClient()::download);
+        return run(args, ArtworkProvider::download);
     }
 
     static int run(String[] args, ArtworkDownloader downloader) throws IOException {
@@ -90,7 +90,7 @@ public final class JigsawSolverCli {
     }
 
     record GenerateArguments(SyntheticPuzzle.Options options, boolean white, AnnotationAlgorithm annotationAlgorithm,
-            BoardAnnotationAlgorithm boardAlgorithm) {
+            BoardAnnotationAlgorithm boardAlgorithm, ArtworkProvider artworkProvider) {
     }
 
     static GenerateArguments parseGenerateOptions(String command, String[] args, int defaultPieces,
@@ -107,6 +107,7 @@ public final class JigsawSolverCli {
         double megapixels = SyntheticPuzzle.Options.DEFAULT_SCENE_MEGAPIXELS;
         SyntheticPuzzle.SceneArrangement arrangement = SyntheticPuzzle.SceneArrangement.SPACED;
         Path image = null;
+        ArtworkProvider artworkProvider = ArtworkProvider.RIJKSMUSEUM;
         AnnotationAlgorithm annotationAlgorithm = AnnotationAlgorithm.GRABCUT;
         BoardAnnotationAlgorithm boardAlgorithm = BoardAnnotationAlgorithm.NONE;
         Set<String> seen = new HashSet<>();
@@ -114,7 +115,7 @@ public final class JigsawSolverCli {
             String option = args[index];
             if (!Set.of("-white", "-image", "-pieces", "-seed", "-completion", "-cut", "-megapixels",
                     "-annotation-algorithm", "-board-annotation-algorithm", "-arrangement", "-board-pieces",
-                    "-reference-sheet", "-reference", "-manufacturer")
+                    "-reference-sheet", "-reference", "-manufacturer", "-artwork-source")
                     .contains(option)
                     || ((option.equals("-megapixels") || option.equals("-annotation-algorithm")
                             || option.equals("-board-annotation-algorithm")
@@ -145,6 +146,7 @@ public final class JigsawSolverCli {
             try {
                 switch (option) {
                     case "-image" -> image = Path.of(value);
+                    case "-artwork-source" -> artworkProvider = ArtworkProvider.fromCliName(value);
                     case "-pieces" -> pieces = Integer.parseInt(value);
                     case "-seed" -> seed = Long.parseLong(value);
                     case "-completion" -> completion = Integer.parseInt(value);
@@ -166,6 +168,9 @@ public final class JigsawSolverCli {
         if (white && image != null) {
             throw new IllegalArgumentException("Choose at most one of -white or -image <path>");
         }
+        if (seen.contains("-artwork-source") && (white || image != null)) {
+            throw new IllegalArgumentException("-artwork-source cannot be combined with -white or -image");
+        }
         if (referenceSheet) {
             if (seen.contains("-reference")) {
                 throw new IllegalArgumentException("Choose at most one of -reference-sheet or -reference <style>");
@@ -176,7 +181,7 @@ public final class JigsawSolverCli {
         options = new SyntheticPuzzle.Options(
                 options.rows(), options.columns(), seed, image, completion, scene, cutStyle, megapixels, arrangement,
                 boardPieces, referenceStyle, manufacturer);
-        return new GenerateArguments(options, white, annotationAlgorithm, boardAlgorithm);
+        return new GenerateArguments(options, white, annotationAlgorithm, boardAlgorithm, artworkProvider);
     }
 
     static void generateDataset(Path output, GenerateArguments generate, ArtworkDownloader downloader,
@@ -185,11 +190,18 @@ public final class JigsawSolverCli {
         log.printf("Generation seed: %d%n", options.seed());
         SyntheticPuzzle.Dataset dataset;
         if (!generate.white() && options.image() == null) {
-            log.println("Downloading a public-domain painting from The Metropolitan Museum of Art...");
+            log.println("Selecting a public-domain painting from " + generate.artworkProvider().displayName() + "...");
             int scale = options.scene() ? SyntheticPuzzle.sceneArtworkScale(options) : 1;
-            try (var artwork = downloader.download(options.seed(), options.rows(), options.columns(), scale)) {
+            try (var artwork = downloader.download(generate.artworkProvider(), options.seed(),
+                    options.rows(), options.columns(), scale)) {
                 var source = artwork.source();
                 log.printf("Artwork: %s - %s. %s%n", source.artist(), source.title(), source.objectUrl());
+                if (source.provenance() != null) {
+                    var provenance = source.provenance();
+                    log.printf("Artwork dimensions: %dx%d native, %dx%d downloaded; catalog %s.%n",
+                            provenance.nativeWidth(), provenance.nativeHeight(), provenance.width(),
+                            provenance.height(), provenance.catalogVersion());
+                }
                 var downloaded = new SyntheticPuzzle.Options(options.rows(), options.columns(), options.seed(),
                         artwork.image(), options.completionPercentage(), options.scene(), options.cutStyle(),
                         options.sceneMegapixels(), options.sceneArrangement(), options.boardPieces(),
@@ -252,7 +264,8 @@ public final class JigsawSolverCli {
 
     @FunctionalInterface
     interface ArtworkDownloader {
-        MetArtworkClient.Downloaded download(long seed, int rows, int columns, int artworkScale) throws IOException;
+        DownloadedArtwork download(ArtworkProvider provider, long seed, int rows, int columns, int artworkScale)
+                throws IOException;
     }
 
     private static int annotate(String[] args) throws IOException {
@@ -545,7 +558,9 @@ public final class JigsawSolverCli {
                             so the output folder can be solved like any annotate output. The exact puzzle and
                             scene ground truth are kept in <output-directory>/generated; detected results are in
                             <output-directory>/detected. Solve the project or either dataset explicitly.
-                            Without -white or -image, download a public-domain painting from The Met.
+                            Without -white or -image, use a public-domain painting from Rijksmuseum.
+                            -artwork-source rijksmuseum|met selects the provider (default rijksmuseum).
+                            No automatic provider fallback or upscaling; cannot combine with -white/-image.
                             -pieces requests an approximate piece count (default: 1000); the grid is near-square,
                               or follows the shape of the -image picture.
                             -completion sets the percent of placed pieces; 0 starts with an empty board.

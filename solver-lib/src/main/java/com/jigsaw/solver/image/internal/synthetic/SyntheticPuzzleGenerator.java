@@ -145,7 +145,8 @@ public final class SyntheticPuzzleGenerator {
             throws IOException {
         int width = options.columns() * TILE;
         int height = options.rows() * TILE;
-        Mat reference = createReference(options.image(), width, height, options.scene());
+        boolean preparedArtwork = source != null && source.provenance() != null;
+        Mat reference = createReference(options.image(), width, height, options.scene() && !preparedArtwork);
         Random random = new Random(options.seed());
         CutStyle cutStyle = options.resolvedCutStyle();
         Mat labels = null;
@@ -256,7 +257,8 @@ public final class SyntheticPuzzleGenerator {
                 if (options.scene()) {
                     SyntheticScene.write(output, reference, labels, missingIds, placements, options.seed(),
                             options.image(), options.sceneMegapixels(), options.sceneArrangement(),
-                            options.boardPieces(), options.resolvedReference(), options.resolvedManufacturer());
+                            options.boardPieces(), options.resolvedReference(), options.resolvedManufacturer(),
+                            preparedArtwork);
                 }
                 if (source != null) {
                     Files.copy(originalArtwork, output.resolve("source-artwork.jpg"));

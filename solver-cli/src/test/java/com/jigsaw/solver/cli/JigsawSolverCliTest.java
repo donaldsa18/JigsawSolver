@@ -36,6 +36,30 @@ import static org.junit.jupiter.api.Assertions.assertTrue;
 
 class JigsawSolverCliTest {
     @Test
+    void generationSelectsRijksmuseumByDefaultAndMetExplicitly(@TempDir Path directory) {
+        for (ArtworkProvider expected : ArtworkProvider.values()) {
+            String[] options = expected == ArtworkProvider.RIJKSMUSEUM
+                    ? new String[]{"-pieces", "4", "-seed", "42"}
+                    : new String[]{"-pieces", "4", "-seed", "42", "-artwork-source", "met"};
+            var arguments = JigsawSolverCli.parseGenerateOptions("generate", options, 16, 50, false);
+            var console = new ByteArrayOutputStream();
+            assertThrows(IOException.class, () -> JigsawSolverCli.generateDataset(directory, arguments,
+                    (provider, seed, rows, columns, scale) -> {
+                        assertEquals(expected, provider);
+                        assertEquals(42, seed);
+                        throw new IOException("Selected provider unavailable");
+                    }, new PrintStream(console, true, UTF_8)));
+            assertTrue(console.toString(UTF_8).contains(expected.displayName()));
+        }
+        assertThrows(IllegalArgumentException.class, () -> JigsawSolverCli.parseGenerateOptions("generate",
+                new String[]{"-artwork-source", "unknown"}, 16, 50, false));
+        assertThrows(IllegalArgumentException.class, () -> JigsawSolverCli.parseGenerateOptions("generate",
+                new String[]{"-white", "-artwork-source", "met"}, 16, 50, false));
+        assertThrows(IllegalArgumentException.class, () -> JigsawSolverCli.parseGenerateOptions("generate",
+                new String[]{"-image", "local.jpg", "-artwork-source", "rijksmuseum"}, 16, 50, false));
+    }
+
+    @Test
     void generatedPuzzleHasAnExplicitGeneratedDataset(@TempDir Path directory) throws IOException {
         Path project = directory.resolve("project");
         assertEquals(0, JigsawSolverCli.run(new String[]{
@@ -88,7 +112,7 @@ class JigsawSolverCliTest {
         var console = new ByteArrayOutputStream();
         var log = new PrintStream(console, true, UTF_8);
         assertThrows(IOException.class, () -> JigsawSolverCli.generateDataset(directory.resolve("failed"), arguments,
-                (seed, rows, columns, scale) -> {
+                (provider, seed, rows, columns, scale) -> {
                     assertTrue(console.toString(UTF_8).contains("Generation seed: " + seed));
                     throw new IOException("download unavailable");
                 }, log));
@@ -102,7 +126,7 @@ class JigsawSolverCliTest {
         var log = new PrintStream(console, true, UTF_8);
         Path first = directory.resolve("first");
         Path replay = directory.resolve("replay");
-        JigsawSolverCli.ArtworkDownloader unused = (seed, rows, columns, scale) -> {
+        JigsawSolverCli.ArtworkDownloader unused = (provider, seed, rows, columns, scale) -> {
             throw new AssertionError("White generation must not download artwork");
         };
         JigsawSolverCli.generateDataset(first, arguments, unused, log);
@@ -187,7 +211,8 @@ class JigsawSolverCliTest {
             }
             var arguments = JigsawSolverCli.parseGenerateOptions("generate", options.toArray(String[]::new),
                     16, 50, true);
-            JigsawSolverCli.generateDataset(Path.of(args[0]), arguments, client::download, System.out);
+            JigsawSolverCli.generateDataset(Path.of(args[0]), arguments,
+                    (provider, seed, rows, columns, scale) -> client.download(seed, rows, columns, scale), System.out);
         }
     }
 
