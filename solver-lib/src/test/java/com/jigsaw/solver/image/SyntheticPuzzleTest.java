@@ -621,10 +621,15 @@ class SyntheticPuzzleTest {
                     Imgproc.INTER_LINEAR | Imgproc.WARP_INVERSE_MAP);
             int px = (paper.get(0).path("x").asInt() + reference.get(0).path("x").asInt()) / 2;
             int py = (reference.get(0).path("y").asInt() + reference.get(2).path("y").asInt()) / 2;
-            assertTrue(plane.get(py, px)[0] < 150, "full-bleed artwork beyond the reference");
+            double[] lidBackground = plane.get(py, px);
+            assertTrue(Math.abs(lidBackground[1] - lidBackground[2]) < 20,
+                    "lid outside the reference bounds is neutral");
             int ix = reference.get(0).path("x").asInt() + 4;
             int iy = reference.get(0).path("y").asInt() + 4;
-            assertTrue(plane.get(iy, ix)[0] < 130, "artwork begins inside annotated image");
+            double[] printedArtwork = plane.get(iy, ix);
+            assertTrue(printedArtwork[0] < 130, "artwork begins inside annotated image");
+            assertTrue(Math.abs(printedArtwork[1] - printedArtwork[2]) > 30,
+                    "printed artwork remains inside its reference bounds");
             Rect imageBounds = polygonBounds(reference);
             int midX = imageBounds.x + imageBounds.width / 2;
             int midY = imageBounds.y + imageBounds.height / 2;
@@ -661,6 +666,64 @@ class SyntheticPuzzleTest {
             assertTrue(darkPixels > 50 * scale * scale && darkPixels < 1500 * scale * scale,
                     "thin visible seams: " + darkPixels);
             assertTrue(plane.get(by + 24 * scale, bx + 24 * scale)[0] > 75, "unaffected piece face");
+        } finally {
+            photo.release();
+            transform.release();
+            plane.release();
+        }
+    }
+
+    @Test
+    void referenceArtworkStaysInsideInsetBoundsAcrossSeeds(@TempDir Path directory) throws Exception {
+        Path artwork = directory.resolve("art.png");
+        Mat solid = new Mat(128, 128, CvType.CV_8UC3, new Scalar(80, 140, 200));
+        try {
+            assertTrue(Imgcodecs.imwrite(artwork.toString(), solid));
+        } finally {
+            solid.release();
+        }
+
+        for (long seed : new long[]{5235602387639883825L, 42, 123, 2026}) {
+            Path puzzle = directory.resolve("scene-" + seed);
+            SyntheticPuzzle.generate(puzzle,
+                    new SyntheticPuzzle.Options(2, 2, seed, artwork, 100, true,
+                            SyntheticPuzzle.CutStyle.CLASSIC, 0.1));
+            assertReferenceArtworkBounds(artifactDirectory(puzzle), seed);
+        }
+    }
+
+    private static void assertReferenceArtworkBounds(Path run, long seed) throws Exception {
+        var truth = new ObjectMapper().readTree(run.resolve("scene-ground-truth.json").toFile());
+        assertProjected(truth.path("referencePlane"), truth.path("reference"), truth.path("boxTopToPhoto"));
+        var paper = truth.path("paperPlane");
+        var reference = truth.path("referencePlane");
+        Mat photo = Imgcodecs.imread(run.resolve("scene.png").toString());
+        Mat transform = new Mat(3, 3, CvType.CV_64F);
+        Mat plane = new Mat();
+        try {
+            for (int row = 0; row < 3; row++) {
+                for (int col = 0; col < 3; col++) {
+                    transform.put(row, col, truth.path("boxTopToPhoto").get(row).get(col).asDouble());
+                }
+            }
+            Rect tableBounds = polygonBounds(truth.path("tablePlane"));
+            Size planeSize = new Size(tableBounds.x + tableBounds.width, tableBounds.y + tableBounds.height);
+            Imgproc.warpPerspective(photo, plane, transform, planeSize,
+                    Imgproc.INTER_LINEAR | Imgproc.WARP_INVERSE_MAP);
+
+            int y = (reference.get(0).path("y").asInt() + reference.get(2).path("y").asInt()) / 2;
+            int leftX = (paper.get(0).path("x").asInt() + reference.get(0).path("x").asInt()) / 2;
+            int rightX = (paper.get(1).path("x").asInt() + reference.get(1).path("x").asInt()) / 2;
+            for (int x : new int[]{leftX, rightX}) {
+                double[] lid = plane.get(y, x);
+                assertTrue(Math.abs(lid[1] - lid[2]) < 20,
+                        "lid outside the inset reference contains artwork at seed " + seed);
+            }
+
+            int x = (reference.get(0).path("x").asInt() + reference.get(2).path("x").asInt()) / 2;
+            double[] printedArtwork = plane.get(y, x);
+            assertTrue(Math.abs(printedArtwork[1] - printedArtwork[2]) > 30,
+                    "artwork remains inside the inset reference at seed " + seed);
         } finally {
             photo.release();
             transform.release();

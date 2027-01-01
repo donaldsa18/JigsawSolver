@@ -7,13 +7,13 @@ import org.opencv.core.Rect;
 import org.opencv.core.Scalar;
 import org.opencv.imgproc.Imgproc;
 
-/** Artwork and generic print, independent of the reference-image geometry. */
+/** A boxed reference print and generic identification, independent of image geometry. */
 final class SceneBoxPrint {
     private SceneBoxPrint() {
     }
 
     static void lid(Mat lid, Mat artwork, Rect image, int pieces) {
-        Imgproc.resize(artwork, lid, lid.size(), 0, 0, Imgproc.INTER_AREA);
+        lid.setTo(new Scalar(48, 57, 57));
         int border = Math.max(3, (int) Math.ceil(lid.cols() * 0.002));
         Imgproc.rectangle(lid, new Point(image.x - border, image.y - border),
                 new Point(image.x + image.width + border - 1, image.y + image.height + border - 1),
