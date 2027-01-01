@@ -733,6 +733,11 @@ final class SyntheticScene {
         double right = table.x + table.width - inset;
         double far = table.y + inset;
         double near = table.y + table.height - inset;
+        if (model.style() == SceneTable.Style.TRESTLE_DINING) {
+            double centre = table.y + table.height / 2.0;
+            far = centre - model.legWidthCm() * ppc / 2;
+            near = centre + model.legWidthCm() * ppc / 2;
+        }
         return List.of(new Point(left, far), new Point(right, far), new Point(left, near), new Point(right, near));
     }
 
