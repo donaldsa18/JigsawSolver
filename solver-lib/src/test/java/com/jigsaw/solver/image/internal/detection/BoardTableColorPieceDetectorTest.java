@@ -109,6 +109,26 @@ class BoardTableColorPieceDetectorTest {
     }
 
     @Test
+    void retainsTwoLoosePiecesSeparatedByAThinGap() {
+        Mat photo = scene();
+        try {
+            piece(photo, 350, 370);
+            piece(photo, 413, 370);
+
+            List<MatOfPoint> found = BoardTableColorPieceDetector.detect(photo, BOARD, REGION, null).orElseThrow();
+            try {
+                assertEquals(2, found.size());
+                assertTrue(found.stream().anyMatch(contour -> near(contour, 380, 400)));
+                assertTrue(found.stream().anyMatch(contour -> near(contour, 443, 400)));
+            } finally {
+                found.forEach(MatOfPoint::release);
+            }
+        } finally {
+            photo.release();
+        }
+    }
+
+    @Test
     void reportsNothingForAnEmptyTexturedMiddle() {
         Mat photo = scene();
         try {

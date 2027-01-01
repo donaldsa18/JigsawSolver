@@ -232,7 +232,7 @@ public final class BoardTableColorPieceDetector {
                             || area < pieceArea * 0.55 || area > pieceArea * 1.6
                             || !compact(contour, area, 0.6, 2 * side / Math.sqrt(area))
                             || connectedAcrossSeam(boardMask, labels, stats, contour, bounds,
-                                    pieceArea, side, seamKernel)) {
+                                    inside, pieceArea, side, seamKernel)) {
                         continue;
                     }
                     Point[] points = contour.toArray();
@@ -257,7 +257,7 @@ public final class BoardTableColorPieceDetector {
         }
 
         private boolean connectedAcrossSeam(Mat boardMask, Mat labels, Mat stats, MatOfPoint contour, Rect bounds,
-                double pieceArea, double side, int seamKernel) {
+                Rect inside, double pieceArea, double side, int seamKernel) {
             int left = Math.max(0, bounds.x - seamKernel);
             int top = Math.max(0, bounds.y - seamKernel);
             int right = Math.min(boardMask.cols(), bounds.x + bounds.width + seamKernel);
@@ -292,7 +292,8 @@ public final class BoardTableColorPieceDetector {
                 }
                 int label = counts.entrySet().stream().max(Map.Entry.comparingByValue())
                         .map(Map.Entry::getKey).orElse(0);
-                if (label == 0 || stats.get(label, Imgproc.CC_STAT_AREA)[0] <= pieceArea * 1.6) {
+                if (label == 0 || stats.get(label, Imgproc.CC_STAT_AREA)[0] <= pieceArea * 1.6
+                        || !touchesBoardEdge(stats, label, inside)) {
                     return false;
                 }
                 other.setTo(new Scalar(0), own);
@@ -311,6 +312,18 @@ public final class BoardTableColorPieceDetector {
                 near.release();
                 proximityKernel.release();
             }
+        }
+
+        private boolean touchesBoardEdge(Mat stats, int label, Rect inside) {
+            int left = (int) stats.get(label, Imgproc.CC_STAT_LEFT)[0];
+            int top = (int) stats.get(label, Imgproc.CC_STAT_TOP)[0];
+            int right = left + (int) stats.get(label, Imgproc.CC_STAT_WIDTH)[0];
+            int bottom = top + (int) stats.get(label, Imgproc.CC_STAT_HEIGHT)[0];
+            // A clipped image edge is not evidence that the component reaches the board frame.
+            return (inside.x == board.x && left == 0)
+                    || (inside.y == board.y && top == 0)
+                    || (inside.x + inside.width == board.x + board.width && right == inside.width)
+                    || (inside.y + inside.height == board.y + board.height && bottom == inside.height);
         }
 
         @Override
