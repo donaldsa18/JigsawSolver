@@ -307,8 +307,8 @@ final class SyntheticScene {
                 return new Desk(ppc, table, board, image, paper, workspace, pieces, box.height(), model);
             }
         }
-        throw new IOException("The " + total + "-piece puzzle and its loose pieces do not fit at real size on a "
-                + "200 x 80 cm desk; use fewer pieces or a higher completion.");
+        throw new IOException("The " + total + "-piece puzzle and its loose pieces do not fit at real size on any "
+                + "available table; use fewer pieces or a higher completion.");
     }
 
     private record Desk(double pixelsPerCm, Rect table, Rect board, Rect image, Rect paper, Rect workspace,
