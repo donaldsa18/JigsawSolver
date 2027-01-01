@@ -7,11 +7,14 @@ import org.opencv.core.Rect;
 import org.opencv.core.Scalar;
 import org.opencv.imgproc.Imgproc;
 
+import edu.umd.cs.findbugs.annotations.SuppressFBWarnings;
+
 /** A boxed reference print and generic identification, independent of image geometry. */
 final class SceneBoxPrint {
     private SceneBoxPrint() {
     }
 
+    @SuppressFBWarnings(value = "RV_RETURN_VALUE_IGNORED_INFERRED", justification = "OpenCV Mat.setTo mutates the lid in place; no returned matrix is needed.")
     static void lid(Mat lid, Mat artwork, Rect image, int pieces) {
         lid.setTo(new Scalar(48, 57, 57));
         int border = Math.max(3, (int) Math.ceil(lid.cols() * 0.002));
