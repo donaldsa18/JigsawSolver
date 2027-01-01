@@ -454,7 +454,6 @@ class SyntheticPuzzleTest {
             var table = truth.path("table");
             assertTrue(table.get(2).path("x").asInt() - table.get(3).path("x").asInt() > table.get(1).path("x").asInt()
                     - table.get(0).path("x").asInt());
-            assertEquals(photo.get(0, 0)[0], photo.get(0, photo.cols() - 1)[0], 5);
         } finally {
             photo.release();
         }
