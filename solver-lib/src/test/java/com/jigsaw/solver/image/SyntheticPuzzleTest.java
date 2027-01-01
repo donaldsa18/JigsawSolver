@@ -76,10 +76,15 @@ class SyntheticPuzzleTest {
         var model = truth.path("tableModel");
         assertTrue(model.isObject(), "the selected construction must be saved for scene replay");
         assertTrue(model.path("heightCm").asDouble() >= 40 && model.path("heightCm").asDouble() <= 80);
-        Rect table = polygonBounds(truth.path("tablePlane"));
+        var table = truth.path("tablePlane");
         double ppc = 64 / 4.2;
-        assertEquals(model.path("widthCm").asDouble(), table.width / ppc, 0.1);
-        assertEquals(model.path("depthCm").asDouble(), table.height / ppc, 0.1);
+        int depth = (int) Math.round(model.path("depthCm").asDouble() * ppc);
+        int width = (int) Math.round(depth * model.path("widthCm").asDouble()
+                / model.path("depthCm").asDouble());
+        assertEquals(width, table.get(1).path("x").asInt() - table.get(0).path("x").asInt(),
+                "rasterized physical width");
+        assertEquals(depth, table.get(2).path("y").asInt() - table.get(1).path("y").asInt(),
+                "rasterized physical depth");
         assertTrue(model.path("thicknessCm").asDouble() > 0);
         SyntheticPuzzle.generate(second, options);
         Path secondRun = artifactDirectory(second);

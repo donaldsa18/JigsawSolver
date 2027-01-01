@@ -26,6 +26,47 @@ class SceneTableTest {
     }
 
     @Test
+    void catalogueIncludesAdditionalDistinctWoodenConstructions() {
+        var styles = SceneTable.candidates(42).stream().map(model -> model.style().name()).toList();
+        assertTrue(styles.containsAll(List.of("FARMHOUSE", "WRITING_DESK", "CONSOLE")),
+                "the catalogue must offer more than the original three constructions");
+    }
+
+    @Test
+    void additionalConstructionsRenderApronsAndReplayExactly() {
+        for (String style : List.of("FARMHOUSE", "WRITING_DESK", "CONSOLE")) {
+            var model = SceneTable.candidates(42).stream().filter(value -> value.style().name().equals(style))
+                    .findFirst().orElseThrow();
+            var withoutApron = new SceneTable.Model(model.style(), model.widthCm(), model.depthCm(),
+                    model.heightCm(), model.thicknessCm(), model.cornerRadiusCm(), model.legWidthCm(),
+                    model.footWidthCm(), model.legInsetCm(), model.splayCm(), model.shelfHeightCm(), 0);
+            Rect table = new Rect(320, 320, (int) (model.widthCm() * 2), (int) (model.depthCm() * 2));
+            var outline = List.of(new Point(table.x, table.y), new Point(table.x + table.width, table.y),
+                    new Point(table.x + table.width, table.y + table.height),
+                    new Point(table.x, table.y + table.height));
+            var camera = SyntheticScene.camera(table, 800, 600, 2, outline,
+                    new Rect(table.x + table.width - 50, table.y + 10, 40, 30), 8, 42, model);
+            var legs = SyntheticScene.legs(table, 2, model);
+            var light = new SyntheticScene.PointLight(280, 200, 250);
+            Mat first = new Mat(600, 800, CvType.CV_8UC3, Scalar.all(220));
+            Mat repeat = first.clone();
+            Mat plain = first.clone();
+            try {
+                SceneTable.drawWoodFrame(first, camera, table, legs, 2, model, light);
+                SceneTable.drawWoodFrame(repeat, camera, table, legs, 2, model, light);
+                SceneTable.drawWoodFrame(plain, camera, table, legs, 2, withoutApron, light);
+                assertEquals(0, Core.norm(first, repeat, Core.NORM_INF), style);
+                assertTrue(Core.norm(first, plain, Core.NORM_L1) > 10_000,
+                        style + " must render its apron, not merely describe it in metadata");
+            } finally {
+                first.release();
+                repeat.release();
+                plain.release();
+            }
+        }
+    }
+
+    @Test
     void artworkBoundsCoverTheSmallestSupportedTable() {
         var options = new SyntheticPuzzle.Options(3, 3, 42, null, 50, true,
                 SyntheticPuzzle.CutStyle.CLASSIC, 6);
@@ -48,8 +89,8 @@ class SceneTableTest {
             var candidates = SceneTable.candidates(seed);
             assertEquals(candidates, SceneTable.candidates(seed));
             selected.add(candidates.get(0).style());
-            assertTrue(candidates.stream().allMatch(model -> model.style() == SceneTable.Style.COFFEE
-                    || model.style() == SceneTable.Style.DINING), "the original desk must not be generated");
+            assertTrue(candidates.stream().noneMatch(model -> model.style().name().equals("DESK")),
+                    "the original desk must not be generated");
             assertTrue(candidates.stream().anyMatch(model -> model.style() == SceneTable.Style.DINING
                     && model.widthCm() == 200 && model.depthCm() == 80), "retain a large wooden table fallback");
             for (var style : SceneTable.Style.values()) {
@@ -128,7 +169,7 @@ class SceneTableTest {
                 .filter(candidate -> candidate.style() == SceneTable.Style.COFFEE).findFirst().orElseThrow();
         var withoutShelf = new SceneTable.Model(model.style(), model.widthCm(), model.depthCm(), model.heightCm(),
                 model.thicknessCm(), model.cornerRadiusCm(), model.legWidthCm(), model.footWidthCm(),
-                model.legInsetCm(), model.splayCm(), 0);
+                model.legInsetCm(), model.splayCm(), 0, model.apronHeightCm());
         Rect table = new Rect(320, 320, 180, 110);
         var camera = camera(table);
         var legs = SyntheticScene.legs(table, 2, model);
