@@ -31,7 +31,7 @@ final class EvaluateCommand {
     }
 
     static int run(String[] args, JigsawSolverCli.ArtworkDownloader downloader) throws IOException {
-        if (args.length >= 2 && "stages".equals(args[1])) {
+        if (args.length >= 2 && ("stages".equals(args[1]) || "splitters".equals(args[1]))) {
             return AnnotationStageEvaluation.run(args);
         }
         if (args.length >= 2 && "annotation-suite".equals(args[1])) {

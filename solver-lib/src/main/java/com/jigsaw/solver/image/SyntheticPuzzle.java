@@ -268,6 +268,15 @@ public final class SyntheticPuzzle {
         return SyntheticPuzzleGenerator.generate(output, options);
     }
 
+    /** Scores alternative splitters against the same scene-derived connected components. */
+    public static List<TouchingSplitterEvaluation> evaluateTouchingSplitters(Path groundTruth, Path annotations)
+            throws IOException {
+        return ScenePipelineEvaluation.evaluateSplitters(groundTruth, annotations);
+    }
+
+    public record TouchingSplitterEvaluation(String algorithm, AnnotationPipelineEvaluation.StageResult result) {
+    }
+
     /** Copies the supplied source image and its provenance into the published run. */
     public static Dataset generate(Path output, Options options, ArtworkSource source) throws IOException {
         return SyntheticPuzzleGenerator.generate(output, options, source);

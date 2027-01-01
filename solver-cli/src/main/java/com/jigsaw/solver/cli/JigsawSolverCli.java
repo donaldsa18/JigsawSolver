@@ -492,6 +492,9 @@ public final class JigsawSolverCli {
                           java -jar jigsaw-solver.jar evaluate stages <scene-ground-truth.json> <annotations.json>
                             [-stage <name>]... [-json]
                             Re-score saved scene annotation stages independently; no production outputs are changed.
+                          java -jar jigsaw-solver.jar evaluate splitters <scene-ground-truth.json> <annotations.json>
+                            [-json]
+                            Compare unsplit, color watershed and distance partition on identical oracle components.
                           java -jar jigsaw-solver.jar evaluate annotation-suite <output-directory>
                             [-white | -image <path>] [-pieces <count>] [-seed <integer>] [-completion 0..99]
                             [-megapixels <0.1..48>] [-annotation-algorithm grabcut|auto|threshold]

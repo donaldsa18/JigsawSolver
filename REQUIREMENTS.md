@@ -413,6 +413,23 @@ known regions, two cut styles and one resolution; additional seeds, artwork, siz
 holdouts are needed. No complete pipeline rebuild, comprehensive parameter optimum, or real-photo accuracy is
 established by these measurements.
 
+**Touching-splitter comparison (issue #7):** `evaluate splitters <scene-ground-truth.json> <annotations.json> [-json]`
+MUST compare `none`, `color-watershed`, and `distance-partition` independently on the same saved photo,
+oracle connected components and truth-derived piece scale. Save a named array of stage reports as
+`touching-splitter-evaluation.json` beside the unchanged annotations; expose the same native-free results via
+`SyntheticPuzzle.evaluateTouchingSplitters`. Reject stage-selection/unknown options and return nonzero for
+failed algorithms. Each report MUST retain object precision/recall, matched IoU/boundary scores, input component
+counts and contact recall, and add `objectF1 = 2 * matched / (expected + detected)` with one-to-one IoU >= 0.5
+matching. Missing denominators remain omitted; matched-only quality MUST NOT conceal misses or extras.
+Full silhouettes, including hidden regions, remain the evaluation target.
+
+**Decision:** retain production color watershed. The shape-only alternative uses existing separated
+distance-transform peaks and partitions the candidate mask by nearest seed; it avoids artwork-gradient
+dependence but assumes suitable seed locations and does not reconstruct occluded contours. An attempted
+distance-watershed variant was rejected because it created a narrow wrong region in the touching-circle
+regression. Comparison is evaluation-only: no truth enters annotation or solving, and synthetic results
+MUST NOT be presented as real-photo correctness or proof of a generally optimal algorithm.
+
 Scene inputs MUST support opt-in `-arrangement spaced|touching|clustered`, preserving default spaced behavior. Touching
 fixtures MUST verify silhouette contact, retain per-piece truth and contact evidence, avoid meaningful occlusion
 or collisions with the board/box/other pieces, and fail explicitly if impossible. `evaluate annotation-suite`

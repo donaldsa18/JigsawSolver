@@ -19,6 +19,10 @@ import com.jigsaw.solver.core.PuzzlePiece;
 import edu.umd.cs.findbugs.annotations.SuppressFBWarnings;
 
 public final class PieceCandidateSplitter {
+    public enum Algorithm {
+        NONE, COLOR_WATERSHED, DISTANCE_PARTITION
+    }
+
     private static final int MAXIMUM_PARTS = 6;
     private static final double EXPECTED_PIECE_AREA_RATIO = 0.5;
     private static final double SEED_DISTANCE_RATIO = 0.12;
@@ -26,19 +30,25 @@ public final class PieceCandidateSplitter {
     private static final double SEED_RADIUS_RATIO = 0.08;
     private static final double MINIMUM_MASK_COVERAGE = 0.7;
 
-    @SuppressFBWarnings(value = "RV_RETURN_VALUE_IGNORED_INFERRED", justification = "OpenCV Mat.setTo mutates the receiver; its returned Mat is the same object.")
     public List<PieceCandidate> split(
             Mat workspace,
             PieceCandidate candidate,
             LoosePieceDetectionPipeline.PieceSizeEstimate pieceSize,
             String baseId) {
+        return split(workspace, candidate, pieceSize, baseId, Algorithm.COLOR_WATERSHED);
+    }
+
+    @SuppressFBWarnings(value = "RV_RETURN_VALUE_IGNORED_INFERRED", justification = "OpenCV Mat.setTo mutates the receiver; its returned Mat is the same object.")
+    public List<PieceCandidate> split(Mat workspace, PieceCandidate candidate,
+            LoosePieceDetectionPipeline.PieceSizeEstimate pieceSize, String baseId, Algorithm algorithm) {
+        java.util.Objects.requireNonNull(algorithm, "algorithm");
         Rect bounds = candidate.pixelBounds();
         if (bounds.x < 0 || bounds.y < 0 || bounds.width <= 0 || bounds.height <= 0
                 || bounds.x + bounds.width > workspace.cols()
                 || bounds.y + bounds.height > workspace.rows()) {
             throw new IllegalArgumentException("Piece candidate bounds are outside the workspace: " + baseId);
         }
-        if (pieceSize == null || pieceSize.width() <= 0 || pieceSize.height() <= 0) {
+        if (algorithm == Algorithm.NONE || pieceSize == null || pieceSize.width() <= 0 || pieceSize.height() <= 0) {
             return List.of(copyCandidate(workspace, candidate, baseId));
         }
 
@@ -83,9 +93,13 @@ public final class PieceCandidateSplitter {
             }
             Core.compare(mask, new Scalar(0), background, Core.CMP_EQ);
             markers.setTo(new Scalar(1), background);
-            crop.copyTo(watershedImage);
-            watershedImage.setTo(new Scalar(0, 0, 0), background);
-            Imgproc.watershed(watershedImage, markers);
+            if (algorithm == Algorithm.DISTANCE_PARTITION) {
+                partition(mask, markers, seeds);
+            } else {
+                crop.copyTo(watershedImage);
+                watershedImage.setTo(new Scalar(0, 0, 0), background);
+                Imgproc.watershed(watershedImage, markers);
+            }
 
             int minimumRegionArea = Math.max(100, (int) Math.round(expectedPieceArea * 0.12));
             int assignedArea = 0;
@@ -120,6 +134,32 @@ public final class PieceCandidateSplitter {
             seedMask.release();
             crop.release();
             watershedImage.release();
+        }
+    }
+
+    private static void partition(Mat mask, Mat markers, List<Peak> seeds) {
+        byte[] row = new byte[mask.cols()];
+        int[] labels = new int[mask.cols()];
+        for (int y = 0; y < mask.rows(); y++) {
+            mask.get(y, 0, row);
+            for (int x = 0; x < mask.cols(); x++) {
+                labels[x] = 1;
+                if (row[x] == 0) {
+                    continue;
+                }
+                double closest = Double.POSITIVE_INFINITY;
+                for (int index = 0; index < seeds.size(); index++) {
+                    Peak seed = seeds.get(index);
+                    double dx = x - seed.x();
+                    double dy = y - seed.y();
+                    double distance = dx * dx + dy * dy;
+                    if (distance < closest) {
+                        closest = distance;
+                        labels[x] = index + 2;
+                    }
+                }
+            }
+            markers.put(y, 0, labels);
         }
     }
 

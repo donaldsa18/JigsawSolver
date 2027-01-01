@@ -122,6 +122,33 @@ class AnnotationEvaluationTest {
                 detection.path("extraDetectionIds").size());
         assertTrue(report.path("gridInference").path("correct").isBoolean()
                 || report.path("gridInference").path("correct").isNull());
+        byte[] saved = Files.readAllBytes(outputDirectory.resolve("annotations.json"));
+        output.reset();
+        try {
+            System.setOut(new PrintStream(output, true));
+            assertEquals(0, JigsawSolverCli.run(new String[]{"evaluate", "splitters",
+                    report.path("groundTruth").asText(), outputDirectory.resolve("annotations.json").toString(),
+                    "-json"}));
+        } finally {
+            System.setOut(original);
+        }
+        var splitters = mapper.readTree(output.toByteArray());
+        assertEquals(splitters, mapper.readTree(outputDirectory.resolve("touching-splitter-evaluation.json").toFile()));
+        assertEquals(3, splitters.size());
+        assertEquals("distance-partition", splitters.get(2).path("algorithm").asText());
+        assertTrue(splitters.get(2).path("result").path("metrics").path("objectF1").isNumber());
+        org.junit.jupiter.api.Assertions.assertArrayEquals(saved,
+                Files.readAllBytes(outputDirectory.resolve("annotations.json")));
+    }
+
+    @Test
+    void rejectsSplitterStageSelectionAndUnknownOptions() {
+        for (String option : new String[]{"-stage", "-unknown"}) {
+            var failure = org.junit.jupiter.api.Assertions.assertThrows(IllegalArgumentException.class,
+                    () -> AnnotationStageEvaluation.run(new String[]{"evaluate", "splitters", "unused.json",
+                            "annotations.json", option}));
+            assertTrue(failure.getMessage().contains(option));
+        }
     }
 
     @Test

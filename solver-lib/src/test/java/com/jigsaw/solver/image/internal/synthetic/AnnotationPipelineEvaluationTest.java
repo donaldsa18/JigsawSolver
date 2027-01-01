@@ -131,5 +131,14 @@ class AnnotationPipelineEvaluationTest {
         assertEquals(2.0, stage.metrics().get("contactPieces"));
         assertTrue(stage.metrics().containsKey("contactRecall"));
         assertTrue(stage.metrics().get("inputComponents") < 8, report.toString());
+        var splitters = SyntheticPuzzle.evaluateTouchingSplitters(truth, annotation.resolve("annotations.json"));
+        assertEquals(3, splitters.size());
+        assertEquals(java.util.List.of("none", "color-watershed", "distance-partition"),
+                splitters.stream().map(SyntheticPuzzle.TouchingSplitterEvaluation::algorithm).toList());
+        assertTrue(
+                splitters.stream()
+                        .allMatch(result -> result.result().status() == AnnotationPipelineEvaluation.Status.MEASURED),
+                splitters.toString());
+        assertTrue(splitters.stream().allMatch(result -> result.result().metrics().containsKey("contactRecall")));
     }
 }
