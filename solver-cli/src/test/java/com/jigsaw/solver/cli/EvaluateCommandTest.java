@@ -16,6 +16,17 @@ import static org.junit.jupiter.api.Assertions.assertTrue;
 
 class EvaluateCommandTest {
     @Test
+    void forwardsArtworkProviderForEveryGeneratedEvaluationMode() {
+        for (String mode : new String[]{"puzzle", "scene", "annotation"}) {
+            assertEquals(ArtworkProvider.RIJKSMUSEUM,
+                    EvaluateCommand.parse(new String[]{"evaluate", mode}).generate().artworkProvider());
+            assertEquals(ArtworkProvider.MET, EvaluateCommand.parse(new String[]{
+                    "evaluate", mode, "-artwork-source", "met", "-seed", "42"
+            }).generate().artworkProvider());
+        }
+    }
+
+    @Test
     void defaultsToAnEightyPercentCompleteThreeHundredPiecePuzzleAndEverySolver() {
         var arguments = EvaluateCommand.parse(new String[]{"evaluate", "scene"});
 

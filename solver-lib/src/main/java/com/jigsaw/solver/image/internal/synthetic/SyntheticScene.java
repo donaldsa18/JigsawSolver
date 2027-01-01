@@ -56,7 +56,7 @@ final class SyntheticScene {
     static void write(Path output, Mat reference, Mat labels, Set<Integer> missing,
             List<Placement> placements, long seed, Path artwork, double megapixels,
             SceneArrangement arrangement, boolean boardPieces, ReferenceStyle referenceStyle,
-            Manufacturer manufacturer) throws IOException {
+            Manufacturer manufacturer, boolean preparedArtwork) throws IOException {
         if (arrangement != SceneArrangement.SPACED && placements.size() < 2) {
             throw new IOException(arrangement.cliName() + " scene arrangement requires at least two loose pieces.");
         }
@@ -99,7 +99,8 @@ final class SyntheticScene {
         Mat renderTop = null;
         Mat photo = new Mat();
         try {
-            sceneReference = sceneReference(artwork, reference.cols() * scale, reference.rows() * scale);
+            sceneReference = sceneReference(artwork, reference.cols() * scale, reference.rows() * scale,
+                    preparedArtwork);
             PointLight light = pointLight(width, height, seed);
             drawTable(scene, table, ppc, seed, SceneTextureCache::texture);
             if (referenceSheet) {
@@ -1619,6 +1620,10 @@ final class SyntheticScene {
     }
 
     static Mat sceneReference(Path artwork, int width, int height) throws IOException {
+        return sceneReference(artwork, width, height, false);
+    }
+
+    static Mat sceneReference(Path artwork, int width, int height, boolean preparedArtwork) throws IOException {
         if (artwork == null) {
             return new Mat(height, width, CvType.CV_8UC3, new Scalar(255, 255, 255));
         }
@@ -1626,8 +1631,12 @@ final class SyntheticScene {
         Mat result = new Mat();
         Mat trimmed = null;
         try {
-            trimmed = SceneArtworkMargins.crop(source);
+            trimmed = preparedArtwork ? source : SceneArtworkMargins.crop(source);
             Rect bounds = SyntheticPuzzleGenerator.centerCrop(trimmed.cols(), trimmed.rows(), width, height);
+            if (preparedArtwork && (bounds.width < width || bounds.height < height)) {
+                throw new IOException("Prepared artwork is too small for the " + width + "x" + height
+                        + " rendering plane; no upscaling is permitted: " + artwork);
+            }
             if ((bounds.width < width || bounds.height < height) && LOG.isLoggable(Level.WARNING)) {
                 LOG.warning("Scene artwork is smaller than the rendering plane; fine details may be blurred: "
                         + artwork + " (" + bounds.width + "x" + bounds.height + " for " + width + "x" + height + ").");
@@ -1640,12 +1649,12 @@ final class SyntheticScene {
                 crop.release();
             }
             return result;
-        } catch (RuntimeException | Error exception) {
+        } catch (IOException | RuntimeException | Error exception) {
             result.release();
             throw exception;
         } finally {
             source.release();
-            if (trimmed != null) {
+            if (trimmed != null && !preparedArtwork) {
                 trimmed.release();
             }
         }
