@@ -65,6 +65,33 @@ class SyntheticPuzzleTest {
     }
 
     @Test
+    void sceneRecordsPhysicalTableConstructionAndPreservesReplay(@TempDir Path directory) throws Exception {
+        Path first = directory.resolve("table-first");
+        Path second = directory.resolve("table-repeat");
+        var options = new SyntheticPuzzle.Options(3, 3, 42, null, 50, true,
+                SyntheticPuzzle.CutStyle.CLASSIC, 0.1);
+        var generated = SyntheticPuzzle.generate(first, options);
+        Path firstRun = artifactDirectory(first);
+        var truth = new ObjectMapper().readTree(firstRun.resolve("scene-ground-truth.json").toFile());
+        var model = truth.path("tableModel");
+        assertTrue(model.isObject(), "the selected construction must be saved for scene replay");
+        assertTrue(model.path("heightCm").asDouble() >= 40 && model.path("heightCm").asDouble() <= 80);
+        Rect table = polygonBounds(truth.path("tablePlane"));
+        double ppc = 64 / 4.2;
+        assertEquals(model.path("widthCm").asDouble(), table.width / ppc, 0.1);
+        assertEquals(model.path("depthCm").asDouble(), table.height / ppc, 0.1);
+        assertTrue(model.path("thicknessCm").asDouble() > 0);
+        SyntheticPuzzle.generate(second, options);
+        Path secondRun = artifactDirectory(second);
+        for (String name : List.of("scene.png", "scene-ground-truth.json")) {
+            assertEquals(-1, Files.mismatch(firstRun.resolve(name), secondRun.resolve(name)), name);
+        }
+        var clean = SyntheticPuzzle.generate(directory.resolve("table-clean"),
+                new SyntheticPuzzle.Options(3, 3, 42, null, 50, false, SyntheticPuzzle.CutStyle.CLASSIC));
+        assertEquals(clean, generated, "table selection must not consume the clean puzzle's random stream");
+    }
+
+    @Test
     void randomCutsAreSeededAndSelectAllConcreteStyles() {
         var selected = java.util.EnumSet.noneOf(SyntheticPuzzle.CutStyle.class);
         for (long seed = 0; seed < 128; seed++) {
@@ -473,7 +500,9 @@ class SyntheticPuzzleTest {
         var table = truth.path("tablePlane");
         int deskWidth = table.get(1).path("x").asInt() - table.get(0).path("x").asInt();
         int deskDepth = table.get(2).path("y").asInt() - table.get(1).path("y").asInt();
-        assertEquals(2 * deskDepth, deskWidth, "120:60 desk plane");
+        var model = truth.path("tableModel");
+        assertEquals(model.path("widthCm").asDouble() / model.path("depthCm").asDouble(),
+                (double) deskWidth / deskDepth, 0.002, "selected table proportions");
         Rect desk = polygonBounds(table);
         Rect workspace = polygonBounds(truth.path("loosePieceRegionPlane"));
         Rect box = polygonBounds(truth.path("paperPlane"));
