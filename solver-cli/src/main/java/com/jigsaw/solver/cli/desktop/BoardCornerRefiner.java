@@ -7,12 +7,23 @@ import java.util.List;
 
 final class BoardCornerRefiner {
     private static final double SEARCH_RANGE_FRACTION = 0.06;
+    private static final double REFERENCE_SEARCH_RANGE_FRACTION = 0.18;
     private static final int LOCAL_SEARCH_RADIUS = 2;
     private static final int TEXTURE_OFFSET = 8;
+    private static final int REFERENCE_TEXTURE_OFFSET = 4;
 
     List<Point> refine(BufferedImage image, List<Point> corners) {
+        return refine(image, corners, SEARCH_RANGE_FRACTION, TEXTURE_OFFSET);
+    }
+
+    List<Point> refineReference(BufferedImage image, List<Point> corners) {
+        return refine(image, corners, REFERENCE_SEARCH_RANGE_FRACTION, REFERENCE_TEXTURE_OFFSET);
+    }
+
+    private List<Point> refine(
+            BufferedImage image, List<Point> corners, double searchRangeFraction, int textureOffset) {
         if (corners == null || corners.size() != 4 || !isValidQuad(corners)) {
-            throw new IllegalArgumentException("A valid four-corner board selection is required.");
+            throw new IllegalArgumentException("A valid four-corner selection is required.");
         }
 
         byte[] gray = toGrayscale(image);
@@ -28,11 +39,11 @@ final class BoardCornerRefiner {
             lines.add(new Line(start, end, -dy / length, dx / length));
         }
 
-        int searchRange = Math.max(2, (int) Math.round(shortestSide * SEARCH_RANGE_FRACTION));
+        int searchRange = Math.max(2, (int) Math.round(shortestSide * searchRangeFraction));
         List<Line> adjustedLines = new ArrayList<>(4);
         boolean adjusted = false;
         for (Line line : lines) {
-            int offset = bestOffset(line, gray, image.getWidth(), image.getHeight(), searchRange);
+            int offset = bestOffset(line, gray, image.getWidth(), image.getHeight(), searchRange, textureOffset);
             adjusted |= offset != 0;
             adjustedLines.add(line.shifted(offset));
         }
@@ -61,12 +72,12 @@ final class BoardCornerRefiner {
     }
 
     private static int bestOffset(
-            Line line, byte[] gray, int width, int height, int searchRange) {
+            Line line, byte[] gray, int width, int height, int searchRange, int textureOffset) {
         int sampleCount = Math.max(24, Math.min(320, (int) Math.round(line.length() * 0.65)));
-        double bestScore = score(line, 0, gray, width, height, sampleCount);
+        double bestScore = score(line, 0, gray, width, height, sampleCount, textureOffset);
         int bestOffset = 0;
         for (int offset = -searchRange; offset <= searchRange; offset++) {
-            double candidateScore = score(line, offset, gray, width, height, sampleCount);
+            double candidateScore = score(line, offset, gray, width, height, sampleCount, textureOffset);
             if (candidateScore > bestScore * 1.08 + 0.5) {
                 bestScore = candidateScore;
                 bestOffset = offset;
@@ -76,7 +87,7 @@ final class BoardCornerRefiner {
     }
 
     private static double score(
-            Line line, int offset, byte[] gray, int width, int height, int sampleCount) {
+            Line line, int offset, byte[] gray, int width, int height, int sampleCount, int textureOffset) {
         double total = 0;
         int samples = 0;
         for (int index = 0; index < sampleCount; index++) {
@@ -101,12 +112,12 @@ final class BoardCornerRefiner {
             }
             double insideTexture = textureAt(
                     gray, width, height,
-                    x + line.normalX() * (offset + TEXTURE_OFFSET),
-                    y + line.normalY() * (offset + TEXTURE_OFFSET));
+                    x + line.normalX() * (offset + textureOffset),
+                    y + line.normalY() * (offset + textureOffset));
             double outsideTexture = textureAt(
                     gray, width, height,
-                    x + line.normalX() * (offset - TEXTURE_OFFSET),
-                    y + line.normalY() * (offset - TEXTURE_OFFSET));
+                    x + line.normalX() * (offset - textureOffset),
+                    y + line.normalY() * (offset - textureOffset));
             total += strongestGradient + 0.8 * Math.max(0, insideTexture - outsideTexture);
             samples++;
         }
