@@ -712,7 +712,7 @@ and artworks, then validate on independently annotated real puzzles before remov
 
 When a scene is regenerated successfully, annotation uses the new scene's known regions instead of trying to reuse selections from the old scene. Earlier generated scenes and annotation reports remain in their respective run histories. If scene annotation fails during generation, the previous generated report is restored. If a process is interrupted between the two publications, solving the project or its detected dataset rejects a stale scene reference.
 
-`generate scene <output>` draws a scene and then runs the normal annotation pipeline on it, using the scene's known board, loose-piece and reference regions (no selection window). `<output>\detected` holds photo-analysis results, so `solve <output>` works on the detected pieces. The exact puzzle, `scene.png` and `scene-ground-truth.json` are kept in `<output>\generated`; and `solve <output>\generated` solves the clean pieces. The seed selects a preferred coffee-table, desk or dining-table construction, seen from its long edge. The puzzle is near the middle and the box is in the far-right corner by default. Loose pieces are scattered over the tabletop, at least 4 cm from the edges. Unless `-no-board-pieces` is given, some are also placed in empty puzzle space near its centre when they fit, without covering assembled pieces. Physical sizes live in `SceneDimensions` and `SceneTable`:
+`generate scene <output>` draws a scene and then runs the normal annotation pipeline on it, using the scene's known board, loose-piece and reference regions (no selection window). `<output>\detected` holds photo-analysis results, so `solve <output>` works on the detected pieces. The exact puzzle, `scene.png` and `scene-ground-truth.json` are kept in `<output>\generated`; and `solve <output>\generated` solves the clean pieces. The seed selects a preferred coffee-table, dining-table, farmhouse-table, wooden writing-desk or console-table construction, seen from its long edge. The puzzle is near the middle and the box is in the far-right corner by default. Loose pieces are scattered over the tabletop, at least 4 cm from the edges. Unless `-no-board-pieces` is given, some are also placed in empty puzzle space near its centre when they fit, without covering assembled pieces. Physical sizes live in `SceneDimensions` and `SceneTable`:
 
 | Item | Size |
 |---|---|
@@ -720,23 +720,29 @@ When a scene is regenerated successfully, annotation uses the new scene's known 
 | Finished puzzle | cells × piece size (500 pieces: about 47.5 × 38 cm; retail is 49 × 36 cm) |
 | Piece thickness | 0.2 cm |
 | Box lid | standard: up to 500 pieces: 33.5 × 23 × 3.7 cm; up to 1000: 37 × 27 × 5.5 cm; more: 43 × 30 × 6 cm. Each brand scales these by its 1000-piece box |
-| Desk | 120 × 60, 140 × 70, 160 × 80, 180 × 80 or 200 × 80 cm; 73 cm high, 3 cm top |
 | Coffee table | 90 × 55 or 118 × 78 cm; 45 cm high, 5 cm top, square 5 cm legs and a shelf 16 cm above the floor |
-| Dining table | 140 × 78 cm; 74 cm high, 2.5 cm top, wooden legs tapering from 4.5 to 2.5 cm with 4 cm outward splay |
-| Desk legs | four round metal legs, 4 cm across, centred 7 cm in from the edges |
+| Dining table | 120 × 60, 140 × 70, 140 × 78, 160 × 80, 180 × 80 or 200 × 80 cm; 74 cm high, 2.5 cm top, wooden legs tapering from 4.5 to 2.5 cm with 4 cm outward splay |
+| Farmhouse table | 152 × 95 or 223 × 95 cm; 75 cm high, 3 cm top, square 7 cm legs and a 9 cm apron |
+| Wooden writing desk | 155 × 65 cm; 74 cm high, 3 cm top, legs tapering from 4.5 to 3.5 cm and a 6 cm apron |
+| Console table | 157 × 40 cm; 74 cm high, 2.5 cm top, square 4 cm legs, a 7 cm apron and shelf 12 cm above the floor |
 
 The preferred construction uses a separate seeded shuffle, independent of puzzle cuts,
 texture selection and piece orientations. Try its sizes smallest first; if the board,
 box and loose pieces cannot be packed, try the other constructions in that same seeded
 order. This is fit-constrained variation, not a uniform distribution of final table
-types. The existing 200 × 80 cm desktop remains available as a large fallback.
+types. A 200 × 80 cm dining table preserves the previous large-table fallback;
+the farmhouse construction also offers a static extended 223 × 95 cm top.
 Ground truth format 2 adds `tableModel`, recording the selected style and dimensions
-in centimetres, including top, leg, foot, corner and shelf parameters. Table height
-drives leg endpoints, floor projection and contact shadows; tapered legs and shelves
-are projected as solid faces. See [Requirements section 13](REQUIREMENTS.md#13-issue-47-seeded-table-construction)
+in centimetres, including top, leg, foot, corner, shelf and apron parameters. Table height
+drives leg endpoints, floor projection and contact shadows; tapered legs, shelves and
+four-sided wooden aprons are projected as solid faces. Aprons meet the inside of the
+leg tops below the tabletop, using the same elevation-aware projection. Removing
+the old metal-leg desk changes some historical
+seeded scenes; identical inputs remain repeatable within the same generator version.
+See [Requirements section 13](REQUIREMENTS.md#13-issue-47-seeded-table-construction)
 for manufacturer references, modeling assumptions and comparison evidence.
 
-The printed picture is at most 65% of the finished puzzle. Puzzles under 100 pieces get a lid that fits the picture instead of a retail size. Generation fails if the loose pieces cannot fit on the largest desk; use fewer pieces or a higher `-completion`. The seed selects a CC0 wood texture at its true scale; the same seed selects the same texture.
+The printed picture is at most 65% of the finished puzzle. Puzzles under 100 pieces get a lid that fits the picture instead of a retail size. Generation fails if no candidate table holds the puzzle, reference and loose pieces; use fewer pieces or a higher `-completion`. The seed selects a CC0 wood texture at its true scale; the same seed selects the same texture. Expanding the catalogue intentionally changes seed-to-table choices and scene images; replay remains deterministic within a fixed generator version.
 
 The CLI places some loose pieces on the board by default; `-no-board-pieces` keeps every piece on the desk. It targets about 10% of loose pieces, at least one and at most eight, while leaving at least one on the desk. It may place fewer or none on the board if gaps are too small. Both board and desk placements remain loose pieces in scene ground truth; the separate solve-ready artifacts are unchanged. Detection of pieces on the board is heuristic, so review it. The library's `SyntheticPuzzle.Options` still defaults to no board pieces.
 

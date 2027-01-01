@@ -1,12 +1,7 @@
 package com.jigsaw.solver.image.internal.synthetic;
 
-import java.util.List;
-
 /** Real-world sizes, in centimetres, of everything in a generated scene. */
 final class SceneDimensions {
-    /** Common rectangular desktops, smallest first; the smallest that holds everything is used. */
-    static final List<Desk> DESKS = List.of(new Desk(120, 60), new Desk(140, 70), new Desk(160, 80),
-            new Desk(180, 80), new Desk(200, 80));
     static final double DESK_THICKNESS = 3;
     static final double PIECE_THICKNESS = 0.2;
     static final double PIECE_EDGE_MARGIN = 4;
@@ -38,7 +33,7 @@ final class SceneDimensions {
         return pieces <= 1000 ? new Box(37, 27, 5.5) : new Box(43, 30, 6);
     }
 
-    record Desk(double width, double depth) {
+    record TableSize(double width, double depth) {
     }
 
     record Box(double length, double width, double height) {
