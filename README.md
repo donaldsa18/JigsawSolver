@@ -700,3 +700,37 @@ A reverse-image search of the partially completed puzzle identified it as Thomas
 - This milestone is a CLI, not an Android, Windows desktop, or live-camera AR app. The pure-Java core is the shared foundation for those clients.
 
 OpenCV Java desktop bindings are provided by [OpenPnP's OpenCV package](https://github.com/openpnp/opencv). The CLI supplies the desktop OpenCV loader and AWT-based animation renderer; Android integration requires platform-specific adapters and has not been validated.
+
+## Experimental piece-cutout cleanup (issue #34)
+
+Cleanup is **not enabled in `annotate` or `solve`**. The isolated comparison tool uses
+the saved photo/canonical transforms and original PNGs, protects the interior, and
+applies a two-pixel trimap GrabCut band with one iteration. It rejects a result that
+removes more than 1.5% of original alpha mass or creates another significant component.
+These guards reduce damage but do not prove tab preservation.
+
+```powershell
+mvn -pl solver-cli -am package '-DskipTests'
+$cp = 'solver-cli\target\test-classes;solver-cli\target\solver-cli-0.1.0-SNAPSHOT.jar'
+java -cp $cp com.jigsaw.solver.cli.CutoutCleanupExperiment jigsaw-generated cutout-comparison
+```
+
+Use an existing **current-format photo annotation folder** and a new output folder.
+The tool writes byte-identical `before` copies, independent `after` cutouts and
+`cleanup-report.json`; it never replaces annotations or creates a solve-ready dataset.
+Missing transforms, bad images, duplicate IDs and existing output folders fail explicitly.
+The tool resets native RNG before each cutout in its own JVM. Timing is cleanup-only,
+not annotation or solve performance.
+
+On 141 held-out generated cutouts, guarded GrabCut removed 12.43% of strict weighted
+non-piece spill while retaining 99.84% of baseline true-piece mass (worst 98.73%).
+Ignoring a one-pixel boundary uncertainty band, it removed 19.44% of definite spill
+and retained 99.96% of definite piece mass. The independent small scene retained
+99.87% (worst 98.61%). Real photographs have no labelled truth, so no real accuracy
+claim is made. More aggressive methods are rejected because their averages hide
+damaged individual pieces.
+
+![Representative before/after cutouts, including worst losses](tools/issue34-cutout-comparison.png)
+
+[Exact comparison data](tools/issue34-cutout-comparison.csv) and the requirements'
+issue #34 decision record describe the rejected approaches and evaluation limits.

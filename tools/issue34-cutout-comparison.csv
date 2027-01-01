@@ -1,0 +1,16 @@
+method,fixture,count,strict_spill_removed_percent,piece_retained_percent,definite_table_removed_percent,definite_piece_retained_percent,worst_piece_retained_percent,alpha_removed_percent
+Before,large/heldout,141,0.000000,100.000000,0.000000,100.000000,100.000000,0.000000
+Before,small/all,17,0.000000,100.000000,0.000000,100.000000,100.000000,0.000000
+Before,real-fresh/all,85,,,,,,0.000000
+Guarded GrabCut,large/heldout,141,12.429444,99.844535,19.441899,99.958067,98.728653,0.484838
+Guarded GrabCut,small/all,17,10.846144,99.868358,3.921504,99.984926,98.612051,0.455970
+Guarded GrabCut,real-fresh/all,85,,,,,,0.171944
+Edge 2px,large/heldout,141,24.653612,99.329240,27.260884,99.810663,96.062926,1.314341
+Edge 2px,small/all,17,20.959095,99.090202,2.886253,99.930860,97.686752,1.516691
+Edge 2px,real-fresh/all,85,,,,,,0.381979
+Local color,large/heldout,141,56.272347,97.865844,86.826406,98.348791,79.658520,3.586957
+Local color,small/all,17,11.829805,99.158955,14.057791,99.259337,96.649631,1.173675
+Local color,real-fresh/all,85,,,,,,1.672941
+Erosion 1px,large/heldout,141,65.623356,88.476651,69.425727,91.431128,64.122472,12.975125
+Erosion 1px,small/all,17,69.027120,88.109440,22.788625,94.779707,50.654480,13.620087
+Erosion 1px,real-fresh/all,85,,,,,,13.022956
