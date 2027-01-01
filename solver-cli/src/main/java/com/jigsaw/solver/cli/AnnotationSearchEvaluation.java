@@ -123,7 +123,8 @@ final class AnnotationSearchEvaluation {
                     base.completionPercentage(), true, base.cutStyle(), base.sceneMegapixels(),
                     base.sceneArrangement(), base.boardPieces(), base.referenceStyle(), base.manufacturer());
             var generate = new JigsawSolverCli.GenerateArguments(options, arguments.generate().white(),
-                    arguments.settings().annotationAlgorithm(), arguments.settings().boardAlgorithm());
+                    arguments.settings().annotationAlgorithm(), arguments.settings().boardAlgorithm(),
+                    arguments.generate().artworkProvider());
             String[] stage = {"generation"};
             try {
                 ProjectLayout project = ProjectLayout.openOrCreate(directory, "scene");
