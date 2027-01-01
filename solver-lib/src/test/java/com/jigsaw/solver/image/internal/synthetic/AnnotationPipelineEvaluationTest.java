@@ -1,6 +1,13 @@
 package com.jigsaw.solver.image.internal.synthetic;
 
+import java.awt.Color;
+import java.awt.image.BufferedImage;
 import java.nio.file.Path;
+import java.util.ArrayList;
+import java.util.List;
+import java.util.Map;
+
+import javax.imageio.ImageIO;
 
 import org.junit.jupiter.api.BeforeAll;
 import org.junit.jupiter.api.Test;
@@ -18,6 +25,56 @@ class AnnotationPipelineEvaluationTest {
     @BeforeAll
     static void loadOpenCv() {
         nu.pattern.OpenCV.loadLocally();
+    }
+
+    @Test
+    void maintainsSeededBoardMaskAccuracy(@TempDir Path directory) throws Exception {
+        Path artwork = directory.resolve("artwork.png");
+        BufferedImage image = new BufferedImage(512, 512, BufferedImage.TYPE_INT_RGB);
+        for (int y = 0; y < image.getHeight(); y++) {
+            for (int x = 0; x < image.getWidth(); x++) {
+                image.setRGB(x, y, new Color((x + y) % 256, (x * 3 + y) % 256, (x + y * 2) % 256).getRGB());
+            }
+        }
+        assertTrue(ImageIO.write(image, "png", artwork.toFile()));
+        record Fixture(long seed, Path artwork, SyntheticPuzzle.CutStyle cut,
+                SyntheticPuzzle.ReferenceStyle reference, double megapixels, Map<String, Double> minimums) {
+        }
+        List<Fixture> fixtures = List.of(
+                new Fixture(42, null, SyntheticPuzzle.CutStyle.CLASSIC, SyntheticPuzzle.ReferenceStyle.BOX, 0.5,
+                        Map.of("board.precision", 0.980, "board.recall", 0.975,
+                                "board.iou", 0.960, "board.boundaryF1", 0.875)),
+                new Fixture(17, artwork, SyntheticPuzzle.CutStyle.JITTERED_GRID,
+                        SyntheticPuzzle.ReferenceStyle.POSTER, 1.0,
+                        Map.of("board.precision", 0.980, "board.recall", 0.965,
+                                "board.iou", 0.950, "board.boundaryF1", 0.865)),
+                new Fixture(23, artwork, SyntheticPuzzle.CutStyle.ROUNDED, SyntheticPuzzle.ReferenceStyle.BOX, 1.0,
+                        Map.of("board.precision", 0.980, "board.recall", 0.990,
+                                "board.iou", 0.970, "board.boundaryF1", 0.850)));
+        List<String> failures = new ArrayList<>();
+        for (Fixture fixture : fixtures) {
+            Path puzzle = directory.resolve("puzzle-" + fixture.seed());
+            SyntheticPuzzle.generate(puzzle, new SyntheticPuzzle.Options(
+                    4, 4, fixture.seed(), fixture.artwork(), 50, true, fixture.cut(), fixture.megapixels(),
+                    SyntheticPuzzle.SceneArrangement.SPACED, false, fixture.reference(),
+                    SyntheticPuzzle.Manufacturer.WHITE_MOUNTAIN));
+            Path truth = puzzle.resolve(SyntheticPuzzle.readGenerated(puzzle).annotationArtifacts())
+                    .resolve("scene-ground-truth.json");
+            Path annotation = directory.resolve("annotation-" + fixture.seed());
+            Core.setRNGSeed(0);
+            SyntheticPuzzle.annotateScene(truth, annotation);
+            var stage = SyntheticPuzzle.evaluateAnnotationStages(truth, annotation.resolve("annotations.json"),
+                    List.of(AnnotationPipelineEvaluation.Stage.END_TO_END_MASKS)).stages().get(0);
+            assertEquals(AnnotationPipelineEvaluation.Status.MEASURED, stage.status(), stage.toString());
+            for (var minimum : fixture.minimums().entrySet()) {
+                Double actual = stage.metrics().get(minimum.getKey());
+                if (actual == null || !Double.isFinite(actual) || actual < minimum.getValue()) {
+                    failures.add("seed " + fixture.seed() + " " + minimum.getKey() + "=" + actual
+                            + " (minimum " + minimum.getValue() + ")");
+                }
+            }
+        }
+        assertTrue(failures.isEmpty(), String.join("; ", failures));
     }
 
     @Test
