@@ -73,7 +73,7 @@ and assembly validation. They are reused across library and CLI code without nat
 ### 2.2 `solver-cli`
 
 `JigsawSolverCli` parses commands and delegates to the library. `EvaluateCommand` owns solve,
-scene, annotation-stage, and annotation-suite evaluation.
+scene, annotation-stage, touching-splitter, and annotation-suite evaluation.
 
 The CLI is divided by adapter responsibility:
 
@@ -199,6 +199,12 @@ The repository implements the following stage sequence:
 Many processing stages have focused tests and evaluation hooks. Native-heavy piece work is bounded and native
 resources are released on success and failure. Coordinates must remain in named spaces:
 source photo, rectified board, rectified workspace, canonical cutout, and reference image.
+
+`evaluate splitters` compares unsplit, color-watershed, and distance-partition outputs on identical
+scene-derived connected components and piece scale. Each native-free report retains misses/extras,
+matched shape quality, object F1 and contact recall, including clustered group members. This isolates
+splitting from detection errors; it does not change saved annotations or the production color-watershed
+default, and does not establish real-photo correctness.
 
 ## 5. Data contracts
 

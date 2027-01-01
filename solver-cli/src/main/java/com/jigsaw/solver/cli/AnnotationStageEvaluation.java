@@ -20,8 +20,10 @@ final class AnnotationStageEvaluation {
     }
 
     static int run(String[] args) throws IOException {
+        boolean splitters = args.length >= 2 && "splitters".equals(args[1]);
         if (args.length < 4) {
-            throw new IllegalArgumentException("evaluate stages expects scene-ground-truth.json and annotations.json");
+            throw new IllegalArgumentException("evaluate " + (splitters ? "splitters" : "stages")
+                    + " expects scene-ground-truth.json and annotations.json");
         }
         Path truth = Path.of(args[2]);
         Path annotations = Path.of(args[3]);
@@ -35,11 +37,15 @@ final class AnnotationStageEvaluation {
             switch (args[index]) {
                 case "-json" -> {
                     if (json) {
-                        throw new IllegalArgumentException("evaluate stages accepts -json only once");
+                        throw new IllegalArgumentException("evaluate " + (splitters ? "splitters" : "stages")
+                                + " accepts -json only once");
                     }
                     json = true;
                 }
                 case "-stage" -> {
+                    if (splitters) {
+                        throw new IllegalArgumentException("evaluate splitters does not accept -stage");
+                    }
                     if (++index >= args.length) {
                         throw new IllegalArgumentException("-stage requires a stage name");
                     }
@@ -49,8 +55,12 @@ final class AnnotationStageEvaluation {
                     }
                     stages.add(stage);
                 }
-                default -> throw new IllegalArgumentException("Unknown evaluate stages option: " + args[index]);
+                default -> throw new IllegalArgumentException("Unknown evaluate "
+                        + (splitters ? "splitters" : "stages") + " option: " + args[index]);
             }
+        }
+        if (splitters) {
+            return runSplitters(truth, annotations, outputDirectory, json);
         }
         var report = SyntheticPuzzle.evaluateAnnotationStages(truth, annotations,
                 stages.isEmpty() ? List.of(Stage.values()) : stages);
@@ -63,6 +73,23 @@ final class AnnotationStageEvaluation {
             System.out.println("Detailed stage report: " + output);
         }
         return report.stages().stream().anyMatch(stage -> stage.status() == Status.FAILED) ? 1 : 0;
+    }
+
+    private static int runSplitters(Path truth, Path annotations, Path outputDirectory, boolean json)
+            throws IOException {
+        var reports = SyntheticPuzzle.evaluateTouchingSplitters(truth, annotations);
+        Path output = outputDirectory.resolve("touching-splitter-evaluation.json");
+        JSON.writerWithDefaultPrettyPrinter().writeValue(output.toFile(), reports);
+        if (json) {
+            System.out.println(JSON.writeValueAsString(reports));
+        } else {
+            for (var report : reports) {
+                System.out.println("Splitter: " + report.algorithm());
+                print(new AnnotationPipelineEvaluation(List.of(report.result()), List.of()));
+            }
+            System.out.println("Detailed splitter report: " + output);
+        }
+        return reports.stream().anyMatch(report -> report.result().status() == Status.FAILED) ? 1 : 0;
     }
 
     static Stage parseStage(String name) {

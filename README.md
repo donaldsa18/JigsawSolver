@@ -365,6 +365,34 @@ Omit `-stage` for all stages. Names are `rectification`, `loose-detection`, `tou
 Library callers use `SyntheticPuzzle.evaluateAnnotationStages(truth, annotations[, stages])` and receive an
 immutable native-free `AnnotationPipelineEvaluation`.
 
+To compare touching-piece splitters on **the same saved scene**:
+
+```powershell
+java -jar solver-cli\target\solver-cli-0.1.0-SNAPSHOT.jar evaluate splitters path\to\scene-ground-truth.json path\to\annotations.json -json
+```
+
+This saves `touching-splitter-evaluation.json` beside the annotations: an array of named
+`none`, `color-watershed` and `distance-partition` reports. Library callers use
+`SyntheticPuzzle.evaluateTouchingSplitters(truth, annotations)`. Each method receives the same
+connected components of the exact loose-piece silhouette union and truth-derived piece scale.
+`none` is the unsplit baseline; color watershed uses photo gradients; distance partition assigns
+foreground pixels to their nearest distance-transform seed without color. The splitting methods
+share existing piece-count/seed and minimum-area/coverage gates.
+
+Read `objectF1` (one-to-one matches at IoU >= 0.5; misses and extras lower it), precision, recall,
+conditional `meanMatchedIou`/`matchedBoundaryF1`, and `contactRecall` together. Contact recall is
+omitted when no contacting truth pieces exist; explicit contact pairs and clustered groups both count.
+Full silhouettes are scored, including occluded
+regions. This is an **isolated synthetic comparison**, not detector performance or real-photo
+accuracy. A `FAILED` report produces a nonzero exit status. No annotation outputs or solver
+behavior change; production continues using color watershed.
+
+The [14-case results and decisions](REQUIREMENTS.md) include spaced controls, touching pairs and
+clusters with white/procedural artwork. See [raw scores](docs/experiments/issue7/splitter-scores.json)
+and [same-scene before/after outputs](docs/experiments/issue7/same-scene-splitters.png).
+The shape-only method found every contact-pair piece in this sample but also over-split single pieces;
+the comparison does not justify changing the default.
+
 Scene generation and evaluation accept `-arrangement spaced|touching|clustered` (default `spaced`). Touching deliberately
 brings a loose-piece pair into silhouette contact, retains separate truth polygons, and records contact evidence.
 It fails if contact cannot be created safely or fewer than two loose pieces remain. This is a contact fixture,

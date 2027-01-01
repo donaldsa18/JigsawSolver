@@ -33,6 +33,7 @@ import com.jigsaw.solver.image.AnnotationPipelineEvaluation.Status;
 import com.jigsaw.solver.image.CoordinateTransform;
 import com.jigsaw.solver.image.JigsawImageService.AnnotationAlgorithm;
 import com.jigsaw.solver.image.SyntheticPuzzle.DetectionEvaluation;
+import com.jigsaw.solver.image.SyntheticPuzzle.TouchingSplitterEvaluation;
 import com.jigsaw.solver.image.internal.annotation.AnnotationStrategy;
 import com.jigsaw.solver.image.internal.annotation.DatasetAnnotationTool;
 import com.jigsaw.solver.image.internal.board.BoardBackgroundRemover;
@@ -60,6 +61,22 @@ public final class ScenePipelineEvaluation {
 
     public static AnnotationPipelineEvaluation evaluate(Path groundTruth, Path annotations) throws IOException {
         return evaluate(groundTruth, annotations, List.of(Stage.values()));
+    }
+
+    public static List<TouchingSplitterEvaluation> evaluateSplitters(Path groundTruth, Path annotations)
+            throws IOException {
+        SceneAnnotationEvaluation.detailedEvaluate(groundTruth, annotations);
+        JsonNode truth = JSON.readTree(groundTruth.toFile());
+        AnnotationData.Annotations actual = JSON.readValue(annotations.toFile(), AnnotationData.Annotations.class);
+        try (InputsScope input = new InputsScope(truth, actual, groundTruth)) {
+            List<TouchingSplitterEvaluation> results = new ArrayList<>();
+            for (var algorithm : PieceCandidateSplitter.Algorithm.values()) {
+                results.add(new TouchingSplitterEvaluation(
+                        algorithm.name().toLowerCase(java.util.Locale.ROOT).replace('_', '-'),
+                        run(Stage.TOUCHING_SPLIT, Inputs.ORACLE, () -> splitting(input, algorithm))));
+            }
+            return List.copyOf(results);
+        }
     }
 
     public static AnnotationPipelineEvaluation evaluate(Path groundTruth, Path annotations, List<Stage> selected)
@@ -204,6 +221,10 @@ public final class ScenePipelineEvaluation {
     }
 
     private static Measurement splitting(InputsScope input) {
+        return splitting(input, PieceCandidateSplitter.Algorithm.COLOR_WATERSHED);
+    }
+
+    private static Measurement splitting(InputsScope input, PieceCandidateSplitter.Algorithm algorithm) {
         Mat union = mask(input.loose, input.photo.cols(), input.photo.rows(), null);
         Mat hierarchy = new Mat();
         List<MatOfPoint> components = new ArrayList<>();
@@ -214,7 +235,7 @@ public final class ScenePipelineEvaluation {
                 try (PieceCandidate candidate = candidate(input.photo, components.get(index).toArray(),
                         "component-" + index)) {
                     List<PieceCandidate> parts = new PieceCandidateSplitter().split(input.photo, candidate,
-                            input.photoPieceSize, candidate.piece().id());
+                            input.photoPieceSize, candidate.piece().id(), algorithm);
                     try {
                         for (PieceCandidate part : parts) {
                             predicted.add(shape(part.piece().id(), part.contour().toArray()));
@@ -229,6 +250,10 @@ public final class ScenePipelineEvaluation {
             Map<String, Double> metrics = new LinkedHashMap<>(result.metrics());
             metrics.put("inputComponents", (double) components.size());
             var comparison = SceneAnnotationEvaluation.compare(input.loose, predicted, 0);
+            int denominator = input.loose.size() + predicted.size();
+            if (denominator > 0) {
+                metrics.put("objectF1", 2.0 * comparison.metrics().matchedPieces() / denominator);
+            }
             long matchedContact = comparison.detectedToExpected().values().stream()
                     .filter(input.contactIds::contains).count();
             metrics.put("contactPieces", (double) input.contactIds.size());
@@ -236,7 +261,10 @@ public final class ScenePipelineEvaluation {
             if (!input.contactIds.isEmpty()) {
                 metrics.put("contactRecall", (double) matchedContact / input.contactIds.size());
             }
-            return new Measurement(Status.MEASURED, metrics, result.notes());
+            return new Measurement(Status.MEASURED, metrics, List.of(result.notes().get(0),
+                    "Object matching uses one-to-one IoU >= 0.5. Mean matched IoU excludes misses; objectF1 penalizes misses and extras.",
+                    "Full silhouettes are scored; hidden portions of overlapping pieces are not reconstructed.",
+                    "This oracle comparison isolates splitting, not detector accuracy or real-photo correctness."));
         } finally {
             union.release();
             hierarchy.release();
@@ -621,6 +649,7 @@ public final class ScenePipelineEvaluation {
                     contactIds.add(contact.path("firstPieceId").asText());
                     contactIds.add(contact.path("secondPieceId").asText());
                 });
+                truth.path("clusters").forEach(cluster -> cluster.forEach(id -> contactIds.add(id.asText())));
                 board = own(PerspectiveCropper.rectify(photo, boardCorners));
                 photoToBoard = PerspectiveCropper.photoToBoard(boardCorners, width, height, board.cols(), board.rows());
                 foreground = own(mask(placed, board.cols(), board.rows(), photoToBoard));

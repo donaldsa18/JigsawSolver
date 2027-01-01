@@ -131,5 +131,24 @@ class AnnotationPipelineEvaluationTest {
         assertEquals(2.0, stage.metrics().get("contactPieces"));
         assertTrue(stage.metrics().containsKey("contactRecall"));
         assertTrue(stage.metrics().get("inputComponents") < 8, report.toString());
+        var splitters = SyntheticPuzzle.evaluateTouchingSplitters(truth, annotation.resolve("annotations.json"));
+        assertEquals(3, splitters.size());
+        assertEquals(java.util.List.of("none", "color-watershed", "distance-partition"),
+                splitters.stream().map(SyntheticPuzzle.TouchingSplitterEvaluation::algorithm).toList());
+        assertTrue(
+                splitters.stream()
+                        .allMatch(result -> result.result().status() == AnnotationPipelineEvaluation.Status.MEASURED),
+                splitters.toString());
+        assertTrue(splitters.stream().allMatch(result -> result.result().metrics().containsKey("contactRecall")));
+        var mapper = new com.fasterxml.jackson.databind.ObjectMapper();
+        var clustered = mapper.readValue(truth.toFile(), com.fasterxml.jackson.databind.node.ObjectNode.class);
+        var contact = clustered.path("contacts").get(0);
+        clustered.remove("contacts");
+        clustered.putArray("clusters").addArray()
+                .add(contact.path("firstPieceId").asText()).add(contact.path("secondPieceId").asText());
+        mapper.writeValue(truth.toFile(), clustered);
+        var clusteredScores = SyntheticPuzzle.evaluateTouchingSplitters(truth, annotation.resolve("annotations.json"));
+        assertTrue(clusteredScores.stream().allMatch(result -> result.result().metrics().get("contactPieces") == 2.0));
+        assertTrue(clusteredScores.stream().allMatch(result -> result.result().metrics().containsKey("contactRecall")));
     }
 }

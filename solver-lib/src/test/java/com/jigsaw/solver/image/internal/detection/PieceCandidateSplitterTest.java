@@ -4,7 +4,8 @@ import java.util.ArrayList;
 import java.util.List;
 
 import org.junit.jupiter.api.BeforeAll;
-import org.junit.jupiter.api.Test;
+import org.junit.jupiter.params.ParameterizedTest;
+import org.junit.jupiter.params.provider.EnumSource;
 import org.opencv.core.CvType;
 import org.opencv.core.Mat;
 import org.opencv.core.MatOfPoint;
@@ -29,8 +30,9 @@ class PieceCandidateSplitterTest {
         OpenCV.loadLocally();
     }
 
-    @Test
-    void splitsTouchingPiecesIntoSeparateCandidates() {
+    @ParameterizedTest
+    @EnumSource(value = PieceCandidateSplitter.Algorithm.class, names = {"COLOR_WATERSHED", "DISTANCE_PARTITION"})
+    void splitsTouchingPiecesIntoSeparateCandidates(PieceCandidateSplitter.Algorithm algorithm) {
         Mat workspace = new Mat(100, 150, CvType.CV_8UC3, new Scalar(0, 0, 0));
         Mat silhouette = Mat.zeros(100, 150, CvType.CV_8UC1);
         Imgproc.circle(workspace, new Point(45, 50), 30, new Scalar(20, 90, 230), Imgproc.FILLED);
@@ -40,7 +42,7 @@ class PieceCandidateSplitterTest {
         List<MatOfPoint> contours = findContours(silhouette);
         PieceCandidate source = candidate(contours.get(0), workspace, "source");
         List<PieceCandidate> split = new PieceCandidateSplitter().split(
-                workspace, source, new LoosePieceDetectionPipeline.PieceSizeEstimate(80, 70), "piece-0001");
+                workspace, source, new LoosePieceDetectionPipeline.PieceSizeEstimate(80, 70), "piece-0001", algorithm);
 
         try {
             assertEquals(2, split.size());
@@ -48,6 +50,20 @@ class PieceCandidateSplitterTest {
             assertEquals("piece-0001-part-02", split.get(1).piece().id());
             assertTrue(split.get(0).pixelBounds().x < split.get(1).pixelBounds().x);
             assertTrue(split.stream().allMatch(piece -> piece.pixelBounds().width >= 40));
+            if (algorithm == PieceCandidateSplitter.Algorithm.DISTANCE_PARTITION) {
+                workspace.setTo(new Scalar(90, 90, 90));
+                List<PieceCandidate> recolored = new PieceCandidateSplitter().split(workspace, source,
+                        new LoosePieceDetectionPipeline.PieceSizeEstimate(80, 70), "piece-0001", algorithm);
+                try {
+                    assertEquals(split.size(), recolored.size());
+                    for (int index = 0; index < split.size(); index++) {
+                        org.junit.jupiter.api.Assertions.assertArrayEquals(split.get(index).contour().toArray(),
+                                recolored.get(index).contour().toArray());
+                    }
+                } finally {
+                    recolored.forEach(PieceCandidate::close);
+                }
+            }
             Rect exposedBounds = split.get(0).pixelBounds();
             exposedBounds.x = -1;
             assertTrue(split.get(0).pixelBounds().x >= 0);
@@ -60,8 +76,9 @@ class PieceCandidateSplitterTest {
         }
     }
 
-    @Test
-    void preservesSinglePieceCandidates() {
+    @ParameterizedTest
+    @EnumSource(PieceCandidateSplitter.Algorithm.class)
+    void preservesSinglePieceCandidates(PieceCandidateSplitter.Algorithm algorithm) {
         Mat workspace = new Mat(100, 120, CvType.CV_8UC3, new Scalar(0, 0, 0));
         Mat silhouette = Mat.zeros(100, 120, CvType.CV_8UC1);
         Imgproc.circle(workspace, new Point(60, 50), 30, new Scalar(20, 90, 230), Imgproc.FILLED);
@@ -69,7 +86,7 @@ class PieceCandidateSplitterTest {
         List<MatOfPoint> contours = findContours(silhouette);
         PieceCandidate source = candidate(contours.get(0), workspace, "source");
         List<PieceCandidate> split = new PieceCandidateSplitter().split(
-                workspace, source, new LoosePieceDetectionPipeline.PieceSizeEstimate(80, 70), "piece-0001");
+                workspace, source, new LoosePieceDetectionPipeline.PieceSizeEstimate(80, 70), "piece-0001", algorithm);
 
         try {
             assertEquals(1, split.size());
@@ -85,13 +102,14 @@ class PieceCandidateSplitterTest {
         }
     }
 
-    @Test
-    void preservesRotatedSinglePieceCandidates() {
-        assertRotatedSinglePiecePreserved(-30);
-        assertRotatedSinglePiecePreserved(30);
+    @ParameterizedTest
+    @EnumSource(PieceCandidateSplitter.Algorithm.class)
+    void preservesRotatedSinglePieceCandidates(PieceCandidateSplitter.Algorithm algorithm) {
+        assertRotatedSinglePiecePreserved(-30, algorithm);
+        assertRotatedSinglePiecePreserved(30, algorithm);
     }
 
-    private static void assertRotatedSinglePiecePreserved(double angle) {
+    private static void assertRotatedSinglePiecePreserved(double angle, PieceCandidateSplitter.Algorithm algorithm) {
         Mat workspace = new Mat(150, 150, CvType.CV_8UC3, new Scalar(0, 0, 0));
         Mat silhouette = Mat.zeros(150, 150, CvType.CV_8UC1);
         Point[] corners = new Point[4];
@@ -102,7 +120,7 @@ class PieceCandidateSplitterTest {
         List<MatOfPoint> contours = findContours(silhouette);
         PieceCandidate source = candidate(contours.get(0), workspace, "source");
         List<PieceCandidate> split = new PieceCandidateSplitter().split(
-                workspace, source, new LoosePieceDetectionPipeline.PieceSizeEstimate(60, 80), "piece-0001");
+                workspace, source, new LoosePieceDetectionPipeline.PieceSizeEstimate(60, 80), "piece-0001", algorithm);
         try {
             assertEquals(1, split.size());
             assertEquals("piece-0001", split.get(0).piece().id());
@@ -116,8 +134,9 @@ class PieceCandidateSplitterTest {
         }
     }
 
-    @Test
-    void splitsDiagonallyTouchingPieces() {
+    @ParameterizedTest
+    @EnumSource(value = PieceCandidateSplitter.Algorithm.class, names = {"COLOR_WATERSHED", "DISTANCE_PARTITION"})
+    void splitsDiagonallyTouchingPieces(PieceCandidateSplitter.Algorithm algorithm) {
         Mat workspace = new Mat(150, 150, CvType.CV_8UC3, new Scalar(0, 0, 0));
         Mat silhouette = Mat.zeros(150, 150, CvType.CV_8UC1);
         Imgproc.circle(workspace, new Point(50, 50), 30, new Scalar(20, 90, 230), Imgproc.FILLED);
@@ -127,7 +146,7 @@ class PieceCandidateSplitterTest {
         List<MatOfPoint> contours = findContours(silhouette);
         PieceCandidate source = candidate(contours.get(0), workspace, "source");
         List<PieceCandidate> split = new PieceCandidateSplitter().split(
-                workspace, source, new LoosePieceDetectionPipeline.PieceSizeEstimate(80, 70), "piece-0001");
+                workspace, source, new LoosePieceDetectionPipeline.PieceSizeEstimate(80, 70), "piece-0001", algorithm);
         try {
             assertEquals(2, split.size());
         } finally {
