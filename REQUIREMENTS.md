@@ -162,6 +162,7 @@ An optional live-camera mode highlights a detected loose piece and draws a guide
 - Support an explicit separate reference-image input when no reference is found in the scene.
 - Surface missing/ambiguous inputs instead of silently choosing a poor region.
 - Current CLI prototype: `annotate` asks the user to select board and loose-piece quadrilaterals and either select or skip the reference; automatic scene detection remains a target. `-silent` reuses saved regions and the saved reference choice without opening selection windows and requires annotations for the same photo and dimensions.
+- The desktop selector offers an optional **Auto-fix corners** action after the user draws a rough board or reference quadrilateral. It locally snaps edges toward nearby image evidence and presents the result for review, adjustment, or undo; it does not detect or choose a region automatically and is not a correctness guarantee.
 
 ### FR-2: Geometric and photometric correction
 

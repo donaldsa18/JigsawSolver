@@ -42,6 +42,10 @@ During annotation:
 2. Adjust the four board corners.
 3. Select the loose-piece area, leaving exposed table around the pieces.
 
+For reference selection, **Auto-fix corners** optionally snaps a user-drawn rough
+quadrilateral toward nearby image edges. Review or adjust the suggestion before
+submitting; this does not automatically detect or choose the reference region.
+
 Inspect the generated preview and piece cutouts before solving.
 
 ### Common options

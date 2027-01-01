@@ -49,6 +49,25 @@ class DesktopRegionSelectorTest {
     }
 
     @Test
+    void referenceAutoFixIsAvailableForReviewOnFirstSelection() throws Exception {
+        DesktopRegionSelector selector = new DesktopRegionSelector(
+                (image, title, instruction, autoFix, initial, optional, savedWithoutReference) -> {
+                    if (optional) {
+                        assertFalse(savedWithoutReference);
+                        assertNull(initial);
+                        assertTrue(instruction.contains("Auto-fix corners"));
+                        assertTrue(autoFix != null);
+                        return null;
+                    }
+                    return PREVIEW_CORNERS;
+                });
+
+        AnnotationRegions result = selector.select(preview(), Optional.empty());
+
+        assertNull(result.referenceCorners());
+    }
+
+    @Test
     void savedNoReferenceCanBeKeptOrChangedAndMandatoryDefaultsArePreserved() throws Exception {
         AnnotationRegions saved = new AnnotationRegions(SOURCE_CORNERS, SOURCE_CORNERS, null);
         for (boolean addReference : List.of(false, true)) {
@@ -107,4 +126,5 @@ class DesktopRegionSelectorTest {
         ImageIO.write(new BufferedImage(100, 100, BufferedImage.TYPE_INT_RGB), "png", bytes);
         return new AnnotationPreview(bytes.toByteArray(), 200, 200);
     }
+
 }
