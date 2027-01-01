@@ -104,8 +104,10 @@ class AnnotationSearchEvaluationTest {
         try {
             System.setOut(new PrintStream(output, true));
             assertEquals(1, JigsawSolverCli.run(new String[]{"evaluate", "annotation-search", folder.toString(),
-                    "-seed", "10", "-count", "2", "-pieces", "16", "-megapixels", "0.3", "-json"},
+                    "-seed", "10", "-count", "2", "-pieces", "16", "-megapixels", "0.3",
+                    "-artwork-source", "met", "-json"},
                     (provider, seed, rows, columns, scale) -> {
+                        assertEquals(ArtworkProvider.MET, provider);
                         throw new IOException("download failed for " + seed);
                     }));
         } finally {
@@ -117,6 +119,8 @@ class AnnotationSearchEvaluationTest {
         assertEquals(10, report.path("failures").get(0).path("seed").asInt());
         assertEquals("generation", report.path("failures").get(0).path("stage").asText());
         assertTrue(report.path("failures").get(0).path("error").asText().contains("download failed for 10"));
+        assertTrue(report.path("settings").path("options").toString().contains("-artwork-source"));
+        assertTrue(report.path("failures").get(0).path("replayArguments").toString().contains("met"));
         assertEquals(report, JSON.readTree(folder.resolve("annotation-search.json").toFile()));
     }
 
