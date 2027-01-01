@@ -758,6 +758,9 @@ When a scene is regenerated successfully, annotation uses the new scene's known 
 | Pine coffee table | 100 × 75 cm; 48 cm high, 3 cm top, square 6 cm legs, a 6 cm apron and a shelf with raised rails 12 cm above the floor |
 | Trestle dining table | 160 × 81 or 235 × 100 cm; 74 cm high, 3 cm top, dark A-shaped supports, floor crossbars and a central stretcher |
 | Traditional dining table | 155 × 87 or 215 × 87 cm; 74 cm high, 3 cm top, tapered unsplayed 5-to-3.5 cm legs and an 8 cm apron |
+| Open-storage panel coffee table | 90 × 55 cm; 40 cm high, 3 cm top/end panels, a centre partition and a 3 cm bottom shelf with 7 cm clearance underneath |
+| Square coffee table | 90 × 90 cm; 46 cm high, 3 cm top, square 4.5 cm legs, a 6 cm apron and a shelf 15 cm above the floor |
+| Oak end-frame dining table | 220 × 100 cm; 74 cm high, 4 cm top, straight 10 cm legs, end-frame crossbars/ties and a longitudinal stretcher |
 
 The preferred construction uses a separate seeded shuffle, independent of puzzle cuts,
 texture selection and piece orientations. Try its sizes smallest first; if the board,
@@ -780,10 +783,19 @@ bay. Pine shelf rims reuse the apron rail geometry at the shelf elevation.
 Trestle leg tops are paired around the depth centreline, while feet spread only
 across depth; their floor crossbars, upper cross-ties and longitudinal stretcher reuse the same
 prism renderer. Rendering, framing and floor contacts share these leg/foot points.
-There are eight styles and seventeen size candidates. Extended tops are static
+There are eleven styles and twenty size candidates. Extended tops are static
 sizes; turned legs and moving extension mechanisms are not modeled. Product
 dimensions anchor generic approximations, not replicas: tabletop textures remain
 seed-selected and need not match the manufacturer finish.
+
+The open-storage coffee construction replaces four ordinary posts with two full-depth
+end panels and a centre partition resting on a bottom shelf. Its panel positions use
+the same four support samples as camera framing and floor contacts; continuous panel
+footprints are not separately shadowed. The square coffee model reuses existing shelf
+and apron geometry. The oak dining model reuses the trestle beam renderer with straight,
+widely separated legs rather than the A-shaped model's centrally paired, splayed legs.
+HOLMERUD, HEMNES and MÖRBYLÅNGA inform these generic constructions; their detailed joinery
+and finishes are not reproduced.
 
 The printed picture is at most 65% of the finished puzzle. Puzzles under 100 pieces get a lid that fits the picture instead of a retail size. Generation fails if no candidate table holds the puzzle, reference and loose pieces; use fewer pieces or a higher `-completion`. The seed selects a CC0 wood texture at its true scale; the same seed selects the same texture. Expanding the catalogue intentionally changes seed-to-table choices and scene images; replay remains deterministic within a fixed generator version.
 
