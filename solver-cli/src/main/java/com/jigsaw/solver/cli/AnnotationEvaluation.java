@@ -4,6 +4,7 @@ import java.io.IOException;
 import java.nio.file.Path;
 import java.util.List;
 import java.util.Locale;
+import java.util.function.Consumer;
 
 import com.fasterxml.jackson.databind.ObjectMapper;
 import com.jigsaw.solver.image.AnnotationPipelineEvaluation;
@@ -29,6 +30,10 @@ final class AnnotationEvaluation {
     private AnnotationEvaluation() {
     }
 
+    enum Phase {
+        ANNOTATION, SCORING
+    }
+
     static int run(Path puzzleDirectory, Path annotationDirectory, boolean json, boolean retainArtifacts,
             AnnotationAlgorithm algorithm, BoardAnnotationAlgorithm boardAlgorithm)
             throws IOException {
@@ -48,12 +53,21 @@ final class AnnotationEvaluation {
 
     static Report evaluate(Path puzzleDirectory, Path annotationDirectory, boolean retainArtifacts,
             AnnotationAlgorithm algorithm, BoardAnnotationAlgorithm boardAlgorithm) throws IOException {
+        return evaluate(puzzleDirectory, annotationDirectory, retainArtifacts, algorithm, boardAlgorithm, phase -> {
+        });
+    }
+
+    static Report evaluate(Path puzzleDirectory, Path annotationDirectory, boolean retainArtifacts,
+            AnnotationAlgorithm algorithm, BoardAnnotationAlgorithm boardAlgorithm, Consumer<Phase> phase)
+            throws IOException {
+        phase.accept(Phase.ANNOTATION);
         SyntheticPuzzle.Generated generated = SyntheticPuzzle.readGenerated(puzzleDirectory);
         Path artifacts = puzzleDirectory.resolve(generated.annotationArtifacts()).toAbsolutePath().normalize();
         Path truth = artifacts.resolve("scene-ground-truth.json");
         long start = System.nanoTime();
         SyntheticPuzzle.annotateScene(truth, annotationDirectory, algorithm, boardAlgorithm);
         double annotationSeconds = seconds(System.nanoTime() - start);
+        phase.accept(Phase.SCORING);
         start = System.nanoTime();
         Path annotations = annotationDirectory.resolve("annotations.json");
         var detection = SyntheticPuzzle.evaluateSceneDetailed(truth, annotations);
