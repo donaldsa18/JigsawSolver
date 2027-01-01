@@ -5,6 +5,7 @@ import java.lang.reflect.Method;
 import java.util.ArrayList;
 import java.util.HashSet;
 import java.util.List;
+import java.util.Random;
 import java.util.Set;
 
 import org.junit.jupiter.api.BeforeAll;
@@ -84,6 +85,21 @@ class SceneLayoutNaturalnessTest {
         }
         assertEquals(8, ids.size());
         assertTrue(heights.size() > 2, "dense rows should not line up at just two heights");
+    }
+
+    @Test
+    void clusteredLayoutPrefersDenserThreeAndFourPieceGroupsDeterministically() throws Exception {
+        Set<Integer> sizes = new HashSet<>();
+        Random random = new Random(42);
+        Random repeated = new Random(42);
+        for (long seed = 0; seed < 32; seed++) {
+            int size = (int) call("clusterGroupTarget", new Class<?>[]{Random.class}, random);
+            int repeatedSize = (int) call("clusterGroupTarget", new Class<?>[]{Random.class}, repeated);
+            assertEquals(size, repeatedSize);
+            assertTrue(size == 3 || size == 4, "clustered scatter should avoid sparse two-piece groups");
+            sizes.add(size);
+        }
+        assertEquals(Set.of(3, 4), sizes);
     }
 
     private static List<Placement> pieces(int count) {

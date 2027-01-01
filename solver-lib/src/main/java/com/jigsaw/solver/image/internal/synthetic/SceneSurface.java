@@ -75,8 +75,20 @@ final class SceneSurface {
 
     private static double specular(SyntheticScene.PointLight light, Point3 eye, double x, double y,
             double nx, double ny, double normal) {
-        double lx = light.x() - x;
-        double ly = light.y() - y;
+        double response = 0.5 * specularFrom(light, eye, x, y, nx, ny, normal, light.x(), light.y());
+        for (int sx = -1; sx <= 1; sx += 2) {
+            for (int sy = -1; sy <= 1; sy += 2) {
+                response += 0.125 * specularFrom(light, eye, x, y, nx, ny, normal,
+                        light.x() + sx * light.radius(), light.y() + sy * light.radius());
+            }
+        }
+        return response;
+    }
+
+    private static double specularFrom(SyntheticScene.PointLight light, Point3 eye, double x, double y,
+            double nx, double ny, double normal, double lightX, double lightY) {
+        double lx = lightX - x;
+        double ly = lightY - y;
         double lz = light.height();
         double llen = Math.sqrt(lx * lx + ly * ly + lz * lz);
         double vx = eye.x - x;

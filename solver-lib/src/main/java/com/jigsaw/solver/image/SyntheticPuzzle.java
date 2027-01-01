@@ -92,7 +92,7 @@ public final class SyntheticPuzzle {
 
     public record Options(int rows, int columns, long seed, Path image, Integer completionPercentage,
             boolean scene, CutStyle cutStyle, double sceneMegapixels, SceneArrangement sceneArrangement,
-            boolean boardPieces) {
+            boolean boardPieces, boolean referenceSheet) {
         public static final double DEFAULT_SCENE_MEGAPIXELS = 12;
 
         public Options {
@@ -103,6 +103,9 @@ public final class SyntheticPuzzle {
             }
             if (!scene && boardPieces) {
                 throw new IllegalArgumentException("Pieces on the board require a scene.");
+            }
+            if (!scene && referenceSheet) {
+                throw new IllegalArgumentException("A reference sheet requires a scene.");
             }
             if (rows < 2 || columns < 2
                     || (long) rows * columns > Integer.MAX_VALUE
@@ -122,7 +125,14 @@ public final class SyntheticPuzzle {
         public Options(int rows, int columns, long seed, Path image, Integer completionPercentage,
                 boolean scene, CutStyle cutStyle, double sceneMegapixels, SceneArrangement sceneArrangement) {
             this(rows, columns, seed, image, completionPercentage, scene, cutStyle, sceneMegapixels,
-                    sceneArrangement, false);
+                    sceneArrangement, false, false);
+        }
+
+        public Options(int rows, int columns, long seed, Path image, Integer completionPercentage,
+                boolean scene, CutStyle cutStyle, double sceneMegapixels, SceneArrangement sceneArrangement,
+                boolean boardPieces) {
+            this(rows, columns, seed, image, completionPercentage, scene, cutStyle, sceneMegapixels,
+                    sceneArrangement, boardPieces, false);
         }
 
         public Options(int rows, int columns, long seed, Path image, Integer completionPercentage,

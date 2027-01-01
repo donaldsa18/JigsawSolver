@@ -280,6 +280,28 @@ class MetArtworkClientTest {
     }
 
     @Test
+    void downloadedScenePreservesOriginalArtworkAndReferenceSheet(@TempDir Path directory) throws Exception {
+        byte[] originalBytes = framedJpeg();
+        Path original = directory.resolve("original.jpg");
+        Path prepared = directory.resolve("prepared.png");
+        Files.write(original, originalBytes);
+        assertTrue(ImageIO.write(new BufferedImage(256, 256, BufferedImage.TYPE_INT_RGB), "png", prepared.toFile()));
+        ArtworkSource source = new ArtworkSource("The Metropolitan Museum of Art", 1, "", "", "", "", "");
+        var options = JigsawSolverCli.parseGenerateOptions("generate",
+                new String[]{"-pieces", "4", "-seed", "42", "-megapixels", "0.1", "-reference-sheet"}, 4, 50, true);
+        Path scene = directory.resolve("scene");
+        JigsawSolverCli.generateDataset(scene, options,
+                (seed, rows, columns, scale) -> new MetArtworkClient.Downloaded(prepared, source, original),
+                System.out);
+        var json = new ObjectMapper();
+        var annotations = json.readTree(scene.resolve("annotations.json").toFile());
+        Path run = scene.resolve(annotations.path("artifactDirectory").asText());
+        assertArrayEquals(originalBytes, Files.readAllBytes(run.resolve("source-artwork.jpg")));
+        assertTrue(Files.isRegularFile(run.resolve("cropped-artwork.png")));
+        assertEquals(0, json.readTree(run.resolve("scene-ground-truth.json").toFile()).path("boxHeight").asInt());
+    }
+
+    @Test
     void rejectsNonPngPreparedArtworkWithoutPublishing(@TempDir Path directory) throws Exception {
         Path original = directory.resolve("original.jpg");
         Path prepared = directory.resolve("prepared.jpg");

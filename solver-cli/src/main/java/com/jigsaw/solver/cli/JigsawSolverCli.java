@@ -98,6 +98,7 @@ public final class JigsawSolverCli {
         Integer completion = defaultCompletion;
         boolean white = false;
         boolean boardPieces = false;
+        boolean referenceSheet = false;
         SyntheticPuzzle.CutStyle cutStyle = SyntheticPuzzle.CutStyle.RANDOM;
         double megapixels = SyntheticPuzzle.Options.DEFAULT_SCENE_MEGAPIXELS;
         SyntheticPuzzle.SceneArrangement arrangement = SyntheticPuzzle.SceneArrangement.SPACED;
@@ -108,11 +109,13 @@ public final class JigsawSolverCli {
         for (int index = 0; index < args.length; index++) {
             String option = args[index];
             if (!Set.of("-white", "-image", "-pieces", "-seed", "-completion", "-cut", "-megapixels",
-                    "-annotation-algorithm", "-board-annotation-algorithm", "-arrangement", "-board-pieces")
+                    "-annotation-algorithm", "-board-annotation-algorithm", "-arrangement", "-board-pieces",
+                    "-reference-sheet")
                     .contains(option)
                     || ((option.equals("-megapixels") || option.equals("-annotation-algorithm")
                             || option.equals("-board-annotation-algorithm")
-                            || option.equals("-arrangement") || option.equals("-board-pieces")) && !scene)) {
+                            || option.equals("-arrangement") || option.equals("-board-pieces")
+                            || option.equals("-reference-sheet")) && !scene)) {
                 throw new IllegalArgumentException("Unknown " + command + " option: " + option);
             }
             if (!seen.add(option)) {
@@ -124,6 +127,10 @@ public final class JigsawSolverCli {
             }
             if (option.equals("-board-pieces")) {
                 boardPieces = true;
+                continue;
+            }
+            if (option.equals("-reference-sheet")) {
+                referenceSheet = true;
                 continue;
             }
             if (++index >= args.length) {
@@ -155,7 +162,7 @@ public final class JigsawSolverCli {
         var options = SyntheticPuzzle.Options.forPieceCount(pieces, seed, image, completion);
         options = new SyntheticPuzzle.Options(
                 options.rows(), options.columns(), seed, image, completion, scene, cutStyle, megapixels, arrangement,
-                boardPieces);
+                boardPieces, referenceSheet);
         return new GenerateArguments(options, white, annotationAlgorithm, boardAlgorithm);
     }
 
@@ -172,7 +179,8 @@ public final class JigsawSolverCli {
                 log.printf("Artwork: %s - %s. %s%n", source.artist(), source.title(), source.objectUrl());
                 var downloaded = new SyntheticPuzzle.Options(options.rows(), options.columns(), options.seed(),
                         artwork.image(), options.completionPercentage(), options.scene(), options.cutStyle(),
-                        options.sceneMegapixels(), options.sceneArrangement(), options.boardPieces());
+                        options.sceneMegapixels(), options.sceneArrangement(), options.boardPieces(),
+                        options.referenceSheet());
                 dataset = SyntheticPuzzle.generate(output, downloaded, source, artwork.originalImage());
             }
         } else {
@@ -482,6 +490,7 @@ public final class JigsawSolverCli {
                             [-board-annotation-algorithm threshold|shadow|reference|none] (scene or annotation)
                             [-arrangement spaced|touching|clustered] (scene or annotation)
                             [-board-pieces] (scene or annotation)
+                            [-reference-sheet] (scene or annotation; replace the printed box with a flat paper reference)
                             Generate one input and evaluate its solvers or annotations.
                             puzzle solves the clean generated board and pieces.
                             scene renders the photo, annotates it using its known regions, then solves what was detected.
@@ -508,6 +517,7 @@ public final class JigsawSolverCli {
                             [-board-annotation-algorithm threshold|shadow|reference|none] (scene only)
                             [-arrangement spaced|touching|clustered] (scene only)
                             [-board-pieces] (scene only; also place some loose pieces on the unfinished puzzle)
+                            [-reference-sheet] (scene only; print the reference on a sheet instead of a box)
                             Generate a seeded, solve-ready partial puzzle with transparent pieces and ground truth.
                             The scene form also draws an angled scene and annotates it using its known regions,
                             so the output folder can be solved like any annotate output. The exact puzzle and
