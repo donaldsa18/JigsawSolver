@@ -53,6 +53,25 @@ class BoardTableColorPieceDetectorTest {
     }
 
     @Test
+    void doesNotTreatPlacedPieceSeparatedByThinSeamAsLoose() {
+        Mat photo = scene();
+        try {
+            piece(photo, 263, 400);
+            piece(photo, 335, 400);
+
+            List<MatOfPoint> found = BoardTableColorPieceDetector.detect(photo, BOARD, REGION, null).orElseThrow();
+            try {
+                assertEquals(1, found.size());
+                assertTrue(near(found.get(0), 365, 430));
+            } finally {
+                found.forEach(MatOfPoint::release);
+            }
+        } finally {
+            photo.release();
+        }
+    }
+
+    @Test
     void reportsNothingForAnEmptyTexturedMiddle() {
         Mat photo = scene();
         try {

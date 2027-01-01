@@ -23,8 +23,8 @@ import com.jigsaw.solver.image.internal.geometry.PerspectiveCropper;
  * outside the board; islands that differ from it and touch neither the board edge nor the assembled puzzle are
  * loose pieces. Piece size is measured from the similar islands around the board, which lie on the same plane.
  *
- * <p>Pieces whose artwork matches the table colour, pieces touching the assembled puzzle, and placed pieces
- * disconnected from the border defeat this heuristic.
+ * <p>Pieces whose artwork matches the table colour, pieces touching or very close to the assembled puzzle,
+ * and placed pieces disconnected from the border by wider gaps defeat this heuristic.
  */
 public final class BoardTableColorPieceDetector {
     private static final double RING_MARGIN = 0.25;
@@ -205,6 +205,8 @@ public final class BoardTableColorPieceDetector {
             view.copyTo(boardMask);
             view.release();
             int kernel = kernelSize(side / 20);
+            // Close narrow seams before opening; otherwise placed pieces can become isolated candidates.
+            smooth(boardMask, Imgproc.MORPH_CLOSE, kernelSize(side / 10));
             smooth(boardMask, Imgproc.MORPH_OPEN, kernel);
             smooth(boardMask, Imgproc.MORPH_CLOSE, kernel);
             List<MatOfPoint> contours = outerContoursOfAllIslands(boardMask);
