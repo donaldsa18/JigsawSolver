@@ -390,6 +390,47 @@ centroid alignment and bounded area loss. Seam counting MAY upsample small board
 retain no-seam rejection and existing larger-grid behavior. The initial measured improvements and unresolved
 segmentation/registration limitations are recorded in the README; they do not certify every stage as optimal.
 
+**Splitter contour-width trial (2026-12-31).** The splitter MUST estimate the extent along its canonical
+axis from the contour itself, not the projection of its axis-aligned bounding rectangle. The latter can exaggerate
+the width of a rotated single piece and trigger an unnecessary split. The existing area estimate, watershed,
+and seed thresholds are unchanged. This affects the threshold detector's split stage; the current GrabCut
+photo-outline export does not invoke this splitter.
+
+The table compares baseline `a986992` and the contour-width change using generated white puzzles, 50% complete,
+known regions, threshold annotation, and no loose pieces on the board. The 16-piece cases use 0.3 MP; 64-piece
+seed 43 and 51 cases use 1 MP, and seed 44 and 52 cases use 0.5 MP. Seeds 43 and 44 were tuning cases; seeds 51
+and 52 were chosen as held-out checks before their results were examined. Each baseline/candidate pair used
+byte-identical scene images (SHA-256). `matched/detected` and IoU below are **oracle splitting-stage** scores:
+the splitter receives connected components of the exact truth union and the truth piece size, not actual
+detector outputs. Matched IoU is conditional on matches; `detected - matched` is the extra count.
+
+| Pieces, seed, cut, arrangement | Expected | Baseline matched/detected | Baseline IoU | Candidate matched/detected | Candidate IoU |
+|---|---:|---:|---:|---:|---:|
+| 16, 43, classic, spaced | 8 | 8/8 | 1.0000 | 8/8 | 1.0000 |
+| 16, 43, rounded, touching | 8 | 8/8 | 0.9550 | 8/8 | 0.9550 |
+| 16, 44, classic, spaced | 8 | 8/8 | 0.9959 | 8/8 | 0.9959 |
+| 16, 44, rounded, touching | 8 | 7/7 | 0.9303 | 7/7 | 0.9303 |
+| 64, 43, classic, spaced | 32 | 32/33 | 0.9915 | 32/32 | 1.0000 |
+| 64, 43, rounded, touching | 32 | 32/35 | 0.9684 | 32/34 | 0.9784 |
+| 64, 44, classic, spaced | 32 | 32/32 | 0.9996 | 32/32 | 0.9996 |
+| 64, 44, rounded, touching | 32 | 31/33 | 0.9624 | 31/33 | 0.9624 |
+| 64, 51, classic, spaced | 32 | 32/32 | 1.0000 | 32/32 | 1.0000 |
+| 64, 51, rounded, touching | 32 | 32/35 | 0.9688 | 32/32 | 0.9925 |
+| 64, 52, classic, spaced | 32 | 32/34 | 0.9783 | 32/32 | 0.9999 |
+| 64, 52, rounded, touching | 32 | 32/34 | 0.9691 | 32/33 | 0.9789 |
+
+Across the four held-out rows, matched pieces remained 128/128 while extra split components fell from seven to
+one; both touching pairs retained 2/2 contact recall. Actual saved-annotation matched/detected counts were
+unchanged in every row, including several scenes where threshold detection found no pieces. Therefore this is
+an isolated-stage improvement, not evidence of improved end-to-end annotation. One unwarmed timing per stage
+ranged from 0.009 to 0.113 seconds across both versions; it is not sufficient for a speed claim. Scenes use
+white artwork and a limited renderer, not real photographs or all piece counts and layouts.
+
+Reproduce each row with separate baseline and candidate builds and output folders:
+`java -jar solver-cli\target\solver-cli-0.1.0-SNAPSHOT.jar evaluate annotation <folder> -white -pieces <16|64> -seed <seed> -completion 50 -cut <classic|rounded> -megapixels <0.3|0.5|1> -arrangement <spaced|touching> -annotation-algorithm threshold`.
+Compare the `TOUCHING_SPLIT` stage in `annotation-evaluation.json`, the cumulative detection metrics, and the
+scene-image hashes; do not infer accuracy on real photos from this matrix.
+
 ## 6. Shared architecture and platforms
 
 - `solver-lib` MUST expose processing through a stable library API rather than requiring callers to invoke CLI commands. Keep image paths, options, results, and progress reporting at this public boundary; keep OpenCV `Mat` values and implementation classes internal.
