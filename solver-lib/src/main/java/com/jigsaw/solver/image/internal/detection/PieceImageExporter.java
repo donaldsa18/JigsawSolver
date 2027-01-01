@@ -40,14 +40,7 @@ public final class PieceImageExporter {
         Mat canonical = null;
         Mat crop = workspace.submat(bounds);
         try {
-            List<Mat> channels = new ArrayList<>();
-            Core.split(crop, channels);
-            channels.add(alpha.clone());
-            try {
-                Core.merge(channels, piece);
-            } finally {
-                channels.forEach(Mat::release);
-            }
+            mergeChannels(crop, alpha, piece);
 
             double angle = canonicalRotation(candidate.contour());
             rotation = expandedRotation(piece.cols(), piece.rows(), angle);
@@ -82,6 +75,17 @@ public final class PieceImageExporter {
             if (canonical != null) {
                 canonical.release();
             }
+        }
+    }
+
+    static void mergeChannels(Mat crop, Mat alpha, Mat piece) {
+        List<Mat> channels = new ArrayList<>(3);
+        Core.split(crop, channels);
+        channels.add(alpha);
+        try {
+            Core.merge(channels, piece);
+        } finally {
+            channels.subList(0, 3).forEach(Mat::release);
         }
     }
 
