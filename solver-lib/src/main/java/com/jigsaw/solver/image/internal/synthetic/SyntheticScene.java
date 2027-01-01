@@ -276,7 +276,7 @@ final class SyntheticScene {
         for (SceneTable.Model model : SceneTable.candidates(seed)) {
             int depth = (int) Math.round(model.depthCm() * ppc);
             Rect table = new Rect(PIECE_CANVAS, PIECE_CANVAS,
-                    (int) Math.round(depth * model.widthCm() / model.depthCm()), depth);
+                    model.pixelWidth(ppc), depth);
             int inset = (int) Math.round(SceneDimensions.PIECE_EDGE_MARGIN * ppc);
             int boxInset = (int) Math.round(5 * ppc);
             int clearance = (int) Math.round(ppc);

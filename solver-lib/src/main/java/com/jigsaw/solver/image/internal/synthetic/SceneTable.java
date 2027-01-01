@@ -21,6 +21,9 @@ final class SceneTable {
     record Model(Style style, double widthCm, double depthCm, double heightCm, double thicknessCm,
             double cornerRadiusCm, double legWidthCm, double footWidthCm, double legInsetCm,
             double splayCm, double shelfHeightCm) {
+        int pixelWidth(double ppc) {
+            return (int) Math.round(Math.round(depthCm * ppc) * widthCm / depthCm);
+        }
     }
 
     private SceneTable() {

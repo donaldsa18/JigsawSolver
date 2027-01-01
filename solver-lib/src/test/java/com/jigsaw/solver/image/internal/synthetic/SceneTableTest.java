@@ -12,6 +12,8 @@ import org.opencv.core.Point;
 import org.opencv.core.Rect;
 import org.opencv.core.Scalar;
 
+import com.jigsaw.solver.image.SyntheticPuzzle;
+
 import nu.pattern.OpenCV;
 
 import static org.junit.jupiter.api.Assertions.assertEquals;
@@ -21,6 +23,22 @@ class SceneTableTest {
     @BeforeAll
     static void loadRuntime() {
         OpenCV.loadLocally();
+    }
+
+    @Test
+    void artworkBoundsCoverTheSmallestSupportedTable() {
+        var options = new SyntheticPuzzle.Options(3, 3, 42, null, 50, true,
+                SyntheticPuzzle.CutStyle.CLASSIC, 6);
+        int photoWidth = SceneDimensions.photoWidth(options.sceneMegapixels());
+        double ppc = 64 / SceneDimensions.piecePitch(options.rows() * options.columns());
+        int minimumWidth = SceneTable.candidates(options.seed()).stream()
+                .mapToInt(model -> (int) Math.floor(model.widthCm() * ppc)).min().orElseThrow();
+        assertTrue((long) SyntheticPuzzle.sceneArtworkScale(options) * minimumWidth >= photoWidth,
+                "artwork selection must cover coffee tables, not only the old 120 cm desktop");
+        var rounded = new SyntheticPuzzle.Options(12, 12, 42, null, 50, true,
+                SyntheticPuzzle.CutStyle.CLASSIC, 2.7648);
+        assertEquals(2, SyntheticPuzzle.sceneArtworkScale(rounded),
+                "the 1920-pixel photo exceeds the 1919-pixel rounded coffee tabletop");
     }
 
     @Test

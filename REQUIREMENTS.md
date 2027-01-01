@@ -1297,6 +1297,12 @@ shadows share the selected height and outward foot positions. `tableModel` is ad
 metadata in scene truth format 2. Repeatability still requires the same seed, options,
 generator/native-library version and image inputs.
 
+Automatic artwork selection uses the smallest supported tabletop's rounded pixel
+width, shared with layout rendering, rather than the former 120 cm desktop estimate.
+This conservative bound covers 90 cm coffee tables even when a larger table eventually
+fits. Rounding matters: a 1920-pixel photo can require scale 2 when the rendered
+coffee tabletop is only 1919 pixels wide.
+
 ### Evidence and validation
 
 The comparison uses the same original procedural artwork, classic cuts, 36 pieces,
@@ -1314,19 +1320,26 @@ so a circular appearance over rectangular placement bounds was not used.
 | 3 | Metal-leg desk | 120 × 60 × 73 | 28/28 | Byte-identical |
 | 42 | Coffee table | 90 × 55 × 45 | 28/28 | Byte-identical |
 
-The baseline source was `4f53003`; all three original scenes used the existing
+The final paired baseline source was `4203d42`, including the newly merged
+manufacturer packaging and reference selection; all three original scenes used the existing
 120 × 60 × 73 cm desk. All 84 non-scene run files, including clean truth and piece
 PNGs, matched before/after bytes; all three photos and their scene truth files
-matched fresh-JVM replay bytes. [Exact comparison data and image hashes](docs/experiments/issue47/table-comparison.csv)
+matched fresh-JVM replay bytes after integration. [Exact comparison data and image hashes](docs/experiments/issue47/table-comparison.csv)
 are retained with the [original procedural artwork](docs/experiments/issue47/artwork.png).
 Publication reports and timestamps are not part of that clean-artifact identity claim.
 
 The new scene-construction regression failed on the original renderer and passed
-after implementation. The affected scene suite (`Scene*Test,SyntheticPuzzleTest`)
-ran 92 tests: 91 passed and the opt-in maximum-resolution case was skipped.
-Library `verify` passed Spotless, Error Prone compilation, PMD/CPD, SpotBugs and
-packaging. PMD emitted an auxiliary-classpath warning on the local JDK;
-no analyzer violations were reported. A full repository test-suite result is not claimed.
+after implementation. Before main integration, the affected scene suite
+(`Scene*Test,SyntheticPuzzleTest`) ran 92 tests: 91 passed and the opt-in
+maximum-resolution case was skipped. After integrating main at `4203d42`, the same
+scope ran 99 tests: 98 passed and that case was skipped.
+An additional artwork-bound regression failed on the old desktop-only estimate;
+after fixing it and covering the rounding boundary, the final focused scope
+(`SceneTableTest,SceneManufacturerTest,SyntheticPuzzleTest#sceneRecordsPhysicalTableConstructionAndPreservesReplay`)
+passed all 10 tests. Library `verify` passed Spotless, Error Prone compilation,
+PMD/CPD, SpotBugs and packaging after the fix. PMD emitted an auxiliary-classpath
+warning on the local JDK; no analyzer violations were reported.
+A full repository test-suite result is not claimed.
 
 To reproduce a displayed scene after packaging:
 
@@ -1337,7 +1350,10 @@ java -jar $jar generate scene table-42 -image docs\experiments\issue47\artwork.p
 
 Repeat with seeds 0 and 3 for the other constructions. This command also runs normal
 annotation; inspect the generated scene and `tableModel` in its synthetic scene truth.
-The packaged CLI smoke run for seed 42 completed and reported 18 loose-piece
-candidates for the 18 actual loose pieces; this is one fixture, not an accuracy study.
+The final full-reactor package and native CLI checks passed. The packaged CLI
+smoke run for seed 42 completed, produced the exact comparison photo bytes and
+reported 18 loose-piece candidates for the 18 actual loose pieces; this is one
+fixture, not an accuracy study. All three photo/truth pairs also remained byte-identical
+in fresh JVMs after the artwork-bound fix.
 The reference models and images do not establish improved real-photo segmentation,
 solver accuracy, or photorealism.
