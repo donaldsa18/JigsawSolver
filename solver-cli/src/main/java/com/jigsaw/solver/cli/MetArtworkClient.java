@@ -132,7 +132,7 @@ final class MetArtworkClient {
             }
             ImageAssessment assessment = assessImage(image, rows, columns, artworkScale);
             if (!assessment.suitable()) {
-                System.out.println("Met artwork " + id + " is not a suitable high-resolution JPEG; trying another.");
+                System.err.println("Met artwork " + id + " is not a suitable high-resolution JPEG; trying another.");
                 continue;
             }
             Path file = Files.createTempFile("jigsaw-met-artwork-", ".jpg");
@@ -142,7 +142,7 @@ final class MetArtworkClient {
                 if (assessment.crop() != null) {
                     croppedFile = Files.createTempFile("jigsaw-met-cropped-", ".png");
                     writeCrop(image, assessment.crop(), croppedFile);
-                    System.out.println("Removed a likely frame or border from Met artwork " + id + ".");
+                    System.err.println("Removed a likely frame or border from Met artwork " + id + ".");
                 }
                 ArtworkSource source = new ArtworkSource("The Metropolitan Museum of Art", id,
                         object.path("title").asText(""), object.path("artistDisplayName").asText(""),
