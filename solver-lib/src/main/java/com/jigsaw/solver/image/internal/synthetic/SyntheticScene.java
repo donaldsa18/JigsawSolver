@@ -161,11 +161,7 @@ final class SyntheticScene {
             renderTop = large.transform(boxHeight);
             render.create(photoHeight * supersample, photoWidth * supersample, CvType.CV_8UC3);
             drawFloor(render, large, table, outline, legs, ppc, light, seed, model);
-            if (model.style() == SceneTable.Style.DESK) {
-                drawLegs(render, large, table, legs, ppc, light, model);
-            } else {
-                SceneTable.drawWoodFrame(render, large, table, legs, ppc, model, light);
-            }
+            SceneTable.drawWoodFrame(render, large, table, legs, ppc, model, light);
             drawDeskEdge(render, scene, large, outline, thickness, ppc, light, seed);
             drawDeskTop(render, scene, outline, ppc, light, renderTransform);
             if (referenceSheet) {
@@ -757,35 +753,6 @@ final class SyntheticScene {
         } finally {
             upper.release();
             lower.release();
-        }
-    }
-
-    /** Round steel legs, shaded in vertical strips. */
-    private static void drawLegs(Mat photo, Camera camera, Rect table, List<Point> legs, double ppc, PointLight light,
-            SceneTable.Model model) {
-        for (Point leg : legs) {
-            LegShape shape = legShape(camera, table, leg, ppc, model);
-            double toEye = Math.atan2(camera.eyeY() - leg.y, camera.eyeX() - leg.x);
-            double toLight = Math.atan2(light.y() - leg.y, light.x() - leg.x);
-            for (int i = 0; i < 16; i++) {
-                double left = i * Math.PI / 16 - Math.PI / 2;
-                double right = left + Math.PI / 16;
-                double angle = toEye - (left + right) / 2;
-                double sheen = Math.pow(Math.max(0, Math.cos(angle - (toEye + toLight) / 2)), 12);
-                double tone = 30 + 14 * Math.max(0, Math.cos(angle - toLight)) + 55 * sheen;
-                double x0 = shape.halfWidth() * Math.sin(left);
-                double x1 = shape.halfWidth() * Math.sin(right);
-                MatOfPoint strip = new MatOfPoint(
-                        new Point(shape.top().x + x0, shape.top().y),
-                        new Point(shape.top().x + x1, shape.top().y),
-                        new Point(shape.foot().x + x1, shape.foot().y + shape.capHeight() * Math.cos(right)),
-                        new Point(shape.foot().x + x0, shape.foot().y + shape.capHeight() * Math.cos(left)));
-                try {
-                    Imgproc.fillConvexPoly(photo, strip, new Scalar(tone, tone, tone + 1), Imgproc.LINE_AA, 0);
-                } finally {
-                    strip.release();
-                }
-            }
         }
     }
 
