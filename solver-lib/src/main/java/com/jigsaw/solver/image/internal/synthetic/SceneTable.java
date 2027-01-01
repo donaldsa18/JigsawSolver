@@ -15,7 +15,7 @@ import org.opencv.imgproc.Imgproc;
 /** Seeded furniture proportions and projected wooden construction, in centimetres. */
 final class SceneTable {
     enum Style {
-        DESK, COFFEE, DINING, FARMHOUSE, WRITING_DESK, CONSOLE
+        COFFEE, DINING, FARMHOUSE, WRITING_DESK, CONSOLE
     }
 
     record Model(Style style, double widthCm, double depthCm, double heightCm, double thicknessCm,
@@ -34,15 +34,17 @@ final class SceneTable {
         Collections.shuffle(styles, new Random(seed ^ 0x5441424c45545950L));
         List<Model> models = new ArrayList<>();
         for (Style style : styles) {
-            List<SceneDimensions.Desk> sizes = switch (style) {
-                case DESK -> SceneDimensions.DESKS;
-                case COFFEE -> List.of(new SceneDimensions.Desk(90, 55), new SceneDimensions.Desk(118, 78));
-                case DINING -> List.of(new SceneDimensions.Desk(140, 78));
-                case FARMHOUSE -> List.of(new SceneDimensions.Desk(152, 95), new SceneDimensions.Desk(223, 95));
-                case WRITING_DESK -> List.of(new SceneDimensions.Desk(155, 65));
-                case CONSOLE -> List.of(new SceneDimensions.Desk(157, 40));
+            List<SceneDimensions.TableSize> sizes = switch (style) {
+                case COFFEE -> List.of(new SceneDimensions.TableSize(90, 55), new SceneDimensions.TableSize(118, 78));
+                case DINING -> List.of(new SceneDimensions.TableSize(120, 60), new SceneDimensions.TableSize(140, 70),
+                        new SceneDimensions.TableSize(140, 78), new SceneDimensions.TableSize(160, 80),
+                        new SceneDimensions.TableSize(180, 80), new SceneDimensions.TableSize(200, 80));
+                case FARMHOUSE ->
+                    List.of(new SceneDimensions.TableSize(152, 95), new SceneDimensions.TableSize(223, 95));
+                case WRITING_DESK -> List.of(new SceneDimensions.TableSize(155, 65));
+                case CONSOLE -> List.of(new SceneDimensions.TableSize(157, 40));
             };
-            for (SceneDimensions.Desk size : sizes) {
+            for (SceneDimensions.TableSize size : sizes) {
                 models.add(model(style, size.width(), size.depth()));
             }
         }
@@ -51,7 +53,6 @@ final class SceneTable {
 
     private static Model model(Style style, double width, double depth) {
         return switch (style) {
-            case DESK -> new Model(style, width, depth, 73, 3, 4, 4, 4, 7, 0, 0, 0);
             case COFFEE -> new Model(style, width, depth, 45, 5, 0.6, 5, 5, 4, 0, 16, 0);
             case DINING -> new Model(style, width, depth, 74, 2.5, 5, 4.5, 2.5, 7, 4, 0, 0);
             case FARMHOUSE -> new Model(style, width, depth, 75, 3, 1, 7, 7, 6, 0, 0, 9);

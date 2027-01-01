@@ -89,7 +89,10 @@ class SceneTableTest {
             var candidates = SceneTable.candidates(seed);
             assertEquals(candidates, SceneTable.candidates(seed));
             selected.add(candidates.get(0).style());
-            assertTrue(candidates.stream().anyMatch(model -> model.widthCm() == 200 && model.depthCm() == 80));
+            assertTrue(candidates.stream().noneMatch(model -> model.style().name().equals("DESK")),
+                    "the original desk must not be generated");
+            assertTrue(candidates.stream().anyMatch(model -> model.style() == SceneTable.Style.DINING
+                    && model.widthCm() == 200 && model.depthCm() == 80), "retain a large wooden table fallback");
             for (var style : SceneTable.Style.values()) {
                 var sizes = candidates.stream().filter(model -> model.style() == style).toList();
                 for (int i = 1; i < sizes.size(); i++) {
@@ -162,8 +165,8 @@ class SceneTableTest {
 
     @Test
     void coffeeShelfIsVisibleAndWoodFrameReplaysExactly() {
-        var model = SceneTable.candidates(42).stream().filter(value -> value.style() == SceneTable.Style.COFFEE)
-                .findFirst().orElseThrow();
+        var model = SceneTable.candidates(42).stream()
+                .filter(candidate -> candidate.style() == SceneTable.Style.COFFEE).findFirst().orElseThrow();
         var withoutShelf = new SceneTable.Model(model.style(), model.widthCm(), model.depthCm(), model.heightCm(),
                 model.thicknessCm(), model.cornerRadiusCm(), model.legWidthCm(), model.footWidthCm(),
                 model.legInsetCm(), model.splayCm(), 0, model.apronHeightCm());

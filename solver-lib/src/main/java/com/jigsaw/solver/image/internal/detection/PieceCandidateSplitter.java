@@ -25,6 +25,7 @@ public final class PieceCandidateSplitter {
 
     private static final int MAXIMUM_PARTS = 6;
     private static final double EXPECTED_PIECE_AREA_RATIO = 0.5;
+    private static final double DISTANCE_EXPECTED_PIECE_AREA_RATIO = 0.6;
     private static final double SEED_DISTANCE_RATIO = 0.12;
     private static final double SEED_SPACING_RATIO = 0.5;
     private static final double SEED_RADIUS_RATIO = 0.08;
@@ -64,7 +65,10 @@ public final class PieceCandidateSplitter {
         try {
             Imgproc.drawContours(mask, List.of(localContour), 0, new Scalar(255), Imgproc.FILLED);
             int foregroundArea = Core.countNonZero(mask);
-            double expectedPieceArea = EXPECTED_PIECE_AREA_RATIO * pieceSize.width() * (double) pieceSize.height();
+            double areaRatio = algorithm == Algorithm.DISTANCE_PARTITION
+                    ? DISTANCE_EXPECTED_PIECE_AREA_RATIO
+                    : EXPECTED_PIECE_AREA_RATIO;
+            double expectedPieceArea = areaRatio * pieceSize.width() * (double) pieceSize.height();
             double angle = Math.toRadians(PieceImageExporter.canonicalRotation(candidate.contour()));
             double canonicalWidth = projectedWidth(candidate.contour(), angle);
             int areaSeeds = (int) Math.round(foregroundArea / expectedPieceArea);
