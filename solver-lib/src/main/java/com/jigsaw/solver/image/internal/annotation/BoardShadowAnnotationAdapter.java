@@ -9,6 +9,7 @@ import org.opencv.core.MatOfPoint;
 import org.opencv.core.Point;
 
 import com.jigsaw.solver.image.CoordinateTransform;
+import com.jigsaw.solver.image.internal.detection.BoardShadowPieceDetector;
 import com.jigsaw.solver.image.internal.detection.LoosePieceDetectionPipeline.PieceSizeEstimate;
 import com.jigsaw.solver.image.internal.geometry.PerspectiveCropper;
 import com.jigsaw.solver.image.internal.geometry.PerspectiveCropper.RectifiedRegion;
