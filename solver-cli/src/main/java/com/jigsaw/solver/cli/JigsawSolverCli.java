@@ -180,7 +180,7 @@ public final class JigsawSolverCli {
                         artwork.image(), options.completionPercentage(), options.scene(), options.cutStyle(),
                         options.sceneMegapixels(), options.sceneArrangement(), options.boardPieces(),
                         options.referenceSheet());
-                dataset = SyntheticPuzzle.generate(output, downloaded, source);
+                dataset = SyntheticPuzzle.generate(output, downloaded, source, artwork.originalImage());
             }
         } else {
             dataset = SyntheticPuzzle.generate(output, options);

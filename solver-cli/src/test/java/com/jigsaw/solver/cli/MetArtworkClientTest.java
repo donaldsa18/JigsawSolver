@@ -1,5 +1,6 @@
 package com.jigsaw.solver.cli;
 
+import java.awt.Color;
 import java.awt.image.BufferedImage;
 import java.io.ByteArrayOutputStream;
 import java.io.IOException;
@@ -148,6 +149,157 @@ class MetArtworkClientTest {
     }
 
     @Test
+    void cropsArtworkWithAVisibleRectangularBorder() throws Exception {
+        byte[] framed = framedJpeg();
+        AtomicInteger downloads = new AtomicInteger();
+        var client = new MetArtworkClient((uri, maximum) -> {
+            if (uri.getPath().endsWith("/search")) {
+                return bytes("{\"total\":1,\"objectIDs\":[1]}");
+            }
+            if (uri.getPath().contains("/objects/")) {
+                return bytes("{\"isPublicDomain\":true,\"primaryImage\":\"https://images.metmuseum.org/a.jpg\"}");
+            }
+            downloads.incrementAndGet();
+            return framed;
+        });
+        Path croppedFile;
+        Path originalFile;
+        try (var result = client.download(42, 2, 2)) {
+            croppedFile = result.image();
+            originalFile = result.originalImage();
+            assertArrayEquals(framed, Files.readAllBytes(result.originalImage()));
+            BufferedImage cropped = ImageIO.read(result.image().toFile());
+            assertTrue(cropped.getWidth() < 240 && cropped.getWidth() > 200);
+            assertTrue(cropped.getHeight() < 240 && cropped.getHeight() > 200);
+            assertEquals(1, downloads.get());
+        }
+        assertFalse(Files.exists(croppedFile));
+        assertFalse(Files.exists(originalFile));
+    }
+
+    @Test
+    void failsClearlyWhenCroppingLeavesInsufficientResolution() throws Exception {
+        byte[] framed = framedJpeg();
+        var client = new MetArtworkClient((uri, maximum) -> {
+            if (uri.getPath().endsWith("/search")) {
+                return bytes("{\"total\":1,\"objectIDs\":[1]}");
+            }
+            if (uri.getPath().contains("/objects/")) {
+                return bytes("{\"isPublicDomain\":true,\"primaryImage\":\"https://images.metmuseum.org/a.jpg\"}");
+            }
+            return framed;
+        });
+        IOException error = assertThrows(IOException.class, () -> client.download(42, 4, 4));
+        assertTrue(error.getMessage().contains("No suitable"));
+    }
+
+    @Test
+    void doesNotRejectASingleStrongEdgeInsideArtwork() {
+        BufferedImage image = new BufferedImage(256, 256, BufferedImage.TYPE_INT_RGB);
+        var graphics = image.createGraphics();
+        try {
+            graphics.setColor(Color.WHITE);
+            graphics.fillRect(0, 0, 256, 20);
+        } finally {
+            graphics.dispose();
+        }
+        assertFalse(MetArtworkFrameDetector.hasLikelyFrame(image));
+    }
+
+    @Test
+    void detectsANarrowHighContrastBorder() {
+        BufferedImage image = new BufferedImage(240, 240, BufferedImage.TYPE_INT_RGB);
+        var graphics = image.createGraphics();
+        try {
+            graphics.setColor(Color.WHITE);
+            graphics.fillRect(2, 2, 236, 236);
+        } finally {
+            graphics.dispose();
+        }
+        assertTrue(MetArtworkFrameDetector.hasLikelyFrame(image));
+    }
+
+    @Test
+    void doesNotCropToAStrongLineFurtherInsideThePicture() {
+        BufferedImage image = new BufferedImage(240, 240, BufferedImage.TYPE_INT_RGB);
+        var graphics = image.createGraphics();
+        try {
+            graphics.setColor(Color.GRAY);
+            graphics.fillRect(6, 6, 228, 228);
+            graphics.setColor(Color.WHITE);
+            graphics.fillRect(6, 205, 228, 5);
+        } finally {
+            graphics.dispose();
+        }
+        var bounds = MetArtworkFrameDetector.cropBounds(image);
+        assertTrue(bounds != null && bounds.y + bounds.height >= 220, String.valueOf(bounds));
+    }
+
+    @Test
+    void cliPreservesOriginalAndCroppedArtwork(@TempDir Path directory) throws Exception {
+        byte[] framed = framedJpeg();
+        var client = new MetArtworkClient((uri, maximum) -> {
+            if (uri.getPath().endsWith("/search")) {
+                return bytes("{\"total\":1,\"objectIDs\":[1]}");
+            }
+            if (uri.getPath().contains("/objects/")) {
+                return bytes("{\"isPublicDomain\":true,\"primaryImage\":\"https://images.metmuseum.org/a.jpg\"}");
+            }
+            return framed;
+        });
+        Path puzzle = directory.resolve("puzzle");
+        assertEquals(0, JigsawSolverCli.run(
+                new String[]{"generate", "puzzle", puzzle.toString(), "-pieces", "4", "-seed", "42"},
+                client::download));
+        var annotations = new ObjectMapper().readTree(puzzle.resolve("annotations.json").toFile());
+        Path run = puzzle.resolve(annotations.path("artifactDirectory").asText());
+        assertArrayEquals(framed, Files.readAllBytes(run.resolve("source-artwork.jpg")));
+        BufferedImage cropped = ImageIO.read(run.resolve("cropped-artwork.png").toFile());
+        assertTrue(cropped.getWidth() < 240 && cropped.getHeight() < 240);
+        BufferedImage reference = ImageIO.read(run.resolve("reference.png").toFile());
+        assertTrue(new Color(reference.getRGB(0, 0)).getBlue() > 150);
+    }
+
+    @Test
+    void downloadedScenePreservesOriginalArtworkAndReferenceSheet(@TempDir Path directory) throws Exception {
+        byte[] originalBytes = framedJpeg();
+        Path original = directory.resolve("original.jpg");
+        Path prepared = directory.resolve("prepared.png");
+        Files.write(original, originalBytes);
+        assertTrue(ImageIO.write(new BufferedImage(256, 256, BufferedImage.TYPE_INT_RGB), "png", prepared.toFile()));
+        ArtworkSource source = new ArtworkSource("The Metropolitan Museum of Art", 1, "", "", "", "", "");
+        var options = JigsawSolverCli.parseGenerateOptions("generate",
+                new String[]{"-pieces", "4", "-seed", "42", "-megapixels", "0.1", "-reference-sheet"}, 4, 50, true);
+        Path scene = directory.resolve("scene");
+        JigsawSolverCli.generateDataset(scene, options,
+                (seed, rows, columns, scale) -> new MetArtworkClient.Downloaded(prepared, source, original),
+                System.out);
+        var json = new ObjectMapper();
+        var annotations = json.readTree(scene.resolve("annotations.json").toFile());
+        Path run = scene.resolve(annotations.path("artifactDirectory").asText());
+        assertArrayEquals(originalBytes, Files.readAllBytes(run.resolve("source-artwork.jpg")));
+        assertTrue(Files.isRegularFile(run.resolve("cropped-artwork.png")));
+        assertEquals(0, json.readTree(run.resolve("scene-ground-truth.json").toFile()).path("boxHeight").asInt());
+    }
+
+    @Test
+    void rejectsNonPngPreparedArtworkWithoutPublishing(@TempDir Path directory) throws Exception {
+        Path original = directory.resolve("original.jpg");
+        Path prepared = directory.resolve("prepared.jpg");
+        Files.write(original, jpeg(256, 256));
+        Files.write(prepared, jpeg(256, 256));
+        ArtworkSource source = new ArtworkSource("The Metropolitan Museum of Art", 1, "", "", "", "", "");
+        Path puzzle = directory.resolve("puzzle");
+        var error = assertThrows(IOException.class, () -> JigsawSolverCli.run(
+                new String[]{"generate", "puzzle", puzzle.toString(), "-pieces", "4"},
+                (seed, rows, columns, scale) -> new MetArtworkClient.Downloaded(prepared, source, original)));
+        assertTrue(error.getMessage().contains("PNG"));
+        assertFalse(Files.exists(puzzle));
+        assertFalse(Files.exists(original));
+        assertFalse(Files.exists(prepared));
+    }
+
+    @Test
     void cliPublishesDownloadedImageAndProvenanceAndCleansUp(@TempDir Path directory) throws Exception {
         byte[] image = jpeg(256, 256);
         Path temporary = directory.resolve("download.jpg");
@@ -204,6 +356,26 @@ class MetArtworkClientTest {
 
     private static byte[] jpeg(int width, int height) throws IOException {
         BufferedImage image = new BufferedImage(width, height, BufferedImage.TYPE_INT_RGB);
+        ByteArrayOutputStream output = new ByteArrayOutputStream();
+        if (!ImageIO.write(image, "jpg", output)) {
+            throw new IOException("JPEG encoder is unavailable.");
+        }
+        return output.toByteArray();
+    }
+
+    private static byte[] framedJpeg() throws IOException {
+        BufferedImage image = new BufferedImage(256, 256, BufferedImage.TYPE_INT_RGB);
+        var graphics = image.createGraphics();
+        try {
+            graphics.setColor(new Color(55, 25, 10));
+            graphics.fillRect(0, 0, 256, 256);
+            graphics.setColor(new Color(170, 190, 210));
+            graphics.fillRect(12, 12, 232, 232);
+            graphics.setColor(new Color(25, 80, 120));
+            graphics.fillOval(50, 50, 155, 155);
+        } finally {
+            graphics.dispose();
+        }
         ByteArrayOutputStream output = new ByteArrayOutputStream();
         if (!ImageIO.write(image, "jpg", output)) {
             throw new IOException("JPEG encoder is unavailable.");
