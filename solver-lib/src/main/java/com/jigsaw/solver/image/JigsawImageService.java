@@ -69,6 +69,11 @@ public final class JigsawImageService {
         this.renderer = renderer;
     }
 
+    /**
+     * Stage-start notifications for file-backed operations. Annotation notifications identify
+     * ordered progress boundaries, not resumable checkpoints; failures are reported by the
+     * operation rather than a completion event.
+     */
     public enum ProcessingStage {
         ANNOTATION_INPUT, REGION_SELECTION, SAVED_REGIONS, ANNOTATION_CACHE, RECTIFY_WORKSPACE, DETECT_PIECES, CUT_PIECES, PREPARE_BOARD, REFINE_BOARD, TRACE_BOARD, WRITE_PREVIEWS, PUBLISH_ANNOTATION, SOLVE_INPUTS, LOAD_SOLVE_DATA, MATCH_SLOTS, WRITE_ANIMATION, PUBLISH_SOLVE
     }
