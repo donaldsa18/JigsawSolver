@@ -27,8 +27,10 @@ import org.opencv.imgproc.Imgproc;
 import com.fasterxml.jackson.annotation.JsonInclude;
 import com.fasterxml.jackson.databind.ObjectMapper;
 import com.fasterxml.jackson.databind.SerializationFeature;
+import com.jigsaw.solver.image.SyntheticPuzzle.Manufacturer;
 import com.jigsaw.solver.image.SyntheticPuzzle.Pixel;
 import com.jigsaw.solver.image.SyntheticPuzzle.Placement;
+import com.jigsaw.solver.image.SyntheticPuzzle.ReferenceStyle;
 import com.jigsaw.solver.image.SyntheticPuzzle.SceneArrangement;
 import com.jigsaw.solver.image.internal.opencv.OpenCvImages;
 import com.jigsaw.solver.image.internal.run.RunCache;
@@ -53,11 +55,15 @@ final class SyntheticScene {
 
     static void write(Path output, Mat reference, Mat labels, Set<Integer> missing,
             List<Placement> placements, long seed, Path artwork, double megapixels,
-            SceneArrangement arrangement, boolean boardPieces, boolean referenceSheet) throws IOException {
+            SceneArrangement arrangement, boolean boardPieces, ReferenceStyle referenceStyle,
+            Manufacturer manufacturer) throws IOException {
         if (arrangement != SceneArrangement.SPACED && placements.size() < 2) {
             throw new IOException(arrangement.cliName() + " scene arrangement requires at least two loose pieces.");
         }
-        Desk layout = arrangeDesk(output, labels, missing, placements, seed, boardPieces);
+        SceneBrand brand = SceneBrand.of(manufacturer);
+        boolean referenceSheet = referenceStyle == ReferenceStyle.POSTER;
+        int pieces = labels.rows() / CELL_PIXELS * (labels.cols() / CELL_PIXELS);
+        Desk layout = arrangeDesk(output, labels, missing, placements, seed, boardPieces, brand, referenceSheet);
         int photoWidth = SceneDimensions.photoWidth(megapixels);
         int photoHeight = photoWidth / 4 * 3;
         int scale = Math.max(1, (int) Math.ceil((double) photoWidth / layout.table().width));
@@ -159,10 +165,10 @@ final class SyntheticScene {
             drawDeskTop(render, scene, outline, ppc, light, renderTransform);
             if (referenceSheet) {
                 SceneReferenceSheet.draw(render, sceneReference, image, paper, scene.size(), renderTransform, light,
-                        seed);
+                        seed, pieces, brand);
             } else {
                 drawBox(render, sceneReference, image, paper, scene.size(), renderTransform, renderTop, boxHeight,
-                        light, labels.rows() / 64 * (labels.cols() / 64));
+                        light, pieces, brand);
             }
             Imgproc.resize(render, photo, new Size(photoWidth, photoHeight), 0, 0, Imgproc.INTER_AREA);
             applyCameraResponse(photo, light);
@@ -180,7 +186,8 @@ final class SyntheticScene {
                     arrangement == SceneArrangement.SPACED ? null : arrangement,
                     contact == null ? null : List.of(contact),
                     clustered == null ? null : clustered.groups(),
-                    clustered == null ? null : clustered.occlusions());
+                    clustered == null ? null : clustered.occlusions(),
+                    manufacturer.cliName(), referenceStyle.cliName());
             JSON.writeValue(output.resolve("scene-ground-truth.json").toFile(), truth);
         } finally {
             scene.release();
@@ -238,7 +245,7 @@ final class SyntheticScene {
     }
 
     private static Desk arrangeDesk(Path output, Mat labels, Set<Integer> missing, List<Placement> placements,
-            long seed, boolean boardPieces)
+            long seed, boolean boardPieces, SceneBrand brand, boolean poster)
             throws IOException {
         int columns = labels.cols();
         int rows = labels.rows();
@@ -248,21 +255,19 @@ final class SyntheticScene {
         }
         int total = columns / CELL_PIXELS * (rows / CELL_PIXELS);
         double ppc = CELL_PIXELS / SceneDimensions.piecePitch(total);
-        SceneDimensions.Box box = SceneDimensions.box(total);
+        SceneDimensions.Box box = brand.box(total);
         boolean portrait = rows > columns;
-        int lidWidth = (int) Math.round((portrait ? box.width() : box.length()) * ppc);
-        int lidHeight = (int) Math.round((portrait ? box.length() : box.width()) * ppc);
+        Rect lid = new Rect(0, 0, (int) Math.round((portrait ? box.width() : box.length()) * ppc),
+                (int) Math.round((portrait ? box.length() : box.width()) * ppc));
         int margin = (int) Math.max(4, Math.round(ppc));
-        // The printed picture fits the lid and is always clearly smaller than the finished puzzle.
-        double scale = Math.min(0.65, Math.min((lidWidth - 2.0 * margin) / columns,
-                (lidHeight - 2.0 * margin) / rows));
-        int imageWidth = Math.max(1, (int) Math.round(columns * scale));
-        int imageHeight = Math.max(1, (int) Math.round(rows * scale));
-        // Puzzles under 100 pieces have no retail box of this size, so their lid hugs the picture.
+        // Puzzles under 100 pieces have no retail box of this size, so their lid hugs the picture. Box and
+        // poster share the paper size so the choice does not move anything else on the desk.
         if (total < 100) {
-            lidWidth = imageWidth + 2 * margin;
-            lidHeight = imageHeight + 2 * margin;
+            Rect boxed = brand.imageBounds(lid, columns, rows, margin, false);
+            lid = brand.paperAround(boxed.width, boxed.height, margin, false);
         }
+        // The printed picture fits the lid and is always clearly smaller than the finished puzzle.
+        Rect print = brand.imageBounds(lid, columns, rows, margin, poster);
         for (SceneDimensions.Desk size : SceneDimensions.DESKS) {
             int depth = (int) Math.round(size.depth() * ppc);
             Rect table = new Rect(PIECE_CANVAS, PIECE_CANVAS,
@@ -270,10 +275,9 @@ final class SyntheticScene {
             int inset = (int) Math.round(SceneDimensions.PIECE_EDGE_MARGIN * ppc);
             int boxInset = (int) Math.round(5 * ppc);
             int clearance = (int) Math.round(ppc);
-            Rect paper = new Rect(table.x + table.width - boxInset - lidWidth, table.y + boxInset,
-                    lidWidth, lidHeight);
-            Rect image = new Rect(paper.x + (lidWidth - imageWidth) / 2, paper.y + (lidHeight - imageHeight) / 2,
-                    imageWidth, imageHeight);
+            Rect paper = new Rect(table.x + table.width - boxInset - lid.width, table.y + boxInset,
+                    lid.width, lid.height);
+            Rect image = new Rect(paper.x + print.x, paper.y + print.y, print.width, print.height);
             Rect workspace = new Rect(table.x + inset, table.y + inset,
                     table.width - 2 * inset, table.height - 2 * inset);
             int beside = paper.x - clearance - workspace.x;
@@ -1121,7 +1125,7 @@ final class SyntheticScene {
     }
 
     private static void drawBox(Mat photo, Mat reference, Rect image, Rect box, Size planeSize, Mat plane, Mat top,
-            int height, PointLight light, int pieces) {
+            int height, PointLight light, int pieces, SceneBrand brand) {
         List<Pixel> bottomCorners = project(rectangle(box), plane);
         List<Pixel> topCorners = project(rectangle(box), top);
         for (int i = 0; i < 4; i++) {
@@ -1140,7 +1144,7 @@ final class SyntheticScene {
                 Pixel end = bottomCorners.get(j);
                 SceneBoxPrint.side(photo, new Point[]{new Point(a.x(), a.y()), new Point(b.x(), b.y()),
                         new Point(end.x(), end.y()), new Point(base.x(), base.y())},
-                        i % 2 == 0 ? box.width : box.height, height, pieces, shade);
+                        new Size(i % 2 == 0 ? box.width : box.height, height), reference, pieces, shade, brand);
             }
         }
         Mat face = new Mat(planeSize, CvType.CV_8UC3, Scalar.all(0));
@@ -1152,7 +1156,7 @@ final class SyntheticScene {
             Mat area = face.submat(box);
             try {
                 SceneBoxPrint.lid(area, reference,
-                        new Rect(image.x - box.x, image.y - box.y, image.width, image.height), pieces);
+                        new Rect(image.x - box.x, image.y - box.y, image.width, image.height), pieces, brand);
             } finally {
                 area.release();
             }
@@ -2072,6 +2076,7 @@ final class SyntheticScene {
             @JsonInclude(JsonInclude.Include.NON_NULL) SceneArrangement arrangement,
             @JsonInclude(JsonInclude.Include.NON_NULL) List<Contact> contacts,
             @JsonInclude(JsonInclude.Include.NON_NULL) List<List<String>> clusters,
-            @JsonInclude(JsonInclude.Include.NON_NULL) List<Occlusion> occlusions) {
+            @JsonInclude(JsonInclude.Include.NON_NULL) List<Occlusion> occlusions,
+            String manufacturer, String referenceStyle) {
     }
 }

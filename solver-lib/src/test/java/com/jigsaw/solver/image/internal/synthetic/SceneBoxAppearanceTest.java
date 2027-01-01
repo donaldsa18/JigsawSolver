@@ -12,6 +12,8 @@ import org.opencv.core.Scalar;
 import org.opencv.core.Size;
 import org.opencv.imgproc.Imgproc;
 
+import com.jigsaw.solver.image.SyntheticPuzzle.Manufacturer;
+
 import nu.pattern.OpenCV;
 
 import static org.junit.jupiter.api.Assertions.assertEquals;
@@ -84,10 +86,11 @@ class SceneBoxAppearanceTest {
         try {
             Method method = SyntheticScene.class.getDeclaredMethod("drawBox", Mat.class, Mat.class, Rect.class,
                     Rect.class, Size.class, Mat.class, Mat.class, int.class, SyntheticScene.PointLight.class,
-                    int.class);
+                    int.class, SceneBrand.class);
             method.setAccessible(true);
             method.invoke(null, photo, artwork, PRINT, BOX, SIZE, top, top, 0,
-                    new SyntheticScene.PointLight(100, 100, 1_000_000_000), 4);
+                    new SyntheticScene.PointLight(100, 100, 1_000_000_000), 4,
+                    SceneBrand.of(Manufacturer.RAVENSBURGER));
         } finally {
             artwork.release();
         }
