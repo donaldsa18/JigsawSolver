@@ -104,6 +104,14 @@ Outside-board annotation supports `GRABCUT`, `AUTO`, and `THRESHOLD`. Board anno
 `THRESHOLD`, `SHADOW`, `REFERENCE`, and `NONE`. These choices are independent of the solver
 algorithm.
 
+Reference registration tries ORB first, then mutual-nearest SIFT matches if ORB is rejected;
+both use the same spatial, geometric and held-out checks. Reference calibration never applies
+unsafe optical flow, but can retain a separately validated homography and color correction.
+In that case, board refinement only restores color/texture-compatible regions and preserves
+original foreground, partial alpha and uncertain reference coverage. It does not snap edges
+or recalibrate restored pixels. Proposals changing more than 35% of the board are rejected;
+the quality artifact records registration attempts, flow safety and the refinement mode.
+
 The result is `annotations.json` plus a run-specific artifact directory. The report records
 piece candidates, estimated piece size, board and loose regions, reference availability,
 board traces, coordinate metadata, selected algorithms, and actual outside-board method.

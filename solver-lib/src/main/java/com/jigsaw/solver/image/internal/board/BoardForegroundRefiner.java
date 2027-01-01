@@ -28,6 +28,8 @@ public final class BoardForegroundRefiner {
     private static final int ITERATIONS = 2;
     private static final int GAP_GROWTH_STEPS = 4;
     private static final double MAXIMUM_CHANGED_AREA_FRACTION = 0.35;
+    private static final double MAXIMUM_RESTORATION_LAB_ERROR = 8;
+    private static final double MAXIMUM_RESTORATION_TEXTURE_DIFFERENCE = 0.7;
 
     private BoardForegroundRefiner() {
     }
@@ -67,6 +69,7 @@ public final class BoardForegroundRefiner {
             Mat mask = original;
             ClassificationContext classification = null;
             BoardReferenceCalibration.Result calibration = null;
+            boolean restorationOnly = false;
             String rejectedIteration = "";
             for (int iteration = 0; iteration < ITERATIONS; iteration++) {
                 BoardReferenceCalibration.Result next;
@@ -90,6 +93,16 @@ public final class BoardForegroundRefiner {
                     scope.release(calibration.correctedReference());
                 }
                 calibration = next;
+                if (Boolean.FALSE.equals(calibration.metrics().get("flowApplied"))) {
+                    restorationOnly = true;
+                    if (mask != original) {
+                        scope.release(mask);
+                    }
+                    mask = scope.add(restoreReferenceMatchedArtwork(
+                            board, original, calibration.correctedReference(), pieceCount));
+                    preserveUncertain(mask, original, foregroundRgba, calibration.correctedReference());
+                    break;
+                }
                 if (classification == null) {
                     classification = classificationContext(scope, board, original, pieceCount);
                 }
@@ -100,8 +113,16 @@ public final class BoardForegroundRefiner {
                 }
                 mask = nextMask;
             }
-            Mat result = scope.add(snapToEdges(board, mask, pieceCount));
+            Mat result = scope.add(restorationOnly ? mask.clone() : snapToEdges(board, mask, pieceCount));
             preserveUncertain(result, original, foregroundRgba, calibration.correctedReference());
+            report.put("refinementMode", restorationOnly
+                    ? "reference-color-texture-restoration"
+                    : "reference-classification-and-edge-snap");
+            if (restorationOnly) {
+                report.put("restorationMaximumLabError", MAXIMUM_RESTORATION_LAB_ERROR);
+                report.put("restorationMaximumNormalizedTextureDifference", MAXIMUM_RESTORATION_TEXTURE_DIFFERENCE);
+                report.put("restorationMinimumComponentArea", board.size().area() / pieceCount / 16);
+            }
             double changedFraction = changedAreaFraction(original, result);
             report.put("changedAreaFraction", changedFraction);
             report.put("maximumChangedAreaFraction", MAXIMUM_CHANGED_AREA_FRACTION);
@@ -119,7 +140,11 @@ public final class BoardForegroundRefiner {
             scope.keep(calibration.correctedReference());
             return new Result(result, calibration.correctedReference(),
                     "Using an estimated piece scale equivalent to about " + pieceCount
-                            + " pieces; review the cutout. " + calibration.note() + rejectedIteration,
+                            + " pieces; review the cutout. "
+                            + (restorationOnly
+                                    ? "Only restored reference-matched artwork; kept existing foreground. "
+                                    : "")
+                            + calibration.note() + rejectedIteration,
                     report);
         }
     }
@@ -130,6 +155,54 @@ public final class BoardForegroundRefiner {
         report.put("reason", calibration.note());
         report.put("metrics", calibration.metrics());
         return report;
+    }
+
+    static Mat restoreReferenceMatchedArtwork(Mat board, Mat original, Mat reference, int pieceCount) {
+        try (MatScope scope = new MatScope()) {
+            double scale = Math.min(1, (double) WORK_WIDTH / board.cols());
+            Size work = new Size(Math.round(board.cols() * scale), Math.round(board.rows() * scale));
+            Mat workBoard = resize(scope, board, work, Imgproc.INTER_AREA);
+            Mat workReference = resize(scope, reference, work, Imgproc.INTER_AREA);
+            Mat colorDistance = distance(scope, lab(scope, workBoard), lab(scope, workReference));
+            Imgproc.GaussianBlur(colorDistance, colorDistance, new Size(3, 3), 0);
+
+            Mat boardTexture = localStandardDeviation(scope, workBoard);
+            Mat referenceTexture = localStandardDeviation(scope, workReference);
+            Mat textureDifference = scope.add(new Mat());
+            Core.absdiff(boardTexture, referenceTexture, textureDifference);
+            Core.add(referenceTexture, new Scalar(2), referenceTexture);
+            Core.divide(textureDifference, referenceTexture, textureDifference);
+            Mat unavailable = scope.add(new Mat());
+            Core.inRange(workReference, new Scalar(0, 0, 0), new Scalar(3, 3, 3), unavailable);
+            Mat available = scope.add(new Mat());
+            Core.bitwise_not(unavailable, available);
+            Mat matched = and(scope, below(scope, colorDistance, MAXIMUM_RESTORATION_LAB_ERROR),
+                    below(scope, textureDifference, MAXIMUM_RESTORATION_TEXTURE_DIFFERENCE), available);
+            Core.bitwise_or(matched, resize(scope, original, work, Imgproc.INTER_NEAREST), matched);
+            Mat components = largeComponents(scope, matched, work.area() / pieceCount / 16);
+            Mat result = resize(scope, components, board.size(), Imgproc.INTER_NEAREST);
+            Core.bitwise_or(result, original, result);
+            return scope.keep(result);
+        }
+    }
+
+    private static Mat localStandardDeviation(MatScope scope, Mat bgr) {
+        try (MatScope temporary = new MatScope()) {
+            Mat gray = temporary.add(new Mat());
+            Imgproc.cvtColor(bgr, gray, Imgproc.COLOR_BGR2GRAY);
+            gray.convertTo(gray, CvType.CV_32F);
+            Mat mean = temporary.add(new Mat());
+            Imgproc.GaussianBlur(gray, mean, new Size(11, 11), 3);
+            Mat square = temporary.add(new Mat());
+            Core.multiply(gray, gray, square);
+            Imgproc.GaussianBlur(square, square, new Size(11, 11), 3);
+            Core.multiply(mean, mean, mean);
+            Mat deviation = scope.add(new Mat());
+            Core.subtract(square, mean, deviation);
+            Core.max(deviation, new Scalar(0), deviation);
+            Core.sqrt(deviation, deviation);
+            return deviation;
+        }
     }
 
     static double changedAreaFraction(Mat original, Mat candidate) {
@@ -382,10 +455,15 @@ public final class BoardForegroundRefiner {
     }
 
     private static Mat blurredLab(MatScope scope, Mat bgr) {
+        Mat floating = lab(scope, bgr);
+        Imgproc.GaussianBlur(floating, floating, new Size(), 2);
+        return floating;
+    }
+
+    private static Mat lab(MatScope scope, Mat bgr) {
         Mat floating = scope.add(new Mat());
         bgr.convertTo(floating, CvType.CV_32FC3, 1.0 / 255);
         Imgproc.cvtColor(floating, floating, Imgproc.COLOR_BGR2Lab);
-        Imgproc.GaussianBlur(floating, floating, new Size(), 2);
         return floating;
     }
 

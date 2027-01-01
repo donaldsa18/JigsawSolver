@@ -58,6 +58,36 @@ class BoardForegroundRefinerTest {
     }
 
     @Test
+    void restoresMatchedArtworkWithoutAddingTexturedTableMismatchedColorOrUncoveredReference() {
+        try (BoardForegroundRefiner.MatScope scope = new BoardForegroundRefiner.MatScope()) {
+            Mat board = scope.add(new Mat(120, 160, CvType.CV_8UC3, new Scalar(200, 200, 200)));
+            Mat reference = scope.add(board.clone());
+            Mat original = scope.add(Mat.zeros(board.size(), CvType.CV_8U));
+            for (int y = 20; y < 70; y++) {
+                for (int x = 100; x < 150; x++) {
+                    byte value = (byte) ((x + y) % 2 == 0 ? 184 : 216);
+                    board.put(y, x, new byte[]{value, value, value});
+                }
+            }
+            scope.add(reference.submat(new Rect(20, 75, 30, 30))).setTo(new Scalar(0, 0, 0));
+            scope.add(board.submat(new Rect(100, 80, 40, 30))).setTo(new Scalar(100, 100, 100));
+            original.put(40, 120, 255);
+            original.put(90, 120, 255);
+            Mat originalSnapshot = scope.add(original.clone());
+            Mat result = scope
+                    .add(BoardForegroundRefiner.restoreReferenceMatchedArtwork(board, original, reference, 48));
+
+            assertEquals(255, result.get(40, 40)[0], "Restore smooth artwork matching the reference.");
+            assertEquals(0, result.get(40, 130)[0], "Similar table color alone is insufficient.");
+            assertEquals(0, result.get(90, 130)[0], "Reject a color mismatch.");
+            assertEquals(0, result.get(90, 35)[0], "Do not restore uncovered reference pixels.");
+            assertEquals(255, result.get(40, 120)[0], "Preserve existing foreground despite texture mismatch.");
+            assertEquals(255, result.get(90, 120)[0], "Preserve existing foreground despite color mismatch.");
+            assertEquals(0, Core.norm(originalSnapshot, original, Core.NORM_INF));
+        }
+    }
+
+    @Test
     void excessiveAreaChangeIsRejectedWithoutCountingPartialAlphaAsForegroundChange() {
         Mat original = new Mat(10, 10, CvType.CV_8U, new Scalar(255));
         Mat candidate = original.clone();
