@@ -8,6 +8,7 @@ import java.nio.file.Files;
 import java.nio.file.Path;
 import java.nio.file.StandardCopyOption;
 import java.util.List;
+import java.util.concurrent.TimeUnit;
 import java.util.concurrent.atomic.AtomicLong;
 
 import javax.imageio.ImageIO;
@@ -26,6 +27,7 @@ import com.jigsaw.solver.image.PuzzleReadiness.IssueCode;
 import com.jigsaw.solver.image.SyntheticPuzzle;
 
 import static java.nio.charset.StandardCharsets.UTF_8;
+import static org.junit.jupiter.api.Assertions.assertArrayEquals;
 import static org.junit.jupiter.api.Assertions.assertEquals;
 import static org.junit.jupiter.api.Assertions.assertFalse;
 import static org.junit.jupiter.api.Assertions.assertNotEquals;
@@ -33,6 +35,134 @@ import static org.junit.jupiter.api.Assertions.assertThrows;
 import static org.junit.jupiter.api.Assertions.assertTrue;
 
 class JigsawSolverCliTest {
+    @Test
+    void reportsGeneratedSeedBeforeAnArtworkDownloadCanFail(@TempDir Path directory) {
+        var arguments = JigsawSolverCli.parseGenerateOptions("generate", new String[]{"-pieces", "4"}, 16, 50, false);
+        var console = new ByteArrayOutputStream();
+        var log = new PrintStream(console, true, UTF_8);
+        assertThrows(IOException.class, () -> JigsawSolverCli.generateDataset(directory.resolve("failed"), arguments,
+                (seed, rows, columns, scale) -> {
+                    assertTrue(console.toString(UTF_8).contains("Generation seed: " + seed));
+                    throw new IOException("download unavailable");
+                }, log));
+    }
+
+    @Test
+    void replaysAnAutomaticallyGeneratedSeedWithIdenticalArtifacts(@TempDir Path directory) throws IOException {
+        var arguments = JigsawSolverCli.parseGenerateOptions("generate",
+                new String[]{"-white", "-pieces", "9", "-cut", "random"}, 16, 50, false);
+        var console = new ByteArrayOutputStream();
+        var log = new PrintStream(console, true, UTF_8);
+        Path first = directory.resolve("first");
+        Path replay = directory.resolve("replay");
+        JigsawSolverCli.ArtworkDownloader unused = (seed, rows, columns, scale) -> {
+            throw new AssertionError("White generation must not download artwork");
+        };
+        JigsawSolverCli.generateDataset(first, arguments, unused, log);
+        long seed = SyntheticPuzzle.readGenerated(first).dataset().seed();
+        assertTrue(console.toString(UTF_8).contains("Generation seed: " + seed));
+        var replayArguments = JigsawSolverCli.parseGenerateOptions("generate",
+                new String[]{"-white", "-pieces", "9", "-cut", "random", "-seed", Long.toString(seed)}, 16, 50, false);
+        JigsawSolverCli.generateDataset(replay, replayArguments, unused, log);
+        assertGeneratedArtifactsEqual(artifactDirectory(first), artifactDirectory(replay));
+    }
+
+    @ParameterizedTest
+    @CsvSource({
+            "42,classic,spaced,false",
+            "-42,jittered-grid,touching,false",
+            "9223372036854775807,rounded,clustered,false",
+            "-9223372036854775808,random,spaced,true"
+    })
+    void replaysMetScenesAcrossFreshProcesses(long seed, String cut, String arrangement, boolean boardPieces,
+            @TempDir Path directory) throws Exception {
+        Path artwork = directory.resolve("artwork.jpg");
+        BufferedImage image = new BufferedImage(384, 384, BufferedImage.TYPE_INT_RGB);
+        for (int y = 0; y < image.getHeight(); y++) {
+            for (int x = 0; x < image.getWidth(); x++) {
+                image.setRGB(x, y, ((x % 256) << 16) | ((y % 256) << 8) | ((x + y) % 256));
+            }
+        }
+        if (seed == Long.MAX_VALUE) {
+            Files.write(artwork, MetArtworkClientTest.framedJpeg());
+        } else {
+            assertTrue(ImageIO.write(image, "jpeg", artwork.toFile()));
+        }
+        Path first = directory.resolve("first");
+        Path replay = directory.resolve("replay");
+        generateInProcess(first, artwork, seed, cut, arrangement, boardPieces, 1);
+        generateInProcess(replay, artwork, seed, cut, arrangement, boardPieces, 987);
+        if (seed == Long.MAX_VALUE) {
+            assertTrue(Files.isRegularFile(artifactDirectory(first).resolve("cropped-artwork.png")));
+        }
+        assertGeneratedArtifactsEqual(artifactDirectory(first), artifactDirectory(replay));
+    }
+
+    private static void generateInProcess(Path output, Path artwork, long seed, String cut, String arrangement,
+            boolean boardPieces, int nativeSeed) throws Exception {
+        Path log = output.resolveSibling(output.getFileName() + ".log");
+        String classpath = System.getProperty("surefire.test.class.path", System.getProperty("java.class.path"));
+        Process process = new ProcessBuilder(Path.of(System.getProperty("java.home"), "bin", "java").toString(),
+                "-Djava.awt.headless=true", "-Djava.io.tmpdir=" + System.getProperty("java.io.tmpdir"),
+                "-cp", classpath, SeededGenerationProcess.class.getName(), output.toString(), artwork.toString(),
+                Long.toString(seed), cut, arrangement, Boolean.toString(boardPieces), Integer.toString(nativeSeed))
+                .redirectErrorStream(true).redirectOutput(log.toFile()).start();
+        try {
+            assertTrue(process.waitFor(90, TimeUnit.SECONDS), "Seed replay process timed out: " + log);
+            assertEquals(0, process.exitValue(), Files.readString(log));
+        } finally {
+            if (process.isAlive()) {
+                process.destroyForcibly();
+                assertTrue(process.waitFor(10, TimeUnit.SECONDS), "Seed replay process could not be stopped");
+            }
+        }
+    }
+
+    public static final class SeededGenerationProcess {
+        public static void main(String[] args) throws IOException {
+            nu.pattern.OpenCV.loadLocally();
+            org.opencv.core.Core.setRNGSeed(Integer.parseInt(args[6]));
+            byte[] image = Files.readAllBytes(Path.of(args[1]));
+            var client = new MetArtworkClient((uri, maximum) -> {
+                if (uri.getPath().contains("/objects/")) {
+                    return "{\"isPublicDomain\":true,\"primaryImage\":\"https://images.metmuseum.org/test.jpg\"}"
+                            .getBytes(UTF_8);
+                }
+                if (uri.getHost().equals("images.metmuseum.org")) {
+                    return image;
+                }
+                throw new IOException("Seed replay must not consult live search: " + uri);
+            });
+            List<String> options = new java.util.ArrayList<>(List.of("-pieces", "9", "-seed", args[2],
+                    "-cut", args[3], "-arrangement", args[4], "-megapixels", "0.1"));
+            if (Boolean.parseBoolean(args[5])) {
+                options.add("-board-pieces");
+            }
+            var arguments = JigsawSolverCli.parseGenerateOptions("generate", options.toArray(String[]::new),
+                    16, 50, true);
+            JigsawSolverCli.generateDataset(Path.of(args[0]), arguments, client::download, System.out);
+        }
+    }
+
+    private static void assertGeneratedArtifactsEqual(Path firstRun, Path replayRun) throws IOException {
+        try (var firstFiles = Files.walk(firstRun); var replayFiles = Files.walk(replayRun)) {
+            List<Path> expectedFiles = firstFiles.filter(Files::isRegularFile).map(firstRun::relativize).sorted()
+                    .toList();
+            assertEquals(expectedFiles,
+                    replayFiles.filter(Files::isRegularFile).map(replayRun::relativize).sorted().toList());
+            var json = new com.fasterxml.jackson.databind.ObjectMapper();
+            for (Path relative : expectedFiles) {
+                Path file = firstRun.resolve(relative);
+                Path actual = replayRun.resolve(relative);
+                if (file.toString().endsWith(".json")) {
+                    assertEquals(json.readTree(file.toFile()), json.readTree(actual.toFile()), relative.toString());
+                } else {
+                    assertArrayEquals(Files.readAllBytes(file), Files.readAllBytes(actual), relative.toString());
+                }
+            }
+        }
+    }
+
     @Test
     void parsesClusteredArrangementAndRejectsInvalidUses() {
         for (String command : List.of("generate", "evaluate")) {

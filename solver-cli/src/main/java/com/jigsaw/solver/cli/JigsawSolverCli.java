@@ -162,6 +162,7 @@ public final class JigsawSolverCli {
     static void generateDataset(Path output, GenerateArguments generate, ArtworkDownloader downloader,
             PrintStream log) throws IOException {
         SyntheticPuzzle.Options options = generate.options();
+        log.printf("Generation seed: %d%n", options.seed());
         SyntheticPuzzle.Dataset dataset;
         if (!generate.white() && options.image() == null) {
             log.println("Downloading a public-domain painting from The Metropolitan Museum of Art...");
