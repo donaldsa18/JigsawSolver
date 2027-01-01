@@ -971,6 +971,10 @@ annotation improvement. The final combined `verify` passes 35 focused tests (12 
 10 board-detector, 5 scene-evaluator and 8 command-parser tests), stable-JAR smoke verification,
 Spotless, PMD/CPD and SpotBugs. No full-suite, real-photo or speed improvement is claimed.
 
+Checked-in evidence: [paired comparison CSV](experiments/issue8-annotation-accuracy/comparison.csv),
+[colored detections before/after](experiments/issue8-annotation-accuracy/colored-detections.jpg), and
+[board detections before/after](experiments/issue8-annotation-accuracy/board-detections.jpg).
+
 ## 6. Shared architecture and platforms
 
 **Decision (periodic namespace review, issue #21; baseline `8a37bdf`):** move
