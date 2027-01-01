@@ -147,7 +147,14 @@ public final class JigsawImageService {
     public AnnotationResult annotate(Path photoPath, Path outputDirectory, RegionSelector selector, boolean force,
             AnnotationAlgorithm algorithm, BoardAnnotationAlgorithm boardAlgorithm) throws IOException {
         Objects.requireNonNull(selector, "selector");
-        return annotate(photoPath, outputDirectory, selector, false, force, algorithm, boardAlgorithm);
+        return annotate(photoPath, outputDirectory, selector, false, true, force, algorithm, boardAlgorithm);
+    }
+
+    /** Annotates with new selections without loading regions saved for an earlier photo. */
+    public AnnotationResult annotateFresh(Path photoPath, Path outputDirectory, RegionSelector selector, boolean force,
+            AnnotationAlgorithm algorithm, BoardAnnotationAlgorithm boardAlgorithm) throws IOException {
+        Objects.requireNonNull(selector, "selector");
+        return annotate(photoPath, outputDirectory, selector, false, false, force, algorithm, boardAlgorithm);
     }
 
     public AnnotationResult annotateSaved(Path photoPath, Path outputDirectory) throws IOException {
@@ -165,12 +172,12 @@ public final class JigsawImageService {
 
     public AnnotationResult annotateSaved(Path photoPath, Path outputDirectory, boolean force,
             AnnotationAlgorithm algorithm, BoardAnnotationAlgorithm boardAlgorithm) throws IOException {
-        return annotate(photoPath, outputDirectory, null, true, force, algorithm, boardAlgorithm);
+        return annotate(photoPath, outputDirectory, null, true, true, force, algorithm, boardAlgorithm);
     }
 
     private AnnotationResult annotate(
-            Path photoPath, Path outputDirectory, RegionSelector selector, boolean reuseSavedRegions, boolean force,
-            AnnotationAlgorithm algorithm, BoardAnnotationAlgorithm boardAlgorithm)
+            Path photoPath, Path outputDirectory, RegionSelector selector, boolean reuseSavedRegions,
+            boolean loadPrevious, boolean force, AnnotationAlgorithm algorithm, BoardAnnotationAlgorithm boardAlgorithm)
             throws IOException {
         Objects.requireNonNull(photoPath, "photoPath");
         Objects.requireNonNull(outputDirectory, "outputDirectory");
@@ -185,7 +192,7 @@ public final class JigsawImageService {
             stages.accept(reuseSavedRegions ? ProcessingStage.SAVED_REGIONS : ProcessingStage.REGION_SELECTION);
             AnnotationData.Annotations selection = reuseSavedRegions
                     ? tool.annotateSavedRegions(photo, photoPath, outputDirectory)
-                    : tool.annotate(photo, photoPath, outputDirectory, selector);
+                    : tool.annotate(photo, photoPath, outputDirectory, selector, loadPrevious);
             stages.accept(ProcessingStage.ANNOTATION_CACHE);
             progress.accept(reuseSavedRegions
                     ? "Using saved selections; checking for reusable results..."

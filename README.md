@@ -89,11 +89,23 @@ the same options and image inputs.
 
 ## Outputs
 
-- `annotations.json`: detected candidates, selected regions and the annotation run.
-- `matches.json`: assembly suggestions, validation and partial-result information.
-- `runs`: per-run previews, transparent piece PNGs and solve animations, referenced
-  by the reports.
-- `history`: snapshots of earlier reports.
+Each CLI project has a `project.json` marker and up to two datasets:
+
+```text
+puzzle-data\
+  detected\     Photo annotations, when available
+  generated\    Exact generated puzzle and scene, when available
+```
+
+Each dataset stores `annotations.json`, `matches.json` after solving, and its own
+`runs` and `history` folders. A real-photo project does not create `generated`.
+`solve puzzle-data` uses `detected` when available, otherwise `generated`; pass
+either dataset folder explicitly to choose it. A scene project without detections
+requires an explicit `generated` selection instead of falling back. Scene
+projects reject detected results referring to an older generated scene. After
+moving a scene project, regenerate or reannotate its scene before solving:
+generated scene source paths are absolute. Use a new project folder for older
+layouts; existing files are not moved or deleted.
 
 ## Limitations
 

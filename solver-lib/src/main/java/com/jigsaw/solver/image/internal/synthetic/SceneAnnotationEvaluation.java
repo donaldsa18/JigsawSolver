@@ -66,7 +66,7 @@ public final class SceneAnnotationEvaluation {
                 annotationPoints(polygon(truth.path("board"), width, height)),
                 annotationPoints(polygon(truth.path("loosePieceRegion"), width, height)),
                 annotationPoints(polygon(truth.path("reference"), width, height)));
-        return new JigsawImageService().annotate(photo, output, (preview, previous) -> regions, false, algorithm,
+        return new JigsawImageService().annotateFresh(photo, output, (preview, previous) -> regions, false, algorithm,
                 boardAlgorithm);
     }
 
