@@ -15,12 +15,12 @@ import org.opencv.imgproc.Imgproc;
 /** Seeded furniture proportions and projected wooden construction, in centimetres. */
 final class SceneTable {
     enum Style {
-        DESK, COFFEE, DINING
+        COFFEE, DINING, FARMHOUSE, WRITING_DESK, CONSOLE
     }
 
     record Model(Style style, double widthCm, double depthCm, double heightCm, double thicknessCm,
             double cornerRadiusCm, double legWidthCm, double footWidthCm, double legInsetCm,
-            double splayCm, double shelfHeightCm) {
+            double splayCm, double shelfHeightCm, double apronHeightCm) {
         int pixelWidth(double ppc) {
             return (int) Math.round(Math.round(depthCm * ppc) * widthCm / depthCm);
         }
@@ -30,16 +30,21 @@ final class SceneTable {
     }
 
     static List<Model> candidates(long seed) {
-        List<Style> styles = new ArrayList<>(List.of(Style.DESK, Style.COFFEE, Style.DINING));
+        List<Style> styles = new ArrayList<>(List.of(Style.values()));
         Collections.shuffle(styles, new Random(seed ^ 0x5441424c45545950L));
         List<Model> models = new ArrayList<>();
         for (Style style : styles) {
-            List<SceneDimensions.Desk> sizes = switch (style) {
-                case DESK -> SceneDimensions.DESKS;
-                case COFFEE -> List.of(new SceneDimensions.Desk(90, 55), new SceneDimensions.Desk(118, 78));
-                case DINING -> List.of(new SceneDimensions.Desk(140, 78));
+            List<SceneDimensions.TableSize> sizes = switch (style) {
+                case COFFEE -> List.of(new SceneDimensions.TableSize(90, 55), new SceneDimensions.TableSize(118, 78));
+                case DINING -> List.of(new SceneDimensions.TableSize(120, 60), new SceneDimensions.TableSize(140, 70),
+                        new SceneDimensions.TableSize(140, 78), new SceneDimensions.TableSize(160, 80),
+                        new SceneDimensions.TableSize(180, 80), new SceneDimensions.TableSize(200, 80));
+                case FARMHOUSE ->
+                    List.of(new SceneDimensions.TableSize(152, 95), new SceneDimensions.TableSize(223, 95));
+                case WRITING_DESK -> List.of(new SceneDimensions.TableSize(155, 65));
+                case CONSOLE -> List.of(new SceneDimensions.TableSize(157, 40));
             };
-            for (SceneDimensions.Desk size : sizes) {
+            for (SceneDimensions.TableSize size : sizes) {
                 models.add(model(style, size.width(), size.depth()));
             }
         }
@@ -48,9 +53,11 @@ final class SceneTable {
 
     private static Model model(Style style, double width, double depth) {
         return switch (style) {
-            case DESK -> new Model(style, width, depth, 73, 3, 4, 4, 4, 7, 0, 0);
-            case COFFEE -> new Model(style, width, depth, 45, 5, 0.6, 5, 5, 4, 0, 16);
-            case DINING -> new Model(style, width, depth, 74, 2.5, 5, 4.5, 2.5, 7, 4, 0);
+            case COFFEE -> new Model(style, width, depth, 45, 5, 0.6, 5, 5, 4, 0, 16, 0);
+            case DINING -> new Model(style, width, depth, 74, 2.5, 5, 4.5, 2.5, 7, 4, 0, 0);
+            case FARMHOUSE -> new Model(style, width, depth, 75, 3, 1, 7, 7, 6, 0, 0, 9);
+            case WRITING_DESK -> new Model(style, width, depth, 74, 3, 0.8, 4.5, 3.5, 5, 0, 0, 6);
+            case CONSOLE -> new Model(style, width, depth, 74, 2.5, 0.6, 4, 4, 5, 0, 12, 7);
         };
     }
 
@@ -65,13 +72,16 @@ final class SceneTable {
         for (int i = 0; i < 2; i++) {
             drawWoodLeg(photo, camera, table, legs.get(i), ppc, model, light);
         }
+        if (model.apronHeightCm() > 0) {
+            drawApron(photo, camera, table, ppc, model, light);
+        }
         if (model.shelfHeightCm() > 0) {
             double inset = (model.legInsetCm() + model.legWidthCm() / 2) * ppc;
             Point centre = new Point(table.x + table.width / 2.0, table.y + table.height / 2.0);
             double z = -(model.heightCm() - model.shelfHeightCm()) * ppc;
             drawPrism(photo, camera, centre, centre, table.width - 2 * inset, table.height - 2 * inset,
                     table.width - 2 * inset, table.height - 2 * inset, z, z - 1.8 * ppc,
-                    new Scalar(65, 88, 108), light, ppc);
+                    wood(model), light, ppc);
         }
         for (int i = 2; i < legs.size(); i++) {
             drawWoodLeg(photo, camera, table, legs.get(i), ppc, model, light);
@@ -80,11 +90,42 @@ final class SceneTable {
 
     private static void drawWoodLeg(Mat photo, SyntheticScene.Camera camera, Rect table, Point leg,
             double ppc, Model model, SyntheticScene.PointLight light) {
-        Scalar wood = model.style() == Style.COFFEE ? new Scalar(65, 88, 108) : new Scalar(125, 161, 185);
         drawPrism(photo, camera, leg, foot(leg, table, ppc, model),
                 model.legWidthCm() * ppc, model.legWidthCm() * ppc,
                 model.footWidthCm() * ppc, model.footWidthCm() * ppc,
-                -model.thicknessCm() * ppc, -model.heightCm() * ppc, wood, light, ppc);
+                -model.thicknessCm() * ppc, -model.heightCm() * ppc, wood(model), light, ppc);
+    }
+
+    private static Scalar wood(Model model) {
+        return switch (model.style()) {
+            case COFFEE, CONSOLE -> new Scalar(65, 88, 108);
+            case FARMHOUSE -> new Scalar(80, 105, 130);
+            default -> new Scalar(125, 161, 185);
+        };
+    }
+
+    private static void drawApron(Mat photo, SyntheticScene.Camera camera, Rect table,
+            double ppc, Model model, SyntheticScene.PointLight light) {
+        double inset = (model.legInsetCm() + model.legWidthCm() / 2) * ppc;
+        double left = table.x + inset;
+        double right = table.x + table.width - inset;
+        double far = table.y + inset;
+        double near = table.y + table.height - inset;
+        double centreX = (left + right) / 2;
+        double centreY = (far + near) / 2;
+        double beam = 2 * ppc;
+        double[][] rails = {
+                {centreX, far + beam / 2, right - left, beam},
+                {left + beam / 2, centreY, beam, near - far},
+                {right - beam / 2, centreY, beam, near - far},
+                {centreX, near - beam / 2, right - left, beam}
+        };
+        double topZ = -model.thicknessCm() * ppc;
+        for (double[] rail : rails) {
+            Point centre = new Point(rail[0], rail[1]);
+            drawPrism(photo, camera, centre, centre, rail[2], rail[3], rail[2], rail[3],
+                    topZ, topZ - model.apronHeightCm() * ppc, wood(model), light, ppc);
+        }
     }
 
     private static void drawPrism(Mat photo, SyntheticScene.Camera camera, Point top, Point foot,

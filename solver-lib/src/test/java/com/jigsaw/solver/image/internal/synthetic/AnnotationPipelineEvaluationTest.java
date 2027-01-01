@@ -115,6 +115,21 @@ class AnnotationPipelineEvaluationTest {
     }
 
     @Test
+    void doesNotOversplitTouchingPiecesOnSeed301(@TempDir Path directory) throws Exception {
+        Path puzzle = directory.resolve("puzzle");
+        SyntheticPuzzle.generate(puzzle,
+                new SyntheticPuzzle.Options(8, 8, 301, null, 50, true, SyntheticPuzzle.CutStyle.JITTERED_GRID, 0.5,
+                        SyntheticPuzzle.SceneArrangement.TOUCHING));
+        Path truth = puzzle.resolve(SyntheticPuzzle.readGenerated(puzzle).annotationArtifacts())
+                .resolve("scene-ground-truth.json");
+        Path annotation = directory.resolve("annotation");
+        SyntheticPuzzle.annotateScene(truth, annotation);
+        var result = SyntheticPuzzle.evaluateSceneDetailed(truth, annotation.resolve("annotations.json"));
+        assertEquals(32, result.metrics().matchedPieces(), result.toString());
+        assertEquals(32, result.metrics().detectedPieces(), result.toString());
+    }
+
+    @Test
     void scoresContactPairSeparatelyFromOtherPieces(@TempDir Path directory) throws Exception {
         Path puzzle = directory.resolve("puzzle");
         SyntheticPuzzle.generate(puzzle,
