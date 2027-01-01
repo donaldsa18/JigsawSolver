@@ -142,10 +142,11 @@ final class SyntheticScene {
                     light, eye, seed);
             applyIllumination(scene, light, 0, 0, 0);
 
-            List<Point> outline = deskOutline(table, ppc);
-            double thickness = SceneDimensions.DESK_THICKNESS * ppc;
-            List<Point> legs = legs(table, ppc);
-            Camera camera = camera(table, photoWidth, photoHeight, ppc, outline, paper, boxHeight, seed);
+            SceneTable.Model model = desk.model();
+            List<Point> outline = deskOutline(table, ppc, model);
+            double thickness = model.thicknessCm() * ppc;
+            List<Point> legs = legs(table, ppc, model);
+            Camera camera = camera(table, photoWidth, photoHeight, ppc, outline, paper, boxHeight, seed, model);
             transform = camera.transform(0);
             topTransform = camera.transform(boxHeight);
             int supersample = (long) photoWidth * photoHeight <= 1_500_000 ? SUPERSAMPLE : 1;
@@ -153,8 +154,12 @@ final class SyntheticScene {
             renderTransform = large.transform(0);
             renderTop = large.transform(boxHeight);
             render.create(photoHeight * supersample, photoWidth * supersample, CvType.CV_8UC3);
-            drawFloor(render, large, outline, legs, ppc, light, seed);
-            drawLegs(render, large, legs, ppc, light);
+            drawFloor(render, large, table, outline, legs, ppc, light, seed, model);
+            if (model.style() == SceneTable.Style.DESK) {
+                drawLegs(render, large, table, legs, ppc, light, model);
+            } else {
+                SceneTable.drawWoodFrame(render, large, table, legs, ppc, model, light);
+            }
             drawDeskEdge(render, scene, large, outline, thickness, ppc, light, seed);
             drawDeskTop(render, scene, outline, ppc, light, renderTransform);
             if (referenceSheet) {
@@ -180,7 +185,7 @@ final class SyntheticScene {
                     arrangement == SceneArrangement.SPACED ? null : arrangement,
                     contact == null ? null : List.of(contact),
                     clustered == null ? null : clustered.groups(),
-                    clustered == null ? null : clustered.occlusions());
+                    clustered == null ? null : clustered.occlusions(), model);
             JSON.writeValue(output.resolve("scene-ground-truth.json").toFile(), truth);
         } finally {
             scene.release();
@@ -263,10 +268,10 @@ final class SyntheticScene {
             lidWidth = imageWidth + 2 * margin;
             lidHeight = imageHeight + 2 * margin;
         }
-        for (SceneDimensions.Desk size : SceneDimensions.DESKS) {
-            int depth = (int) Math.round(size.depth() * ppc);
+        for (SceneTable.Model model : SceneTable.candidates(seed)) {
+            int depth = (int) Math.round(model.depthCm() * ppc);
             Rect table = new Rect(PIECE_CANVAS, PIECE_CANVAS,
-                    (int) Math.round(depth * size.width() / size.depth()), depth);
+                    (int) Math.round(depth * model.widthCm() / model.depthCm()), depth);
             int inset = (int) Math.round(SceneDimensions.PIECE_EDGE_MARGIN * ppc);
             int boxInset = (int) Math.round(5 * ppc);
             int clearance = (int) Math.round(ppc);
@@ -299,7 +304,7 @@ final class SyntheticScene {
             }
             if (pieces != null) {
                 pieces.addAll(boardLayout.pieces());
-                return new Desk(ppc, table, board, image, paper, workspace, pieces, box.height());
+                return new Desk(ppc, table, board, image, paper, workspace, pieces, box.height(), model);
             }
         }
         throw new IOException("The " + total + "-piece puzzle and its loose pieces do not fit at real size on a "
@@ -307,7 +312,7 @@ final class SyntheticScene {
     }
 
     private record Desk(double pixelsPerCm, Rect table, Rect board, Rect image, Rect paper, Rect workspace,
-            List<ScenePlacement> pieces, double boxHeightCm) {
+            List<ScenePlacement> pieces, double boxHeightCm, SceneTable.Model model) {
     }
 
     private record Contact(String firstPieceId, String secondPieceId, Pixel firstPlanePixel,
@@ -383,7 +388,7 @@ final class SyntheticScene {
             throw new IOException("Could not place a cluster of loose pieces clear of the board and box.");
         }
         Desk result = new Desk(desk.pixelsPerCm(), desk.table(), desk.board(), desk.image(), desk.paper(),
-                desk.workspace(), pieces, desk.boxHeightCm());
+                desk.workspace(), pieces, desk.boxHeightCm(), desk.model());
         return new ClusteredLayout(result, groups, clusterOcclusions(pieces, geometry));
     }
 
@@ -562,7 +567,7 @@ final class SyntheticScene {
                         Contact contact = new Contact(pieces.get(first).source().pieceId(), original.source().pieceId(),
                                 a, new Pixel(a.x() + 1, a.y()), offset.adjacent(), 0);
                         return new TouchingLayout(new Desk(desk.pixelsPerCm(), desk.table(), desk.board(), desk.image(),
-                                desk.paper(), desk.workspace(), relocated, desk.boxHeightCm()), contact);
+                                desk.paper(), desk.workspace(), relocated, desk.boxHeightCm(), desk.model()), contact);
                     }
                 }
             }
@@ -673,7 +678,7 @@ final class SyntheticScene {
                 scaled(desk.image(), scale), scaled(desk.paper(), scale), scaled(desk.workspace(), scale),
                 desk.pieces().stream().map(piece -> new ScenePlacement(piece.source(), piece.x() * scale,
                         piece.y() * scale)).toList(),
-                desk.boxHeightCm());
+                desk.boxHeightCm(), desk.model());
     }
 
     private static Rect scaled(Rect rect, int scale) {
@@ -681,8 +686,8 @@ final class SyntheticScene {
     }
 
     /** Desktop outline, clockwise: straight sides joined by rounded corners. */
-    private static List<Point> deskOutline(Rect table, double ppc) {
-        double radius = SceneDimensions.DESK_CORNER_RADIUS * ppc;
+    private static List<Point> deskOutline(Rect table, double ppc, SceneTable.Model model) {
+        double radius = model.cornerRadiusCm() * ppc;
         double[][] corners = {
                 {table.x + table.width - radius, table.y + radius, -90},
                 {table.x + table.width - radius, table.y + table.height - radius, 0},
@@ -709,7 +714,7 @@ final class SyntheticScene {
         return points;
     }
 
-    private static Point[] projectPoints(List<Point> points, Mat transform) {
+    static Point[] projectPoints(List<Point> points, Mat transform) {
         MatOfPoint2f source = new MatOfPoint2f(points.toArray(Point[]::new));
         MatOfPoint2f destination = new MatOfPoint2f();
         try {
@@ -722,8 +727,8 @@ final class SyntheticScene {
     }
 
     /** Leg centres in plane pixels, far pair first so that nearer legs are drawn over them. */
-    private static List<Point> legs(Rect table, double ppc) {
-        double inset = SceneDimensions.LEG_INSET * ppc;
+    static List<Point> legs(Rect table, double ppc, SceneTable.Model model) {
+        double inset = model.legInsetCm() * ppc;
         double left = table.x + inset;
         double right = table.x + table.width - inset;
         double far = table.y + inset;
@@ -732,17 +737,18 @@ final class SyntheticScene {
     }
 
     /** A leg as an upright cylinder on screen: where it meets the desk, the floor, and its size there. */
-    private record LegShape(Point top, Point foot, double halfWidth, double capHeight) {
+    record LegShape(Point top, Point foot, double halfWidth, double capHeight) {
     }
 
-    private static LegShape legShape(Camera camera, Point leg, double ppc) {
-        Mat upper = camera.transform(-SceneDimensions.DESK_THICKNESS * ppc);
-        Mat lower = camera.transform(-SceneDimensions.DESK_HEIGHT * ppc);
+    static LegShape legShape(Camera camera, Rect table, Point leg, double ppc, SceneTable.Model model) {
+        Mat upper = camera.transform(-model.thicknessCm() * ppc);
+        Mat lower = camera.transform(-model.heightCm() * ppc);
         try {
-            Point side = new Point(leg.x + SceneDimensions.LEG_DIAMETER * ppc / 2, leg.y);
+            Point side = new Point(leg.x + model.legWidthCm() * ppc / 2, leg.y);
             Point[] top = projectPoints(List.of(leg, side), upper);
-            double halfWidth = top[1].x - top[0].x;
-            return new LegShape(top[0], projectPoints(List.of(leg), lower)[0], halfWidth,
+            double halfWidth = Math.hypot(top[1].x - top[0].x, top[1].y - top[0].y);
+            return new LegShape(top[0], projectPoints(List.of(SceneTable.foot(leg, table, ppc, model)), lower)[0],
+                    halfWidth,
                     halfWidth * Math.sin(camera.pitch()));
         } finally {
             upper.release();
@@ -751,9 +757,10 @@ final class SyntheticScene {
     }
 
     /** Round steel legs, shaded in vertical strips. */
-    private static void drawLegs(Mat photo, Camera camera, List<Point> legs, double ppc, PointLight light) {
+    private static void drawLegs(Mat photo, Camera camera, Rect table, List<Point> legs, double ppc, PointLight light,
+            SceneTable.Model model) {
         for (Point leg : legs) {
-            LegShape shape = legShape(camera, leg, ppc);
+            LegShape shape = legShape(camera, table, leg, ppc, model);
             double toEye = Math.atan2(camera.eyeY() - leg.y, camera.eyeX() - leg.x);
             double toLight = Math.atan2(light.y() - leg.y, light.x() - leg.x);
             for (int i = 0; i < 16; i++) {
@@ -779,19 +786,20 @@ final class SyntheticScene {
     }
 
     @SuppressFBWarnings(value = "RV_RETURN_VALUE_IGNORED_INFERRED", justification = "OpenCV Mat.setTo mutates the receiver; its returned Mat is the same object.")
-    private static void drawFloor(Mat photo, Camera camera, List<Point> outline, List<Point> legs, double ppc,
-            PointLight light, long seed) {
+    private static void drawFloor(Mat photo, Camera camera, Rect table, List<Point> outline, List<Point> legs,
+            double ppc,
+            PointLight light, long seed, SceneTable.Model model) {
         Mat mask = Mat.zeros(photo.size(), CvType.CV_8UC1);
-        Mat floor = camera.transform(-SceneDimensions.DESK_HEIGHT * ppc);
-        Mat baseboard = camera.transform((-SceneDimensions.DESK_HEIGHT + 8) * ppc);
+        Mat floor = camera.transform(-model.heightCm() * ppc);
+        Mat baseboard = camera.transform((-model.heightCm() + 8) * ppc);
         try {
             double wallY = outline.stream().mapToDouble(p -> p.y).min().orElse(0) - 45 * ppc;
             Point wall = new Point(camera.eyeX(), wallY);
             double wallBottom = projectPoints(List.of(wall), floor)[0].y;
             double baseboardTop = projectPoints(List.of(wall), baseboard)[0].y;
             SceneRoom.render(photo, floor, ppc, seed, wallBottom, baseboardTop);
-            shadeFloor(photo, floor, SceneDimensions.DESK_HEIGHT * ppc, light);
-            double drop = SceneDimensions.DESK_HEIGHT * ppc;
+            shadeFloor(photo, floor, model.heightCm() * ppc, light);
+            double drop = model.heightCm() * ppc;
             double factor = (light.height() + drop) / light.height();
             List<Point> shadow = outline.stream().map(p -> new Point(light.x() + (p.x - light.x()) * factor,
                     light.y() + (p.y - light.y()) * factor)).toList();
@@ -804,8 +812,10 @@ final class SyntheticScene {
             darkenShadow(photo, mask, photo.cols() * 0.012, 0.13);
             mask.setTo(Scalar.all(0));
             for (Point leg : legs) {
-                LegShape shape = legShape(camera, leg, ppc);
-                Imgproc.ellipse(mask, shape.foot(), new Size(shape.halfWidth() * 1.6, shape.capHeight() * 1.6),
+                LegShape shape = legShape(camera, table, leg, ppc, model);
+                double footScale = model.footWidthCm() / model.legWidthCm();
+                Imgproc.ellipse(mask, shape.foot(),
+                        new Size(shape.halfWidth() * footScale * 1.6, shape.capHeight() * footScale * 1.6),
                         0, 0, 360, new Scalar(255), Imgproc.FILLED);
             }
             darkenShadow(photo, mask, photo.cols() * 0.003, 0.2);
@@ -1028,6 +1038,23 @@ final class SyntheticScene {
      */
     static Camera camera(Rect table, int photoWidth, int photoHeight, double ppc, List<Point> outline,
             Rect box, int boxHeight, long seed) {
+        return camera(table, photoWidth, photoHeight, ppc, outline, box, boxHeight, seed,
+                SceneDimensions.DESK_THICKNESS * ppc, List.of());
+    }
+
+    static Camera camera(Rect table, int photoWidth, int photoHeight, double ppc, List<Point> outline,
+            Rect box, int boxHeight, long seed, SceneTable.Model model) {
+        List<Point3> feet = legs(table, ppc, model).stream()
+                .map(leg -> {
+                    Point foot = SceneTable.foot(leg, table, ppc, model);
+                    return new Point3(foot.x, foot.y, -model.heightCm() * ppc);
+                }).toList();
+        return camera(table, photoWidth, photoHeight, ppc, outline, box, boxHeight, seed,
+                model.thicknessCm() * ppc, feet);
+    }
+
+    private static Camera camera(Rect table, int photoWidth, int photoHeight, double ppc, List<Point> outline,
+            Rect box, int boxHeight, long seed, double thickness, List<Point3> feet) {
         Point3 eye = cameraPosition(table, ppc);
         double pitch = pitch(table, ppc);
         double roll = Math.toRadians(1.5 * Math.sin(seed * 0.754877666));
@@ -1035,10 +1062,13 @@ final class SyntheticScene {
         List<double[]> extremes = new ArrayList<>();
         for (Point point : outline) {
             extremes.add(unit.view(point.x, point.y, 0));
-            extremes.add(unit.view(point.x, point.y, -SceneDimensions.DESK_THICKNESS * ppc));
+            extremes.add(unit.view(point.x, point.y, -thickness));
         }
         for (Pixel corner : rectangle(box)) {
             extremes.add(unit.view(corner.x(), corner.y(), boxHeight));
+        }
+        for (Point3 foot : feet) {
+            extremes.add(unit.view(foot.x, foot.y, foot.z));
         }
         double maxX = 0;
         double minY = Double.MAX_VALUE;
@@ -2072,6 +2102,7 @@ final class SyntheticScene {
             @JsonInclude(JsonInclude.Include.NON_NULL) SceneArrangement arrangement,
             @JsonInclude(JsonInclude.Include.NON_NULL) List<Contact> contacts,
             @JsonInclude(JsonInclude.Include.NON_NULL) List<List<String>> clusters,
-            @JsonInclude(JsonInclude.Include.NON_NULL) List<Occlusion> occlusions) {
+            @JsonInclude(JsonInclude.Include.NON_NULL) List<Occlusion> occlusions,
+            SceneTable.Model tableModel) {
     }
 }

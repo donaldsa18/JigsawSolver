@@ -1,0 +1,139 @@
+package com.jigsaw.solver.image.internal.synthetic;
+
+import java.util.EnumSet;
+import java.util.List;
+
+import org.junit.jupiter.api.BeforeAll;
+import org.junit.jupiter.api.Test;
+import org.opencv.core.Core;
+import org.opencv.core.CvType;
+import org.opencv.core.Mat;
+import org.opencv.core.Point;
+import org.opencv.core.Rect;
+import org.opencv.core.Scalar;
+
+import nu.pattern.OpenCV;
+
+import static org.junit.jupiter.api.Assertions.assertEquals;
+import static org.junit.jupiter.api.Assertions.assertTrue;
+
+class SceneTableTest {
+    @BeforeAll
+    static void loadRuntime() {
+        OpenCV.loadLocally();
+    }
+
+    @Test
+    void seededPreferenceCoversEveryConstructionAndRetainsLargerFallbacks() {
+        var selected = EnumSet.noneOf(SceneTable.Style.class);
+        for (long seed = -64; seed < 64; seed++) {
+            var candidates = SceneTable.candidates(seed);
+            assertEquals(candidates, SceneTable.candidates(seed));
+            selected.add(candidates.get(0).style());
+            assertTrue(candidates.stream().anyMatch(model -> model.widthCm() == 200 && model.depthCm() == 80));
+            for (var style : SceneTable.Style.values()) {
+                var sizes = candidates.stream().filter(model -> model.style() == style).toList();
+                for (int i = 1; i < sizes.size(); i++) {
+                    assertTrue(sizes.get(i).widthCm() * sizes.get(i).depthCm() > sizes.get(i - 1).widthCm()
+                            * sizes.get(i - 1).depthCm());
+                }
+            }
+        }
+        assertEquals(EnumSet.allOf(SceneTable.Style.class), selected);
+    }
+
+    @Test
+    void projectedFeetUseTheSelectedFloorHeightAndOutwardSplay() {
+        for (var model : SceneTable.candidates(42)) {
+            Rect table = new Rect(320, 320, (int) (model.widthCm() * 2), (int) (model.depthCm() * 2));
+            var camera = camera(table);
+            Mat floor = camera.transform(-model.heightCm() * 2);
+            try {
+                for (Point leg : SyntheticScene.legs(table, 2, model)) {
+                    Point foot = SceneTable.foot(leg, table, 2, model);
+                    var shape = SyntheticScene.legShape(camera, table, leg, 2, model);
+                    Point expected = SyntheticScene.projectPoints(List.of(foot), floor)[0];
+                    assertEquals(expected.x, shape.foot().x, 1e-8);
+                    assertEquals(expected.y, shape.foot().y, 1e-8);
+                    assertTrue(shape.halfWidth() > 0 && shape.capHeight() > 0);
+                    assertTrue(Math.abs(foot.x - table.x - table.width / 2.0) >= Math
+                            .abs(leg.x - table.x - table.width / 2.0));
+                    assertTrue(Math.abs(foot.y - table.y - table.height / 2.0) >= Math
+                            .abs(leg.y - table.y - table.height / 2.0));
+                }
+            } finally {
+                floor.release();
+            }
+        }
+    }
+
+    @Test
+    void tableFramingIncludesConstructionFeetAndRaisedReference() {
+        for (var model : SceneTable.candidates(42)) {
+            Rect table = new Rect(320, 320, (int) (model.widthCm() * 2), (int) (model.depthCm() * 2));
+            var outline = List.of(new Point(table.x, table.y), new Point(table.x + table.width, table.y),
+                    new Point(table.x + table.width, table.y + table.height),
+                    new Point(table.x, table.y + table.height));
+            Rect box = new Rect(table.x + table.width - 90, table.y + 10, 80, 50);
+            var camera = SyntheticScene.camera(table, 800, 600, 2, outline, box, 12, 42, model);
+            Mat top = camera.transform(0);
+            Mat raised = camera.transform(12);
+            try {
+                for (Point point : SyntheticScene.projectPoints(outline, top)) {
+                    assertInFrame(point);
+                }
+                for (Point leg : SyntheticScene.legs(table, 2, model)) {
+                    assertInFrame(SyntheticScene.legShape(camera, table, leg, 2, model).foot());
+                }
+                for (Point point : SyntheticScene.projectPoints(List.of(new Point(box.x, box.y),
+                        new Point(box.x + box.width, box.y), new Point(box.x + box.width, box.y + box.height),
+                        new Point(box.x, box.y + box.height)), raised)) {
+                    assertInFrame(point);
+                }
+            } finally {
+                top.release();
+                raised.release();
+            }
+        }
+    }
+
+    private static void assertInFrame(Point point) {
+        assertTrue(point.x >= 0 && point.x < 800 && point.y >= 0 && point.y < 600, "outside frame: " + point);
+    }
+
+    @Test
+    void coffeeShelfIsVisibleAndWoodFrameReplaysExactly() {
+        var model = SceneTable.candidates(42).get(0);
+        assertEquals(SceneTable.Style.COFFEE, model.style());
+        var withoutShelf = new SceneTable.Model(model.style(), model.widthCm(), model.depthCm(), model.heightCm(),
+                model.thicknessCm(), model.cornerRadiusCm(), model.legWidthCm(), model.footWidthCm(),
+                model.legInsetCm(), model.splayCm(), 0);
+        Rect table = new Rect(320, 320, 180, 110);
+        var camera = camera(table);
+        var legs = SyntheticScene.legs(table, 2, model);
+        var light = new SyntheticScene.PointLight(280, 200, 250);
+        Mat first = new Mat(600, 800, CvType.CV_8UC3, Scalar.all(220));
+        Mat repeat = first.clone();
+        Mat plain = first.clone();
+        try {
+            SceneTable.drawWoodFrame(first, camera, table, legs, 2, model, light);
+            SceneTable.drawWoodFrame(repeat, camera, table, legs, 2, model, light);
+            SceneTable.drawWoodFrame(plain, camera, table, legs, 2, withoutShelf, light);
+            assertEquals(0, Core.norm(first, repeat, Core.NORM_INF));
+            assertTrue(Core.norm(first, plain, Core.NORM_L1) > 10_000,
+                    "a low shelf must be projected into the image, not merely recorded in metadata");
+        } finally {
+            first.release();
+            repeat.release();
+            plain.release();
+        }
+    }
+
+    private static SyntheticScene.Camera camera(Rect table) {
+        return SyntheticScene.camera(table, 800, 600, 2,
+                List.of(new Point(table.x, table.y), new Point(table.x + table.width, table.y),
+                        new Point(table.x + table.width, table.y + table.height),
+                        new Point(table.x, table.y + table.height)),
+                new Rect(table.x + table.width - 50, table.y + 10, 40, 30), 8, 42);
+    }
+}
