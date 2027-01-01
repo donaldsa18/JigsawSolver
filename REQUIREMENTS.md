@@ -340,6 +340,12 @@ interpolation for upsampling and map the segmentation back to board coordinates.
 small-crop adjustment; it MUST NOT change the processing scale of larger contexts. The README records
 paired synthetic improvements, the observed recall and timing tradeoffs, and remaining limitations.
 
+When a usable piece-size estimate is available, board-background component filtering MUST scale its
+cutoff using the transformed board area, excluding the expanded table context. Retain components at
+least 1/16 of the estimated piece-cell area so disconnected artwork fragments are not discarded merely
+because they are smaller than a complete piece; continue rejecting smaller specks. This is a heuristic,
+not a guarantee that table-colored artwork survives GrabCut.
+
 **Isolated annotation evaluation:** `evaluate annotation` MUST include individually timed correctness measurements
 for rectification, loose detection, touching-component splitting, cutout export, board segmentation, reference
 refinement, grid inference, occupancy, board tracing and cumulative saved artifacts. Isolated runs MUST supply
@@ -550,6 +556,19 @@ The stopped baseline's CPU recording reported 52,698 leaf samples in contour nea
 **Decision (issue #6): reuse identical board-cutout PNGs.** The annotation stage encoded the same full-board RGBA pixels up to three times: `board-reference-refined.png` and `board-region-background-removed.png` always matched after reference refinement, and `board-reference-original.png` matched both when refinement produced no mask. The stage now copies the already written file, saving one full-board PNG encode (two, plus a full-board copy, without a mask) with byte-identical files. `BoardReferenceEvidenceTest` checks the bytes against direct encoding; `BoardCutoutBenchmark` measures the stage. The gain is limited to this output step and is not an end-to-end claim.
 
 Alternatives not adopted: building the transparent loose-piece image with `cvtColor` and `insertChannel` instead of split/merge (prior draft; not ported or measured, so no benefit is claimed); changing PNG compression (rejected without trial because output bytes would differ); reusing the in-memory board instead of re-reading `board-region.jpg` and `reference-image.jpg` (rejected without trial because refinement consumes the JPEG-decoded pixels, so output could change).
+
+**Decision (issue #16): retain small board artwork fragments.** Nine isolated background-removal
+hypotheses were tested against the reported Garden View fixture. The selected component cutoff improves
+raw board recall from 22.60% to 30.08% and IoU from 22.58% to 30.06%, with precision improving from
+99.67% to 99.72%. Re-running the ordinary annotation pipeline on the identical photograph and selected
+regions improves saved board-mask recall from 20.96% to 30.08%. Three independent white/artwork controls
+are unchanged; a larger Millet control improves slightly. The narrower color, corner-only, texture and
+localized texture/color trials are not adopted because of table leakage or control regressions.
+Spatial closing is not adopted because it adds background and changes gap geometry. Raw boundary F1
+slightly decreases (25.65% to 25.38%), most missing artwork remains missing, and reference calibration
+still rejects this fixture. This is a partial synthetic-fixture improvement, not a complete fix or
+real-photo validation. [Individual comparisons, exact metrics and reproduction](docs/experiments/issue16-background-removal.md)
+record the evidence and remaining limitations.
 
 ## 9. Delivery phases
 

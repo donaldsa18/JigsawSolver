@@ -51,10 +51,50 @@ class BoardBackgroundRemoverTest {
             assertEquals(board.rows(), rgba.rows());
             assertEquals(255, (int) rgba.get(2, 2)[3]);
             assertEquals(255, (int) rgba.get(200, 200)[3]);
-            assertEquals(0, (int) rgba.get(290, 290)[3]);
+            assertEquals(0, (int) rgba.get(260, 260)[3]);
+            assertEquals(255, (int) rgba.get(290, 290)[3]);
             assertEquals(0, (int) rgba.get(285, 495)[3]);
         } finally {
             foreground.release();
+            source.release();
+            if (board != null) {
+                board.release();
+            }
+            if (rgba != null) {
+                rgba.release();
+            }
+        }
+    }
+
+    @Test
+    void retainsColoredFragmentsWhileDiscardingTinySpecks() {
+        checkFragmentAndSpeck(new Scalar(220, 80, 30));
+    }
+
+    @Test
+    void retainsWhiteFragmentsWhileDiscardingTinySpecks() {
+        checkFragmentAndSpeck(new Scalar(245, 245, 245));
+    }
+
+    private static void checkFragmentAndSpeck(Scalar artwork) {
+        Mat source = new Mat(320, 400, CvType.CV_8UC3, new Scalar(20, 70, 150));
+        Point[] corners = {
+                new Point(50, 40), new Point(349, 40), new Point(349, 279), new Point(50, 279)
+        };
+        Mat board = null;
+        Mat rgba = null;
+        try {
+            Imgproc.rectangle(source, new Rect(90, 80, 100, 100), artwork, Imgproc.FILLED);
+            Imgproc.rectangle(source, new Rect(230, 110, 25, 22), artwork, Imgproc.FILLED);
+            Imgproc.rectangle(source, new Rect(280, 190, 5, 5), artwork, Imgproc.FILLED);
+            board = PerspectiveCropper.rectify(source, corners);
+            rgba = new BoardBackgroundRemover().remove(board, source, corners,
+                    new LoosePieceDetectionPipeline.PieceSizeEstimate(80, 60));
+            assertEquals(255, (int) rgba.get(60, 60)[3]);
+            assertEquals(255, (int) rgba.get(80, 190)[3]);
+            assertEquals(0, (int) rgba.get(152, 232)[3]);
+            assertEquals(0, (int) rgba.get(190, 200)[3]);
+        } finally {
             source.release();
             if (board != null) {
                 board.release();
