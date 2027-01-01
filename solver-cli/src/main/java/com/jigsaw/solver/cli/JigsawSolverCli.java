@@ -540,6 +540,9 @@ public final class JigsawSolverCli {
                             [-megapixels <0.1..48>] [-annotation-algorithm grabcut|auto|threshold]
                             [-board-annotation-algorithm threshold|shadow|reference|none] [-board-pieces] [-json]
                             Run 18 scenes: three seeds, three cut styles, spaced/touching; third seed is held out.
+                          java -jar jigsaw-solver.jar evaluate annotation-search <new-output-directory>
+                            -seed <integer> -count <1..1000> [annotation options] [-json]
+                            Rank consecutive synthetic scenes by detection quality and retain every case.
                           java -jar jigsaw-solver.jar generate puzzle|scene <output-directory> [-white | -image <path>]
                             [-pieces <count>] [-seed <integer>] [-completion 0..100] [-cut <style>]
                             [-megapixels <0.1..48>]

@@ -78,6 +78,7 @@ and assembly validation. They are reused across library and CLI code without nat
 
 `JigsawSolverCli` parses commands and delegates to the library. `EvaluateCommand` owns solve,
 scene, annotation-stage, touching-splitter, and annotation-suite evaluation.
+It also dispatches bounded annotation-seed searches.
 
 The CLI is divided by adapter responsibility:
 
@@ -909,6 +910,30 @@ report plus `annotation-suite.json`, retaining failed cases explicitly. Repeat w
 levels, resolutions and `-image` artwork; compare `-annotation-algorithm auto` and `threshold` on the same matrix.
 Do not supply `-cut` or `-arrangement` to the suite; it varies them itself. A held-out synthetic seed is not a
 held-out real photograph, and tuning this limited renderer cannot establish real-world accuracy.
+
+For a reproducible bad-seed search:
+
+```powershell
+java -jar solver-cli\target\solver-cli-0.1.0-SNAPSHOT.jar evaluate annotation-search bad-seeds -white -pieces 16 -seed 322 -count 10 -completion 50 -cut rounded -megapixels 0.5 -arrangement touching -json
+```
+
+The output directory must not already exist. The explicit `-seed` and `-count` select 1–1000 consecutive
+seeds; overflow is rejected before creating output. Other options match `evaluate annotation`. Each case
+keeps its scene, truth, annotation and detailed stage report in `seed-<seed>`. The incrementally written
+`annotation-search.json` and optional JSON-only stdout contain settings, replay argument arrays, ranked
+successes and separate generation/annotation/scoring failures. Replace `<new-output-directory>` in a
+case's replay arguments with an unused path and prepend the Java/JAR invocation. Replay uses the same
+generator and native-library version and source artwork; Met artwork is external and not hash-pinned.
+The same generated fixture does not guarantee bit-identical detector scores: native annotation
+algorithms can vary between runs.
+
+Ranking uses ascending detection object F1, `2 * matched / (expected + detected)`, with both empty
+sets scoring 1 and ties ordered by seed. This puts misses and false detections in the ranking without
+mistaking matched-only shape quality for overall detection quality. Precision, recall, missed and extra
+counts, matched IoU and boundary F1 remain separate; undefined metrics remain null. Pipeline failures
+are not ranked, and any case failure makes the command exit nonzero. The summary is not a real-photo
+accuracy claim: regions are supplied, the scene model is limited, and full-silhouette truth penalizes
+occluded pieces even where the visible part is correctly annotated.
 
 For low-resolution board crops, GrabCut now upscales the context when its shortest dimension is below
 100 pixels, by at most 3x and without exceeding 1600 pixels on the longest side. It uses linear
