@@ -291,11 +291,11 @@ Contour edges MUST include both snapped corner endpoints when calculating their 
 - **Project layout:** CLI projects MUST distinguish photo-derived `detected` data from exact `generated` data, with independent annotation/solve reports, runs, and histories. Real-photo projects MUST NOT create an empty `generated` dataset. Root `solve` selects detected data when present, otherwise generated data, except that scene projects without detections require explicit generated selection; either dataset can be selected explicitly. Do not silently adopt or delete unrelated nonempty directories.
 - **Generated scene reannotation:** On successful regeneration, use the new scene's known regions without loading coordinates from the previous photo, and preserve earlier generated and detection run histories. If annotation fails during scene generation, restore the previous generated report. Scene-project and explicit detected solves MUST reject annotations from an older scene, including after interrupted publication. Generated-scene paths under another `generated/runs` directory MUST be rejected; regenerate or reannotate a moved scene project before solving.
 - **Generated synthetic benchmark:** `generate` MUST create a seeded puzzle in white or image mode, with transparent loose pieces, saved ground truth, and annotation artifacts that let the generated folder be processed directly by the `solve` CLI. Publish the annotation report, history, and timestamped run using the same folder structure as `annotate`; keep synthetic benchmark artifacts in that run. Regenerating into an existing generated-puzzle directory MUST publish a new run while preserving prior runs and reports; unrelated existing directories MUST NOT be overwritten. The optional `-pieces` count defaults to 1000; select a near-square grid of at least the requested count, or with a supplied image a grid following its shape with close to that count, and report its actual dimensions and count. Do not impose an arbitrary puzzle-size cap, though integer, image-format, memory, and disk limits apply. It MUST support an optional integer completion percentage from 0 to 100, round the placed-piece count to the nearest whole piece (halves up), and print the actual count; without the option generate an approximately half-complete puzzle. Place the border first, or a partial border if the requested count is smaller; then grow a seeded, connected interior shape. Zero completion has no placed pieces, and 100 has no loose pieces. Matching dimensions, seed, and completion setting MUST yield matching geometry, placement, and rotation in both modes. Generated evaluation requires at least one loose piece and MUST NOT be presented as real-photo accuracy.
-- **Generated annotation scenes:** `generate puzzle` creates the existing puzzle dataset; opt-in `generate scene` MUST publish the same solve artifacts under `<output>/generated`, plus a seeded scene with a licensed table texture, a smaller reference printed on a box, placed and loose pieces, shadows, perspective, and photo-space ground-truth regions and piece polygons. The finite table plane MUST use seed-selected coffee-table, desk or dining-table construction, choosing the smallest fitting size of the preferred type and falling back to other types in seeded order when necessary. Puzzle, pieces, box, table and legs MUST be sized from the scene size guidelines below, vertical edges MUST follow the same camera projection as the horizontal planes, and the box MUST remain clear of the puzzle and loose pieces. The poster scene presentation (`-reference poster`, alias `-reference-sheet`) MUST replace the box with one matte printed sheet in the same reserved tabletop footprint, use the tabletop homography for the printed image and sheet bounds, and record zero box height. By default the seed chooses between box and poster. It MUST preserve the single unambiguous artwork reference, piece inventory, puzzle geometry and truth, avoid all puzzle/piece overlap, and add no third-party image assets. By default, every loose piece MUST stay off the puzzle board, because the current algorithms do not reliably handle pieces on it. The opt-in `-board-pieces` scene option MUST place some loose pieces near the board centre within empty puzzle space when they fit, without overlapping assembled or other loose pieces, and keep at least one loose piece on the desktop when any exist. Place loose pieces on the desktop away from its edges. Shadow geometry MUST follow one point light, with equal piece heights for placed and loose pieces and a larger box height; face shading uses the area-light approximation described below. Tabletop objects MUST share a front-facing standing-camera table-plane-to-photo perspective; save that homography and the corresponding unwarped points for verification. The raised reference MUST use a camera-consistent projection with its own saved top-plane homography and an accurately bounded printed image. `generate scene` MUST then annotate the scene with its known regions, without a selection window, into `<output>/detected` using the same folder layout as `annotate`. Scene evaluation verifies image identity and reports loose-piece precision, recall and matched IoU at a 0.5 threshold using deterministic greedy one-to-one pairing, plus mean board-corner error. Undefined metrics are reported as unavailable. Known-region runs do not evaluate region selection. Generated scenes are stylized and MUST NOT be presented as validated real-photo accuracy.
+- **Generated annotation scenes:** `generate puzzle` creates the existing puzzle dataset; opt-in `generate scene` MUST publish the same solve artifacts under `<output>/generated`, plus a seeded scene with a licensed table texture, a smaller reference printed on a box, placed and loose pieces, shadows, perspective, and photo-space ground-truth regions and piece polygons. The finite table plane MUST use seed-selected coffee-table or dining-table construction, choosing the smallest fitting size of the preferred type and falling back to other types in seeded order when necessary. Puzzle, pieces, box, table and legs MUST be sized from the scene size guidelines below, vertical edges MUST follow the same camera projection as the horizontal planes, and the box MUST remain clear of the puzzle and loose pieces. The poster scene presentation (`-reference poster`, alias `-reference-sheet`) MUST replace the box with one matte printed sheet in the same reserved tabletop footprint, use the tabletop homography for the printed image and sheet bounds, and record zero box height. By default the seed chooses between box and poster. It MUST preserve the single unambiguous artwork reference, piece inventory, puzzle geometry and truth, avoid all puzzle/piece overlap, and add no third-party image assets. By default, every loose piece MUST stay off the puzzle board, because the current algorithms do not reliably handle pieces on it. The opt-in `-board-pieces` scene option MUST place some loose pieces near the board centre within empty puzzle space when they fit, without overlapping assembled or other loose pieces, and keep at least one loose piece on the desktop when any exist. Place loose pieces on the desktop away from its edges. Shadow geometry MUST follow one point light, with equal piece heights for placed and loose pieces and a larger box height; face shading uses the area-light approximation described below. Tabletop objects MUST share a front-facing standing-camera table-plane-to-photo perspective; save that homography and the corresponding unwarped points for verification. The raised reference MUST use a camera-consistent projection with its own saved top-plane homography and an accurately bounded printed image. `generate scene` MUST then annotate the scene with its known regions, without a selection window, into `<output>/detected` using the same folder layout as `annotate`. Scene evaluation verifies image identity and reports loose-piece precision, recall and matched IoU at a 0.5 threshold using deterministic greedy one-to-one pairing, plus mean board-corner error. Undefined metrics are reported as unavailable. Known-region runs do not evaluate region selection. Generated scenes are stylized and MUST NOT be presented as validated real-photo accuracy.
 - **Cardboard material:** Scene piece edges MUST show subtle thickness, warm cut-edge tint, fine texture and fiber-like variation, confined to the existing rendered edge band so silhouettes, ground-truth geometry and solve artifacts remain unchanged.
 - **Scene texture variation:** generated scenes MUST select a table texture deterministically from the seed, use the texture's physical scale, and cache and validate each downloaded texture independently. Add subtle seed-dependent, physically scaled directional grain, pores and scratches, and anisotropic highlight variation over the selected texture without changing texture selection or scene geometry. The microdetail is procedural rather than evidence of a specific measured material, and preserves black and white texture endpoints.
 - **Scene camera finish:** the generated photo MUST use seed-deterministic mild vignette and sensor noise followed by high-quality JPEG quantization, while retaining PNG output and unchanged geometric truth coordinates. No lens distortion is applied so the saved homographies remain valid.
-- **Seeded furniture construction:** table choice MUST use a separate random stream from puzzle cuts, texture selection and piece rotations. Record the selected style and physical dimensions in `tableModel`. Coffee tables MUST have square legs and a low shelf; dining tables MUST have tapered, outward-splayed wooden legs; desks retain round metal legs. Floor height, projected feet and contact shadows MUST use the selected table height. Keep the existing large desktop candidates and explicit packing failure, without shrinking pieces to make an unsuitable table fit.
+- **Seeded furniture construction:** table choice MUST use a separate random stream from puzzle cuts, texture selection and piece rotations. Record the selected style and physical dimensions in `tableModel`. Coffee tables MUST have square legs and a low shelf; dining tables MUST have tapered, outward-splayed wooden legs. The old metal-leg desk MUST NOT be generated. Floor height, projected feet and contact shadows MUST use the selected table height. Retain the previous tabletop sizes as wooden dining-table candidates, including the 200 × 80 cm fallback, and explicit packing failure without shrinking pieces. Removing the old style intentionally changes some historical seeded scenes; replay remains deterministic for the same generator version and inputs.
 - **Handheld scene viewpoint:** frame the table from 105 cm above its surface and 20 cm behind its near edge, with small seed-dependent roll and a true pinhole projection rather than forced vertical alignment. Rendering and truth MUST use the same elevation-aware homographies; box occlusion footprints MUST follow the same camera rays. Bias the framing below centre while keeping the fitted tabletop, raised reference and leg-foot centres visible. The view is a reproducible fixture, not a calibrated phone-camera model.
 - **Framing evidence and limits:** two manually inspected repository photos of the same room have far desktop-edge midpoints near 0.338 and 0.408 of image height. For 100-piece artwork scenes at seeds 42 and 43 (0.3 and 1.2 megapixels respectively), the old far-edge midpoint was approximately 0.179 and the revised midpoint approximately 0.340. This follows the framing cue without matching camera intrinsics, room contents, table dimensions or artwork. The photos are correlated and manually measured; this narrow comparison does not establish broader realism. Color is unchanged because no matched artwork or calibrated color target is available.
 - **Combined scene comparison:** the [before](docs/experiments/issue1-scene-before.png) and [after](docs/experiments/issue1-scene-after.png) use the same artwork, box, 300 pieces, seed 42, 50% completion, rounded cut, clustered layout and 1 MP output. The after combines the revised framing, clustered layout and gloss; changed piece positions follow from the revised clustering. The optional sheet is not shown. These images illustrate the changes, not a measured realism improvement.
@@ -320,12 +320,10 @@ Contour edges MUST include both snapped corner endpoints when calculating their 
   | Piece grid pitch | ≤100 pieces: 4.2; ≤200: 3.0; ≤300: 2.4; more: 1.9 |
   | Piece thickness / minimum gap / desk-edge margin | 0.2 / 0.15 / 4 |
   | Standard box (length × width × height), scaled per brand | ≤500 pieces: 33.5 × 23 × 3.7; ≤1000: 37 × 27 × 5.5; more: 43 × 30 × 6 |
-  | Desk top (width × depth) | 120 × 60, 140 × 70, 160 × 80, 180 × 80 or 200 × 80 |
-  | Desk height / top thickness / corner radius | 73 / 3 / 4 |
-  | Desk leg diameter / inset | 4 / 7 |
   | Coffee top / height / thickness / corner radius | 90 × 55 or 118 × 78 / 45 / 5 / 0.6 |
   | Coffee leg width / inset / shelf height above floor | 5 / 4 / 16 |
-  | Dining top / height / thickness / corner radius | 140 × 78 / 74 / 2.5 / 5 |
+  | Dining top (width × depth) | 120 × 60, 140 × 70, 140 × 78, 160 × 80, 180 × 80 or 200 × 80 |
+  | Dining height / thickness / corner radius | 74 / 2.5 / 5 |
   | Dining leg width / foot width / inset / outward splay | 4.5 / 2.5 / 7 / 4 |
 
 - **Generated artifacts and image input:** Include `board-region-background-removed.png` with transparent gaps derived from the exact generated piece masks. Image mode center-crops to the board aspect ratio. For puzzle generation, the cropped image must be at least 64 pixels per column by 64 pixels per row. Scene generation MUST warn and continue if local artwork is too small for its rendering plane. Do not modify the source image.
@@ -659,6 +657,61 @@ Reproduce with separate baseline and candidate CLI builds and output folders:
 -seed <61|62|63|64> -completion 50 -cut <classic|rounded> -megapixels 1
 -arrangement <spaced|touching> -annotation-algorithm grabcut`. Compare detection metrics and scene PNG hashes
 in `annotation-evaluation.json`; the saved `END_TO_END_MASKS` measurement includes the actual split contours.
+
+**Bad-seed search: distance-split oversegmentation (issue #8).** The distance-partition splitter MUST use
+0.6 times the estimated piece bounding-box area as its expected foreground area, rather than 0.5. Keep the
+existing 0.5 assumption for color watershed. On white seed 301, a pair with approximately 863 foreground
+pixels and estimated box size 28 x 24 was estimated as three pieces by the old area rule, although its
+projected width suggested two. The revised heuristic avoids the extra split; it is not a universal model
+of piece area. This applies wherever distance partition is selected, including the GrabCut integration.
+
+Comparison with baseline `2079132` used GrabCut, known regions, 50% completion, identical scene-image
+SHA-256 hashes for each of 68 baseline/candidate pairs, and the end-to-end photo-polygon scores. Counts
+are matched/detected out of expected pieces, summed over cases. Seed 301 was used to choose the change;
+301-303 are exploratory. Seeds 321-323, 331-333, 341-346 and 351-354 were chosen for validation after fixing
+the candidate. The suite's own tuning/holdout labels do not imply that these validation sets were used
+for tuning this change.
+
+| Cases | Settings | Baseline matched/detected/expected | Candidate matched/detected/expected |
+|---|---|---:|---:|
+| 301-303, 18 scenes | white, 64 pieces, 0.5 MP, 3 cuts x 2 arrangements | 575/576/576 | 575/575/576 |
+| 321-323, 18 scenes | white, 16 pieces, 0.5 MP, 3 cuts x 2 arrangements | 142/169/144 | 142/169/144 |
+| 331-333, 18 scenes | white, 64 pieces, 1 MP, 3 cuts x 2 arrangements | 575/614/576 | 575/612/576 |
+| 341-346, 6 scenes | colored image, 16 or 64 requested pieces, 0.3-1 MP, varied cuts/layouts | 85/131/117 | 85/130/117 |
+| 351-354, 4 scenes | white/colored, 64 requested pieces, 0.5-1 MP, clustered | 85/131/126 | 86/115/126 |
+| 61-64, 4 earlier cases | white, 64 pieces, 1 MP, rounded/touching | 128/131/128 | 128/131/128 |
+
+Seed 301 jittered/touching improved from 32/33 to 32/32; conditional mean IoU rose from 0.8631 to 0.8716
+and boundary F1 from 0.9923 to 0.9995. On validation seed 333, rounded/spaced and rounded/touching each
+improved from 32/37 to 32/36; conditional IoU declined from 0.9304 to 0.9276 and 0.9315 to 0.9286
+respectively, while boundary F1 declined from 0.9817 to 0.9815 and 0.9812 to 0.9809. Colored validation
+seed 345 improved from 8/14 to 8/13, with conditional IoU 0.8879 to 0.9162 and boundary F1 0.9528 to
+0.9816. Clustered seed 352 improved from 32/40 to 32/32 (IoU 0.8613 to 0.9353); colored clustered seed 354
+improved from 30/52 to 31/44 (IoU 0.8147 to 0.8790). Other detection counts in the matrix were unchanged.
+IoU and boundary scores exclude misses and extras; these tradeoffs do not establish improved real-photo
+performance.
+
+The colored input was `experiments/issue31-brand-boxes.jpg` from baseline `2079132` (SHA-256
+`9949c173c7da31c8c2db4df2b90990750fc4e60a79d4f20e7ae5a2449c827d81`); this file was later removed from
+main. Its aspect ratio generated 9 x 7 puzzles for the 64-piece requests and 4 x 4 for the 16-piece
+requests. Seeds 341-346 respectively used classic/spaced 0.5 MP, jittered/touching 0.5 MP, rounded/touching
+1 MP, classic/spaced 0.5 MP, jittered/touching 0.5 MP, and rounded/touching 0.3 MP. Strong failures remain:
+seed 323 rounded/spaced detects 13 objects for 8
+pieces, including small wood-grain contours, while colored seed 341 matches only 19 of 31 and clustered
+seed 351 matches 1 of 32. Clustered seeds 351-354 respectively use white classic 0.5 MP, white rounded 1 MP,
+colored jittered 0.5 MP and colored rounded 1 MP. Clustered scores compare full silhouettes even where
+pieces overlap, so they also reflect occlusion. No filter or general fix for those cases is claimed. These
+synthetic scenes have limited artwork, table, lighting and camera variety; matching uses IoU >= 0.5.
+
+Reproduce the white matrices with separate builds:
+`java -jar solver-cli\target\solver-cli-0.1.0-SNAPSHOT.jar evaluate annotation-suite <folder> -white
+-pieces <16|64> -seed <301|321|331> -completion 50 -megapixels <0.5|1>
+-annotation-algorithm grabcut`. Use 64/0.5, 16/0.5 and 64/1 respectively; the suite spans each seed and
+the following two. For colored, clustered or earlier individual cases, use `evaluate annotation` with the
+settings above and `-image <historical-image-path>` or `-white`. The image can be obtained from baseline
+`2079132` with `git archive --format=tar --output=<archive.tar> 2079132 experiments/issue31-brand-boxes.jpg`
+and extracting the archive. Compare
+`annotation-evaluation.json` and scene hashes; baseline and candidate must use separate output folders.
 
 ## 6. Shared architecture and platforms
 
@@ -1304,6 +1357,9 @@ damaged individual pieces.
 issue #34 decision record describe the rejected approaches and evaluation limits.
 
 ## 13. Issue #47: Seeded table construction
+
+The following section records the original experiment. The metal-leg desk was subsequently
+removed; its former tabletop sizes are now available with the wooden dining construction.
 
 ### Research and modeling decisions
 
