@@ -385,7 +385,7 @@ class SyntheticPuzzleTest {
     void sceneProvidesRepeatablePhotoSpaceGroundTruth(@TempDir Path directory) throws Exception {
         Path first = directory.resolve("first");
         Path second = directory.resolve("second");
-        var options = new SyntheticPuzzle.Options(3, 3, 42, null, 50, true);
+        var options = boxScene(3, 3, 42, null, 50);
         SyntheticPuzzle.generate(first, options);
         SyntheticPuzzle.generate(second, options);
         Path firstRun = artifactDirectory(first);
@@ -548,8 +548,7 @@ class SyntheticPuzzleTest {
         for (int[] shape : new int[][]{{2, 8}, {8, 2}}) {
             for (int completion : new int[]{0, 100}) {
                 Path puzzle = directory.resolve(shape[0] + "-" + shape[1] + "-" + completion);
-                SyntheticPuzzle.generate(puzzle, new SyntheticPuzzle.Options(shape[0], shape[1], 42, null,
-                        completion, true, SyntheticPuzzle.CutStyle.CLASSIC));
+                SyntheticPuzzle.generate(puzzle, boxScene(shape[0], shape[1], 42, null, completion));
                 Path run = artifactDirectory(puzzle);
                 var truth = new ObjectMapper().readTree(run.resolve("scene-ground-truth.json").toFile());
                 assertBoxCamera(truth);
@@ -586,8 +585,7 @@ class SyntheticPuzzleTest {
             solid.release();
         }
         Path puzzle = directory.resolve("puzzle");
-        SyntheticPuzzle.generate(puzzle, new SyntheticPuzzle.Options(2, 2, 42, artwork, 100, true,
-                SyntheticPuzzle.CutStyle.CLASSIC));
+        SyntheticPuzzle.generate(puzzle, boxScene(2, 2, 42, artwork, 100));
         Path run = artifactDirectory(puzzle);
         var truth = new ObjectMapper().readTree(run.resolve("scene-ground-truth.json").toFile());
         var paper = truth.path("paperPlane");
@@ -936,8 +934,7 @@ class SyntheticPuzzleTest {
             int completion = test[1];
             int seed = test[2];
             Path puzzle = directory.resolve(size + "-" + completion + "-" + seed);
-            SyntheticPuzzle.generate(puzzle, new SyntheticPuzzle.Options(size, size, seed, null, completion, true,
-                    SyntheticPuzzle.CutStyle.CLASSIC));
+            SyntheticPuzzle.generate(puzzle, boxScene(size, size, seed, null, completion));
             Path run = artifactDirectory(puzzle);
             var truth = new ObjectMapper().readTree(run.resolve("scene-ground-truth.json").toFile());
             assertBoxCamera(truth);
@@ -1039,8 +1036,9 @@ class SyntheticPuzzleTest {
     void sceneDoesNotChangeSolveReadyArtifacts(@TempDir Path directory) throws Exception {
         Path plain = directory.resolve("plain");
         Path scene = directory.resolve("scene");
-        SyntheticPuzzle.generate(plain, new SyntheticPuzzle.Options(3, 3, 42, null, 50, false));
-        SyntheticPuzzle.generate(scene, new SyntheticPuzzle.Options(3, 3, 42, null, 50, true));
+        SyntheticPuzzle.generate(plain, new SyntheticPuzzle.Options(3, 3, 42, null, 50, false,
+                SyntheticPuzzle.CutStyle.CLASSIC));
+        SyntheticPuzzle.generate(scene, boxScene(3, 3, 42, null, 50));
         Path first = artifactDirectory(plain);
         Path second = artifactDirectory(scene);
         for (String file : List.of("ground-truth.json", "workspace.png", "board.png", "reference.png",
@@ -1645,6 +1643,13 @@ class SyntheticPuzzleTest {
         assertEquals("runs/synthetic", current.path("previousRuns").get(0).path("artifactDirectory").asText());
         assertTrue(Files.isRegularFile(puzzle.resolve("ground-truth.json")));
         assertEquals(regenerated, SyntheticPuzzle.readGenerated(puzzle).dataset());
+    }
+
+    private static SyntheticPuzzle.Options boxScene(int rows, int columns, long seed, Path image, int completion) {
+        return new SyntheticPuzzle.Options(rows, columns, seed, image, completion, true,
+                SyntheticPuzzle.CutStyle.CLASSIC, SyntheticPuzzle.Options.DEFAULT_SCENE_MEGAPIXELS,
+                SyntheticPuzzle.SceneArrangement.SPACED, false, SyntheticPuzzle.ReferenceStyle.BOX,
+                SyntheticPuzzle.Manufacturer.EUROGRAPHICS);
     }
 
     private static Path artifactDirectory(Path puzzle) throws IOException {
