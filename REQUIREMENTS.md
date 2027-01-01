@@ -481,6 +481,43 @@ Reproduce each row with separate baseline and candidate builds and output folder
 Compare the `TOUCHING_SPLIT` stage in `annotation-evaluation.json`, the cumulative detection metrics, and the
 scene-image hashes; do not infer accuracy on real photos from this matrix.
 
+**Neutral-table threshold detection (issue #8).** The saturation rule treats low-saturation pixels as puzzle,
+so a grey table passed as one piece-coloured region and could yield zero pieces. When that rule selects more than
+half of the border sample, the threshold detector MUST instead select pixels whose Lab distance from the median
+border colour exceeds 12 (8-bit Lab units), after a 5-pixel median blur that suppresses thin wood grain. Other
+tables MUST keep the saturation rule unchanged.
+
+Tuning used seeds 101-105, 64 pieces, 4 MP, 50% completion. Values are correct matches out of 32.
+
+| Alternative | Result | Decision |
+|---|---|---|
+| Otsu threshold with a floor | artwork seeds 104/105: 1 and 8 | Rejected: strong colours raise the cut |
+| Fixed contrast 9 / 12 / 15 / 22 / 30, no blur | 104: 0/10/9/4/4; 105: 24/18/17/17/8 | 9 merged one table into the pieces |
+| Border-percentile adaptive threshold (0.95-0.995) | at most 9 and 17 | Rejected: worse than fixed |
+| Blur 3, contrast 12 | 12 and 20 | Not chosen: similar to blur 5, removes less grain |
+| Blur 5, contrast 9 / 12 / 15 | 104: 0/13/9; 105: 23/18/16 | Contrast 12 chosen |
+
+Held-out seeds 201-208 (same size settings), unchanged `main` versus the change. Values are matched/detected.
+
+| Seed, artwork, cut, arrangement | Threshold before | Threshold after | GrabCut before and after |
+|---|---:|---:|---:|
+| 201 white, rounded, spaced | 32/32 | 32/32 | 32/35 |
+| 202 white, classic, touching | 32/32 | 32/32 | 30/40 |
+| 203 white, rounded, touching | 32/33 | 32/33 | 29/39 |
+| 204 white, classic, spaced | 0/1 | 24/24 | 32/32 |
+| 205 art, rounded, spaced | 0/0 | 24/26 | 25/36 |
+| 206 art, classic, touching | 29/31 | 29/31 | 23/38 |
+| 207 art, classic, spaced | 5/29 | 5/29 | 26/38 |
+| 208 art, rounded, touching | 30/33 | 30/33 | 29/44 |
+| **Total of 256** | **160/191** | **208/240** | **226/302** |
+
+Limitations: artwork colours close to the table are still missed, seed 207 remains poor, and GrabCut (the default)
+did not change. ![Seed 205 before and after](docs/experiments/issue8-neutral-table.jpg)
+The renderer is synthetic; no real-photo accuracy is claimed. Reproduce with
+`evaluate annotation <folder> [-white] -pieces 64 -seed <seed> -completion 50 -cut <classic|rounded>
+-megapixels 4 -arrangement <spaced|touching> -annotation-algorithm <threshold|grabcut>`; artwork cases omit
+`-white` and download the seeded public-domain painting.
+
 ## 6. Shared architecture and platforms
 
 - `solver-lib` MUST expose processing through a stable library API rather than requiring callers to invoke CLI commands. Keep image paths, options, results, and progress reporting at this public boundary; keep OpenCV `Mat` values and implementation classes internal.

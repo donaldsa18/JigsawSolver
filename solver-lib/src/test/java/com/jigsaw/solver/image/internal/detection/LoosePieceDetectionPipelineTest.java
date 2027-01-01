@@ -105,6 +105,41 @@ class LoosePieceDetectionPipelineTest {
     }
 
     @Test
+    void separatesWhiteAndColoredPiecesFromANeutralTable() {
+        Mat photo = new Mat(300, 400, CvType.CV_8UC3, new Scalar(110, 112, 115));
+        for (int y = 4; y < photo.rows(); y += 8) {
+            Imgproc.line(photo, new Point(0, y), new Point(399, y), new Scalar(90, 92, 95), 2);
+        }
+        Imgproc.rectangle(photo, new Point(60, 60), new Point(103, 103), new Scalar(245, 245, 245), Imgproc.FILLED);
+        Imgproc.rectangle(photo, new Point(260, 60), new Point(303, 103), new Scalar(40, 60, 200), Imgproc.FILLED);
+        Imgproc.rectangle(photo, new Point(160, 180), new Point(203, 223), new Scalar(245, 245, 245),
+                Imgproc.FILLED);
+        try (LoosePieceDetectionPipeline.DetectionResult result = new LoosePieceDetectionPipeline().detect(photo, null,
+                fullImageRegion(photo))) {
+            assertEquals(3, result.candidates().size());
+            assertTrue(Math.abs(result.pieceSize().width() - 44) <= 4);
+            assertTrue(Math.abs(result.pieceSize().height() - 44) <= 4);
+        } finally {
+            photo.release();
+        }
+    }
+
+    @Test
+    void reportsNoPiecesOnAnEmptyNeutralTable() {
+        Mat photo = new Mat(300, 400, CvType.CV_8UC3, new Scalar(110, 112, 115));
+        Mat noise = new Mat(photo.size(), photo.type());
+        Core.randn(noise, 4, 3);
+        Core.add(photo, noise, photo);
+        try (LoosePieceDetectionPipeline.DetectionResult result = new LoosePieceDetectionPipeline().detect(photo, null,
+                fullImageRegion(photo))) {
+            assertTrue(result.candidates().isEmpty());
+        } finally {
+            photo.release();
+            noise.release();
+        }
+    }
+
+    @Test
     void reportsCandidatesOmittedByTheDetectorLimit() {
         Mat photo = new Mat(1240, 1240, CvType.CV_8UC3, new Scalar(35, 90, 150));
         Point[] region = {
