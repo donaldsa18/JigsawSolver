@@ -320,7 +320,7 @@ box into the frame. This is a framing choice informed by two photos of the same 
 camera model or evidence of improved photorealism. The scene's plain wall does not reproduce the real
 background; there is no corresponding color calibration.
 
-Procedural planks, a wall and baseboard furnish the background. The box has full-bleed artwork and generic printed identification; the undistorted reference remains inside its recorded bounds.
+Procedural planks, a wall and baseboard furnish the background. The box has a neutral lid outside the inset reference artwork, with generic printed identification. This keeps the visible artwork inside its recorded bounds.
 
 For a loose paper reference instead of the printed box, pass `-reference-sheet` to `generate scene`, `evaluate annotation`, or `evaluate scene`. The single matte sheet uses the same artwork and reserved tabletop footprint as the box, stays clear of the puzzle and loose pieces, and is projected onto the tabletop plane; no duplicate reference is added. The option is off by default, so existing scene layouts remain unchanged. In this mode `boxHeight` is zero and the reference/sheet coordinates use `planeToPhoto`. No extra household props are synthesized: the room stays intentionally quiet, since the real photos show very different clutter and generic geometric furniture would add false detail or compete with the puzzle.
 
