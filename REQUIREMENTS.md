@@ -1,6 +1,7 @@
 # Jigsaw Solver Specification
 
 Status: living product and engineering specification. It distinguishes target behavior from verified implementation; it does not claim that every feature is already implemented.
+The implementation design and module boundaries are described in [docs/DESIGN.md](docs/DESIGN.md).
 
 ## 0. Project constitution and spec-driven workflow
 
@@ -589,6 +590,14 @@ record the evidence and remaining limitations.
 ## 10. Current prototype status
 
 The current Java/OpenCV prototype is split into the `solver-lib` library and a `solver-cli` client with `annotate`, `solve`, `evaluate`, `generate`, and help. The library exposes path-based annotation and solve operations while keeping native image types internal; the CLI translates command-line inputs and progress/results to console output. Annotation uses saved or user-selected image regions, perspective correction, piece candidates and cutouts, and experimental board traces. Piece slicing defaults to region-seeded GrabCut; the earlier warm-table and threshold methods remain selectable. Board refinement uses detected piece scale when available. These are heuristics and require review. The shadow-removal thresholds were tuned on one photo and have not been validated on others.
+
+The public library entry points are in `com.jigsaw.solver.image`. `JigsawImageService` supports region-based and silent annotation, annotation/solve cache reuse, native-resource-free readiness preflight, solve computation without publication, algorithm measurement, and optional solve rendering. `RegionSelector` owns interactive region collection, `SolveRenderer` owns external visual output, and `OpenCvRuntime` owns platform-native initialization. Implementations and native `Mat` values remain below the public boundary.
+
+Annotation is cached by input, selections, annotation options, compiled code, runtime identity, relevant artifacts and generated outputs. Cached runs reuse published reports and preview outputs; `-force` bypasses reuse. Annotation and solve runs are published atomically from temporary directories. Reports contain the current snapshot, complete per-run history under `history`, and compact `previousRuns` entries. Builds record a Git commit and JAR/class fingerprint when Maven has a Git checkout.
+
+Saved annotations expose photo-to-board, board-to-workspace and photo-to-workspace transforms, plus canonical cutout transforms. `inspectReadiness` validates grid provenance, occupancy, inventory, cutouts and capabilities without native image ownership. It returns machine-readable issue codes and corrective actions; blocking issues throw `PuzzleNotReadyException` unless the selected algorithm can proceed provisionally with an inventory mismatch.
+
+The CLI includes desktop region selection and corner refinement, a desktop native OpenCV loader, MP4/GIF solve rendering, synthetic puzzle/scene generation, and synthetic solver or annotation evaluation. It uses Java service providers for `SolveRenderer` and `OpenCvRuntime` while preserving constructor injection for library clients.
 
 Board outputs include approximate grid guides, foreground/gap outlines, and experimental traces. Grid guides indicate estimated cells only; they are not confirmed piece boundaries. Reference-based cleanup and seam tracing can be inaccurate, particularly with poor alignment, shadows, glare, or textured artwork.
 
