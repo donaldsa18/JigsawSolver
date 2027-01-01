@@ -984,6 +984,12 @@ Checked-in evidence: [paired comparison CSV](experiments/issue8-annotation-accur
 [colored detections before/after](experiments/issue8-annotation-accuracy/colored-detections.jpg), and
 [board detections before/after](experiments/issue8-annotation-accuracy/board-detections.jpg).
 
+PR #73 was created before merging latest main into its branch. The clean upstream merge
+`2d5440e` was revalidated with 50 focused tests, packaging and quality checks. Four critical
+1000-piece production replays (colored seeds 42-44 and white seed 42) retain the measured
+matching/detection counts and improvements. Their solver stages still fail. The original
+baseline images are retained rather than regenerated with the newer upstream table catalogue.
+
 ## 6. Shared architecture and platforms
 
 **Decision (periodic namespace review, issue #21; baseline `8a37bdf`):** move
