@@ -120,7 +120,7 @@ jobs:
         uses: actions/upload-artifact@v4
         with:
           name: solver-cli-${{ matrix.os }}-java-${{ matrix.java }}
-          path: solver-cli/target/solver-cli-*-SNAPSHOT.jar
+          path: solver-cli/target/solver-cli.jar
           if-no-files-found: error
           retention-days: 7
 

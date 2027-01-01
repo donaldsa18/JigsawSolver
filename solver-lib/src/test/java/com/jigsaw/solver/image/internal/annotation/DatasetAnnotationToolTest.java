@@ -5,6 +5,7 @@ import java.nio.file.Files;
 import java.nio.file.Path;
 import java.util.ArrayList;
 import java.util.List;
+import java.util.Set;
 
 import org.junit.jupiter.api.BeforeAll;
 import org.junit.jupiter.api.Test;
@@ -266,7 +267,7 @@ class DatasetAnnotationToolTest {
                 var byDefault = tool.process(photo, selection, algorithmDirectory.resolve("default"), algorithm);
                 var withBoard = tool.process(photo, selection, algorithmDirectory.resolve("threshold"),
                         algorithm, JigsawImageService.BoardAnnotationAlgorithm.THRESHOLD);
-                assertEquals("none", byDefault.boardAnnotationAlgorithm(), algorithm.name());
+                assertEquals("table", byDefault.boardAnnotationAlgorithm(), algorithm.name());
                 assertTrue(byDefault.pieceCandidates().stream()
                         .noneMatch(candidate -> candidate.bounds().x() >= 170 && candidate.bounds().x() < 220),
                         algorithm.name());
@@ -282,6 +283,42 @@ class DatasetAnnotationToolTest {
                         .filter(candidate -> candidate.bounds().x() >= 170 && candidate.bounds().x() < 220).count(),
                         algorithm.name());
                 assertEquals("threshold", withBoard.boardAnnotationAlgorithm());
+            }
+        } finally {
+            photo.release();
+        }
+    }
+
+    @Test
+    void findsPiecesInTheMiddleOfThePuzzleByDefault(@TempDir Path outputDirectory) throws Exception {
+        Mat photo = new Mat(600, 600, CvType.CV_8UC3, new Scalar(20, 30, 40));
+        for (Point outside : new Point[]{new Point(80, 80), new Point(520, 80), new Point(80, 520),
+                new Point(520, 520), new Point(300, 80)}) {
+            Imgproc.circle(photo, outside, 15, new Scalar(255, 255, 255), Imgproc.FILLED);
+        }
+        Imgproc.circle(photo, new Point(300, 300), 15, new Scalar(255, 255, 255), Imgproc.FILLED);
+        AnnotationData.Annotations selection = new AnnotationData.Annotations("photo.jpg", 600, 600,
+                List.of(new AnnotationData.PixelPoint(200, 200), new AnnotationData.PixelPoint(400, 200),
+                        new AnnotationData.PixelPoint(400, 400), new AnnotationData.PixelPoint(200, 400)),
+                List.of(new AnnotationData.PixelPoint(20, 20), new AnnotationData.PixelPoint(580, 20),
+                        new AnnotationData.PixelPoint(580, 580), new AnnotationData.PixelPoint(20, 580)),
+                null, null, null, List.of());
+        try {
+            var result = new DatasetAnnotationTool().process(photo, selection, outputDirectory,
+                    JigsawImageService.AnnotationAlgorithm.THRESHOLD);
+
+            assertEquals(1, result.pieceCandidates().stream()
+                    .filter(candidate -> candidate.bounds().x() > 270 && candidate.bounds().x() < 300
+                            && candidate.bounds().y() > 270 && candidate.bounds().y() < 300)
+                    .count());
+            Mat assembled = org.opencv.imgcodecs.Imgcodecs.imread(
+                    outputDirectory.resolve("board-foreground-mask.png").toString(),
+                    org.opencv.imgcodecs.Imgcodecs.IMREAD_GRAYSCALE);
+            try {
+                assertEquals(0, (int) assembled.get(assembled.rows() / 2, assembled.cols() / 2)[0],
+                        "A loose piece inside the puzzle must not count as assembled");
+            } finally {
+                assembled.release();
             }
         } finally {
             photo.release();
@@ -403,12 +440,22 @@ class DatasetAnnotationToolTest {
                 new Point(20, 80)
         };
         try {
+            Mat confirmedMask = DatasetAnnotationImageStages.excludeLooseCandidatesFromBoardMask(
+                    foregroundMask, List.of(candidate), Set.of(candidate.id()), boardCorners);
+            try {
+                assertEquals(0, (int) confirmedMask.get(25, 31)[0],
+                        "The rim around a piece known to be loose must not split the empty cell");
+                assertEquals(255, (int) confirmedMask.get(25, 40)[0]);
+            } finally {
+                confirmedMask.release();
+            }
             Mat puzzleMask = DatasetAnnotationImageStages.excludeLooseCandidatesFromBoardMask(
-                    foregroundMask, List.of(candidate, outsideCandidate), boardCorners);
+                    foregroundMask, List.of(candidate, outsideCandidate), Set.of(), boardCorners);
             Mat board = new Mat(60, 60, CvType.CV_8UC3, new Scalar(150, 130, 110));
             try {
                 assertEquals(0, (int) puzzleMask.get(25, 25)[0],
                         "The detected loose piece should be removed from the board trace mask");
+                assertEquals(255, (int) puzzleMask.get(25, 31)[0]);
                 assertEquals(255, (int) puzzleMask.get(10, 10)[0],
                         "Unrelated solved-board pixels should remain in the trace mask");
                 assertEquals(255, (int) puzzleMask.get(5, 5)[0],

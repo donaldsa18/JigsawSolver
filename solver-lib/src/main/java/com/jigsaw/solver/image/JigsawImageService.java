@@ -105,7 +105,9 @@ public final class JigsawImageService {
 
     /** Selects how loose pieces resting on the board are detected. */
     public enum BoardAnnotationAlgorithm {
-        THRESHOLD("threshold"), SHADOW("shadow"), REFERENCE("reference"), NONE("none");
+        THRESHOLD("threshold"), SHADOW("shadow"), REFERENCE("reference"), TABLE("table"), NONE("none");
+
+        public static final BoardAnnotationAlgorithm DEFAULT = TABLE;
 
         private final String cliName;
 
@@ -124,7 +126,7 @@ public final class JigsawImageService {
                 }
             }
             throw new IllegalArgumentException("Unknown board annotation algorithm: " + name
-                    + " (expected threshold, shadow, reference or none)");
+                    + " (expected table, threshold, shadow, reference or none)");
         }
     }
 
@@ -141,7 +143,7 @@ public final class JigsawImageService {
 
     public AnnotationResult annotate(Path photoPath, Path outputDirectory, RegionSelector selector, boolean force,
             AnnotationAlgorithm algorithm) throws IOException {
-        return annotate(photoPath, outputDirectory, selector, force, algorithm, BoardAnnotationAlgorithm.NONE);
+        return annotate(photoPath, outputDirectory, selector, force, algorithm, BoardAnnotationAlgorithm.DEFAULT);
     }
 
     public AnnotationResult annotate(Path photoPath, Path outputDirectory, RegionSelector selector, boolean force,
@@ -167,7 +169,7 @@ public final class JigsawImageService {
 
     public AnnotationResult annotateSaved(Path photoPath, Path outputDirectory, boolean force,
             AnnotationAlgorithm algorithm) throws IOException {
-        return annotateSaved(photoPath, outputDirectory, force, algorithm, BoardAnnotationAlgorithm.NONE);
+        return annotateSaved(photoPath, outputDirectory, force, algorithm, BoardAnnotationAlgorithm.DEFAULT);
     }
 
     public AnnotationResult annotateSaved(Path photoPath, Path outputDirectory, boolean force,

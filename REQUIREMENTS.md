@@ -16,7 +16,7 @@ This specification is the version-controlled source of truth for product behavio
 - **Types and boundaries:** represent domain concepts with meaningful types rather than loosely structured strings or positional values. Keep image coordinates and transforms explicit; do not mix source-photo, rectified-board, and reference-image coordinate spaces.
 - **Errors:** reject invalid inputs with actionable errors. Do not swallow exceptions, silently substitute invalid data, or report success after an incomplete operation. CLI failures must retain a nonzero exit status and useful stderr output.
 - **OpenCV ownership:** every native `Mat` and related native resource must have one clear owner and be released on every path. Use `try/finally` or an established ownership helper; document any ownership transfer. Any SpotBugs exception for exposing a native object MUST be narrowly scoped to the exact constructor or accessor and explain the ownership contract.
-- **Annotation algorithm selection:** `annotate`, `generate scene`, `evaluate annotation`, `evaluate annotation-suite`, and `evaluate scene` MUST accept `-annotation-algorithm grabcut|auto|threshold` and `-board-annotation-algorithm threshold|shadow|reference|none`, independently of the solver's `-algorithm`. Default `grabcut` tries region-seeded GrabCut, refined forest, plain forest, warm-table, local-table and threshold, in that order, falling through only on reported unsuitability or forest model/inference failure. Report the reason and actual method; a successful empty result is not a failure. `auto` uses the warm-table/threshold fallback and `threshold` uses the threshold pipeline. The board detector MUST default to `none` for every outside algorithm; explicit `threshold` combines threshold and suitable warm-table candidates without substantially overlapping duplicates. This default reflects a six-fixture synthetic benchmark where the combined detector matched 0/3 on-board pieces and produced 23 false detections across three no-board-piece controls. The experimental `shadow` and `reference` detectors require an image-derived piece size; `reference` also requires a selected and successfully registered artwork reference. Unavailable inputs and registration failures MUST be reported. Unknown, missing, or duplicate choices MUST fail. New photo annotations and scene evaluation JSON MUST record both selections and the outside method used; old JSON remains readable. Annotation cache fingerprints MUST include both selections.
+- **Annotation algorithm selection:** `annotate`, `generate scene`, `evaluate annotation`, `evaluate annotation-suite`, and `evaluate scene` MUST accept `-annotation-algorithm grabcut|auto|threshold` and `-board-annotation-algorithm table|threshold|shadow|reference|none`, independently of the solver's `-algorithm`. Default `grabcut` tries region-seeded GrabCut, refined forest, plain forest, warm-table, local-table and threshold, in that order, falling through only on reported unsuitability or forest model/inference failure. Report the reason and actual method; a successful empty result is not a failure. `auto` uses the warm-table/threshold fallback and `threshold` uses the threshold pipeline. The board detector MUST default to `table` for every outside algorithm (issue #2, data below). `table` MUST measure piece size from the image, MUST report when it cannot, and its detections MUST be removed from the assembled-puzzle mask. Explicit `threshold` combines threshold and suitable warm-table candidates without substantially overlapping duplicates. The experimental `shadow` and `reference` detectors require an image-derived piece size; `reference` also requires a selected and successfully registered artwork reference. Unavailable inputs and registration failures MUST be reported. Unknown, missing, or duplicate choices MUST fail. New photo annotations and scene evaluation JSON MUST record both selections and the outside method used; old JSON remains readable. Annotation cache fingerprints MUST include both selections.
 - **Build isolation:** Eclipse/m2e output uses `target-ide`, separate from command-line Maven's `target`. Packaging must reject Eclipse compilation-error stubs and smoke-test the shaded CLI and its desktop adapters.
 - **Determinism:** keep processing repeatable for the same inputs and settings. Make tie-breaking stable, and do not describe heuristic scores as probabilities unless they have been calibrated.
 - **OpenCV algorithms:** image-processing steps MUST use OpenCV's implementation when one exists (for example filtering, morphology, connected components, contours, feature matching, homography, optical flow, GrabCut, and watershed) rather than reimplementing it with per-pixel Java loops. Custom code SHOULD only compose OpenCV operations or supply puzzle-specific logic; document why when replacing a library algorithm. Verify that a chosen algorithm is available in the desktop and Android OpenCV builds.
@@ -293,7 +293,7 @@ Contour edges MUST include both snapped corner endpoints when calculating their 
 - **Project layout:** CLI projects MUST distinguish photo-derived `detected` data from exact `generated` data, with independent annotation/solve reports, runs, and histories. Real-photo projects MUST NOT create an empty `generated` dataset. Root `solve` selects detected data when present, otherwise generated data, except that scene projects without detections require explicit generated selection; either dataset can be selected explicitly. Do not silently adopt or delete unrelated nonempty directories.
 - **Generated scene reannotation:** On successful regeneration, use the new scene's known regions without loading coordinates from the previous photo, and preserve earlier generated and detection run histories. If annotation fails during scene generation, restore the previous generated report. Scene-project and explicit detected solves MUST reject annotations from an older scene, including after interrupted publication. Generated-scene paths under another `generated/runs` directory MUST be rejected; regenerate or reannotate a moved scene project before solving.
 - **Generated synthetic benchmark:** `generate` MUST create a seeded puzzle in white or image mode, with transparent loose pieces, saved ground truth, and annotation artifacts that let the generated folder be processed directly by the `solve` CLI. Publish the annotation report, history, and timestamped run using the same folder structure as `annotate`; keep synthetic benchmark artifacts in that run. Regenerating into an existing generated-puzzle directory MUST publish a new run while preserving prior runs and reports; unrelated existing directories MUST NOT be overwritten. The optional `-pieces` count defaults to 1000; select a near-square grid of at least the requested count, or with a supplied image a grid following its shape with close to that count, and report its actual dimensions and count. Do not impose an arbitrary puzzle-size cap, though integer, image-format, memory, and disk limits apply. It MUST support an optional integer completion percentage from 0 to 100, round the placed-piece count to the nearest whole piece (halves up), and print the actual count; without the option generate an approximately half-complete puzzle. Place the border first, or a partial border if the requested count is smaller; then grow a seeded, connected interior shape. Zero completion has no placed pieces, and 100 has no loose pieces. Matching dimensions, seed, and completion setting MUST yield matching geometry, placement, and rotation in both modes. Generated evaluation requires at least one loose piece and MUST NOT be presented as real-photo accuracy.
-- **Generated annotation scenes:** `generate puzzle` creates the existing puzzle dataset; opt-in `generate scene` MUST publish the same solve artifacts under `<output>/generated`, plus a seeded scene with a licensed table texture, a smaller reference printed on a box, placed and loose pieces, shadows, perspective, and photo-space ground-truth regions and piece polygons. The finite table plane MUST use seed-selected furniture from the construction catalogue, choosing the smallest fitting size of the preferred type and falling back to other types in seeded order when necessary. Puzzle, pieces, box, table and legs MUST be sized from the scene size guidelines below, vertical edges MUST follow the same camera projection as the horizontal planes, and the box MUST remain clear of the puzzle and loose pieces. The poster scene presentation (`-reference poster`, alias `-reference-sheet`) MUST replace the box with one matte printed sheet in the same reserved tabletop footprint, use the tabletop homography for the printed image and sheet bounds, and record zero box height. By default the seed chooses between box and poster. It MUST preserve the single unambiguous artwork reference, piece inventory, puzzle geometry and truth, avoid all puzzle/piece overlap, and add no third-party image assets. By default, every loose piece MUST stay off the puzzle board, because the current algorithms do not reliably handle pieces on it. The opt-in `-board-pieces` scene option MUST place some loose pieces near the board centre within empty puzzle space when they fit, without overlapping assembled or other loose pieces, and keep at least one loose piece on the desktop when any exist. Place loose pieces on the desktop away from its edges. Shadow geometry MUST follow one point light, with equal piece heights for placed and loose pieces and a larger box height; face shading uses the area-light approximation described below. Tabletop objects MUST share a front-facing standing-camera table-plane-to-photo perspective; save that homography and the corresponding unwarped points for verification. The raised reference MUST use a camera-consistent projection with its own saved top-plane homography and an accurately bounded printed image. `generate scene` MUST then annotate the scene with its known regions, without a selection window, into `<output>/detected` using the same folder layout as `annotate`. Scene evaluation verifies image identity and reports loose-piece precision, recall and matched IoU at a 0.5 threshold using deterministic greedy one-to-one pairing, plus mean board-corner error. Undefined metrics are reported as unavailable. Known-region runs do not evaluate region selection. Generated scenes are stylized and MUST NOT be presented as validated real-photo accuracy.
+- **Generated annotation scenes:** `generate puzzle` creates the existing puzzle dataset; opt-in `generate scene` MUST publish the same solve artifacts under `<output>/generated`, plus a seeded scene with a licensed table texture, a smaller reference printed on a box, placed and loose pieces, shadows, perspective, and photo-space ground-truth regions and piece polygons. The finite table plane MUST use seed-selected furniture from the construction catalogue, choosing the smallest fitting size of the preferred type and falling back to other types in seeded order when necessary. Puzzle, pieces, box, table and legs MUST be sized from the scene size guidelines below, vertical edges MUST follow the same camera projection as the horizontal planes, and the box MUST remain clear of the puzzle and loose pieces. The poster scene presentation (`-reference poster`, alias `-reference-sheet`) MUST replace the box with one matte printed sheet in the same reserved tabletop footprint, use the tabletop homography for the printed image and sheet bounds, and record zero box height. By default the seed chooses between box and poster. It MUST preserve the single unambiguous artwork reference, piece inventory, puzzle geometry and truth, avoid all puzzle/piece overlap, and add no third-party image assets. By default, the CLI (`generate scene` and the evaluation commands) MUST place some loose pieces near the board centre within empty puzzle space when they fit, without overlapping assembled or other loose pieces, and keep at least one loose piece on the desktop when any exist; `-no-board-pieces` MUST keep every loose piece off the board, and giving both options MUST fail. The library `SyntheticPuzzle.Options` keeps board pieces opt-in. Place loose pieces on the desktop away from its edges. Shadow geometry MUST follow one point light, with equal piece heights for placed and loose pieces and a larger box height; face shading uses the area-light approximation described below. Tabletop objects MUST share a front-facing standing-camera table-plane-to-photo perspective; save that homography and the corresponding unwarped points for verification. The raised reference MUST use a camera-consistent projection with its own saved top-plane homography and an accurately bounded printed image. `generate scene` MUST then annotate the scene with its known regions, without a selection window, into `<output>/detected` using the same folder layout as `annotate`. Scene evaluation verifies image identity and reports loose-piece precision, recall and matched IoU at a 0.5 threshold using deterministic greedy one-to-one pairing, plus mean board-corner error. Undefined metrics are reported as unavailable. Known-region runs do not evaluate region selection. Generated scenes are stylized and MUST NOT be presented as validated real-photo accuracy.
 - **Cardboard material:** Scene piece edges MUST show subtle thickness, warm cut-edge tint, fine texture and fiber-like variation, confined to the existing rendered edge band so silhouettes, ground-truth geometry and solve artifacts remain unchanged.
 - **Scene texture variation:** generated scenes MUST select a table texture deterministically from the seed, use the texture's physical scale, and cache and validate each downloaded texture independently. Add subtle seed-dependent, physically scaled directional grain, pores and scratches, and anisotropic highlight variation over the selected texture without changing texture selection or scene geometry. The microdetail is procedural rather than evidence of a specific measured material, and preserves black and white texture endpoints.
 - **Scene camera finish:** the generated photo MUST use seed-deterministic mild vignette and sensor noise followed by high-quality JPEG quantization, while retaining PNG output and unchanged geometric truth coordinates. No lens distortion is applied so the saved homographies remain valid.
@@ -516,7 +516,7 @@ in every column: unsplit oracle union on the left, each actual splitter output i
 on the right. The extra distance-partition cut is intentionally visible, not hidden.
 
 Reproduce a white case with
-`java -jar solver-cli\target\solver-cli-0.1.0-SNAPSHOT.jar evaluate annotation <folder> -white -pieces 16 -seed 42 -completion 50 -cut classic -megapixels 0.3 -arrangement touching -annotation-algorithm threshold -json`,
+`java -jar solver-cli\target\solver-cli.jar evaluate annotation <folder> -white -pieces 16 -seed 42 -completion 50 -cut classic -megapixels 0.3 -arrangement touching -annotation-algorithm threshold -json`,
 then use `evaluate splitters` with the report's `groundTruth` and saved `annotations.json`.
 For artwork, replace `-white` with `-image docs\experiments\issue7\procedural-art.png`; vary seed, cut and
 arrangement as listed above. Results use cached renderer textures and these synthetic conditions only;
@@ -533,7 +533,7 @@ holdout results MUST NOT be represented as independently validated real-photo pe
 including contact and a few mild overlaps, without changing artwork, orientation, draw order, or oracle solve
 data. Target group sizes MUST be biased toward 3–4 pieces; clearance-constrained groups MAY stop at two.
 Unattached pieces MAY retain their spaced layout. Pieces MUST clear the box and board; existing
-`-board-pieces` remains the only explicit board-placement control, and its placements MUST be retained.
+`-board-pieces`/`-no-board-pieces` are the only explicit board-placement controls, and its placements MUST be retained.
 The sum of pairwise overlaps MUST NOT exceed 15% of any piece's binary full desk-plane area; this conservative
 budget also bounds union occlusion and prevents fully hidden pieces. Fail explicitly if no group fits or fewer
 than two loose pieces remain. Persist group membership and per-piece full/visible/union-occluded pixel counts,
@@ -606,7 +606,7 @@ ranged from 0.009 to 0.113 seconds across both versions; it is not sufficient fo
 white artwork and a limited renderer, not real photographs or all piece counts and layouts.
 
 Reproduce each row with separate baseline and candidate builds and output folders:
-`java -jar solver-cli\target\solver-cli-0.1.0-SNAPSHOT.jar evaluate annotation <folder> -white -pieces <16|64> -seed <seed> -completion 50 -cut <classic|rounded> -megapixels <0.3|0.5|1> -arrangement <spaced|touching> -annotation-algorithm threshold`.
+`java -jar solver-cli\target\solver-cli.jar evaluate annotation <folder> -white -pieces <16|64> -seed <seed> -completion 50 -cut <classic|rounded> -megapixels <0.3|0.5|1> -arrangement <spaced|touching> -annotation-algorithm threshold`.
 Compare the `TOUCHING_SPLIT` stage in `annotation-evaluation.json`, the cumulative detection metrics, and the
 scene-image hashes; do not infer accuracy on real photos from this matrix.
 
@@ -683,7 +683,7 @@ performance evidence. Real-photo behavior, cases without a size estimate, and ot
 unverified.
 
 Reproduce with separate baseline and candidate CLI builds and output folders:
-`java -jar solver-cli\target\solver-cli-0.1.0-SNAPSHOT.jar evaluate annotation <folder> -white -pieces 64
+`java -jar solver-cli\target\solver-cli.jar evaluate annotation <folder> -white -pieces 64
 -seed <61|62|63|64> -completion 50 -cut <classic|rounded> -megapixels 1
 -arrangement <spaced|touching> -annotation-algorithm grabcut`. Compare detection metrics and scene PNG hashes
 in `annotation-evaluation.json`; the saved `END_TO_END_MASKS` measurement includes the actual split contours.
@@ -734,7 +734,7 @@ pieces overlap, so they also reflect occlusion. No filter or general fix for tho
 synthetic scenes have limited artwork, table, lighting and camera variety; matching uses IoU >= 0.5.
 
 Reproduce the white matrices with separate builds:
-`java -jar solver-cli\target\solver-cli-0.1.0-SNAPSHOT.jar evaluate annotation-suite <folder> -white
+`java -jar solver-cli\target\solver-cli.jar evaluate annotation-suite <folder> -white
 -pieces <16|64> -seed <301|321|331> -completion 50 -megapixels <0.5|1>
 -annotation-algorithm grabcut`. Use 64/0.5, 16/0.5 and 64/1 respectively; the suite spans each seed and
 the following two. For colored, clustered or earlier individual cases, use `evaluate annotation` with the
@@ -1355,7 +1355,7 @@ measure variation across random initializations. The local artwork is a generate
 (SHA-256 `f101122b30b15e44e49d787d254dfc0d6e18a9aea091937cc8651d68df4e2fba`).
 
 ```powershell
-java -jar solver-cli\target\solver-cli-0.1.0-SNAPSHOT.jar evaluate annotation annotation-eval -white -pieces 16 -seed 42 -completion 50
+java -jar solver-cli\target\solver-cli.jar evaluate annotation annotation-eval -white -pieces 16 -seed 42 -completion 50
 ```
 
 ### 12.6 Performance experiments and reproduction
@@ -1404,6 +1404,58 @@ damaged individual pieces.
 
 [Exact comparison data](tools/issue34-cutout-comparison.csv) and the requirements'
 issue #34 decision record describe the rejected approaches and evaluation limits.
+
+### 12.9 Loose pieces inside the puzzle (issue #2)
+
+Measured with `evaluate annotation` on generated scenes (64 pieces, 50% complete, 4 MP unless stated).
+Each seed ran with and without pieces on the board. "Found" counts on-board loose pieces matched at IoU
+0.5 or more. "False" counts unmatched detections inside the board, as board scenes + controls.
+
+| Seeds and condition | `table` found | `table` false | `threshold` found | `threshold` false |
+| --- | --- | --- | --- | --- |
+| 301–308 | 19/24 | 0 + 0 | 7/24 | 55 + 34 |
+| 401–410, held out (one control failed) | 25/30 | 0 + 0 | 9/30 | 50 + 45 |
+| 501–508, rounded cut | 22/24 | 2 + 2 | 9/24 | 50 + 43 |
+| 601–606, white puzzle | 18/18 | 0 + 0 | 9/18 | 22 + 4 |
+| 611–616, 25% complete | 19/24 | 0 + 0 | 9/24 | 16 + 15 |
+| 621–626, 75% complete | 6/6 | 1 + 1 | 0/6 | 97 + 54 |
+| 631–636, touching | 17/18 | 1 + 1 | 9/18 | 30 + 34 |
+| 641–646, 1 MP | 15/18 | 0 + 0 | 10/18 | 24 + 6 |
+| 651–654, 12 MP | 11/12 | 0 + 0 | 3/12 | 26 + 46 |
+| 661–664, 300 pieces, 12 MP | 24/32 | 0 + 0 | 20/32 | 75 + 68 |
+| **Total** | **176/206** | **4 + 4** | **85/206** | **445 + 349** |
+
+These runs used this branch merged with `main` at 4203d42. Later `main` added more table styles and a
+splitter change; on that newer code `table` found 16/24 (301–308) and 20/30 (401–410), with 3 + 2 and
+1 + 2 false, against 6/24 and 9/30 for `threshold`.
+
+`shadow` and `reference` found 0/24 on seeds 301–308 during the initial baseline. Seeds 301–308 were
+used to tune the method; the other rows were not, but all use the same renderer. The real photo from the
+issue has not been tested.
+
+A before/after image is attached to the pull request.
+
+Decisions:
+
+- **`table` is the default**, and the CLI now generates board pieces by default, so the case is
+  exercised routinely.
+- **Piece size comes from table-colour islands around the board.** The pipeline's estimated piece size
+  was 0.19–1.98 times the true area, and the median of exported outside outlines was typically
+  0.58–0.76 times.
+- **The size estimate is anchored on the area-weighted median.** An earlier 90th-percentile anchor
+  failed on a 16-piece scene, where wood-grain specks outnumbered the seven real pieces.
+- **Detections are removed from the assembled-puzzle mask, with a thin margin.** Otherwise a piece that
+  matches the artwork below, or any piece when there is no reference, counted as placed, and its rim
+  split the empty cell so the solver failed.
+
+Rejected during prototyping (seeds 301–308, unless noted the plain median table colour found 21/24):
+a Gaussian (Mahalanobis) table model (15/24, more false detections); GrabCut refinement of the mask
+(3–10/24); Canny edge outlines (14/24, 5 false); down-weighting lightness (12/24); a larger opening
+kernel (about half the recall); ring margins of 0.1 or 0.4 (slightly worse).
+
+Known limitations: pieces coloured like the table, pieces touching the assembled puzzle, placed pieces
+not connected to the border (reported as loose), and photos with fewer than three measurable pieces
+outside the board.
 
 ## 13. Issue #47: Seeded table construction
 
@@ -1493,7 +1545,7 @@ A full repository test-suite result is not claimed.
 To reproduce a displayed scene after packaging:
 
 ```powershell
-$jar = 'solver-cli\target\solver-cli-0.1.0-SNAPSHOT.jar'
+$jar = 'solver-cli\target\solver-cli.jar'
 java -jar $jar generate scene table-42 -image docs\experiments\issue47\artwork.png -pieces 36 -completion 50 -cut classic -seed 42 -megapixels 0.6
 ```
 
@@ -1606,7 +1658,7 @@ The historical example seeds were 3, 11 and 2; integrating main changes their
 selected constructions, so inspect the generated `tableModel`:
 
 ```powershell
-java -jar solver-cli\target\solver-cli-0.1.0-SNAPSHOT.jar generate scene farmhouse-3 -image artwork.png -pieces 36 -completion 50 -cut classic -seed 3 -megapixels 0.6
+java -jar solver-cli\target\solver-cli.jar generate scene farmhouse-3 -image artwork.png -pieces 36 -completion 50 -cut classic -seed 3 -megapixels 0.6
 ```
 
 #### PR #57 merge-conflict resolution
@@ -1717,7 +1769,7 @@ Reproduce representative scenes with your own image after packaging:
 
 ```powershell
 foreach ($seed in 0, 3, -1, -4) {
-    java -jar solver-cli\target\solver-cli-0.1.0-SNAPSHOT.jar generate scene "coffee-dining-$seed" -image artwork.png -pieces 36 -completion 50 -cut classic -seed $seed -megapixels 0.6
+    java -jar solver-cli\target\solver-cli.jar generate scene "coffee-dining-$seed" -image artwork.png -pieces 36 -completion 50 -cut classic -seed $seed -megapixels 0.6
 }
 mvn -B -pl solver-lib "-Dtest=Scene*Test,SyntheticPuzzleTest#sceneRecordsPhysicalTableConstructionAndPreservesReplay,AnnotationPipelineEvaluationTest" "-Djacoco.append=false" verify
 mvn -B -DskipTests package
@@ -1793,7 +1845,7 @@ Reproduce the three representative scenes with your own artwork:
 
 ```powershell
 foreach ($seed in 0, 10, 1) {
-    java -jar solver-cli\target\solver-cli-0.1.0-SNAPSHOT.jar generate scene "panel-square-$seed" -image artwork.png -pieces 36 -completion 50 -cut classic -seed $seed -megapixels 0.6
+    java -jar solver-cli\target\solver-cli.jar generate scene "panel-square-$seed" -image artwork.png -pieces 36 -completion 50 -cut classic -seed $seed -megapixels 0.6 -no-board-pieces -board-annotation-algorithm none
 }
 ```
 
@@ -1827,3 +1879,44 @@ mvn -B -pl solver-lib "-Dtest=SceneTableTest" "-Djacoco.append=false" verify
 mvn -B -pl solver-cli -am "-Dtest=AnnotationSearchEvaluationTest,EvaluateCommandTest" "-Dsurefire.failIfNoSpecifiedTests=false" "-Djacoco.append=false" verify
 mvn -B -DskipTests package
 ```
+
+## 14. Issue #50: Versioning
+
+Releases are annotated `vMAJOR.MINOR.PATCH` Git tags on commits in `main`,
+following [Semantic Versioning](https://semver.org/).
+
+- The project stays at `0.y.z` while the CLI, file formats and library API are
+  experimental. A minor release adds features or breaks compatibility; a patch
+  release only fixes bugs.
+- `main` carries the next minor version as `-SNAPSHOT` in the Maven POMs. To
+  release, set the release version, tag that commit, then move to the next
+  snapshot (`mvn versions:set -DnewVersion=<version> -DgenerateBackupPoms=false`).
+  Pushed tags are never moved or deleted.
+- Packaged JARs are named `solver-cli.jar` and `solver-lib.jar`, so documented
+  commands do not change with each release. `--version` reports the version from
+  the nearest Git tag; run reports record the POM version and Git commit.
+
+### Historical tags
+
+`v0.1.0` to `v0.15.0` were added afterwards to feature milestones in the history.
+Their POMs all read `0.1.0-SNAPSHOT`, so the tag, not the POM, identifies them.
+They are dated to the tagged commit and were not individually rebuilt or tested.
+Milestones were chosen over one tag per pull request to keep each version meaningful.
+
+| Tag | Commit | Milestone |
+|---|---|---|
+| `v0.1.0` | `63a3770` | Annotate, solve and help CLI |
+| `v0.2.0` | `56da108` | Color correction, board cleanup, animation, GrabCut |
+| `v0.3.0` | `cb18a6f` | Reusable `solver-lib` module |
+| `v0.4.0` | `dfd06a9` | Synthetic puzzle generation |
+| `v0.5.0` | `b6532d3` | Optional reference image, Zolver |
+| `v0.6.0` | `4e1c5ff` | PuzzleSolver port, cut styles, evaluation |
+| `v0.7.0` | `ef686cf` | Desk scenes, breaking CLI change |
+| `v0.8.0` | `549bc31` | Best-buddy default, missing and extra pieces |
+| `v0.9.0` | `ed981c9` | Annotation algorithm selection, quality gates |
+| `v0.10.0` | `a4f6959` | Photorealism, touching-piece evaluation |
+| `v0.11.0` | `8a37bdf` | Pull requests #14 to #29 |
+| `v0.12.0` | `4f53003` | Pull requests #32 to #46 |
+| `v0.13.0` | `4203d42` | Brand boxes (#48), corner auto-fix (#49) |
+| `v0.14.0` | `2079132` | Realistic tables (#52), touching-piece split (#53) |
+| `v0.15.0` | `422d890` | Unified project layout (#54) |

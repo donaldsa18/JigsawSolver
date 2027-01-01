@@ -90,7 +90,7 @@ The CLI is divided by adapter responsibility:
 - `cli` root classes perform argument parsing, progress reporting, museum artwork selection/download,
   evaluation, and packaged-JAR smoke verification.
 
-The shaded executable is `solver-cli/target/solver-cli-0.1.0-SNAPSHOT.jar`.
+The shaded executable is `solver-cli/target/solver-cli.jar`.
 
 ## 3. Public workflows
 
@@ -108,7 +108,7 @@ The shaded executable is `solver-cli/target/solver-cli-0.1.0-SNAPSHOT.jar`.
 6. `RunPublication` writes a temporary run and atomically publishes the report and artifacts.
 
 Outside-board annotation supports `GRABCUT`, `AUTO`, and `THRESHOLD`. Board annotation supports
-`THRESHOLD`, `SHADOW`, `REFERENCE`, and `NONE`. These choices are independent of the solver
+`TABLE` (the default), `THRESHOLD`, `SHADOW`, `REFERENCE`, and `NONE`. These choices are independent of the solver
 algorithm.
 
 Annotation strategies return typed outcomes: produced candidates (including a successful empty
@@ -429,7 +429,7 @@ mvn test
 mvn package
 ```
 
-The CLI is packaged as `solver-cli\target\solver-cli-0.1.0-SNAPSHOT.jar`.
+The CLI is packaged as `solver-cli\target\solver-cli.jar`.
 
 Java sources, tests, and benchmarks use the checked-in Eclipse formatter and ordered imports. Run
 `mvn spotless:apply` from the repository root to format them, or `mvn spotless:check` to verify them.
@@ -482,7 +482,7 @@ Add `-force` to either command to run it again, for example `annotate photo.jpg 
 To create an initial machine-readable example from a photo, run:
 
 ```powershell
-java -jar solver-cli\target\solver-cli-0.1.0-SNAPSHOT.jar annotate path\to\progress.jpg jigsaw-annotations
+java -jar solver-cli\target\solver-cli.jar annotate path\to\progress.jpg jigsaw-annotations
 ```
 
 `annotate` and `solve` print each processing stage as it starts and its duration when it finishes. The processing total excludes interactive region selection (including its preview preparation); that time is reported separately. Reference-file chooser time is also excluded. Cached runs show only the stages actually performed, and failed stages are labeled as failures.
@@ -490,12 +490,12 @@ java -jar solver-cli\target\solver-cli-0.1.0-SNAPSHOT.jar annotate path\to\progr
 To rerun detection without opening selection windows or changing the saved coordinates, add `-silent`:
 
 ```powershell
-java -jar solver-cli\target\solver-cli-0.1.0-SNAPSHOT.jar annotate path\to\progress.jpg jigsaw-annotations -silent
+java -jar solver-cli\target\solver-cli.jar annotate path\to\progress.jpg jigsaw-annotations -silent
 ```
 
 Silent mode requires an existing `detected\annotations.json` for the same photo and dimensions. It reuses the saved reference choice, board, and loose-piece regions, then regenerates the detection results and previews.
 
-`-annotation-algorithm grabcut|auto|threshold` selects the outside-board detector for `annotate`, `generate scene`, `evaluate annotation`, `evaluate annotation-suite`, and `evaluate scene`. The default `grabcut` tries region-seeded GrabCut, then refined forest, plain forest, warm-table, local-table and threshold, in that order, when a method reports unsuitability or a forest model or inference failure. The reason and the method actually used are reported; an empty successful result is not treated as failure or proof of accuracy. `auto` uses the warm-table slicer and threshold fallback, and `threshold` selects the threshold detector. Independently, `-board-annotation-algorithm threshold|shadow|reference|none` selects an on-board loose-piece detector for any outside-board algorithm. The default `none` disables this pass because the experimental detectors can produce many false positives. Explicit `threshold` combines threshold candidates with suitable warm-table candidates, suppressing substantially overlapping duplicates. `shadow` and `reference` both require an image-derived piece size, and `reference` also requires a selected and successfully registered artwork reference. They report unavailable inputs or registration failures instead of silently skipping the board. All board detections require manual review. These options are separate from the solver's `-algorithm`.
+`-annotation-algorithm grabcut|auto|threshold` selects the outside-board detector for `annotate`, `generate scene`, `evaluate annotation`, `evaluate annotation-suite`, and `evaluate scene`. The default `grabcut` tries region-seeded GrabCut, then refined forest, plain forest, warm-table, local-table and threshold, in that order, when a method reports unsuitability or a forest model or inference failure. The reason and the method actually used are reported; an empty successful result is not treated as failure or proof of accuracy. `auto` uses the warm-table slicer and threshold fallback, and `threshold` selects the threshold detector. Independently, `-board-annotation-algorithm table|threshold|shadow|reference|none` selects the detector for loose pieces inside the puzzle, with any outside-board algorithm. The default `table` (`BoardTableColorPieceDetector`) samples the table colour just outside the board, measures a typical piece from the table-colour islands there, and reports islands of that size inside the board that touch neither its edge nor the assembled puzzle. It says so when it finds too few pieces to measure. Its detections are removed from the assembled-puzzle mask. Explicit `threshold` combines threshold candidates with suitable warm-table candidates, suppressing substantially overlapping duplicates. `shadow` and `reference` both require an image-derived piece size, and `reference` also requires a selected and successfully registered artwork reference. They report unavailable inputs or registration failures instead of silently skipping the board. All board detections require manual review. These options are separate from the solver's `-algorithm`.
 
 GrabCut estimates table color from the selected region boundary; when reliable seeds are unavailable, annotation reports the reason and falls back to another detector. Segmentation is limited to one million pixels. Similar-colored pieces, shadows, textured backgrounds, touching pieces and pieces near exclusions can still be missed or merged; review the output.
 
@@ -543,7 +543,7 @@ The threshold detector treats low-saturation areas as pieces on colorful tables;
 To solve from those saved candidates instead of detecting the photo again:
 
 ```powershell
-java -jar solver-cli\target\solver-cli-0.1.0-SNAPSHOT.jar solve jigsaw-annotations
+java -jar solver-cli\target\solver-cli.jar solve jigsaw-annotations
 ```
 
 The default solver is `best-buddy`, a shape-based assembler requiring a saved rectangular grid. The selected algorithm is recorded in the solve report and cache fingerprint. The remaining solvers do not support face-down matching or slot score/margin thresholds; the legacy `-no-flip`, `-min-score` and `-min-margin` options are accepted but ignored.
@@ -570,7 +570,7 @@ This algorithm requires a saved grid, an empty board foreground mask, and every 
 For **unstarted or partially assembled** rectangular puzzles, use the Java port of Joe Zeimen's C++ **PuzzleSolver**:
 
 ```powershell
-java -jar solver-cli\target\solver-cli-0.1.0-SNAPSHOT.jar solve jigsaw-generated -algorithm puzzlesolver
+java -jar solver-cli\target\solver-cli.jar solve jigsaw-generated -algorithm puzzlesolver
 ```
 
 This separate algorithm normalizes contour edges, compares each contour point with its nearest point on the reversed candidate edge, and greedily merges rotating disjoint-set clusters in increasing edge-cost order. A spatial index accelerates the original directional distance without resampling contours. Existing pieces form one fixed cluster, including disconnected islands; only loose pieces become suggestions. Anchors are reconstructed from the saved foreground and grid, so older generated partial puzzles with no placed-piece traces work without consulting ground truth. Hidden seams between fixed pieces are not scored. Photo cutouts use persisted cutout-to-board transforms when available, falling back to saved board/workspace piece-size estimates for older current-format annotations.
@@ -593,7 +593,7 @@ square-piece solvers:
 For example:
 
 ```bat
-java -jar solver-cli\target\solver-cli-0.1.0-SNAPSHOT.jar solve jigsaw-generated -algorithm best-buddy -gif
+java -jar solver-cli\target\solver-cli.jar solve jigsaw-generated -algorithm best-buddy -gif
 ```
 
 These approaches share PuzzleSolver's extracted contours and fixed board anchors, use shape rather than
@@ -623,12 +623,12 @@ this diagnostic misleading. It is off by default and its setting participates in
 Generate paired shape-only and artwork puzzles using the same piece count and seed:
 
 ```powershell
-java -jar solver-cli\target\solver-cli-0.1.0-SNAPSHOT.jar generate puzzle white-puzzle -white -pieces 9 -seed 42
-java -jar solver-cli\target\solver-cli-0.1.0-SNAPSHOT.jar generate puzzle art-puzzle -image path\to\high-res.png -pieces 9 -seed 42
-java -jar solver-cli\target\solver-cli-0.1.0-SNAPSHOT.jar generate puzzle rijks-puzzle -pieces 9 -seed 42
-java -jar solver-cli\target\solver-cli-0.1.0-SNAPSHOT.jar generate puzzle met-puzzle -artwork-source met -pieces 9 -seed 42
-java -jar solver-cli\target\solver-cli-0.1.0-SNAPSHOT.jar generate puzzle unstarted -white -pieces 9 -completion 0 -seed 42
-java -jar solver-cli\target\solver-cli-0.1.0-SNAPSHOT.jar generate puzzle quarter-done -white -pieces 9 -completion 25 -seed 42
+java -jar solver-cli\target\solver-cli.jar generate puzzle white-puzzle -white -pieces 9 -seed 42
+java -jar solver-cli\target\solver-cli.jar generate puzzle art-puzzle -image path\to\high-res.png -pieces 9 -seed 42
+java -jar solver-cli\target\solver-cli.jar generate puzzle rijks-puzzle -pieces 9 -seed 42
+java -jar solver-cli\target\solver-cli.jar generate puzzle met-puzzle -artwork-source met -pieces 9 -seed 42
+java -jar solver-cli\target\solver-cli.jar generate puzzle unstarted -white -pieces 9 -completion 0 -seed 42
+java -jar solver-cli\target\solver-cli.jar generate puzzle quarter-done -white -pieces 9 -completion 25 -seed 42
 ```
 
 Without `-white` or `-image`, the CLI now defaults to Rijksmuseum; `-artwork-source rijksmuseum|met` makes selection explicit for generation and generated evaluations. This intentional default change was approved for issue #55. The provider-neutral `ArtworkDownloader` boundary returns disposable `DownloadedArtwork` working copies; safe HTTPS transport is shared while catalog, rights and crop policies remain provider-specific. No local image is uploaded, and no provider/painting substitution occurs after failure.
@@ -653,7 +653,7 @@ The CLI prints `Generation seed: <seed>` before downloads or generation begin, i
 The generated dataset is under `<output>\generated`: `annotations.json` points to a timestamped annotation run under `runs`, and its snapshot is under `history\annotations`. The run contains the solve artifacts, transparent rotated PNGs in `pieces` when pieces remain, and the benchmark's `reference.png`, `board.png`, `workspace.png`, and `ground-truth.json`. It also includes `board-region-background-removed.png`, with transparent gaps derived from the exact generated piece masks rather than photo segmentation. Ground truth records the seed, mode, requested completion percentage (or null for the default), slot outlines, piece IDs, workspace coordinates, and rotations. Annotations record whether artwork is available; both normal solving and the benchmark disable artwork scoring for white puzzles. Older generated puzzles read their mode from ground truth if that annotation field is absent; restore the ground-truth file or regenerate if it is missing. Large workspaces are downscaled in the solve artifacts to the solver's rectification size; the benchmark images retain their original resolution. Pass the project directory directly to `solve`:
 
 ```powershell
-java -jar solver-cli\target\solver-cli-0.1.0-SNAPSHOT.jar solve white-puzzle
+java -jar solver-cli\target\solver-cli.jar solve white-puzzle
 ```
 
 Run `generate` again on the same generated-puzzle directory to create a new run with different options or a newer build. Earlier runs and their report history are preserved. Any existing `matches.json` still describes the previous solve; run `solve` again to update it for the new puzzle.
@@ -671,8 +671,8 @@ IDs, workspace arrangement, and orientations regardless of artwork. Use `-cut` t
 For example:
 
 ```powershell
-java -jar solver-cli\target\solver-cli-0.1.0-SNAPSHOT.jar generate scene classic-puzzle -white -pieces 36 -seed 42 -cut classic
-java -jar solver-cli\target\solver-cli-0.1.0-SNAPSHOT.jar generate puzzle varied-puzzle -white -pieces 36 -seed 42 -cut jittered-grid
+java -jar solver-cli\target\solver-cli.jar generate scene classic-puzzle -white -pieces 36 -seed 42 -cut classic
+java -jar solver-cli\target\solver-cli.jar generate puzzle varied-puzzle -white -pieces 36 -seed 42 -cut jittered-grid
 ```
 
 Generation prints and saves the resolved `cutStyle` in annotations and ground truth.
@@ -688,8 +688,8 @@ The Bezier control-point geometry adapts the CC0 cutting portion of
 `evaluate` generates one input, then scores the solvers against its ground truth:
 
 ```powershell
-java -jar solver-cli\target\solver-cli-0.1.0-SNAPSHOT.jar evaluate puzzle
-java -jar solver-cli\target\solver-cli-0.1.0-SNAPSHOT.jar evaluate scene -pieces 500 -seed 42 -algorithm genetic -json
+java -jar solver-cli\target\solver-cli.jar evaluate puzzle
+java -jar solver-cli\target\solver-cli.jar evaluate scene -pieces 500 -seed 42 -algorithm genetic -json
 ```
 
 `evaluate puzzle` solves the clean generated board and pieces. `evaluate scene` renders the photographed
@@ -726,7 +726,7 @@ and artworks, then validate on independently annotated real puzzles before remov
 
 When a scene is regenerated successfully, annotation uses the new scene's known regions instead of trying to reuse selections from the old scene. Earlier generated scenes and annotation reports remain in their respective run histories. If scene annotation fails during generation, the previous generated report is restored. If a process is interrupted between the two publications, solving the project or its detected dataset rejects a stale scene reference.
 
-`generate scene <output>` draws a scene and then runs the normal annotation pipeline on it, using the scene's known board, loose-piece and reference regions (no selection window). `<output>\detected` holds photo-analysis results, so `solve <output>` works on the detected pieces. The exact puzzle, `scene.png` and `scene-ground-truth.json` are kept in `<output>\generated`; and `solve <output>\generated` solves the clean pieces. The seed selects a preferred coffee-table, dining-table, farmhouse-table or wooden writing-desk construction, seen from its long edge. Coffee and dining tables have several distinct underframes; the narrow console is no longer generated. The puzzle is near the middle and the box is in the far-right corner by default. Loose pieces are scattered over the tabletop, at least 4 cm from the edges. With `-board-pieces`, some are also placed in empty puzzle space near its centre when they fit, without covering assembled pieces. Physical sizes live in `SceneDimensions` and `SceneTable`:
+`generate scene <output>` draws a scene and then runs the normal annotation pipeline on it, using the scene's known board, loose-piece and reference regions (no selection window). `<output>\detected` holds photo-analysis results, so `solve <output>` works on the detected pieces. The exact puzzle, `scene.png` and `scene-ground-truth.json` are kept in `<output>\generated`; and `solve <output>\generated` solves the clean pieces. The seed selects a preferred coffee-table, dining-table, farmhouse-table or wooden writing-desk construction, seen from its long edge. Coffee and dining tables have several distinct underframes; the narrow console is no longer generated. The puzzle is near the middle and the box is in the far-right corner by default. Loose pieces are scattered over the tabletop, at least 4 cm from the edges. Unless `-no-board-pieces` is given, some are also placed in empty puzzle space near its centre when they fit, without covering assembled pieces. Physical sizes live in `SceneDimensions` and `SceneTable`:
 
 | Item | Size |
 |---|---|
@@ -783,7 +783,7 @@ and finishes are not reproduced.
 
 The printed picture is at most 65% of the finished puzzle. Puzzles under 100 pieces get a lid that fits the picture instead of a retail size. Generation fails if no candidate table holds the puzzle, reference and loose pieces; use fewer pieces or a higher `-completion`. The seed selects a CC0 wood texture at its true scale; the same seed selects the same texture. Expanding the catalogue intentionally changes seed-to-table choices and scene images; replay remains deterministic within a fixed generator version.
 
-Board placement is off by default because the current algorithms do not handle pieces on the board reliably. With `-board-pieces`, it targets about 10% of loose pieces, at least one and at most eight, while leaving at least one on the desk. It may place fewer or none on the board if gaps are too small. Both board and desk placements remain loose pieces in scene ground truth; the separate solve-ready artifacts are unchanged. The photo annotation heuristics may miss pieces on the board, so review their detections.
+The CLI places some loose pieces on the board by default; `-no-board-pieces` keeps every piece on the desk. It targets about 10% of loose pieces, at least one and at most eight, while leaving at least one on the desk. It may place fewer or none on the board if gaps are too small. Both board and desk placements remain loose pieces in scene ground truth; the separate solve-ready artifacts are unchanged. Detection of pieces on the board is heuristic, so review it. The library's `SyntheticPuzzle.Options` still defaults to no board pieces.
 
 The camera is 105 cm above the tabletop and 20 cm back from its near edge, looking down. A small seed-dependent roll and a pinhole projection give a handheld viewpoint with converging verticals. Framing includes the tabletop, raised reference and leg-foot centres, making the construction visible rather than clipping it below the photograph. Far legs can still be occluded by the tabletop or shelf. A seeded point light above the far-left of the table supplies shadow geometry; an area-light approximation softens face illumination. The scene adds contact shadows, textured cardboard edges, tabletop microdetail, subtle box and table shading, and a camera finish with seeded noise, vignetting and JPEG quantization. Loose-piece packing is also varied by the seed. These are appearance approximations, not measured physical materials; box folds are simulated by shading, not geometry. The scene is separate from the existing solve-ready artifacts. Scene generation trims narrow black scan margins before sampling both clean puzzle artwork and high-resolution scene artwork. Detection requires an almost-black outer edge and a broadly bright transition within 5% of the image dimension, tolerating small JPEG artifacts and skew. Wider, fading or ambiguous borders remain unchanged and may require manual cropping; a deliberately black frame can resemble a scan border. Source files are never modified. Clean `generate puzzle` retains its previous center-crop behavior.
 
@@ -866,7 +866,7 @@ are unchanged. Upsampling does not recover missing photographic detail or guaran
 To rerun only selected stages on saved scene data, without regenerating or changing annotations:
 
 ```powershell
-java -jar solver-cli\target\solver-cli-0.1.0-SNAPSHOT.jar evaluate stages path\to\scene-ground-truth.json path\to\annotations.json -stage touching-split -stage cutout-export -json
+java -jar solver-cli\target\solver-cli.jar evaluate stages path\to\scene-ground-truth.json path\to\annotations.json -stage touching-split -stage cutout-export -json
 ```
 
 Omit `-stage` for all stages. Names are `rectification`, `loose-detection`, `touching-split`, `cutout-export`,
@@ -878,7 +878,7 @@ immutable native-free `AnnotationPipelineEvaluation`.
 To compare touching-piece splitters on **the same saved scene**:
 
 ```powershell
-java -jar solver-cli\target\solver-cli-0.1.0-SNAPSHOT.jar evaluate splitters path\to\scene-ground-truth.json path\to\annotations.json -json
+java -jar solver-cli\target\solver-cli.jar evaluate splitters path\to\scene-ground-truth.json path\to\annotations.json -json
 ```
 
 This saves `touching-splitter-evaluation.json` beside the annotations: an array of named
@@ -906,13 +906,13 @@ not a model of stacked/occluded pieces.
 `clustered` is opt-in **natural scatter**: seeded irregular clumps of 2–4 pieces, biased toward 3–4-piece
 groups to make the scatter denser; a group may stop at two when clearance prevents another safe attachment.
 Clumps include silhouette contact and a few mild partial overlaps. Unattached pieces retain their spaced
-positions. Pieces stay off the box and board unless `-board-pieces` explicitly places some on the unfinished
-puzzle; those board pieces are not moved into desk clumps. The layout caps the sum of pairwise overlap at
+positions. Pieces stay off the box and board except for those the CLI places on the unfinished puzzle by default
+(`-no-board-pieces` opts out); those board pieces are not moved into desk clumps. The layout caps the sum of pairwise overlap at
 15% of each full piece area, so no piece is fully hidden and at least 85% remains visible. Impossible
 layouts and fewer than two loose pieces fail explicitly. Orientations and rendering order are unchanged.
 
 ```powershell
-java -jar solver-cli\target\solver-cli-0.1.0-SNAPSHOT.jar generate scene natural-scatter -image artwork.jpg -pieces 300 -seed 42 -completion 50 -megapixels 1 -arrangement clustered
+java -jar solver-cli\target\solver-cli.jar generate scene natural-scatter -image artwork.jpg -pieces 300 -seed 42 -completion 50 -megapixels 1 -arrangement clustered
 ```
 
 `scene-ground-truth.json` retains **full**, not visibility-clipped, plane/photo silhouettes. `clusters`
@@ -927,7 +927,7 @@ is made. This mode changes only loose-piece placement, not the renderer, artwork
 For a repeatable tuning/holdout matrix:
 
 ```powershell
-java -jar solver-cli\target\solver-cli-0.1.0-SNAPSHOT.jar evaluate annotation-suite annotation-suite -white -pieces 16 -seed 42 -completion 50 -megapixels 1
+java -jar solver-cli\target\solver-cli.jar evaluate annotation-suite annotation-suite -white -pieces 16 -seed 42 -completion 50 -megapixels 1
 ```
 
 The suite runs three consecutive seeds across all three cut styles and spaced/touching arrangements (18 scenes).
@@ -941,7 +941,7 @@ held-out real photograph, and tuning this limited renderer cannot establish real
 For a reproducible bad-seed search:
 
 ```powershell
-java -jar solver-cli\target\solver-cli-0.1.0-SNAPSHOT.jar evaluate annotation-search bad-seeds -white -pieces 16 -seed 322 -count 10 -completion 50 -cut rounded -megapixels 0.5 -arrangement touching -json
+java -jar solver-cli\target\solver-cli.jar evaluate annotation-search bad-seeds -white -pieces 16 -seed 322 -count 10 -completion 50 -cut rounded -megapixels 0.5 -arrangement touching -json
 ```
 
 The output directory must not already exist. The explicit `-seed` and `-count` select 1–1000 consecutive
@@ -1003,7 +1003,7 @@ The video displays the selected algorithm and the current suggestion's match sco
 
 Related solvers cover different parts of the problem: [puzzle-piece-finder](https://github.com/tiagompita/puzzle-piece-finder) emphasizes scanned piece silhouettes, edge compatibility, artwork matching, and user confirmation; [Alya0's solver](https://github.com/Alya0/Jigsaw-Puzzle-Solver) uses contours, edge types, and optional SIFT hints. These systems solve piece matching/assembly and do not directly establish boundaries between adjacent empty board slots.
 
-Run `java -jar solver-cli\target\solver-cli-0.1.0-SNAPSHOT.jar help` to see all commands.
+Run `java -jar solver-cli\target\solver-cli.jar help` to see all commands.
 
 The [Alya0 Jigsaw Puzzle Solver](https://github.com/Alya0/Jigsaw-Puzzle-Solver) is useful inspiration for a later stage: it separates the preprocessing/contour-finding problem from edge and image-feature matching. Its Python implementation is not used as a dependency here; this Java prototype starts with user-guided regions and its own OpenCV contour pipeline.
 
@@ -1073,7 +1073,7 @@ The optional JMH benchmarks use deterministic synthetic workspaces with 80 and 9
 
 ```powershell
 mvn -Pbenchmarks '-DskipTests' package
-$jar = "solver-cli\target\solver-cli-0.1.0-SNAPSHOT.jar"
+$jar = "solver-cli\target\solver-cli.jar"
 java -cp $jar org.openjdk.jmh.Main PieceDetectorBenchmark -wi 3 -i 5 -f 2
 java -cp $jar org.openjdk.jmh.Main LoosePieceDetectionBenchmark -wi 3 -i 5 -f 2
 ```
@@ -1087,14 +1087,14 @@ The saved annotations must use the current format. The consolidated JSON and run
 
 ```powershell
 mvn -Pbenchmarks -DskipTests package
-java -cp solver-cli\target\solver-cli-0.1.0-SNAPSHOT.jar com.jigsaw.solver.cli.EndToEndBenchmark photo.jpg puzzle-data\detected\annotations.json work before.txt
-java -cp solver-cli\target\solver-cli-0.1.0-SNAPSHOT.jar com.jigsaw.solver.cli.EndToEndBenchmark photo.jpg puzzle-data\detected\annotations.json work after.txt before.txt
+java -cp solver-cli\target\solver-cli.jar com.jigsaw.solver.cli.EndToEndBenchmark photo.jpg puzzle-data\detected\annotations.json work before.txt
+java -cp solver-cli\target\solver-cli.jar com.jigsaw.solver.cli.EndToEndBenchmark photo.jpg puzzle-data\detected\annotations.json work after.txt before.txt
 ```
 
 The default OpenCV thread count is unchanged unless `-Dbenchmark.opencv.threads=N` is explicitly passed; an override is restored after the trial. Use a separate JVM to compare settings serially. `-XX:ActiveProcessorCount=N` is a JVM-level control for Java worker pools that size themselves from `Runtime.availableProcessors()`; it is independent of the benchmark-only OpenCV override:
 
 ```powershell
-$jar = "solver-cli\target\solver-cli-0.1.0-SNAPSHOT.jar"
+$jar = "solver-cli\target\solver-cli.jar"
 $small = "data-9\generated\annotations.json"
 $annotations = "data-500\generated\annotations.json"
 $work = "thread-bench"
@@ -1119,7 +1119,7 @@ benchmark code against different production code. Use a baseline with the curren
 
 ```powershell
 $baselineLib = "C:\bench\baseline\solver-lib\target\solver-lib-0.1.0-SNAPSHOT.jar"
-$jar = "solver-cli\target\solver-cli-0.1.0-SNAPSHOT.jar"
+$jar = "solver-cli\target\solver-cli.jar"
 java -Xmx4g -cp "$baselineLib;$jar" org.openjdk.jmh.Main BestBuddyFrontierBenchmark.select -p side=32 -wi 0 -i 2 -f 1
 java -Xmx4g -cp $jar org.openjdk.jmh.Main BestBuddyFrontierBenchmark.select -p side=32 -wi 0 -i 2 -f 1
 java -Xmx4g -cp "$baselineLib;$jar" org.openjdk.jmh.Main BoardCutoutBenchmark.evidenceAndCutout -p size=7723x4900 -p refinedMask=false -wi 1 -w 1s -i 3 -r 1s -f 1
@@ -1154,7 +1154,7 @@ These guards reduce damage but do not prove tab preservation.
 
 ```powershell
 mvn -pl solver-cli -am package '-DskipTests'
-$cp = 'solver-cli\target\test-classes;solver-cli\target\solver-cli-0.1.0-SNAPSHOT.jar'
+$cp = 'solver-cli\target\test-classes;solver-cli\target\solver-cli.jar'
 java -cp $cp com.jigsaw.solver.cli.CutoutCleanupExperiment jigsaw-generated\detected cutout-comparison
 ```
 

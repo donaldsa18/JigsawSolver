@@ -10,7 +10,7 @@ if (Test-Path $Output) {
 }
 New-Item -ItemType Directory -Path $Output | Out-Null
 $Output = (Resolve-Path $Output).Path
-$jar = Join-Path $root "solver-cli\target\solver-cli-0.1.0-SNAPSHOT.jar"
+$jar = Join-Path $root "solver-cli\target\solver-cli.jar"
 if (!(Test-Path $jar)) {
     throw "Build first: mvn -DskipTests package"
 }
