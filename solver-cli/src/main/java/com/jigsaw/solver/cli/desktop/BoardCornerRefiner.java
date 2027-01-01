@@ -44,18 +44,12 @@ final class BoardCornerRefiner {
         // Approximate translation scores using each edge's normal displacement.
         for (int dx = -range; dx <= range; dx++) {
             for (int dy = -range; dy <= range; dy++) {
-                boolean inside = true;
-                for (Point corner : corners) {
-                    if (corner.x + dx < 0 || corner.x + dx >= image.getWidth()
-                            || corner.y + dy < 0 || corner.y + dy >= image.getHeight()) {
-                        inside = false;
-                        break;
-                    }
-                }
-                if (!inside) {
+                if (!translationInside(image, corners, dx, dy)) {
                     continue;
                 }
+                boolean inside = true;
                 double candidate = 0;
+                int supportedEdges = 0;
                 for (int index = 0; index < lines.size(); index++) {
                     Line line = lines.get(index);
                     int offset = (int) Math.round(line.normalX() * dx + line.normalY() * dy);
@@ -64,14 +58,17 @@ final class BoardCornerRefiner {
                         break;
                     }
                     double edgeScore = scores[index][offset + range];
-                    if (edgeScore < maxima[index] * TRANSLATION_MINIMUM_EDGE_SUPPORT) {
+                    if (edgeScore < maxima[index] * 0.5) {
                         inside = false;
                         break;
+                    }
+                    if (edgeScore >= maxima[index] * TRANSLATION_MINIMUM_EDGE_SUPPORT) {
+                        supportedEdges++;
                     }
                     candidate += edgeScore;
                 }
                 int comparison = Double.compare(candidate, bestScore);
-                if (inside && (comparison > 0 || (comparison == 0
+                if (inside && supportedEdges >= 3 && (comparison > 0 || (comparison == 0
                         && dx * dx + dy * dy < bestX * bestX + bestY * bestY))) {
                     bestScore = candidate;
                     bestX = dx;
@@ -87,6 +84,16 @@ final class BoardCornerRefiner {
             translated.add(new Point(corner.x + bestX, corner.y + bestY));
         }
         return List.copyOf(translated);
+    }
+
+    private static boolean translationInside(BufferedImage image, List<Point> corners, int dx, int dy) {
+        for (Point corner : corners) {
+            if (corner.x + dx < 0 || corner.x + dx >= image.getWidth()
+                    || corner.y + dy < 0 || corner.y + dy >= image.getHeight()) {
+                return false;
+            }
+        }
+        return true;
     }
 
     private List<Point> refine(
