@@ -1051,3 +1051,75 @@ fixture drawing removes the handwritten CPD duplication without changing layouts
 backgrounds or colors; both detector setups still verified their 80/900-piece counts.
 Changes remain on the isolated topic branch pending review.
 
+### Piece-cutout cleanup trials (issue #34)
+
+**Decision: keep cleanup opt-in pending selection and real-photo validation.**
+An independent experiment MUST preserve the source dataset and refuse an existing
+output folder. It MUST use persisted photo/canonical transforms, keep PNG dimensions
+and RGB unchanged, prohibit alpha expansion, protect its interior, cap total alpha
+removal at 1.5%, and reject newly split significant components. Missing metadata or
+invalid inputs MUST fail, not invent geometry. Independent cutouts are not a
+solve-ready dataset. Default annotation, tracing and solve behavior remain unchanged.
+
+Three isolated branches started at `49d1c43`. Java/OpenCV 4.9 trials used identical
+inputs: 421 published cutouts from a 31-by-33 generated puzzle with 511 true loose
+pieces; an independent seed-43 classic scene with 35 total/17 loose pieces and
+26 detections; and 85 actual cutouts from a fresh threshold annotation of a
+4080-by-3060 real photograph. Nine unmatched small-scene detections are retained
+in the gallery but excluded from matched-pixel accuracy. The large scene's 280
+exploratory and 141 held-out cutouts share one scene; they are not independent
+photograph-level validation. Generated truth is used only for scoring, never cleanup.
+
+| Method | Held-out strict spill removed | True piece retained | Worst piece retained | Decision |
+| --- | ---: | ---: | ---: | --- |
+| One-pixel erosion | 65.62% | 88.48% | 64.12% | Reject: shaves real edges/tabs |
+| Local color, conservative | 56.27% | 97.87% | 79.66% | Reject: color ambiguity damages pieces |
+| Edge-guided, 2px | 24.65% | 99.33% | 96.06% | Do not enable: individual losses |
+| GrabCut + 1.5% mass/component guards | 12.43% | 99.84% | 98.73% | Promising opt-in diagnostic only |
+
+Strict spill is alpha-weighted area outside projected generated piece footprints,
+not an RGB table-color classifier. Ground truth excludes shadows and side faces;
+one-pixel boundary quantization/interpolation is therefore reported separately.
+For guarded GrabCut the tolerance-band scores are 19.44% definite-spill removal
+and 99.96% definite-piece retention. Retention is relative to true foreground
+already present in the baseline, not detection recall or complete-piece correctness.
+The independent small scene retained 99.87% strictly, worst 98.61%.
+Fresh-real guarded cleanup removed 0.172% of alpha mass, changing 74/85 cutouts;
+without labelled real truth this is not evidence of accuracy.
+
+Rejected additional paths:
+- Two-pixel erosion loses 26.47% of held-out true-piece mass.
+- Unguarded trimap GrabCut's gentlest Python trial retained 99.37% on average but
+  only 88.39% on its worst held-out cutout. Wider bands worsened losses.
+- Wider 4px/6px edge-guided bands reduced worst large-scene retention to
+  86.09%/70.36%; balanced local-color cleanup reduced it to 70.49%.
+- A 0.5% mass guard nearly disabled cleanup: edge-guided strict spill removal was
+  only 0.64% on held-out cutouts; 0.5%-guarded GrabCut rejected 408/421 large trials.
+- Old real-photo metadata referenced a missing artifact run. Reconstructed
+  polygons were diagnostic only, not presented as actual published before images.
+- Fresh real-photo GrabCut failed after forest fallback with invalid normalized
+  bounds in the frozen baseline; this pre-existing failure was not changed.
+  The successful threshold baseline is labelled separately.
+
+Research distinguishes hard segmentation from RGB edge decontamination/matting.
+The [original GrabCut paper](https://doi.org/10.1145/1015706.1015720) and
+[OpenCV's mask initialization](https://github.com/opencv/opencv/blob/4.9.0/doc/py_tutorials/py_imgproc/py_grabcut/py_grabcut.markdown)
+motivate protected foreground and sampled background, not blanket erosion.
+[Closed-form matting](https://people.csail.mit.edu/alevin/papers/Matting-Levin-Lischinski-Weiss-PAMI-o.pdf)
+requires reliable constraints and local color assumptions; it was researched but
+not trialled, and must not be recorded as a failed experiment. Warm artwork,
+cardboard, shadows and similar table colors remain ambiguous. None of these
+trials proves complete tab retention or fixes missed/merged detections.
+
+The opt-in Java tool has focused preservation/error regressions. Isolated method
+tests passed (GrabCut 5, edge-guided 6, local-color 4); targeted production
+formatting, Error Prone, PMD/CPD, SpotBugs and package gates passed before main
+integration. After integrating main `da41783`, all ten affected tests and the
+same production gates passed again. A fresh JVM reproduced all 26 small-scene
+after PNGs byte-for-byte. All 532 actual before copies matched their source PNG
+bytes, RGB/size stayed unchanged, alpha never grew, and per-cutout alpha removal
+stayed within 1.5%. No full-suite result is claimed.
+See [representative close-ups](tools/issue34-cutout-comparison.png) and
+[exact data](tools/issue34-cutout-comparison.csv). Failures are also recorded in
+the issue so they are not repeated.
+
