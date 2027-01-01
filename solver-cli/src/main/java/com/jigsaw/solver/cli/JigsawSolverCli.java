@@ -4,6 +4,7 @@ import java.io.IOException;
 import java.io.PrintStream;
 import java.nio.file.Files;
 import java.nio.file.Path;
+import java.nio.file.StandardCopyOption;
 import java.util.Arrays;
 import java.util.Comparator;
 import java.util.HashSet;
@@ -79,10 +80,11 @@ public final class JigsawSolverCli {
         GenerateArguments parsed = parseGenerateOptions(
                 "generate", Arrays.copyOfRange(args, 3, args.length), 1000, null, scene);
         Path output = Path.of(args[2]);
+        ProjectLayout project = ProjectLayout.openOrCreate(output, scene ? "scene" : "puzzle");
         if (scene) {
-            generateAnnotatedScene(output, parsed, downloader);
+            generateAnnotatedScene(project, parsed, downloader);
         } else {
-            generateDataset(output, parsed, downloader, System.out);
+            generateDataset(project.generated(), parsed, downloader, System.out);
         }
         return 0;
     }
@@ -212,27 +214,21 @@ public final class JigsawSolverCli {
         }
     }
 
-    static void requireSceneFolder(Path output) throws IOException {
-        if (Files.exists(output) && !Files.isRegularFile(output.resolve("synthetic").resolve("annotations.json"))) {
-            throw new IOException("Existing output is not a generated scene directory: " + output);
-        }
-    }
-
-    /** Keeps the generated truth in {@code synthetic} so the output itself is an ordinary annotation folder. */
-    private static void generateAnnotatedScene(Path output, GenerateArguments generate,
+    private static void generateAnnotatedScene(ProjectLayout project, GenerateArguments generate,
             ArtworkDownloader downloader) throws IOException {
-        Path synthetic = output.resolve("synthetic");
-        boolean created = !Files.exists(output);
-        requireSceneFolder(output);
-        if (created) {
-            Files.createDirectory(output);
+        Path synthetic = project.generated();
+        Path current = synthetic.resolve("annotations.json");
+        Path backup = null;
+        if (Files.isRegularFile(current)) {
+            backup = Files.createTempFile(synthetic, ".previous-annotations-", ".tmp");
+            Files.copy(current, backup, StandardCopyOption.REPLACE_EXISTING);
         }
         boolean success = false;
         try {
             generateDataset(synthetic, generate, downloader, System.out);
             Path truth = synthetic.resolve(SyntheticPuzzle.readGenerated(synthetic).annotationArtifacts())
                     .resolve("scene-ground-truth.json");
-            var result = SyntheticPuzzle.annotateScene(truth, output, generate.annotationAlgorithm(),
+            var result = SyntheticPuzzle.annotateScene(truth, project.detected(), generate.annotationAlgorithm(),
                     generate.boardAlgorithm());
             System.out.printf(
                     "Annotated the scene using known regions; detected %d loose-piece candidates. Review %s%n",
@@ -240,8 +236,12 @@ public final class JigsawSolverCli {
             System.out.println("Scene ground truth: " + truth);
             success = true;
         } finally {
-            if (created && !success) {
-                deleteRecursively(output);
+            if (backup != null) {
+                if (!success) {
+                    Files.move(backup, current, StandardCopyOption.ATOMIC_MOVE, StandardCopyOption.REPLACE_EXISTING);
+                } else {
+                    Files.delete(backup);
+                }
             }
         }
     }
@@ -306,6 +306,7 @@ public final class JigsawSolverCli {
             }
         }
 
+        outputDirectory = ProjectLayout.openOrCreate(outputDirectory, null).detected();
         CliProgress progress = new CliProgress(System.out);
         JigsawImageService service = new JigsawImageService(System.out::println, progress::start);
         AnnotationResult result;
@@ -334,7 +335,7 @@ public final class JigsawSolverCli {
     private static int solve(String[] args) throws IOException {
         if (args.length < 2 || args.length > 13) {
             throw new IllegalArgumentException(
-                    "solve expects an annotation folder, an optional reference-image path or 'choose', "
+                    "solve expects a project or dataset folder, an optional reference-image path or 'choose', "
                             + "and optional -gif, -no-flip, -min-score, -min-margin, -algorithm, -color-check, and -force options");
         }
         SolveArguments parsed = parseSolveArguments(args);
@@ -363,7 +364,7 @@ public final class JigsawSolverCli {
         boolean success = false;
         try {
             result = new JigsawImageService(System.out::println, progress::start)
-                    .solve(Path.of(args[1]), options, force);
+                    .solve(ProjectLayout.solveDirectory(Path.of(args[1])), options, force);
             success = true;
         } finally {
             progress.finish(success);
@@ -493,7 +494,7 @@ public final class JigsawSolverCli {
                             -silent reuses saved regions from annotations.json without opening selection windows.
                             -annotation-algorithm selects the detector (default: grabcut).
                             -board-annotation-algorithm finds loose pieces inside the puzzle (default: table).
-                          java -jar jigsaw-solver.jar solve <annotation-folder> [reference-image|choose] [-gif] [-no-flip]
+                          java -jar jigsaw-solver.jar solve <project-or-dataset> [reference-image|choose] [-gif] [-no-flip]
                             [-min-score 0..1] [-min-margin 0..1] [-algorithm <name>] [-color-check] [-force]
                             Assemble pieces and create an MP4 of unconfirmed suggestions.
                             -gif creates a GIF instead of an MP4.
@@ -549,7 +550,8 @@ public final class JigsawSolverCli {
                             Generate a seeded, solve-ready partial puzzle with transparent pieces and ground truth.
                             The scene form also draws an angled scene and annotates it using its known regions,
                             so the output folder can be solved like any annotate output. The exact puzzle and
-                            scene ground truth are kept in <output-directory>/synthetic.
+                            scene ground truth are kept in <output-directory>/generated; detected results are in
+                            <output-directory>/detected. Solve the project or either dataset explicitly.
                             Without -white or -image, download a public-domain painting from The Met.
                             -pieces requests an approximate piece count (default: 1000); the grid is near-square,
                               or follows the shape of the -image picture.

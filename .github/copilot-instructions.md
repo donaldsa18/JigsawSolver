@@ -4,8 +4,9 @@
 - A pull request should include any data supporting the decisions made, pictures of the changes, etc. in the description.
 - Run unit tests, linting, static analysis and review the results before merging changes back to main.
 - Update the requirements document to reflect any new features added to the project.
-- Document decisions and the reasoning behind them to maintain a clear project history, especially data backed decisions. Use the requirements document.
+- Document decisions and the reasoning behind them to maintain a clear project history, especially data backed decisions. Use the requirements and design document.
 - When adding files, review that all of the namespace placements make sense. Ensure that nothing would be better organized differently.
 - If you need to use a debugger, it does not work in a subagent. The debugging should be done in the main agent environment.
 - Use TDD
 - Update progress in the GitHub issue, add comments, change the status, etc.
+- When optimizing against a sample scene or dataset, be sure to validate the changes against a wider dataset at the end to ensure general applicability. We don't want to optimize for a specific case at the expense of overall correctness.

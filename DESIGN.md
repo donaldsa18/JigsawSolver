@@ -490,7 +490,7 @@ To rerun detection without opening selection windows or changing the saved coord
 java -jar solver-cli\target\solver-cli-0.1.0-SNAPSHOT.jar annotate path\to\progress.jpg jigsaw-annotations -silent
 ```
 
-Silent mode requires an existing `annotations.json` for the same photo and dimensions. It reuses the saved reference choice, board, and loose-piece regions, then regenerates the detection results and previews.
+Silent mode requires an existing `detected\annotations.json` for the same photo and dimensions. It reuses the saved reference choice, board, and loose-piece regions, then regenerates the detection results and previews.
 
 `-annotation-algorithm grabcut|auto|threshold` selects the outside-board detector for `annotate`, `generate scene`, `evaluate annotation`, `evaluate annotation-suite`, and `evaluate scene`. The default `grabcut` tries region-seeded GrabCut, then refined forest, plain forest, warm-table, local-table and threshold, in that order, when a method reports unsuitability or a forest model or inference failure. The reason and the method actually used are reported; an empty successful result is not treated as failure or proof of accuracy. `auto` uses the warm-table slicer and threshold fallback, and `threshold` selects the threshold detector. Independently, `-board-annotation-algorithm table|threshold|shadow|reference|none` selects the detector for loose pieces inside the puzzle, with any outside-board algorithm. The default `table` (`BoardTableColorPieceDetector`) samples the table colour just outside the board, measures a typical piece from the table-colour islands there, and reports islands of that size inside the board that touch neither its edge nor the assembled puzzle. It says so when it finds too few pieces to measure. Its detections are removed from the assembled-puzzle mask. Explicit `threshold` combines threshold candidates with suitable warm-table candidates, suppressing substantially overlapping duplicates. `shadow` and `reference` both require an image-derived piece size, and `reference` also requires a selected and successfully registered artwork reference. They report unavailable inputs or registration failures instead of silently skipping the board. All board detections require manual review. These options are separate from the solver's `-algorithm`.
 
@@ -498,7 +498,9 @@ GrabCut estimates table color from the selected region boundary; when reliable s
 
 New photo annotations record `annotationAlgorithm`, `annotationMethod`, and `boardAnnotationAlgorithm`; scene evaluation JSON also identifies the selected methods. Older JSON without these fields remains readable. Both selections are included in annotation cache fingerprints. Strategies transfer ownership of returned native contours to the annotation tool.
 
-Annotation publishes `annotations.json`; solving publishes `matches.json`. Board traces are in `annotations.json` under `boardTrace`, and assembly results are in `matches.json` under `boardSlotReport`. Each report names its current run's files under `runs`. Complete per-run report snapshots are stored under `history\annotations` or `history\matches`; `report` points to the current snapshot and `previousRuns` is a compact index whose entries have their own `report` paths. Consumers that previously read full results from `previousRuns` must follow those paths. Existing embedded history is migrated when the next run is published; its contents and existing run artifacts are preserved. A solve report also records the annotation run it used.
+The CLI stores a `project.json` marker at the project root and keeps each dataset under `detected` or `generated`. Real-photo annotation creates only `detected`; puzzle generation creates `generated`; scene generation creates both. Annotation publishes `annotations.json` inside its dataset; solving publishes `matches.json` there. `solve <project>` selects `detected` when available, otherwise `generated`, except that a scene project without detections requires an explicit `generated` selection; either dataset may be named explicitly. Scene projects reject detected annotations referring to an older generated scene. Existing nonempty directories without a project marker are not adopted by generation or annotation; use a new project directory. Public library APIs continue to operate on dataset directories.
+
+Board traces are in `annotations.json` under `boardTrace`, and assembly results are in `matches.json` under `boardSlotReport`. Each report names its current run's files under that dataset's `runs`. Complete per-run report snapshots are stored under that dataset's `history\annotations` or `history\matches`; `report` points to the current snapshot and `previousRuns` is a compact index whose entries have their own `report` paths. Consumers that previously read full results from `previousRuns` must follow those paths. Existing embedded history is migrated when the next run is published; its contents and existing run artifacts are preserved. A solve report also records the annotation run it used.
 
 New annotation run directory names contain a UTC timestamp to the second followed by the Maven version, build-time Git commit, and a fingerprint of the running JAR or library classes. A numeric suffix distinguishes annotations created in the same second with the same build. New solve run names start with the associated annotation's timestamp to the second, followed by the current build identifiers and a unique suffix for each solve. If an older annotation run has no recognizable timestamp, the solve uses its own timestamp and reports that fallback. The fingerprint distinguishes different builds of the same commit, including builds with uncommitted changes. Building the library requires a Git checkout to record the commit; existing run directories remain valid.
 
@@ -634,7 +636,7 @@ The CLI prints `Generation seed: <seed>` before downloads or generation begin, i
 
 `-completion` accepts an integer percentage from 0 to 100. The number of placed pieces is the percentage of the total rounded to the nearest whole piece (halves round up); the CLI prints the actual count. The border is placed first; if the requested count is too small to complete it, only part of the border is placed. Once the border is complete, interior pieces grow into a seeded, connected shape. Without this option, approximately half the pieces are placed in the same way.
 
-The output uses the same layout as `annotate`: `annotations.json` points to a timestamped annotation run under `runs`, and its snapshot is under `history\annotations`. The run contains the solve artifacts, transparent rotated PNGs in `pieces` when pieces remain, and the benchmark's `reference.png`, `board.png`, `workspace.png`, and `ground-truth.json`. It also includes `board-region-background-removed.png`, with transparent gaps derived from the exact generated piece masks rather than photo segmentation. Ground truth records the seed, mode, requested completion percentage (or null for the default), slot outlines, piece IDs, workspace coordinates, and rotations. Annotations record whether artwork is available; both normal solving and the benchmark disable artwork scoring for white puzzles. Older generated puzzles read their mode from ground truth if that annotation field is absent; restore the ground-truth file or regenerate if it is missing. Large workspaces are downscaled in the solve artifacts to the solver's rectification size; the benchmark images retain their original resolution. Pass the output directory directly to `solve`:
+The generated dataset is under `<output>\generated`: `annotations.json` points to a timestamped annotation run under `runs`, and its snapshot is under `history\annotations`. The run contains the solve artifacts, transparent rotated PNGs in `pieces` when pieces remain, and the benchmark's `reference.png`, `board.png`, `workspace.png`, and `ground-truth.json`. It also includes `board-region-background-removed.png`, with transparent gaps derived from the exact generated piece masks rather than photo segmentation. Ground truth records the seed, mode, requested completion percentage (or null for the default), slot outlines, piece IDs, workspace coordinates, and rotations. Annotations record whether artwork is available; both normal solving and the benchmark disable artwork scoring for white puzzles. Older generated puzzles read their mode from ground truth if that annotation field is absent; restore the ground-truth file or regenerate if it is missing. Large workspaces are downscaled in the solve artifacts to the solver's rectification size; the benchmark images retain their original resolution. Pass the project directory directly to `solve`:
 
 ```powershell
 java -jar solver-cli\target\solver-cli-0.1.0-SNAPSHOT.jar solve white-puzzle
@@ -708,7 +710,9 @@ and artworks, then validate on independently annotated real puzzles before remov
 
 ### 10.6 Synthetic scene rendering
 
-`generate scene <output>` draws a scene and then runs the normal annotation pipeline on it, using the scene's known board, loose-piece and reference regions (no selection window). `<output>` has the same layout as `annotate` output (`annotations.json` and `runs/`), so `solve <output>` works on the detected pieces. The exact puzzle, `scene.png` and `scene-ground-truth.json` are kept in `<output>\synthetic`; and `solve <output>\synthetic` solves the clean pieces. The scene shows a desk modelled on an IKEA LAGKAPTEN top with ADILS round legs, seen by a person standing at its long edge. The puzzle is near the middle and the box is in the far-right corner by default. Loose pieces are scattered over the desktop, at least 4 cm from the edges. Unless `-no-board-pieces` is given, some are also placed in empty puzzle space near its centre when they fit, without covering assembled pieces. Everything is drawn at real size (`SceneDimensions` holds these values):
+When a scene is regenerated successfully, annotation uses the new scene's known regions instead of trying to reuse selections from the old scene. Earlier generated scenes and annotation reports remain in their respective run histories. If scene annotation fails during generation, the previous generated report is restored. If a process is interrupted between the two publications, solving the project or its detected dataset rejects a stale scene reference.
+
+`generate scene <output>` draws a scene and then runs the normal annotation pipeline on it, using the scene's known board, loose-piece and reference regions (no selection window). `<output>\detected` holds photo-analysis results, so `solve <output>` works on the detected pieces. The exact puzzle, `scene.png` and `scene-ground-truth.json` are kept in `<output>\generated`; and `solve <output>\generated` solves the clean pieces. The seed selects a preferred coffee-table, desk or dining-table construction, seen from its long edge. The puzzle is near the middle and the box is in the far-right corner by default. Loose pieces are scattered over the tabletop, at least 4 cm from the edges. Unless `-no-board-pieces` is given, some are also placed in empty puzzle space near its centre when they fit, without covering assembled pieces. Physical sizes live in `SceneDimensions` and `SceneTable`:
 
 | Item | Size |
 |---|---|
@@ -716,19 +720,33 @@ and artworks, then validate on independently annotated real puzzles before remov
 | Finished puzzle | cells × piece size (500 pieces: about 47.5 × 38 cm; retail is 49 × 36 cm) |
 | Piece thickness | 0.2 cm |
 | Box lid | standard: up to 500 pieces: 33.5 × 23 × 3.7 cm; up to 1000: 37 × 27 × 5.5 cm; more: 43 × 30 × 6 cm. Each brand scales these by its 1000-piece box |
-| Desk | 120 × 60, 140 × 70, 160 × 80, 180 × 80 or 200 × 80 cm, the smallest that holds everything; 73 cm high, 3 cm top |
-| Legs | four round legs, 4 cm across, centred 7 cm in from the edges |
+| Desk | 120 × 60, 140 × 70, 160 × 80, 180 × 80 or 200 × 80 cm; 73 cm high, 3 cm top |
+| Coffee table | 90 × 55 or 118 × 78 cm; 45 cm high, 5 cm top, square 5 cm legs and a shelf 16 cm above the floor |
+| Dining table | 140 × 78 cm; 74 cm high, 2.5 cm top, wooden legs tapering from 4.5 to 2.5 cm with 4 cm outward splay |
+| Desk legs | four round metal legs, 4 cm across, centred 7 cm in from the edges |
+
+The preferred construction uses a separate seeded shuffle, independent of puzzle cuts,
+texture selection and piece orientations. Try its sizes smallest first; if the board,
+box and loose pieces cannot be packed, try the other constructions in that same seeded
+order. This is fit-constrained variation, not a uniform distribution of final table
+types. The existing 200 × 80 cm desktop remains available as a large fallback.
+Ground truth format 2 adds `tableModel`, recording the selected style and dimensions
+in centimetres, including top, leg, foot, corner and shelf parameters. Table height
+drives leg endpoints, floor projection and contact shadows; tapered legs and shelves
+are projected as solid faces. See [Requirements section 13](REQUIREMENTS.md#13-issue-47-seeded-table-construction)
+for manufacturer references, modeling assumptions and comparison evidence.
 
 The printed picture is at most 65% of the finished puzzle. Puzzles under 100 pieces get a lid that fits the picture instead of a retail size. Generation fails if the loose pieces cannot fit on the largest desk; use fewer pieces or a higher `-completion`. The seed selects a CC0 wood texture at its true scale; the same seed selects the same texture.
 
 The CLI places some loose pieces on the board by default; `-no-board-pieces` keeps every piece on the desk. It targets about 10% of loose pieces, at least one and at most eight, while leaving at least one on the desk. It may place fewer or none on the board if gaps are too small. Both board and desk placements remain loose pieces in scene ground truth; the separate solve-ready artifacts are unchanged. Detection of pieces on the board is heuristic, so review it. The library's `SyntheticPuzzle.Options` still defaults to no board pieces.
 
-The camera is 105 cm above the desktop and 20 cm back from its near edge, looking down, with the desk filling the width of the 4:3 photograph. A small seed-dependent roll and a pinhole projection give a handheld viewpoint with converging verticals. From this position the desktop hides the two far legs, and the near legs may run out of the frame. A seeded point light above the far-left of the desk supplies shadow geometry; an area-light approximation softens face illumination. The scene adds contact shadows, textured cardboard edges, tabletop microdetail, subtle box and desk shading, and a camera finish with seeded noise, vignetting and JPEG quantization. Loose-piece packing is also varied by the seed. These are appearance approximations, not measured physical materials; box folds are simulated by shading, not geometry. The scene is separate from the existing solve-ready artifacts. Scene generation trims narrow black scan margins before sampling both clean puzzle artwork and high-resolution scene artwork. Detection requires an almost-black outer edge and a broadly bright transition within 5% of the image dimension, tolerating small JPEG artifacts and skew. Wider, fading or ambiguous borders remain unchanged and may require manual cropping; a deliberately black frame can resemble a scan border. Source files are never modified. Clean `generate puzzle` retains its previous center-crop behavior.
+The camera is 105 cm above the tabletop and 20 cm back from its near edge, looking down. A small seed-dependent roll and a pinhole projection give a handheld viewpoint with converging verticals. Framing includes the tabletop, raised reference and leg-foot centres, making the construction visible rather than clipping it below the photograph. Far legs can still be occluded by the tabletop or shelf. A seeded point light above the far-left of the table supplies shadow geometry; an area-light approximation softens face illumination. The scene adds contact shadows, textured cardboard edges, tabletop microdetail, subtle box and table shading, and a camera finish with seeded noise, vignetting and JPEG quantization. Loose-piece packing is also varied by the seed. These are appearance approximations, not measured physical materials; box folds are simulated by shading, not geometry. The scene is separate from the existing solve-ready artifacts. Scene generation trims narrow black scan margins before sampling both clean puzzle artwork and high-resolution scene artwork. Detection requires an almost-black outer edge and a broadly bright transition within 5% of the image dimension, tolerating small JPEG artifacts and skew. Wider, fading or ambiguous borders remain unchanged and may require manual cropping; a deliberately black frame can resemble a scan border. Source files are never modified. Clean `generate puzzle` retains its previous center-crop behavior.
 
-The framing leaves more space above the desktop than earlier scenes, while fitting the tabletop and
-box into the frame. This is a framing choice informed by two photos of the same room, not a calibrated
-camera model or evidence of improved photorealism. The scene's plain wall does not reproduce the real
-background; there is no corresponding color calibration.
+The earlier tabletop-only framing was informed by two photos of the same room.
+Whole-table framing intentionally changes those image coordinates to show the
+construction. Neither framing is a calibrated camera model or evidence of improved
+photorealism. The plain wall does not reproduce the real background; there is no
+corresponding color calibration.
 
 Procedural planks, a wall and baseboard furnish the background.
 
@@ -760,7 +778,7 @@ Piece faces have a light- and camera-dependent glossy reflection, with independe
 
 Assembled joins use a narrow dark groove and light-facing highlight; printed faces also receive subtle seeded grain, per-piece shading and an inset bevel. These are raster appearance effects, not cut geometry or a calibrated print model, and may soften at low resolution.
 
-The landscape photo defaults to 12 megapixels (4000 × 3000). Set `-megapixels` to a number from 0.1 to 48 to change its approximate pixel count; dimensions are rounded to retain a 4:3 aspect ratio. Larger scenes need substantially more native memory, time and disk space. Scene artwork is sampled from the original image at the rendering-plane resolution, including rotated loose pieces; the solve-ready puzzle assets retain their existing resolution. The silhouette edges still originate from the lower-resolution puzzle masks. If local artwork is too small for the rendering plane, a warning is printed and generation continues, but fine detail can be blurred. Automatic Met selection instead skips images too small for a conservative estimate of the scene's required artwork size; a bounded search can fail even if another suitable image exists.
+The landscape photo defaults to 12 megapixels (4000 × 3000). Set `-megapixels` to a number from 0.1 to 48 to change its approximate pixel count; dimensions are rounded to retain a 4:3 aspect ratio. Larger scenes need substantially more native memory, time and disk space. Scene artwork is sampled from the original image at the rendering-plane resolution, including rotated loose pieces; the solve-ready puzzle assets retain their existing resolution. The silhouette edges still originate from the lower-resolution puzzle masks. If local artwork is too small for the rendering plane, a warning is printed and generation continues, but fine detail can be blurred. Automatic Met selection instead skips images too small for a conservative estimate of the scene's required artwork size, based on the smallest supported tabletop's rounded pixel width using the same calculation as layout rendering; a bounded search can fail even if another suitable image exists.
 
 The loose pieces surround the box, so `loosePieceRegion` covers the whole usable desktop, including the puzzle and box. Annotation excludes the selected artwork and an approximate lid margin, but any remaining lid outside that margin can still affect loose-piece detection.
 
@@ -884,7 +902,8 @@ GrabCut's tendency to absorb small table gaps into foreground; it does not resto
 precision/recall, matched-pair IoU and boundary scores, missed and extra IDs, inferred-grid accuracy and
 annotation timing. The JSON report includes scene dimensions for comparisons across `-megapixels` settings.
 The console lists the ten lowest-IoU matches; `-json` includes every match. An output
-directory retains the scene, annotations, cutouts and `annotation-evaluation.json` (replaced on another run);
+directory retains the scene under `generated` and the annotations, cutouts and `annotation-evaluation.json`
+under `detected` (the evaluation report is replaced on another run);
 without one, generated files are deleted. Generation options and defaults match `evaluate scene`;
 `-algorithm` and `-repeat` do not apply. Scene regions are supplied from ground truth, so this does not
 evaluate region selection. Overlap and boundaries compare source-photo polygons, not exported PNG alpha masks.
@@ -999,16 +1018,16 @@ The saved annotations must use the current format. The consolidated JSON and run
 
 ```powershell
 mvn -Pbenchmarks -DskipTests package
-java -cp solver-cli\target\solver-cli-0.1.0-SNAPSHOT.jar com.jigsaw.solver.cli.EndToEndBenchmark photo.jpg puzzle-data\annotations.json work before.txt
-java -cp solver-cli\target\solver-cli-0.1.0-SNAPSHOT.jar com.jigsaw.solver.cli.EndToEndBenchmark photo.jpg puzzle-data\annotations.json work after.txt before.txt
+java -cp solver-cli\target\solver-cli-0.1.0-SNAPSHOT.jar com.jigsaw.solver.cli.EndToEndBenchmark photo.jpg puzzle-data\detected\annotations.json work before.txt
+java -cp solver-cli\target\solver-cli-0.1.0-SNAPSHOT.jar com.jigsaw.solver.cli.EndToEndBenchmark photo.jpg puzzle-data\detected\annotations.json work after.txt before.txt
 ```
 
 The default OpenCV thread count is unchanged unless `-Dbenchmark.opencv.threads=N` is explicitly passed; an override is restored after the trial. Use a separate JVM to compare settings serially. `-XX:ActiveProcessorCount=N` is a JVM-level control for Java worker pools that size themselves from `Runtime.availableProcessors()`; it is independent of the benchmark-only OpenCV override:
 
 ```powershell
 $jar = "solver-cli\target\solver-cli-0.1.0-SNAPSHOT.jar"
-$small = "data-9\annotations.json"
-$annotations = "data-500\annotations.json"
+$small = "data-9\generated\annotations.json"
+$annotations = "data-500\generated\annotations.json"
 $work = "thread-bench"
 java -jar $jar generate puzzle data-9 -white -pieces 9 -seed 42 -completion 50
 java -cp $jar com.jigsaw.solver.cli.EndToEndBenchmark - $small $work $work\small-default-a.txt
@@ -1067,7 +1086,7 @@ These guards reduce damage but do not prove tab preservation.
 ```powershell
 mvn -pl solver-cli -am package '-DskipTests'
 $cp = 'solver-cli\target\test-classes;solver-cli\target\solver-cli-0.1.0-SNAPSHOT.jar'
-java -cp $cp com.jigsaw.solver.cli.CutoutCleanupExperiment jigsaw-generated cutout-comparison
+java -cp $cp com.jigsaw.solver.cli.CutoutCleanupExperiment jigsaw-generated\detected cutout-comparison
 ```
 
 Use an existing **current-format photo annotation folder** and a new output folder.

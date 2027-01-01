@@ -65,9 +65,12 @@ public final class EndToEndBenchmark {
             Path photo = solveOnly ? null : Path.of(args[0]).toAbsolutePath().normalize();
             Path work = Files.createDirectories(Path.of(args[2]).toAbsolutePath().normalize());
             Path output = Files.createTempDirectory(work, "run-");
-            seedAnnotations(Path.of(args[1]), output);
+            ProjectLayout project = ProjectLayout.openOrCreate(output, solveOnly ? "puzzle" : "photo");
+            Path dataset = solveOnly ? project.generated() : project.detected();
+            Files.createDirectories(dataset);
+            seedAnnotations(Path.of(args[1]), dataset);
             if (solveOnly) {
-                seedSolveAssets(Path.of(args[1]), output);
+                seedSolveAssets(Path.of(args[1]), dataset);
             }
 
             PrintStream console = System.out;

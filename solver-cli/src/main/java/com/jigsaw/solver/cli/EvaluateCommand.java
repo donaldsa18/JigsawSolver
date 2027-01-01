@@ -48,26 +48,18 @@ final class EvaluateCommand {
             if (keep) {
                 log.println("Keeping the generated files in " + folder.toAbsolutePath());
             }
+            ProjectLayout project = ProjectLayout.openOrCreate(folder, arguments.scene() ? "scene" : "puzzle");
             if (!arguments.scene()) {
-                JigsawSolverCli.generateDataset(folder, arguments.generate(), downloader, log);
-                return GeneratedSolveEvaluation.run(folder, arguments.settings());
+                JigsawSolverCli.generateDataset(project.generated(), arguments.generate(), downloader, log);
+                return GeneratedSolveEvaluation.run(project.generated(), arguments.settings());
             }
-            if (keep) {
-                JigsawSolverCli.requireSceneFolder(folder);
-            }
-            Path synthetic = folder.resolve("synthetic");
-            Files.createDirectories(folder);
-            // Regions saved by an earlier run belong to a different photo and would be rejected.
-            Files.deleteIfExists(folder.resolve("annotations.json"));
+            JigsawSolverCli.generateDataset(project.generated(), arguments.generate(), downloader, log);
             if (arguments.annotation()) {
-                Files.deleteIfExists(folder.resolve("annotation-evaluation.json"));
-            }
-            JigsawSolverCli.generateDataset(synthetic, arguments.generate(), downloader, log);
-            if (arguments.annotation()) {
-                return AnnotationEvaluation.run(synthetic, folder, arguments.settings().json(), keep,
+                return AnnotationEvaluation.run(project.generated(), project.detected(), arguments.settings().json(),
+                        keep,
                         arguments.settings().annotationAlgorithm(), arguments.settings().boardAlgorithm());
             }
-            return SceneSolveEvaluation.run(synthetic, folder, arguments.settings());
+            return SceneSolveEvaluation.run(project.generated(), project.detected(), arguments.settings());
         } finally {
             if (!keep) {
                 JigsawSolverCli.deleteRecursively(temporary);

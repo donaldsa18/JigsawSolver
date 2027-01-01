@@ -270,8 +270,9 @@ class MetArtworkClientTest {
         assertEquals(0, JigsawSolverCli.run(
                 new String[]{"generate", "puzzle", puzzle.toString(), "-pieces", "4", "-seed", "42"},
                 client::download));
-        var annotations = new ObjectMapper().readTree(puzzle.resolve("annotations.json").toFile());
-        Path run = puzzle.resolve(annotations.path("artifactDirectory").asText());
+        Path generated = puzzle.resolve("generated");
+        var annotations = new ObjectMapper().readTree(generated.resolve("annotations.json").toFile());
+        Path run = generated.resolve(annotations.path("artifactDirectory").asText());
         assertArrayEquals(framed, Files.readAllBytes(run.resolve("source-artwork.jpg")));
         BufferedImage cropped = ImageIO.read(run.resolve("cropped-artwork.png").toFile());
         assertTrue(cropped.getWidth() < 240 && cropped.getHeight() < 240);
@@ -313,7 +314,7 @@ class MetArtworkClientTest {
                 new String[]{"generate", "puzzle", puzzle.toString(), "-pieces", "4"},
                 (seed, rows, columns, scale) -> new MetArtworkClient.Downloaded(prepared, source, original)));
         assertTrue(error.getMessage().contains("PNG"));
-        assertFalse(Files.exists(puzzle));
+        assertFalse(Files.exists(puzzle.resolve("generated").resolve("annotations.json")));
         assertFalse(Files.exists(original));
         assertFalse(Files.exists(prepared));
     }
@@ -338,8 +339,9 @@ class MetArtworkClientTest {
         assertEquals(0, JigsawSolverCli.run(
                 new String[]{"generate", "puzzle", puzzle.toString(), "-pieces", "4", "-seed", "42"}, downloader));
         var json = new ObjectMapper();
-        var annotations = json.readTree(puzzle.resolve("annotations.json").toFile());
-        Path run = puzzle.resolve(annotations.path("artifactDirectory").asText());
+        Path generated = puzzle.resolve("generated");
+        var annotations = json.readTree(generated.resolve("annotations.json").toFile());
+        Path run = generated.resolve(annotations.path("artifactDirectory").asText());
         assertTrue(annotations.path("artworkAvailable").asBoolean());
         assertArrayEquals(image, Files.readAllBytes(run.resolve("source-artwork.jpg")));
         assertEquals(123, json.readTree(run.resolve("artwork-source.json").toFile()).path("objectId").asInt());
@@ -365,12 +367,14 @@ class MetArtworkClientTest {
         Files.write(temporary, jpeg(256, 256));
         ArtworkSource source = new ArtworkSource("The Metropolitan Museum of Art", 123, "Painting", "Artist",
                 "Gift", "https://www.metmuseum.org/art/123", "https://images.metmuseum.org/art.jpg");
-        Path existing = Files.createDirectory(directory.resolve("existing"));
+        Path existing = directory.resolve("existing");
+        ProjectLayout project = ProjectLayout.openOrCreate(existing, "puzzle");
+        Files.createDirectory(project.generated());
         assertThrows(IOException.class, () -> JigsawSolverCli.run(
                 new String[]{"generate", "puzzle", existing.toString(), "-pieces", "4"},
                 (seed, rows, columns, scale) -> new MetArtworkClient.Downloaded(temporary, source)));
         assertFalse(Files.exists(temporary));
-        assertFalse(Files.exists(existing.resolve("annotations.json")));
+        assertFalse(Files.exists(project.generated().resolve("annotations.json")));
     }
 
     private static byte[] jpeg(int width, int height) throws IOException {

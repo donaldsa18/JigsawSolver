@@ -92,9 +92,10 @@ class AnnotationEvaluationTest {
         assertEquals(0, exit);
         var mapper = new ObjectMapper();
         var report = mapper.readTree(output.toByteArray());
-        assertEquals(report, mapper.readTree(outputDirectory.resolve("annotation-evaluation.json").toFile()));
+        assertEquals(report,
+                mapper.readTree(outputDirectory.resolve("detected").resolve("annotation-evaluation.json").toFile()));
         assertEquals(42, report.path("seed").asInt());
-        var annotations = mapper.readTree(outputDirectory.resolve("annotations.json").toFile());
+        var annotations = mapper.readTree(outputDirectory.resolve("detected").resolve("annotations.json").toFile());
         assertEquals("threshold", report.path("annotationAlgorithm").asText());
         assertEquals("threshold", report.path("annotationMethod").asText());
         assertEquals("table", report.path("boardAnnotationAlgorithm").asText());
@@ -107,7 +108,7 @@ class AnnotationEvaluationTest {
         assertTrue(report.path("artifactsRetained").asBoolean());
         assertEquals("known-scene-regions", report.path("regionSelection").asText());
         assertTrue(Files.isRegularFile(Path.of(report.path("sceneImage").asText())));
-        assertTrue(Files.isRegularFile(outputDirectory.resolve("annotations.json")));
+        assertTrue(Files.isRegularFile(outputDirectory.resolve("detected").resolve("annotations.json")));
         assertFalse(report.has("solvers"));
         assertEquals(10, report.path("pipeline").path("stages").size());
         assertTrue(report.path("pipeline").path("stages").findValuesAsText("inputs").contains("ORACLE"));
@@ -122,23 +123,25 @@ class AnnotationEvaluationTest {
                 detection.path("extraDetectionIds").size());
         assertTrue(report.path("gridInference").path("correct").isBoolean()
                 || report.path("gridInference").path("correct").isNull());
-        byte[] saved = Files.readAllBytes(outputDirectory.resolve("annotations.json"));
+        byte[] saved = Files.readAllBytes(outputDirectory.resolve("detected").resolve("annotations.json"));
         output.reset();
         try {
             System.setOut(new PrintStream(output, true));
             assertEquals(0, JigsawSolverCli.run(new String[]{"evaluate", "splitters",
-                    report.path("groundTruth").asText(), outputDirectory.resolve("annotations.json").toString(),
+                    report.path("groundTruth").asText(),
+                    outputDirectory.resolve("detected").resolve("annotations.json").toString(),
                     "-json"}));
         } finally {
             System.setOut(original);
         }
         var splitters = mapper.readTree(output.toByteArray());
-        assertEquals(splitters, mapper.readTree(outputDirectory.resolve("touching-splitter-evaluation.json").toFile()));
+        assertEquals(splitters, mapper
+                .readTree(outputDirectory.resolve("detected").resolve("touching-splitter-evaluation.json").toFile()));
         assertEquals(3, splitters.size());
         assertEquals("distance-partition", splitters.get(2).path("algorithm").asText());
         assertTrue(splitters.get(2).path("result").path("metrics").path("objectF1").isNumber());
         org.junit.jupiter.api.Assertions.assertArrayEquals(saved,
-                Files.readAllBytes(outputDirectory.resolve("annotations.json")));
+                Files.readAllBytes(outputDirectory.resolve("detected").resolve("annotations.json")));
     }
 
     @Test
