@@ -60,7 +60,8 @@ final class AnnotationSuiteEvaluation {
                             base.completionPercentage(), true, cut, base.sceneMegapixels(), arrangement,
                             base.boardPieces(), base.referenceStyle(), base.manufacturer());
                     var generate = new JigsawSolverCli.GenerateArguments(options, arguments.generate().white(),
-                            arguments.settings().annotationAlgorithm(), arguments.settings().boardAlgorithm());
+                            arguments.settings().annotationAlgorithm(), arguments.settings().boardAlgorithm(),
+                            arguments.generate().artworkProvider());
                     AnnotationEvaluation.Report report = null;
                     String error = null;
                     try {

@@ -32,9 +32,14 @@ To format Java sources, run `mvn spotless:apply`.
 
 ```powershell
 $jar = 'solver-cli\target\solver-cli-0.1.0-SNAPSHOT.jar'
+java -jar $jar --version
 java -jar $jar annotate path\to\puzzle.jpg puzzle-data
 java -jar $jar solve puzzle-data
 ```
+
+`--version` reports the nearest reachable semantic-version Git tag and, for later
+commits, the distance and abbreviated commit ID. Build from a Git checkout with
+release tags available.
 
 During annotation:
 
@@ -83,7 +88,31 @@ Scenes show the artwork on a seeded puzzle brand's box or poster; choose one wit
 `-manufacturer` and `-reference box|poster`.
 
 Use `-image path\to\artwork.jpg` for local artwork. Without `-white` or `-image`,
-generation downloads public-domain artwork from the Metropolitan Museum of Art.
+generation now uses **Rijksmuseum** public-domain artwork, without an API key.
+Use `-artwork-source met` to select the Metropolitan Museum of Art explicitly;
+`-artwork-source rijksmuseum` is the default. This option also applies to generated
+evaluation inputs and cannot be combined with `-white` or `-image`.
+There is no automatic provider fallback, artwork upscaling, or scene-resolution reduction.
+Selection checks image-specific public-domain/CC0 rights, native crop dimensions
+and IIIF output limits before requesting an exactly sized JPEG. Failures report the
+required dimensions and rejection reasons rather than substituting another painting.
+
+Rijksmuseum downloads are cached under
+`%USERPROFILE%\.jigsaw-solver\artwork-cache\rijksmuseum-v1`; the same seed, grid,
+scale and catalog version reuse checksum-validated image bytes without contacting
+the museum. Keep this cache for offline replay. A corrupt cache fails explicitly;
+restore the identified entry or remove only that entry to download it again.
+Each generated run saves `source-artwork.jpg` and `artwork-source.json`, including
+the image license, native dimensions/crop, output dimensions and SHA-256.
+The Rijksmuseum JPEG is the requested crop, not the full-resolution museum original.
+Rijksmuseum uses a geometric center crop, not automatic frame removal; review
+artwork that includes a frame. The explicit Met source retains its existing frame heuristic.
+
+The initial catalog checks 100 paintings with images: 99 have verified image rights,
+and 53 support the default 31x33, scale-2 artwork plane (4224x3968).
+This non-random sample is not a museum-wide success rate. The captured IIIF limit
+is 20,250,000 output pixels: larger requests can still require local artwork,
+explicit Met selection, or a deliberately lower scene resolution.
 Scenes also download and cache a CC0 table texture. Use `-seed` to repeat a run with
 the same options and image inputs.
 

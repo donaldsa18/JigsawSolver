@@ -403,7 +403,19 @@ public final class SyntheticPuzzle {
 
     /** Provenance for an externally sourced artwork copied into a generated run. */
     public record ArtworkSource(String provider, int objectId, String title, String artist,
-            String creditLine, String objectUrl, String imageUrl) {
+            String creditLine, String objectUrl, String imageUrl, ArtworkProvenance provenance) {
+        public ArtworkSource(String provider, int objectId, String title, String artist,
+                String creditLine, String objectUrl, String imageUrl) {
+            this(provider, objectId, title, artist, creditLine, objectUrl, imageUrl, null);
+        }
+    }
+
+    /** Native source crop and downloaded-image identity for reproducible artwork selection. */
+    public record ArtworkProvenance(String catalogVersion, String imageId, String license,
+            int nativeWidth, int nativeHeight, ArtworkCrop crop, int width, int height, String sha256) {
+    }
+
+    public record ArtworkCrop(int x, int y, int width, int height) {
     }
 
     /** Creates a puzzle or publishes another run in an existing synthetic puzzle directory. */

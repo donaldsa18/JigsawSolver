@@ -78,13 +78,16 @@ and assembly validation. They are reused across library and CLI code without nat
 
 `JigsawSolverCli` parses commands and delegates to the library. `EvaluateCommand` owns solve,
 scene, annotation-stage, touching-splitter, and annotation-suite evaluation.
+The CLI's `--version` reads the tag-derived Git description from filtered build metadata;
+the same build metadata also records the Maven project version and commit for run identities.
+It also dispatches bounded annotation-seed searches.
 
 The CLI is divided by adapter responsibility:
 
 - `cli.desktop` selects reference, board, and loose-piece regions and refines board corners.
 - `cli.runtime` locates OpenPnP OpenCV native assets and maintains a per-user native cache.
 - `cli.render` renders solve animations and owns desktop frame generation.
-- `cli` root classes perform argument parsing, progress reporting, MET artwork download,
+- `cli` root classes perform argument parsing, progress reporting, museum artwork selection/download,
   evaluation, and packaged-JAR smoke verification.
 
 The shaded executable is `solver-cli/target/solver-cli-0.1.0-SNAPSHOT.jar`.
@@ -622,12 +625,23 @@ Generate paired shape-only and artwork puzzles using the same piece count and se
 ```powershell
 java -jar solver-cli\target\solver-cli-0.1.0-SNAPSHOT.jar generate puzzle white-puzzle -white -pieces 9 -seed 42
 java -jar solver-cli\target\solver-cli-0.1.0-SNAPSHOT.jar generate puzzle art-puzzle -image path\to\high-res.png -pieces 9 -seed 42
-java -jar solver-cli\target\solver-cli-0.1.0-SNAPSHOT.jar generate puzzle met-puzzle -pieces 9 -seed 42
+java -jar solver-cli\target\solver-cli-0.1.0-SNAPSHOT.jar generate puzzle rijks-puzzle -pieces 9 -seed 42
+java -jar solver-cli\target\solver-cli-0.1.0-SNAPSHOT.jar generate puzzle met-puzzle -artwork-source met -pieces 9 -seed 42
 java -jar solver-cli\target\solver-cli-0.1.0-SNAPSHOT.jar generate puzzle unstarted -white -pieces 9 -completion 0 -seed 42
 java -jar solver-cli\target\solver-cli-0.1.0-SNAPSHOT.jar generate puzzle quarter-done -white -pieces 9 -completion 25 -seed 42
 ```
 
-Without `-white` or `-image`, the CLI contacts [The Metropolitan Museum of Art Collection API](https://metmuseum.github.io/) and downloads a public-domain highlighted painting. No puzzle photo or other local image is uploaded. The selected artwork and its source are printed; the original JPEG and its title, artist, credit, object ID, and URLs are saved in the annotation run as `source-artwork.jpg` and `artwork-source.json`. Selection uses a sorted, fixed version-1 snapshot of all 422 IDs returned by the [highlighted-painting query](https://collectionapi.metmuseum.org/public/collection/v1.1/search?hasImages=true&isHighlight=true&medium=Paintings&q=painting&limit=10000&offset=0) on 2026-12-31, rather than live search offsets. Reordering or appending search results cannot change the seed's candidate sequence. Public-domain status, JPEG format and resolution are still checked, with at most 12 distinct candidates. A failed image download stops generation instead of silently selecting a different painting; retry the same seed when the service recovers. The CLI crops likely rectangular frames or borders before generation and saves `cropped-artwork.png` when applicable, preserving the original JPEG. This heuristic can miss frames or remove artwork, so review the result; it does not screen or modify user-supplied `-image` files. Use `-image` or `-white` to avoid the Met download; scene generation also requires the table texture described below. Only HTTPS Met image hosts are accepted, and downloads and image dimensions are bounded.
+Without `-white` or `-image`, the CLI now defaults to Rijksmuseum; `-artwork-source rijksmuseum|met` makes selection explicit for generation and generated evaluations. This intentional default change was approved for issue #55. The provider-neutral `ArtworkDownloader` boundary returns disposable `DownloadedArtwork` working copies; safe HTTPS transport is shared while catalog, rights and crop policies remain provider-specific. No local image is uploaded, and no provider/painting substitution occurs after failure.
+
+Rijksmuseum requires no key. The shipped `rijksmuseum-v1` catalog freezes 99 paintings from the first 100 paintings-with-images [search results](https://data.rijksmuseum.nl/docs/search) retrieved on 2027-01-01. One entry lacked a qualifying image-specific rights declaration and was excluded. Each entry records its image ID, attribution, Public Domain Mark/CC0 image license, native dimensions and IIIF maximum output area. This is a non-random bounded sample, not a complete collection or a hand-picked Night Watch pool. Freeze catalog contents; refresh under a new version rather than silently changing a seed's candidate set.
+
+For a required `columns * 64 * scale` by `rows * 64 * scale` plane, filter native resolution and server-area eligibility before selecting a seeded index in sorted object IDs. The largest exact-grid-ratio native crop is centered and requested through [IIIF](https://data.rijksmuseum.nl/tutorials/iiif/) at exactly the target JPEG size. On cache misses, the live object's digital-image reference must still match the catalog's image URL and license; the metadata record's own CC0 license is not image permission. Recheck native dimensions, maximum area and any maximum width/height before download, then decode/validate output dimensions. Fail with required/available dimensions or rights/resolution/server rejection counts. Larger requests do not trigger upscaling or a lower scene resolution. Prepared artwork preserves its recorded crop in clean and scene rendering, bypassing subsequent margin heuristics; frames in Rijksmuseum artwork may remain and need review.
+
+The per-user cache is `%USERPROFILE%\.jigsaw-solver\artwork-cache\rijksmuseum-v1`. Its key includes the selected catalog entry, native crop and output size. Publish an image/metadata directory atomically, verify SHA-256 and exact provenance on replay, and give generation a temporary copy so cleanup cannot delete cached originals. Corrupt/incomplete entries fail explicitly. Retain the cache for museum-independent replay; a first uncached download is still an external input, not a previously pinned checksum. Published `source-artwork.jpg` and `artwork-source.json` include provider/object/image IDs, attribution, license, catalog version, URLs, native dimensions/crop, output size and SHA-256.
+
+Catalog preflight admits 53/99 entries for the default 31x33 scale-2 plane (4224x3968), 56/99 for 4096-square, 62/99 for 3840x2560, 71/99 for 2560x3840, and 38/99 for 4480-square. A 4608-square output exceeds every captured 20,250,000-pixel limit. These are geometric/rights/server eligibility counts, not measured museum-wide download reliability. Use local artwork, explicit Met selection, or deliberately lower the requested scene resolution when no catalog entry qualifies.
+
+Explicit `-artwork-source met` retains [The Metropolitan Museum of Art Collection API](https://metmuseum.github.io/) behavior. The selected artwork and its source are printed; the original JPEG and its title, artist, credit, object ID, and URLs are saved in the annotation run as `source-artwork.jpg` and `artwork-source.json`. Selection uses a sorted, fixed version-1 snapshot of all 422 IDs returned by the [highlighted-painting query](https://collectionapi.metmuseum.org/public/collection/v1.1/search?hasImages=true&isHighlight=true&medium=Paintings&q=painting&limit=10000&offset=0) on 2026-12-31, rather than live search offsets. Public-domain status, JPEG format and resolution are checked, with at most 12 distinct candidates. A failed image download stops generation instead of silently selecting a different painting. The CLI crops likely rectangular frames or borders and saves `cropped-artwork.png` when applicable, preserving the original JPEG. This heuristic can miss frames or remove artwork, so review the result; it does not screen or modify user-supplied `-image` files. Only HTTPS provider-specific metadata/image hosts are accepted, including redirects, with bounded responses and image dimensions. Use `-image` or `-white` to avoid museum lookup; scenes still require their table texture.
 
 The CLI prints `Generation seed: <seed>` before downloads or generation begin, including when it generates the seed automatically. Replay it with `-seed <seed>` and the same options, generator/native-library version and image inputs. Generated PNG/JPEG bytes and geometric ground truth are repeatable; timestamped publication folders and history are intentionally new on each run. Met image bytes and metadata are external inputs, not hash-pinned by this ID snapshot. Retain both `source-artwork.jpg` and `cropped-artwork.png` when present; reuse the cropped image, or the original JPEG if none was cropped, offline with `-image`. That CLI mode recalculates the grid from the image aspect ratio and may differ from the original Met grid; exact offline scene replay requires the [SyntheticPuzzle API](solver-lib/src/main/java/com/jigsaw/solver/image/SyntheticPuzzle.java) with explicit rows, columns and options from `ground-truth.json`, plus the saved processed/original images and provenance. Scene table textures are already hash-pinned and cached.
 
@@ -911,6 +925,30 @@ report plus `annotation-suite.json`, retaining failed cases explicitly. Repeat w
 levels, resolutions and `-image` artwork; compare `-annotation-algorithm auto` and `threshold` on the same matrix.
 Do not supply `-cut` or `-arrangement` to the suite; it varies them itself. A held-out synthetic seed is not a
 held-out real photograph, and tuning this limited renderer cannot establish real-world accuracy.
+
+For a reproducible bad-seed search:
+
+```powershell
+java -jar solver-cli\target\solver-cli-0.1.0-SNAPSHOT.jar evaluate annotation-search bad-seeds -white -pieces 16 -seed 322 -count 10 -completion 50 -cut rounded -megapixels 0.5 -arrangement touching -json
+```
+
+The output directory must not already exist. The explicit `-seed` and `-count` select 1–1000 consecutive
+seeds; overflow is rejected before creating output. Other options match `evaluate annotation`. Each case
+keeps its scene, truth, annotation and detailed stage report in `seed-<seed>`. The incrementally written
+`annotation-search.json` and optional JSON-only stdout contain settings, replay argument arrays, ranked
+successes and separate generation/annotation/scoring failures. Replace `<new-output-directory>` in a
+case's replay arguments with an unused path and prepend the Java/JAR invocation. Replay uses the same
+generator and native-library version and source artwork; Met artwork is external and not hash-pinned.
+The same generated fixture does not guarantee bit-identical detector scores: native annotation
+algorithms can vary between runs.
+
+Ranking uses ascending detection object F1, `2 * matched / (expected + detected)`, with both empty
+sets scoring 1 and ties ordered by seed. This puts misses and false detections in the ranking without
+mistaking matched-only shape quality for overall detection quality. Precision, recall, missed and extra
+counts, matched IoU and boundary F1 remain separate; undefined metrics remain null. Pipeline failures
+are not ranked, and any case failure makes the command exit nonzero. The summary is not a real-photo
+accuracy claim: regions are supplied, the scene model is limited, and full-silhouette truth penalizes
+occluded pieces even where the visible part is correctly annotated.
 
 For low-resolution board crops, GrabCut now upscales the context when its shortest dimension is below
 100 pixels, by at most 3x and without exceeding 1600 pixels on the longest side. It uses linear
