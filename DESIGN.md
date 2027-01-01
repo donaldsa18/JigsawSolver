@@ -726,7 +726,7 @@ and artworks, then validate on independently annotated real puzzles before remov
 
 When a scene is regenerated successfully, annotation uses the new scene's known regions instead of trying to reuse selections from the old scene. Earlier generated scenes and annotation reports remain in their respective run histories. If scene annotation fails during generation, the previous generated report is restored. If a process is interrupted between the two publications, solving the project or its detected dataset rejects a stale scene reference.
 
-`generate scene <output>` draws a scene and then runs the normal annotation pipeline on it, using the scene's known board, loose-piece and reference regions (no selection window). `<output>\detected` holds photo-analysis results, so `solve <output>` works on the detected pieces. The exact puzzle, `scene.png` and `scene-ground-truth.json` are kept in `<output>\generated`; and `solve <output>\generated` solves the clean pieces. The seed selects a preferred coffee-table, dining-table, farmhouse-table, wooden writing-desk or console-table construction, seen from its long edge. The puzzle is near the middle and the box is in the far-right corner by default. Loose pieces are scattered over the tabletop, at least 4 cm from the edges. With `-board-pieces`, some are also placed in empty puzzle space near its centre when they fit, without covering assembled pieces. Physical sizes live in `SceneDimensions` and `SceneTable`:
+`generate scene <output>` draws a scene and then runs the normal annotation pipeline on it, using the scene's known board, loose-piece and reference regions (no selection window). `<output>\detected` holds photo-analysis results, so `solve <output>` works on the detected pieces. The exact puzzle, `scene.png` and `scene-ground-truth.json` are kept in `<output>\generated`; and `solve <output>\generated` solves the clean pieces. The seed selects a preferred coffee-table, dining-table, farmhouse-table or wooden writing-desk construction, seen from its long edge. Coffee and dining tables have several distinct underframes; the narrow console is no longer generated. The puzzle is near the middle and the box is in the far-right corner by default. Loose pieces are scattered over the tabletop, at least 4 cm from the edges. With `-board-pieces`, some are also placed in empty puzzle space near its centre when they fit, without covering assembled pieces. Physical sizes live in `SceneDimensions` and `SceneTable`:
 
 | Item | Size |
 |---|---|
@@ -738,7 +738,10 @@ When a scene is regenerated successfully, annotation uses the new scene's known 
 | Dining table | 120 × 60, 140 × 70, 140 × 78, 160 × 80, 180 × 80 or 200 × 80 cm; 74 cm high, 2.5 cm top, wooden legs tapering from 4.5 to 2.5 cm with 4 cm outward splay |
 | Farmhouse table | 152 × 95 or 223 × 95 cm; 75 cm high, 3 cm top, square 7 cm legs and a 9 cm apron |
 | Wooden writing desk | 155 × 65 cm; 74 cm high, 3 cm top, legs tapering from 4.5 to 3.5 cm and a 6 cm apron |
-| Console table | 157 × 40 cm; 74 cm high, 2.5 cm top, square 4 cm legs, a 7 cm apron and shelf 12 cm above the floor |
+| Slatted coffee table | 140 × 60 cm; 37 cm high, 3 cm top, rounded corners, square 4.5 cm legs and an open slatted shelf 12 cm above the floor |
+| Pine coffee table | 100 × 75 cm; 48 cm high, 3 cm top, square 6 cm legs, a 6 cm apron and a shelf with raised rails 12 cm above the floor |
+| Trestle dining table | 160 × 81 or 235 × 100 cm; 74 cm high, 3 cm top, dark A-shaped supports, floor crossbars and a central stretcher |
+| Traditional dining table | 155 × 87 or 215 × 87 cm; 74 cm high, 3 cm top, tapered unsplayed 5-to-3.5 cm legs and an 8 cm apron |
 
 The preferred construction uses a separate seeded shuffle, independent of puzzle cuts,
 texture selection and piece orientations. Try its sizes smallest first; if the board,
@@ -751,10 +754,20 @@ in centimetres, including top, leg, foot, corner, shelf and apron parameters. Ta
 drives leg endpoints, floor projection and contact shadows; tapered legs, shelves and
 four-sided wooden aprons are projected as solid faces. Aprons meet the inside of the
 leg tops below the tabletop, using the same elevation-aware projection. Removing
-the old metal-leg desk changes some historical
+the old metal-leg desk and narrow console changes some historical
 seeded scenes; identical inputs remain repeatable within the same generator version.
 See [Requirements section 13](REQUIREMENTS.md#13-issue-47-seeded-table-construction)
 for manufacturer references, modeling assumptions and comparison evidence.
+
+The slatted coffee shelf uses twelve planks occupying 70% of each evenly spaced
+bay. Pine shelf rims reuse the apron rail geometry at the shelf elevation.
+Trestle leg tops are paired around the depth centreline, while feet spread only
+across depth; their floor crossbars, upper cross-ties and longitudinal stretcher reuse the same
+prism renderer. Rendering, framing and floor contacts share these leg/foot points.
+There are eight styles and seventeen size candidates. Extended tops are static
+sizes; turned legs and moving extension mechanisms are not modeled. Product
+dimensions anchor generic approximations, not replicas: tabletop textures remain
+seed-selected and need not match the manufacturer finish.
 
 The printed picture is at most 65% of the finished puzzle. Puzzles under 100 pieces get a lid that fits the picture instead of a retail size. Generation fails if no candidate table holds the puzzle, reference and loose pieces; use fewer pieces or a higher `-completion`. The seed selects a CC0 wood texture at its true scale; the same seed selects the same texture. Expanding the catalogue intentionally changes seed-to-table choices and scene images; replay remains deterministic within a fixed generator version.
 
