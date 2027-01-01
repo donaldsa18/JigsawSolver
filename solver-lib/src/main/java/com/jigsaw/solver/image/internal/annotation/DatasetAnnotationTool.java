@@ -251,7 +251,7 @@ public final class DatasetAnnotationTool {
     }
 
     // Allow a 5% border on each side for the lid surrounding the selected artwork.
-    private static Point[] referenceExclusion(List<PixelPoint> corners) {
+    public static Point[] referenceExclusion(List<PixelPoint> corners) {
         if (corners == null) {
             return new Point[0];
         }

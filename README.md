@@ -336,6 +336,14 @@ correction of controlled dilated/eroded masks, reporting before/after metrics se
 `UNAVAILABLE`, not a passing refinement score. These perturbations do not cover every segmentation failure.
 Region selection is not evaluated.
 
+Loose-detection stage scoring reruns the saved algorithm selection through the same strategy and fallback order as
+annotation, with the piece scale supplied from scene truth. It reports both the selected strategy and the method
+actually used in that oracle run; its fallback can differ from the original annotation because the scale differs.
+The threshold stage is scored before its candidate splitter. It only measures outside-board detection and is
+unavailable if a loose-piece truth bounding-box center falls inside the board, or the saved algorithm is unknown;
+the cumulative detection report still scores the saved annotations. Older stage reports that called the
+warm-table detector regardless of the selected strategy must not be used to compare strategies.
+
 The first evaluation-driven fixes preserve pixel centers during cutout-mask supersampling and allow
 small board crops to enter seam-grid counting. Counting may upsample by at most 3x when the shortest
 dimension cannot accommodate four minimum-pitch cells; larger-image behavior and seam-evidence gates

@@ -357,6 +357,50 @@ Reference refinement MUST report preservation with an exact mask and before/afte
 dilated/eroded masks. These perturbations MUST NOT be described as robustness to arbitrary upstream segmentation
 errors. Region selection and real-photo accuracy remain unverified.
 
+The oracle loose-detection stage MUST execute the saved outside-board strategy and its actual fallback sequence
+with oracle piece scale, report the selected strategy and the method actually used, and score threshold detection
+before candidate splitting. A missing or unknown saved strategy MUST be unavailable rather than guessed. When a
+loose-piece truth bounding-box center lies inside the board, this outside-only stage MUST be unavailable; cumulative
+detection continues to score the actual saved outputs. Earlier stage reports that substituted warm-table detection
+for other selected strategies are not valid strategy comparisons.
+
+**Initial loose-piece comparison (2026-12-31).** Generated white 4x4 puzzles, 50% complete, 0.3 MP, without
+loose pieces on the board, were evaluated against scene polygons using local baseline `cd62d92` with the corrected
+stage evaluator. That baseline includes low-resolution board-segmentation changes not included in this PR. Each
+strategy received the same generated scene for each row (verified with scene-image SHA-256);
+42 classic/spaced and 43 rounded/touching were tuning cases; 44 classic/spaced and 44 rounded/touching were
+held out before this comparison. The table shows cumulative matched/expected objects, detected count, conditional
+mean matched IoU and total annotation seconds from one run. False detections equal detected minus matched; missed
+pieces equal expected minus matched. Timings include the whole annotation, are not warmed up or replicated, and
+must not be treated as algorithm-only benchmarks.
+
+| Scene | Strategy | Actual method | Matched/expected | Detected | Matched IoU | Annotation s |
+|---|---|---|---:|---:|---:|---:|
+| 42 classic spaced | grabcut | grabcut | 8/8 | 8 | 0.797 | 3.64 |
+| 42 classic spaced | auto | warm-table | 8/8 | 8 | 0.834 | 4.18 |
+| 42 classic spaced | threshold | threshold | 8/8 | 8 | 0.742 | 4.51 |
+| 43 rounded touching | grabcut | grabcut | 6/8 | 9 | 0.926 | 4.97 |
+| 43 rounded touching | auto | warm-table | 8/8 | 8 | 0.894 | 4.12 |
+| 43 rounded touching | threshold | threshold | 8/8 | 8 | 0.731 | 4.06 |
+| 44 classic spaced | grabcut | grabcut | 8/8 | 8 | 0.797 | 5.37 |
+| 44 classic spaced | auto | threshold | 0/8 | 0 | unavailable | 2.88 |
+| 44 classic spaced | threshold | threshold | 0/8 | 0 | unavailable | 2.78 |
+| 44 rounded touching | grabcut | grabcut | 6/8 | 7 | 0.875 | 5.51 |
+| 44 rounded touching | auto | threshold | 0/8 | 0 | unavailable | 6.16 |
+| 44 rounded touching | threshold | threshold | 0/8 | 0 | unavailable | 3.16 |
+
+Across these four scenes GrabCut matched 28/32 truth pieces with four false detections; auto and threshold each
+matched 16/32 with none. GrabCut's poorer touching-scene recall and the others' complete failure on seed 44
+preclude selecting a universally best detector. IoU is conditional on matches and cannot compensate for missed
+pieces. A tuning-only threshold trial changed the minimum saturation from 55 to 25 and multiplier from 0.78 to 0.5
+(upper bound 115 unchanged): seed 42 remained 8/8 but IoU fell from 0.742 to 0.663 and boundary F1 from 0.984
+to 0.909; seed 43 remained 8/8 with IoU 0.731 and boundary F1 0.962. The parameter change was rejected and
+not evaluated on a new holdout. This is one parameter combination, not a complete sweep. The seed 44 outcomes
+were visible before that trial, so they cannot serve as its independent holdout. Tests use synthetic white scenes,
+known regions, two cut styles and one resolution; additional seeds, artwork, sizes, real photos and independent
+holdouts are needed. No complete pipeline rebuild, comprehensive parameter optimum, or real-photo accuracy is
+established by these measurements.
+
 Scene inputs MUST support opt-in `-arrangement spaced|touching|clustered`, preserving default spaced behavior. Touching
 fixtures MUST verify silhouette contact, retain per-piece truth and contact evidence, avoid meaningful occlusion
 or collisions with the board/box/other pieces, and fail explicitly if impossible. `evaluate annotation-suite`
