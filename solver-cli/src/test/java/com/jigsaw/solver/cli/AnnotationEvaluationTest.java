@@ -98,7 +98,7 @@ class AnnotationEvaluationTest {
         var annotations = mapper.readTree(outputDirectory.resolve("detected").resolve("annotations.json").toFile());
         assertEquals("threshold", report.path("annotationAlgorithm").asText());
         assertEquals("threshold", report.path("annotationMethod").asText());
-        assertEquals("none", report.path("boardAnnotationAlgorithm").asText());
+        assertEquals("table", report.path("boardAnnotationAlgorithm").asText());
         assertEquals(report.path("annotationMethod"), annotations.path("annotationMethod"));
         int width = report.path("sceneWidth").asInt();
         int height = report.path("sceneHeight").asInt();

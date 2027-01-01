@@ -9,6 +9,7 @@ import java.util.LinkedHashMap;
 import java.util.List;
 import java.util.Map;
 import java.util.Objects;
+import java.util.Set;
 import java.util.concurrent.ExecutionException;
 import java.util.concurrent.FutureTask;
 import java.util.function.Consumer;
@@ -84,10 +85,15 @@ final class DatasetAnnotationImageStages {
                 Mat boardForegroundMask = new Mat();
                 try {
                     Core.extractChannel(boardWithoutBackground, boardForegroundMask, 3);
+                    List<AnnotationData.PieceCandidateAnnotation> strays = LooseCandidateFilter.notMatchingArtwork(
+                            board, correctedReference, annotations.pieceCandidates(), boardCorners);
                     Mat puzzleForegroundMask = excludeLooseCandidatesFromBoardMask(
                             boardForegroundMask,
-                            LooseCandidateFilter.notMatchingArtwork(
-                                    board, correctedReference, annotations.pieceCandidates(), boardCorners),
+                            annotations.pieceCandidates().stream()
+                                    .filter(piece -> input.confirmedLooseIds().contains(piece.id())
+                                            || strays.contains(piece))
+                                    .toList(),
+                            input.confirmedLooseIds(),
                             boardCorners);
                     try {
                         stages.accept(JigsawImageService.ProcessingStage.TRACE_BOARD);
@@ -177,9 +183,11 @@ final class DatasetAnnotationImageStages {
         return boardTrace;
     }
 
+    /** Confirmed-loose pieces also lose a thin margin, so their anti-aliased rim is not left behind. */
     static Mat excludeLooseCandidatesFromBoardMask(
             Mat foregroundMask,
             List<AnnotationData.PieceCandidateAnnotation> candidates,
+            Set<String> confirmedLooseIds,
             Point[] boardCorners) {
         if (foregroundMask.empty() || foregroundMask.channels() != 1
                 || candidates == null || boardCorners == null || boardCorners.length != 4) {
@@ -224,6 +232,10 @@ final class DatasetAnnotationImageStages {
                     Core.perspectiveTransform(sourcePolygon, boardPolygon, sourceToBoard);
                     exclusionPolygon = new MatOfPoint(boardPolygon.toArray());
                     Imgproc.fillPoly(exclusions, List.of(exclusionPolygon), new Scalar(255));
+                    if (confirmedLooseIds.contains(candidate.id())) {
+                        int margin = Math.max(5, (int) Math.sqrt(Imgproc.contourArea(exclusionPolygon)) / 10);
+                        Imgproc.polylines(exclusions, List.of(exclusionPolygon), true, new Scalar(255), margin);
+                    }
                 } finally {
                     sourcePolygon.release();
                     boardPolygon.release();
@@ -655,7 +667,8 @@ final class DatasetAnnotationImageStages {
             PerspectiveCropper.RectifiedRegion rectified,
             Mat foregroundMask,
             Path outputDirectory,
-            PendingBoardCut boardCut) {
+            PendingBoardCut boardCut,
+            Set<String> confirmedLooseIds) {
         BoardStageInput {
             Objects.requireNonNull(photo, "photo");
             Objects.requireNonNull(annotations, "annotations");
