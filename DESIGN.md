@@ -78,6 +78,8 @@ and assembly validation. They are reused across library and CLI code without nat
 
 `JigsawSolverCli` parses commands and delegates to the library. `EvaluateCommand` owns solve,
 scene, annotation-stage, touching-splitter, and annotation-suite evaluation.
+The CLI's `--version` reads the tag-derived Git description from filtered build metadata;
+the same build metadata also records the Maven project version and commit for run identities.
 
 The CLI is divided by adapter responsibility:
 

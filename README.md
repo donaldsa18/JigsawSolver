@@ -32,9 +32,14 @@ To format Java sources, run `mvn spotless:apply`.
 
 ```powershell
 $jar = 'solver-cli\target\solver-cli-0.1.0-SNAPSHOT.jar'
+java -jar $jar --version
 java -jar $jar annotate path\to\puzzle.jpg puzzle-data
 java -jar $jar solve puzzle-data
 ```
+
+`--version` reports the nearest reachable semantic-version Git tag and, for later
+commits, the distance and abbreviated commit ID. Build from a Git checkout with
+release tags available.
 
 During annotation:
 
