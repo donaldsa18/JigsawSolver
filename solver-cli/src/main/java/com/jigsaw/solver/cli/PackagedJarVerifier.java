@@ -41,6 +41,7 @@ public final class PackagedJarVerifier {
         Path java = Path.of(System.getProperty("java.home"), "bin",
                 System.getProperty("os.name").startsWith("Windows") ? "java.exe" : "java");
         smoke(java.toString(), "-jar", jar.toString(), "help");
+        smoke(java.toString(), "-jar", jar.toString(), "--version");
         smoke(java.toString(), "-cp", jar.toString(), PackagedJarVerifier.class.getName(), "--runtime-smoke");
     }
 
@@ -66,7 +67,11 @@ public final class PackagedJarVerifier {
             } catch (ExecutionException | TimeoutException exception) {
                 throw new IOException("Could not read packaged CLI smoke output.", exception);
             }
-            if (process.exitValue() != 0 || (command[1].equals("-jar") && !output.contains("Usage:"))) {
+            boolean invalidOutput = command[1].equals("-jar")
+                    && ((command[3].equals("help") && !output.contains("Usage:"))
+                            || (command[3].equals("--version")
+                                    && !output.trim().startsWith("Jigsaw Solver version: v")));
+            if (process.exitValue() != 0 || invalidOutput) {
                 throw new IOException("Packaged CLI smoke test failed: " + output);
             }
         } finally {

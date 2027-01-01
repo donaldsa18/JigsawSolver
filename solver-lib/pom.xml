@@ -76,6 +76,14 @@
                 <configuration>
                     <abbrevLength>8</abbrevLength>
                     <failOnNoGitDirectory>true</failOnNoGitDirectory>
+                    <useNativeGit>true</useNativeGit>
+                    <gitDescribe>
+                        <skip>false</skip>
+                        <always>false</always>
+                        <abbrev>8</abbrev>
+                        <dirty>-dirty</dirty>
+                        <tags>true</tags>
+                    </gitDescribe>
                 </configuration>
             </plugin>
             <plugin>

@@ -17,6 +17,7 @@ import com.jigsaw.solver.image.SyntheticPuzzle;
 import nu.pattern.OpenCV;
 
 import static org.junit.jupiter.api.Assertions.assertEquals;
+import static org.junit.jupiter.api.Assertions.assertFalse;
 import static org.junit.jupiter.api.Assertions.assertTrue;
 
 class SceneTableTest {
@@ -28,13 +29,15 @@ class SceneTableTest {
     @Test
     void catalogueIncludesAdditionalDistinctWoodenConstructions() {
         var styles = SceneTable.candidates(42).stream().map(model -> model.style().name()).toList();
-        assertTrue(styles.containsAll(List.of("FARMHOUSE", "WRITING_DESK", "CONSOLE")),
-                "the catalogue must offer more than the original three constructions");
+        assertTrue(styles.containsAll(List.of("FARMHOUSE", "WRITING_DESK", "SLATTED_COFFEE",
+                "PINE_COFFEE", "TRESTLE_DINING", "TRADITIONAL_DINING")),
+                "the catalogue must offer additional coffee and dining constructions");
+        assertFalse(styles.contains("CONSOLE"), "the unwanted narrow console must not be generated");
     }
 
     @Test
     void additionalConstructionsRenderApronsAndReplayExactly() {
-        for (String style : List.of("FARMHOUSE", "WRITING_DESK", "CONSOLE")) {
+        for (String style : List.of("FARMHOUSE", "WRITING_DESK", "PINE_COFFEE", "TRADITIONAL_DINING")) {
             var model = SceneTable.candidates(42).stream().filter(value -> value.style().name().equals(style))
                     .findFirst().orElseThrow();
             var withoutApron = new SceneTable.Model(model.style(), model.widthCm(), model.depthCm(),
@@ -64,6 +67,74 @@ class SceneTableTest {
                 plain.release();
             }
         }
+    }
+
+    @Test
+    void slattedCoffeeShelfHasVisibleOpenings() {
+        var model = SceneTable.candidates(42).stream()
+                .filter(value -> value.style().name().equals("SLATTED_COFFEE")).findFirst().orElseThrow();
+        var solidShelf = new SceneTable.Model(SceneTable.Style.COFFEE, model.widthCm(), model.depthCm(),
+                model.heightCm(), model.thicknessCm(), model.cornerRadiusCm(), model.legWidthCm(),
+                model.footWidthCm(), model.legInsetCm(), model.splayCm(), model.shelfHeightCm(), model.apronHeightCm());
+        Rect table = new Rect(320, 320, 280, 120);
+        var camera = camera(table, model);
+        var legs = SyntheticScene.legs(table, 2, model);
+        var light = new SyntheticScene.PointLight(280, 200, 250);
+        Mat slatted = new Mat(600, 800, CvType.CV_8UC3, Scalar.all(220));
+        Mat solid = slatted.clone();
+        try {
+            SceneTable.drawWoodFrame(slatted, camera, table, legs, 2, model, light);
+            SceneTable.drawWoodFrame(solid, camera, table, legs, 2, solidShelf, light);
+            assertTrue(Core.norm(slatted, solid, Core.NORM_L1) > 10_000,
+                    "the shelf must render gaps between slats, not a solid panel");
+        } finally {
+            slatted.release();
+            solid.release();
+        }
+    }
+
+    @Test
+    void trestleSupportsSpreadAcrossDepthAndRenderCentralStretcher() {
+        for (var model : SceneTable.candidates(42).stream()
+                .filter(value -> value.style().name().equals("TRESTLE_DINING")).toList()) {
+            Rect table = new Rect(320, 320, (int) (model.widthCm() * 2), (int) (model.depthCm() * 2));
+            var legs = SyntheticScene.legs(table, 2, model);
+            double centreY = table.y + table.height / 2.0;
+            for (Point leg : legs) {
+                Point foot = SceneTable.foot(leg, table, 2, model);
+                assertEquals(leg.x, foot.x, 1e-8, "trestles must not splay along the table length");
+                assertEquals(model.legWidthCm(), Math.abs(leg.y - centreY), 1e-8);
+                assertEquals(table.height / 2.0 - model.legInsetCm() * 2,
+                        Math.abs(foot.y - centreY), 1e-8);
+            }
+            var camera = camera(table, model);
+            Mat frame = new Mat(600, 800, CvType.CV_8UC3, Scalar.all(220));
+            Mat stretcherPlane = camera.transform(-(model.heightCm() - 31) * 2);
+            try {
+                SceneTable.drawWoodFrame(frame, camera, table, legs, 2, model,
+                        new SyntheticScene.PointLight(280, 200, 250));
+                Point centre = SyntheticScene.projectPoints(
+                        List.of(new Point(table.x + table.width / 2.0, centreY)), stretcherPlane)[0];
+                assertInFrame(centre);
+                double[] colour = frame.get((int) Math.round(centre.y), (int) Math.round(centre.x));
+                assertTrue(java.util.Arrays.stream(colour).allMatch(channel -> channel < 180),
+                        "the trestle must render its dark central stretcher");
+                for (double x : new double[]{table.x + model.legInsetCm() * 2,
+                        table.x + table.width - model.legInsetCm() * 2}) {
+                    Point tie = SyntheticScene.projectPoints(
+                            List.of(new Point(x, centreY + 12)), stretcherPlane)[0];
+                    assertInFrame(tie);
+                    double[] tieColour = frame.get((int) Math.round(tie.y), (int) Math.round(tie.x));
+                    assertTrue(java.util.Arrays.stream(tieColour).allMatch(channel -> channel < 180),
+                            "cross-ties must connect the stretcher to both A-shaped supports");
+                }
+            } finally {
+                frame.release();
+                stretcherPlane.release();
+            }
+        }
+        assertTrue(SceneTable.candidates(42).stream()
+                .anyMatch(value -> value.style().name().equals("TRESTLE_DINING")));
     }
 
     @Test
@@ -108,7 +179,7 @@ class SceneTableTest {
     void projectedFeetUseTheSelectedFloorHeightAndOutwardSplay() {
         for (var model : SceneTable.candidates(42)) {
             Rect table = new Rect(320, 320, (int) (model.widthCm() * 2), (int) (model.depthCm() * 2));
-            var camera = camera(table);
+            var camera = camera(table, model);
             Mat floor = camera.transform(-model.heightCm() * 2);
             try {
                 for (Point leg : SyntheticScene.legs(table, 2, model)) {
@@ -171,7 +242,7 @@ class SceneTableTest {
                 model.thicknessCm(), model.cornerRadiusCm(), model.legWidthCm(), model.footWidthCm(),
                 model.legInsetCm(), model.splayCm(), 0, model.apronHeightCm());
         Rect table = new Rect(320, 320, 180, 110);
-        var camera = camera(table);
+        var camera = camera(table, model);
         var legs = SyntheticScene.legs(table, 2, model);
         var light = new SyntheticScene.PointLight(280, 200, 250);
         Mat first = new Mat(600, 800, CvType.CV_8UC3, Scalar.all(220));
@@ -191,11 +262,11 @@ class SceneTableTest {
         }
     }
 
-    private static SyntheticScene.Camera camera(Rect table) {
+    private static SyntheticScene.Camera camera(Rect table, SceneTable.Model model) {
         return SyntheticScene.camera(table, 800, 600, 2,
                 List.of(new Point(table.x, table.y), new Point(table.x + table.width, table.y),
                         new Point(table.x + table.width, table.y + table.height),
                         new Point(table.x, table.y + table.height)),
-                new Rect(table.x + table.width - 50, table.y + 10, 40, 30), 8, 42);
+                new Rect(table.x + table.width - 50, table.y + 10, 40, 30), 8, 42, model);
     }
 }
