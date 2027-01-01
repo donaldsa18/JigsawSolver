@@ -26,6 +26,8 @@ public final class BoardBackgroundRemover {
     private static final double TABLE_COLOR_SIGMA = 1.5;
     private static final double MINIMUM_TABLE_COLOR_RANGE = 10;
     private static final double MINIMUM_REMAINING_FOREGROUND_FRACTION = 0.01;
+    // A disconnected artwork fragment can be much smaller than a whole puzzle cell.
+    private static final double MINIMUM_COMPONENT_PIECE_AREA_FRACTION = 1.0 / 16;
 
     public Mat remove(Mat image, Mat source, Point[] boardCorners) {
         return remove(image, source, boardCorners, null);
@@ -102,10 +104,11 @@ public final class BoardBackgroundRemover {
             Core.compare(mask, new Scalar(Imgproc.GC_PR_FGD), probableForeground, Core.CMP_EQ);
             Core.bitwise_or(foreground, probableForeground, alpha);
             if (pieceSize != null && pieceSize.width() > 0 && pieceSize.height() > 0) {
-                double pieceScaleX = (double) workImage.cols() / image.cols();
-                double pieceScaleY = (double) workImage.rows() / image.rows();
-                double minimumComponentArea = pieceSize.width() * pieceScaleX
-                        * pieceSize.height() * pieceScaleY;
+                double areaScale = Imgproc.contourArea(contextBoardPoints)
+                        * workImage.cols() / context.cols() * workImage.rows() / context.rows()
+                        / ((double) image.cols() * image.rows());
+                double minimumComponentArea = (double) pieceSize.width() * pieceSize.height() * areaScale
+                        * MINIMUM_COMPONENT_PIECE_AREA_FRACTION;
                 retainComponentsAtLeast(alpha, minimumComponentArea);
             }
 

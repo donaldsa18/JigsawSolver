@@ -83,11 +83,18 @@ class JigsawSolverCliTest {
                 image.setRGB(x, y, ((x % 256) << 16) | ((y % 256) << 8) | ((x + y) % 256));
             }
         }
-        assertTrue(ImageIO.write(image, "jpeg", artwork.toFile()));
+        if (seed == Long.MAX_VALUE) {
+            Files.write(artwork, MetArtworkClientTest.framedJpeg());
+        } else {
+            assertTrue(ImageIO.write(image, "jpeg", artwork.toFile()));
+        }
         Path first = directory.resolve("first");
         Path replay = directory.resolve("replay");
         generateInProcess(first, artwork, seed, cut, arrangement, boardPieces, 1);
         generateInProcess(replay, artwork, seed, cut, arrangement, boardPieces, 987);
+        if (seed == Long.MAX_VALUE) {
+            assertTrue(Files.isRegularFile(artifactDirectory(first).resolve("cropped-artwork.png")));
+        }
         assertGeneratedArtifactsEqual(artifactDirectory(first), artifactDirectory(replay));
     }
 

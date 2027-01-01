@@ -21,7 +21,7 @@ import com.jigsaw.solver.image.internal.detection.RefinedForestDetector;
  * Returned contours belong to the caller, which must release them.
  */
 @FunctionalInterface
-interface AnnotationStrategy {
+public interface AnnotationStrategy {
     Result detect(Mat photo, Point[] loose, Point[] board,
             LoosePieceDetectionPipeline.PieceSizeEstimate size, Point[] reference) throws IOException;
 

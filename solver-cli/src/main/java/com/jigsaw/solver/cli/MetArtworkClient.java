@@ -1,5 +1,6 @@
 package com.jigsaw.solver.cli;
 
+import java.awt.Rectangle;
 import java.io.ByteArrayInputStream;
 import java.io.IOException;
 import java.io.InputStream;
@@ -15,6 +16,7 @@ import java.util.Random;
 import java.util.Set;
 
 import javax.imageio.ImageIO;
+import javax.imageio.ImageReadParam;
 import javax.imageio.ImageReader;
 import javax.imageio.stream.ImageInputStream;
 
@@ -110,8 +112,12 @@ final class MetArtworkClient {
             } while (!tried.add(offset));
             int id = artworkIds.get(offset);
             JsonNode object = json(URI.create(OBJECT + id));
-            if (!object.path("isPublicDomain").isBoolean() || !object.path("isPublicDomain").asBoolean()
-                    || !object.path("primaryImage").isTextual() || object.path("primaryImage").asText().isBlank()) {
+            if (!object.path("isPublicDomain").isBoolean()
+                    || (object.path("isPublicDomain").asBoolean() && !object.path("primaryImage").isTextual())) {
+                throw new IOException("The Met returned invalid artwork metadata for object " + id
+                        + " and seed " + seed + ".");
+            }
+            if (!object.path("isPublicDomain").asBoolean() || object.path("primaryImage").asText().isBlank()) {
                 continue;
             }
             URI imageUrl;
@@ -128,20 +134,30 @@ final class MetArtworkClient {
                 throw new IOException("Met artwork " + id + " download failed for seed " + seed
                         + "; retry the same seed or use a saved -image. " + exception.getMessage(), exception);
             }
-            if (!suitableImage(image, rows, columns, artworkScale)) {
+            ImageAssessment assessment = assessImage(image, rows, columns, artworkScale);
+            if (!assessment.suitable()) {
                 System.out.println("Met artwork " + id + " is not a suitable high-resolution JPEG; trying another.");
                 continue;
             }
             Path file = Files.createTempFile("jigsaw-met-artwork-", ".jpg");
+            Path croppedFile = null;
             try {
                 Files.write(file, image);
+                if (assessment.crop() != null) {
+                    croppedFile = Files.createTempFile("jigsaw-met-cropped-", ".png");
+                    writeCrop(image, assessment.crop(), croppedFile);
+                    System.out.println("Removed a likely frame or border from Met artwork " + id + ".");
+                }
                 ArtworkSource source = new ArtworkSource("The Metropolitan Museum of Art", id,
                         object.path("title").asText(""), object.path("artistDisplayName").asText(""),
                         object.path("creditLine").asText(""), object.path("objectURL").asText(""),
                         imageUrl.toString());
-                return new Downloaded(file, source);
+                return new Downloaded(croppedFile == null ? file : croppedFile, source, file);
             } catch (IOException | RuntimeException | Error exception) {
                 Files.deleteIfExists(file);
+                if (croppedFile != null) {
+                    Files.deleteIfExists(croppedFile);
+                }
                 throw exception;
             }
         }
@@ -157,41 +173,79 @@ final class MetArtworkClient {
         return result;
     }
 
-    private static boolean suitableImage(byte[] bytes, int rows, int columns, int artworkScale) throws IOException {
+    private static ImageAssessment assessImage(byte[] bytes, int rows, int columns, int artworkScale)
+            throws IOException {
         try (ImageInputStream input = ImageIO.createImageInputStream(new ByteArrayInputStream(bytes))) {
             if (input == null) {
-                return false;
+                return new ImageAssessment(false, null);
             }
             Iterator<ImageReader> readers = ImageIO.getImageReaders(input);
             if (!readers.hasNext()) {
-                return false;
+                return new ImageAssessment(false, null);
             }
             ImageReader reader = readers.next();
             try {
                 if (!reader.getFormatName().equalsIgnoreCase("jpeg")) {
-                    return false;
+                    return new ImageAssessment(false, null);
                 }
                 reader.setInput(input, true, true);
                 int width = reader.getWidth(0);
                 int height = reader.getHeight(0);
                 if (width <= 0 || height <= 0 || (long) width * height > MAX_IMAGE_PIXELS) {
-                    return false;
+                    return new ImageAssessment(false, null);
                 }
                 long targetWidth = (long) columns * 64 * artworkScale;
                 long targetHeight = (long) rows * 64 * artworkScale;
-                double aspect = (double) targetWidth / targetHeight;
-                int cropWidth = width;
-                int cropHeight = height;
-                if ((double) width / height > aspect) {
-                    cropWidth = (int) Math.floor(height * aspect);
-                } else {
-                    cropHeight = (int) Math.floor(width / aspect);
+                ImageReadParam parameters = reader.getDefaultReadParam();
+                int subsampling = Math.max(1, (Math.max(width, height) + 479) / 480);
+                parameters.setSourceSubsampling(subsampling, subsampling, 0, 0);
+                var preview = reader.read(0, parameters);
+                Rectangle previewCrop = MetArtworkFrameDetector.cropBounds(preview);
+                Rectangle crop = null;
+                if (previewCrop != null) {
+                    int x = (int) Math.ceil((double) previewCrop.x * width / preview.getWidth());
+                    int y = (int) Math.ceil((double) previewCrop.y * height / preview.getHeight());
+                    int right = (int) Math.ceil((double) (preview.getWidth() - previewCrop.x - previewCrop.width)
+                            * width / preview.getWidth());
+                    int bottom = (int) Math.ceil((double) (preview.getHeight() - previewCrop.y - previewCrop.height)
+                            * height / preview.getHeight());
+                    crop = new Rectangle(x, y, width - x - right, height - y - bottom);
                 }
-                return cropWidth >= targetWidth && cropHeight >= targetHeight;
+                double aspect = (double) targetWidth / targetHeight;
+                int cropWidth = crop == null ? width : crop.width;
+                int cropHeight = crop == null ? height : crop.height;
+                if ((double) cropWidth / cropHeight > aspect) {
+                    cropWidth = (int) Math.floor(cropHeight * aspect);
+                } else {
+                    cropHeight = (int) Math.floor(cropWidth / aspect);
+                }
+                if (cropWidth < targetWidth || cropHeight < targetHeight) {
+                    return new ImageAssessment(false, null);
+                }
+                return new ImageAssessment(true, crop);
             } finally {
                 reader.dispose();
             }
         }
+    }
+
+    private static void writeCrop(byte[] bytes, Rectangle crop, Path output) throws IOException {
+        try (ImageInputStream input = ImageIO.createImageInputStream(new ByteArrayInputStream(bytes))) {
+            ImageReader reader = ImageIO.getImageReaders(input).next();
+            try {
+                reader.setInput(input, true, true);
+                ImageReadParam parameters = reader.getDefaultReadParam();
+                parameters.setSourceRegion(crop);
+                if (!ImageIO.write(reader.read(0, parameters), "png", output.toFile())) {
+                    throw new IOException("PNG encoder is unavailable for cropped artwork.");
+                }
+            } finally {
+                reader.dispose();
+            }
+        }
+    }
+
+    private record ImageAssessment(boolean suitable, Rectangle crop) {
     }
 
     private static void requireAllowedHost(URI uri, Set<String> hosts) throws IOException {
@@ -202,10 +256,20 @@ final class MetArtworkClient {
         }
     }
 
-    record Downloaded(Path image, ArtworkSource source) implements AutoCloseable {
+    record Downloaded(Path image, ArtworkSource source, Path originalImage) implements AutoCloseable {
+        Downloaded(Path image, ArtworkSource source) {
+            this(image, source, image);
+        }
+
         @Override
         public void close() throws IOException {
-            Files.deleteIfExists(image);
+            try {
+                Files.deleteIfExists(image);
+            } finally {
+                if (!image.equals(originalImage)) {
+                    Files.deleteIfExists(originalImage);
+                }
+            }
         }
     }
 
