@@ -56,8 +56,7 @@ public final class PieceCandidateSplitter {
             int foregroundArea = Core.countNonZero(mask);
             double expectedPieceArea = EXPECTED_PIECE_AREA_RATIO * pieceSize.width() * (double) pieceSize.height();
             double angle = Math.toRadians(PieceImageExporter.canonicalRotation(candidate.contour()));
-            double canonicalWidth = Math.abs(Math.cos(angle)) * bounds.width
-                    + Math.abs(Math.sin(angle)) * bounds.height;
+            double canonicalWidth = projectedWidth(candidate.contour(), angle);
             int areaSeeds = (int) Math.round(foregroundArea / expectedPieceArea);
             int widthSeeds = (int) Math.round(canonicalWidth / pieceSize.width());
             int targetParts = Math.max(1, Math.min(MAXIMUM_PARTS, Math.max(areaSeeds, widthSeeds)));
@@ -122,6 +121,19 @@ public final class PieceCandidateSplitter {
             crop.release();
             watershedImage.release();
         }
+    }
+
+    private static double projectedWidth(MatOfPoint contour, double angle) {
+        double cos = Math.cos(angle);
+        double sin = Math.sin(angle);
+        double minimum = Double.POSITIVE_INFINITY;
+        double maximum = Double.NEGATIVE_INFINITY;
+        for (Point point : contour.toArray()) {
+            double position = point.x * cos - point.y * sin;
+            minimum = Math.min(minimum, position);
+            maximum = Math.max(maximum, position);
+        }
+        return maximum - minimum + 1;
     }
 
     private static List<Peak> findPeaks(Mat distance, LoosePieceDetectionPipeline.PieceSizeEstimate pieceSize) {
