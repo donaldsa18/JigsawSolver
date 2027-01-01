@@ -56,7 +56,6 @@ final class AnnotationSuiteEvaluation {
                 for (var arrangement : List.of(SyntheticPuzzle.SceneArrangement.SPACED,
                         SyntheticPuzzle.SceneArrangement.TOUCHING)) {
                     Path directory = output.resolve(seedIndex + "-" + cut.cliName() + "-" + arrangement.cliName());
-                    Files.createDirectories(directory);
                     var options = new SyntheticPuzzle.Options(base.rows(), base.columns(), seed, base.image(),
                             base.completionPercentage(), true, cut, base.sceneMegapixels(), arrangement,
                             base.boardPieces(), base.referenceStyle(), base.manufacturer());
@@ -65,9 +64,9 @@ final class AnnotationSuiteEvaluation {
                     AnnotationEvaluation.Report report = null;
                     String error = null;
                     try {
-                        JigsawSolverCli.generateDataset(directory.resolve("synthetic"), generate, downloader, log);
-                        Files.deleteIfExists(directory.resolve("annotations.json"));
-                        report = AnnotationEvaluation.evaluate(directory.resolve("synthetic"), directory, true,
+                        ProjectLayout project = ProjectLayout.openOrCreate(directory, "scene");
+                        JigsawSolverCli.generateDataset(project.generated(), generate, downloader, log);
+                        report = AnnotationEvaluation.evaluate(project.generated(), project.detected(), true,
                                 arguments.settings().annotationAlgorithm(), arguments.settings().boardAlgorithm());
                     } catch (IOException exception) {
                         error = exception.toString();

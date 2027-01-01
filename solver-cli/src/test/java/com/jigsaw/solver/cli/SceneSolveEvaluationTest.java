@@ -101,13 +101,13 @@ class SceneSolveEvaluationTest {
         assertEquals("unsupported", unsupported.path("status").asText());
         assertTrue(unsupported.path("error").asText().contains("unstarted"));
 
-        Path puzzleDirectory = annotationDirectory.resolve("synthetic");
+        Path puzzleDirectory = annotationDirectory.resolve("generated");
         var generated = SyntheticPuzzle.readGenerated(puzzleDirectory);
         Path sceneTruth = puzzleDirectory.resolve(generated.annotationArtifacts()).resolve("scene-ground-truth.json");
         var mapper = new ObjectMapper();
         JsonNode truth = mapper.readTree(sceneTruth.toFile());
         ObjectNode scoreAnnotations = (ObjectNode) mapper.readTree(
-                annotationDirectory.resolve("annotations.json").toFile());
+                annotationDirectory.resolve("detected").resolve("annotations.json").toFile());
         int actualBoardWidth = scoreAnnotations.path("boardTrace").path("boardWidth").asInt();
         int actualBoardHeight = scoreAnnotations.path("boardTrace").path("boardHeight").asInt();
         assertTrue(actualBoardWidth > 0 && actualBoardHeight > 0);
@@ -156,7 +156,7 @@ class SceneSolveEvaluationTest {
                 orientationUnavailable.metrics(), orientationUnavailable).correctPoses());
 
         ObjectNode transformAnnotations = (ObjectNode) mapper.readTree(
-                annotationDirectory.resolve("annotations.json").toFile());
+                annotationDirectory.resolve("detected").resolve("annotations.json").toFile());
         var transformCandidates = transformAnnotations.putArray("pieceCandidates");
         ObjectNode coordinateMetadata = transformAnnotations.putObject("coordinateMetadata");
         coordinateMetadata.set("boardToWorkspace", transformMetadata(mapper, "board", actualBoardWidth,
@@ -214,7 +214,7 @@ class SceneSolveEvaluationTest {
         assertEquals(inventoryReady, report.path("groundTruthAgreement").path("inventoryReady").asBoolean());
         assertTrue(solver.path("readiness").isObject());
         var defaults = SolveOptions.defaults();
-        var readiness = new JigsawImageService().inspectReadiness(directory.resolve("scene"),
+        var readiness = new JigsawImageService().inspectReadiness(directory.resolve("scene").resolve("detected"),
                 new SolveOptions(null, false, false, defaults.minimumScore(), defaults.minimumMargin(),
                         SolveAlgorithm.GENETIC));
         assertEquals(mapper.valueToTree(readiness), solver.path("readiness"));
@@ -241,16 +241,16 @@ class SceneSolveEvaluationTest {
         JsonNode report = mapper.readTree(output.toByteArray());
         assertFalse(report.path("groundTruthUsedForSolving").asBoolean());
         Path annotationDirectory = directory.resolve("scene");
-        Path annotationsPath = annotationDirectory.resolve("annotations.json");
+        Path annotationsPath = annotationDirectory.resolve("detected").resolve("annotations.json");
         ObjectNode annotations = (ObjectNode) mapper.readTree(annotationsPath.toFile());
-        var generated = SyntheticPuzzle.readGenerated(annotationDirectory.resolve("synthetic"));
+        var generated = SyntheticPuzzle.readGenerated(annotationDirectory.resolve("generated"));
         var candidates = annotations.withArray("pieceCandidates");
         int retained = generated.dataset().placements().size() - 1;
         while (candidates.size() > retained) {
             candidates.remove(candidates.size() - 1);
         }
         mapper.writeValue(annotationsPath.toFile(), annotations);
-        Path artifacts = annotationDirectory.resolve("synthetic").resolve(generated.annotationArtifacts());
+        Path artifacts = annotationDirectory.resolve("generated").resolve(generated.annotationArtifacts());
         Path truth = artifacts.resolve("scene-ground-truth.json");
         var detection = SyntheticPuzzle.evaluateSceneDetailed(truth, annotationsPath);
         var metrics = detection.metrics();
@@ -264,7 +264,7 @@ class SceneSolveEvaluationTest {
                 detection.detectedToExpected(), detection.missedPieceIds(), detection.extraDetectionIds());
         var solvers = new java.util.ArrayList<SceneSolveEvaluation.SolverResult>();
         var errors = new java.util.ArrayList<SceneSolveEvaluation.StageError>();
-        SceneSolveEvaluation.evaluateSolvers(truth, annotationsPath, annotationDirectory,
+        SceneSolveEvaluation.evaluateSolvers(truth, annotationsPath, annotationDirectory.resolve("detected"),
                 new SceneSolveEvaluation.SceneContext(generated, artifacts.resolve("scene.png")),
                 segmentation, null, 1, solvers, errors);
         assertTrue(errors.isEmpty(), errors.toString());
