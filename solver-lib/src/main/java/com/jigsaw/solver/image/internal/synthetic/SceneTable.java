@@ -15,7 +15,7 @@ import org.opencv.imgproc.Imgproc;
 /** Seeded furniture proportions and projected wooden construction, in centimetres. */
 final class SceneTable {
     enum Style {
-        COFFEE, DINING, FARMHOUSE, WRITING_DESK, CONSOLE
+        COFFEE, DINING, FARMHOUSE, WRITING_DESK, SLATTED_COFFEE, PINE_COFFEE, TRESTLE_DINING, TRADITIONAL_DINING
     }
 
     record Model(Style style, double widthCm, double depthCm, double heightCm, double thicknessCm,
@@ -42,7 +42,12 @@ final class SceneTable {
                 case FARMHOUSE ->
                     List.of(new SceneDimensions.TableSize(152, 95), new SceneDimensions.TableSize(223, 95));
                 case WRITING_DESK -> List.of(new SceneDimensions.TableSize(155, 65));
-                case CONSOLE -> List.of(new SceneDimensions.TableSize(157, 40));
+                case SLATTED_COFFEE -> List.of(new SceneDimensions.TableSize(140, 60));
+                case PINE_COFFEE -> List.of(new SceneDimensions.TableSize(100, 75));
+                case TRESTLE_DINING -> List.of(new SceneDimensions.TableSize(160, 81),
+                        new SceneDimensions.TableSize(235, 100));
+                case TRADITIONAL_DINING -> List.of(new SceneDimensions.TableSize(155, 87),
+                        new SceneDimensions.TableSize(215, 87));
             };
             for (SceneDimensions.TableSize size : sizes) {
                 models.add(model(style, size.width(), size.depth()));
@@ -57,12 +62,18 @@ final class SceneTable {
             case DINING -> new Model(style, width, depth, 74, 2.5, 5, 4.5, 2.5, 7, 4, 0, 0);
             case FARMHOUSE -> new Model(style, width, depth, 75, 3, 1, 7, 7, 6, 0, 0, 9);
             case WRITING_DESK -> new Model(style, width, depth, 74, 3, 0.8, 4.5, 3.5, 5, 0, 0, 6);
-            case CONSOLE -> new Model(style, width, depth, 74, 2.5, 0.6, 4, 4, 5, 0, 12, 7);
+            case SLATTED_COFFEE -> new Model(style, width, depth, 37, 3, 8, 4.5, 4.5, 5, 0, 12, 0);
+            case PINE_COFFEE -> new Model(style, width, depth, 48, 3, 0.6, 6, 6, 5, 0, 12, 6);
+            case TRESTLE_DINING -> new Model(style, width, depth, 74, 3, 0.8, 7, 5, 18,
+                    depth / 2 - 18 - 3.5, 0, 0);
+            case TRADITIONAL_DINING -> new Model(style, width, depth, 74, 3, 1, 5, 3.5, 6, 0, 0, 8);
         };
     }
 
     static Point foot(Point leg, Rect table, double ppc, Model model) {
-        double dx = Math.signum(leg.x - table.x - table.width / 2.0) * model.splayCm() * ppc;
+        double dx = model.style() == Style.TRESTLE_DINING
+                ? 0
+                : Math.signum(leg.x - table.x - table.width / 2.0) * model.splayCm() * ppc;
         double dy = Math.signum(leg.y - table.y - table.height / 2.0) * model.splayCm() * ppc;
         return new Point(leg.x + dx, leg.y + dy);
     }
@@ -73,15 +84,28 @@ final class SceneTable {
             drawWoodLeg(photo, camera, table, legs.get(i), ppc, model, light);
         }
         if (model.apronHeightCm() > 0) {
-            drawApron(photo, camera, table, ppc, model, light);
+            drawRails(photo, camera, table, ppc, model, light,
+                    -model.thicknessCm() * ppc, model.apronHeightCm() * ppc);
         }
         if (model.shelfHeightCm() > 0) {
             double inset = (model.legInsetCm() + model.legWidthCm() / 2) * ppc;
-            Point centre = new Point(table.x + table.width / 2.0, table.y + table.height / 2.0);
             double z = -(model.heightCm() - model.shelfHeightCm()) * ppc;
-            drawPrism(photo, camera, centre, centre, table.width - 2 * inset, table.height - 2 * inset,
-                    table.width - 2 * inset, table.height - 2 * inset, z, z - 1.8 * ppc,
-                    wood(model), light, ppc);
+            double width = table.width - 2 * inset;
+            double depth = table.height - 2 * inset;
+            int slats = model.style() == Style.SLATTED_COFFEE ? 12 : 1;
+            for (int i = 0; i < slats; i++) {
+                Point centre = new Point(table.x + inset + (i + 0.5) * width / slats,
+                        table.y + table.height / 2.0);
+                double slatWidth = width / slats * (slats == 1 ? 1 : 0.7);
+                drawPrism(photo, camera, centre, centre, slatWidth, depth, slatWidth, depth,
+                        z, z - 1.8 * ppc, wood(model), light, ppc);
+            }
+            if (model.style() == Style.PINE_COFFEE) {
+                drawRails(photo, camera, table, ppc, model, light, z + 3 * ppc, 3 * ppc);
+            }
+        }
+        if (model.style() == Style.TRESTLE_DINING) {
+            drawTrestleRails(photo, camera, table, ppc, model, light);
         }
         for (int i = 2; i < legs.size(); i++) {
             drawWoodLeg(photo, camera, table, legs.get(i), ppc, model, light);
@@ -98,14 +122,16 @@ final class SceneTable {
 
     private static Scalar wood(Model model) {
         return switch (model.style()) {
-            case COFFEE, CONSOLE -> new Scalar(65, 88, 108);
+            case COFFEE, SLATTED_COFFEE -> new Scalar(65, 88, 108);
+            case PINE_COFFEE -> new Scalar(210, 215, 220);
+            case TRESTLE_DINING, TRADITIONAL_DINING -> new Scalar(28, 30, 32);
             case FARMHOUSE -> new Scalar(80, 105, 130);
             default -> new Scalar(125, 161, 185);
         };
     }
 
-    private static void drawApron(Mat photo, SyntheticScene.Camera camera, Rect table,
-            double ppc, Model model, SyntheticScene.PointLight light) {
+    private static void drawRails(Mat photo, SyntheticScene.Camera camera, Rect table,
+            double ppc, Model model, SyntheticScene.PointLight light, double topZ, double height) {
         double inset = (model.legInsetCm() + model.legWidthCm() / 2) * ppc;
         double left = table.x + inset;
         double right = table.x + table.width - inset;
@@ -120,12 +146,31 @@ final class SceneTable {
                 {right - beam / 2, centreY, beam, near - far},
                 {centreX, near - beam / 2, right - left, beam}
         };
-        double topZ = -model.thicknessCm() * ppc;
         for (double[] rail : rails) {
             Point centre = new Point(rail[0], rail[1]);
             drawPrism(photo, camera, centre, centre, rail[2], rail[3], rail[2], rail[3],
-                    topZ, topZ - model.apronHeightCm() * ppc, wood(model), light, ppc);
+                    topZ, topZ - height, wood(model), light, ppc);
         }
+    }
+
+    private static void drawTrestleRails(Mat photo, SyntheticScene.Camera camera, Rect table,
+            double ppc, Model model, SyntheticScene.PointLight light) {
+        double inset = model.legInsetCm() * ppc;
+        double left = table.x + inset;
+        double right = table.x + table.width - inset;
+        double centreY = table.y + table.height / 2.0;
+        double floor = -model.heightCm() * ppc;
+        for (double x : new double[]{left, right}) {
+            Point centre = new Point(x, centreY);
+            double depth = table.height - 2 * inset + model.footWidthCm() * ppc;
+            drawPrism(photo, camera, centre, centre, 8 * ppc, depth, 8 * ppc, depth,
+                    floor + 4 * ppc, floor, wood(model), light, ppc);
+            drawPrism(photo, camera, centre, centre, 8 * ppc, depth, 8 * ppc, depth,
+                    floor + 31 * ppc, floor + 25 * ppc, wood(model), light, ppc);
+        }
+        Point centre = new Point((left + right) / 2, centreY);
+        drawPrism(photo, camera, centre, centre, right - left, 6 * ppc, right - left, 6 * ppc,
+                floor + 31 * ppc, floor + 25 * ppc, wood(model), light, ppc);
     }
 
     private static void drawPrism(Mat photo, SyntheticScene.Camera camera, Point top, Point foot,
