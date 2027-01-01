@@ -1,4 +1,4 @@
-package com.jigsaw.solver.image.internal.annotation;
+package com.jigsaw.solver.image.internal.detection;
 
 import java.util.ArrayList;
 import java.util.Comparator;
