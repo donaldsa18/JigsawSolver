@@ -704,7 +704,7 @@ pieces overlap, so they also reflect occlusion. No filter or general fix for tho
 synthetic scenes have limited artwork, table, lighting and camera variety; matching uses IoU >= 0.5.
 
 Reproduce the white matrices with separate builds:
-`java -jar solver-cli\target\solver-cli-0.1.0-SNAPSHOT.jar evaluate annotation-suite <folder> -white
+`java -jar solver-cli\target\solver-cli.jar evaluate annotation-suite <folder> -white
 -pieces <16|64> -seed <301|321|331> -completion 50 -megapixels <0.5|1>
 -annotation-algorithm grabcut`. Use 64/0.5, 16/0.5 and 64/1 respectively; the suite spans each seed and
 the following two. For colored, clustered or earlier individual cases, use `evaluate annotation` with the
