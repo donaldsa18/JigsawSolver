@@ -108,6 +108,29 @@ Annotation strategies return typed outcomes: produced candidates (including a su
 list), unavailability that permits fallback, or a failure that stops the strategy chain.
 Candidate outcomes own native contours until closed or transferred to a caller.
 
+#### Annotation stage contract
+
+`ProcessingStage` callbacks mark entry into work; they are not completion signals or resumable
+checkpoints. The annotation data flow is:
+
+| Stage | Inputs | Outputs |
+| --- | --- | --- |
+| `RECTIFY_WORKSPACE` | Photo and selected board/loose-piece regions | Rectified workspace, exclusion polygons, and photo/workspace transforms |
+| `DETECT_PIECES` | Workspace image and selected/excluded regions | Outside-board detection result and estimated piece size |
+| `CUT_PIECES` | Photo, workspace, size estimate, and selected detector outcomes | Piece candidate annotations and cutout artifacts |
+| `PREPARE_BOARD` | Photo, selected board, annotations, and pending board cut | Board image and background-removed board artifacts |
+| `REFINE_BOARD` | Board foreground and optional registered reference | Corrected reference and refinement evidence; omitted when no reference is selected |
+| `TRACE_BOARD` | Board masks, cutout annotations, and piece-size estimate | Board trace report and trace evidence |
+| `WRITE_PREVIEWS` | Photo, workspace, masks, and candidate annotations | Loose-piece and annotation previews |
+| `PUBLISH_ANNOTATION` | Processed annotations and temporary artifacts | Current `annotations.json` and the published run directory |
+
+`REFINE_BOARD` is conditional; the other processing stages run in order. A failure is surfaced by
+the operation and prevents later stages and publication. Current reruns are whole-operation only:
+the cache key includes the photo, selected regions, algorithm choices, compiled library/dependency
+code, and runtime identity, while reuse also checks the report and published artifact fingerprints.
+Any cache miss reruns all processing stages. Per-stage checkpointing and invalidation are not
+implemented; publication remains transactional.
+
 Reference registration tries ORB first, then mutual-nearest SIFT matches if ORB is rejected;
 both use the same spatial, geometric and held-out checks. Reference calibration never applies
 unsafe optical flow, but can retain a separately validated homography and color correction.
