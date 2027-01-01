@@ -1,7 +1,7 @@
 # Jigsaw Solver Design
 
 This document describes the implementation that exists in this repository. It complements
-[REQUIREMENTS.md](../REQUIREMENTS.md), which is the source of truth for product behavior and
+[REQUIREMENTS.md](REQUIREMENTS.md), which is the source of truth for product behavior and
 acceptance criteria. The design is for Java 17+ developers who need to understand or recreate the
 application.
 
@@ -48,8 +48,8 @@ Implementation packages are under `com.jigsaw.solver.image.internal`:
 
 | Package | Responsibility |
 | --- | --- |
-| `annotation` | Region orchestration and annotation strategies |
-| `detection` | Loose-piece masks, contours, splitting, filtering, and cutouts |
+| `annotation` | Region orchestration, annotation strategies, and board-detector coordinate adapters |
+| `detection` | Image-only piece detectors, masks, contours, splitting, filtering, and cutouts |
 | `board` | Board analysis, foreground masks, grid/slot inference, and gap traces |
 | `reference` | Artwork extraction, registration, rectification, and calibration |
 | `geometry` | Perspective and coordinate helpers |
@@ -66,6 +66,10 @@ Implementation packages are under `com.jigsaw.solver.image.internal`:
 | `solve.pipeline` | Solver dispatch and contour solve stages |
 | `synthetic` | Generated puzzles, scenes, truth, and evaluation |
 | `model` | Saved annotation result types independent of processing |
+
+`BoardReferenceLoosePieceAdapter` and `BoardShadowAnnotationAdapter` belong in `annotation`:
+they coordinate selected regions and map detector results to annotation coordinates.
+Their image-only board-reference and board-shadow detectors remain in `detection`.
 
 Domain types in `com.jigsaw.solver.core` represent pieces, assembly summaries, normalized bounds,
 and assembly validation. They are reused across library and CLI code without native dependencies.
