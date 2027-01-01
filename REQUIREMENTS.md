@@ -509,7 +509,7 @@ in every column: unsplit oracle union on the left, each actual splitter output i
 on the right. The extra distance-partition cut is intentionally visible, not hidden.
 
 Reproduce a white case with
-`java -jar solver-cli\target\solver-cli-0.1.0-SNAPSHOT.jar evaluate annotation <folder> -white -pieces 16 -seed 42 -completion 50 -cut classic -megapixels 0.3 -arrangement touching -annotation-algorithm threshold -json`,
+`java -jar solver-cli\target\solver-cli.jar evaluate annotation <folder> -white -pieces 16 -seed 42 -completion 50 -cut classic -megapixels 0.3 -arrangement touching -annotation-algorithm threshold -json`,
 then use `evaluate splitters` with the report's `groundTruth` and saved `annotations.json`.
 For artwork, replace `-white` with `-image docs\experiments\issue7\procedural-art.png`; vary seed, cut and
 arrangement as listed above. Results use cached renderer textures and these synthetic conditions only;
@@ -599,7 +599,7 @@ ranged from 0.009 to 0.113 seconds across both versions; it is not sufficient fo
 white artwork and a limited renderer, not real photographs or all piece counts and layouts.
 
 Reproduce each row with separate baseline and candidate builds and output folders:
-`java -jar solver-cli\target\solver-cli-0.1.0-SNAPSHOT.jar evaluate annotation <folder> -white -pieces <16|64> -seed <seed> -completion 50 -cut <classic|rounded> -megapixels <0.3|0.5|1> -arrangement <spaced|touching> -annotation-algorithm threshold`.
+`java -jar solver-cli\target\solver-cli.jar evaluate annotation <folder> -white -pieces <16|64> -seed <seed> -completion 50 -cut <classic|rounded> -megapixels <0.3|0.5|1> -arrangement <spaced|touching> -annotation-algorithm threshold`.
 Compare the `TOUCHING_SPLIT` stage in `annotation-evaluation.json`, the cumulative detection metrics, and the
 scene-image hashes; do not infer accuracy on real photos from this matrix.
 
@@ -676,7 +676,7 @@ performance evidence. Real-photo behavior, cases without a size estimate, and ot
 unverified.
 
 Reproduce with separate baseline and candidate CLI builds and output folders:
-`java -jar solver-cli\target\solver-cli-0.1.0-SNAPSHOT.jar evaluate annotation <folder> -white -pieces 64
+`java -jar solver-cli\target\solver-cli.jar evaluate annotation <folder> -white -pieces 64
 -seed <61|62|63|64> -completion 50 -cut <classic|rounded> -megapixels 1
 -arrangement <spaced|touching> -annotation-algorithm grabcut`. Compare detection metrics and scene PNG hashes
 in `annotation-evaluation.json`; the saved `END_TO_END_MASKS` measurement includes the actual split contours.
@@ -727,7 +727,7 @@ pieces overlap, so they also reflect occlusion. No filter or general fix for tho
 synthetic scenes have limited artwork, table, lighting and camera variety; matching uses IoU >= 0.5.
 
 Reproduce the white matrices with separate builds:
-`java -jar solver-cli\target\solver-cli-0.1.0-SNAPSHOT.jar evaluate annotation-suite <folder> -white
+`java -jar solver-cli\target\solver-cli.jar evaluate annotation-suite <folder> -white
 -pieces <16|64> -seed <301|321|331> -completion 50 -megapixels <0.5|1>
 -annotation-algorithm grabcut`. Use 64/0.5, 16/0.5 and 64/1 respectively; the suite spans each seed and
 the following two. For colored, clustered or earlier individual cases, use `evaluate annotation` with the
@@ -1348,7 +1348,7 @@ measure variation across random initializations. The local artwork is a generate
 (SHA-256 `f101122b30b15e44e49d787d254dfc0d6e18a9aea091937cc8651d68df4e2fba`).
 
 ```powershell
-java -jar solver-cli\target\solver-cli-0.1.0-SNAPSHOT.jar evaluate annotation annotation-eval -white -pieces 16 -seed 42 -completion 50
+java -jar solver-cli\target\solver-cli.jar evaluate annotation annotation-eval -white -pieces 16 -seed 42 -completion 50
 ```
 
 ### 12.6 Performance experiments and reproduction
@@ -1486,7 +1486,7 @@ A full repository test-suite result is not claimed.
 To reproduce a displayed scene after packaging:
 
 ```powershell
-$jar = 'solver-cli\target\solver-cli-0.1.0-SNAPSHOT.jar'
+$jar = 'solver-cli\target\solver-cli.jar'
 java -jar $jar generate scene table-42 -image docs\experiments\issue47\artwork.png -pieces 36 -completion 50 -cut classic -seed 42 -megapixels 0.6
 ```
 
@@ -1599,7 +1599,7 @@ The historical example seeds were 3, 11 and 2; integrating main changes their
 selected constructions, so inspect the generated `tableModel`:
 
 ```powershell
-java -jar solver-cli\target\solver-cli-0.1.0-SNAPSHOT.jar generate scene farmhouse-3 -image artwork.png -pieces 36 -completion 50 -cut classic -seed 3 -megapixels 0.6
+java -jar solver-cli\target\solver-cli.jar generate scene farmhouse-3 -image artwork.png -pieces 36 -completion 50 -cut classic -seed 3 -megapixels 0.6
 ```
 
 #### PR #57 merge-conflict resolution
@@ -1710,7 +1710,7 @@ Reproduce representative scenes with your own image after packaging:
 
 ```powershell
 foreach ($seed in 0, 3, -1, -4) {
-    java -jar solver-cli\target\solver-cli-0.1.0-SNAPSHOT.jar generate scene "coffee-dining-$seed" -image artwork.png -pieces 36 -completion 50 -cut classic -seed $seed -megapixels 0.6
+    java -jar solver-cli\target\solver-cli.jar generate scene "coffee-dining-$seed" -image artwork.png -pieces 36 -completion 50 -cut classic -seed $seed -megapixels 0.6
 }
 mvn -B -pl solver-lib "-Dtest=Scene*Test,SyntheticPuzzleTest#sceneRecordsPhysicalTableConstructionAndPreservesReplay,AnnotationPipelineEvaluationTest" "-Djacoco.append=false" verify
 mvn -B -DskipTests package
@@ -1719,3 +1719,44 @@ mvn -B -DskipTests package
 Those seeds select slatted coffee, pine coffee, trestle dining and traditional
 dining respectively for this example. Different puzzle sizes can require a
 different fitting construction. Keep issue #47 open for additional options.
+
+## 14. Issue #50: Versioning
+
+Releases are annotated `vMAJOR.MINOR.PATCH` Git tags on commits in `main`,
+following [Semantic Versioning](https://semver.org/).
+
+- The project stays at `0.y.z` while the CLI, file formats and library API are
+  experimental. A minor release adds features or breaks compatibility; a patch
+  release only fixes bugs.
+- `main` carries the next minor version as `-SNAPSHOT` in the Maven POMs. To
+  release, set the release version, tag that commit, then move to the next
+  snapshot (`mvn versions:set -DnewVersion=<version> -DgenerateBackupPoms=false`).
+  Pushed tags are never moved or deleted.
+- Packaged JARs are named `solver-cli.jar` and `solver-lib.jar`, so documented
+  commands do not change with each release. `--version` reports the version from
+  the nearest Git tag; run reports record the POM version and Git commit.
+
+### Historical tags
+
+`v0.1.0` to `v0.15.0` were added afterwards to feature milestones in the history.
+Their POMs all read `0.1.0-SNAPSHOT`, so the tag, not the POM, identifies them.
+They are dated to the tagged commit and were not individually rebuilt or tested.
+Milestones were chosen over one tag per pull request to keep each version meaningful.
+
+| Tag | Commit | Milestone |
+|---|---|---|
+| `v0.1.0` | `63a3770` | Annotate, solve and help CLI |
+| `v0.2.0` | `56da108` | Color correction, board cleanup, animation, GrabCut |
+| `v0.3.0` | `cb18a6f` | Reusable `solver-lib` module |
+| `v0.4.0` | `dfd06a9` | Synthetic puzzle generation |
+| `v0.5.0` | `b6532d3` | Optional reference image, Zolver |
+| `v0.6.0` | `4e1c5ff` | PuzzleSolver port, cut styles, evaluation |
+| `v0.7.0` | `ef686cf` | Desk scenes, breaking CLI change |
+| `v0.8.0` | `549bc31` | Best-buddy default, missing and extra pieces |
+| `v0.9.0` | `ed981c9` | Annotation algorithm selection, quality gates |
+| `v0.10.0` | `a4f6959` | Photorealism, touching-piece evaluation |
+| `v0.11.0` | `8a37bdf` | Pull requests #14 to #29 |
+| `v0.12.0` | `4f53003` | Pull requests #32 to #46 |
+| `v0.13.0` | `4203d42` | Brand boxes (#48), corner auto-fix (#49) |
+| `v0.14.0` | `2079132` | Realistic tables (#52), touching-piece split (#53) |
+| `v0.15.0` | `422d890` | Unified project layout (#54) |
