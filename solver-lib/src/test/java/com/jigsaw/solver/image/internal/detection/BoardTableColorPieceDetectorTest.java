@@ -72,6 +72,43 @@ class BoardTableColorPieceDetectorTest {
     }
 
     @Test
+    void retainsLoosePieceNearOnlyTheCornerOfTheAssembledPuzzle() {
+        Mat photo = scene();
+        try {
+            Imgproc.rectangle(photo, new Rect(260, 260, 70, 40), PIECE, Imgproc.FILLED);
+            piece(photo, 330, 300);
+
+            List<MatOfPoint> found = BoardTableColorPieceDetector.detect(photo, BOARD, REGION, null).orElseThrow();
+            try {
+                assertEquals(1, found.size());
+                assertTrue(near(found.get(0), 360, 330));
+            } finally {
+                found.forEach(MatOfPoint::release);
+            }
+        } finally {
+            photo.release();
+        }
+    }
+
+    @Test
+    void doesNotCreateAPieceFromSeparateSmallForegroundIslands() {
+        Mat photo = scene();
+        try {
+            Imgproc.rectangle(photo, new Rect(350, 370, 26, 60), PIECE, Imgproc.FILLED);
+            Imgproc.rectangle(photo, new Rect(379, 370, 26, 60), PIECE, Imgproc.FILLED);
+
+            List<MatOfPoint> found = BoardTableColorPieceDetector.detect(photo, BOARD, REGION, null).orElseThrow();
+            try {
+                assertTrue(found.isEmpty());
+            } finally {
+                found.forEach(MatOfPoint::release);
+            }
+        } finally {
+            photo.release();
+        }
+    }
+
+    @Test
     void reportsNothingForAnEmptyTexturedMiddle() {
         Mat photo = scene();
         try {
