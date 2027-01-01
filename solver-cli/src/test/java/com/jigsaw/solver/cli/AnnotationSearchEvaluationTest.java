@@ -104,8 +104,10 @@ class AnnotationSearchEvaluationTest {
         try {
             System.setOut(new PrintStream(output, true));
             assertEquals(1, JigsawSolverCli.run(new String[]{"evaluate", "annotation-search", folder.toString(),
-                    "-seed", "10", "-count", "2", "-pieces", "16", "-megapixels", "0.3", "-json"},
-                    (seed, rows, columns, scale) -> {
+                    "-seed", "10", "-count", "2", "-pieces", "16", "-megapixels", "0.3",
+                    "-artwork-source", "met", "-json"},
+                    (provider, seed, rows, columns, scale) -> {
+                        assertEquals(ArtworkProvider.MET, provider);
                         throw new IOException("download failed for " + seed);
                     }));
         } finally {
@@ -130,13 +132,14 @@ class AnnotationSearchEvaluationTest {
             assertEquals(1, JigsawSolverCli.run(new String[]{"evaluate", "annotation-search", folder.toString(),
                     "-seed", "322", "-count", "2", "-pieces", "16", "-completion", "50",
                     "-megapixels", "0.5", "-annotation-algorithm", "threshold", "-json"},
-                    (seed, rows, columns, scale) -> {
+                    (provider, seed, rows, columns, scale) -> {
+                        assertEquals(ArtworkProvider.RIJKSMUSEUM, provider);
                         if (seed == 322) {
                             Files.createFile(folder.resolve("seed-322").resolve("detected"));
                         }
                         Path image = Files.createTempFile(directory, "artwork-", ".png");
                         ImageIO.write(new BufferedImage(512, 512, BufferedImage.TYPE_INT_RGB), "png", image.toFile());
-                        return new MetArtworkClient.Downloaded(image,
+                        return new DownloadedArtwork(image,
                                 new SyntheticPuzzle.ArtworkSource("test", 1, "", "", "", "", ""));
                     }));
         } finally {
