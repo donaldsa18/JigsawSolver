@@ -172,6 +172,8 @@ An optional live-camera mode highlights a detected loose piece and draws a guide
 - Save board and corrected-reference fingerprints with verified alignment; reuse that alignment only while both files match. If provenance is absent or stale, report the fallback and register the reference again.
 - Current annotations persist named pixel homographies and dimensions for photo-to-workspace, photo-to-board and board-to-workspace mappings, plus canonical-cutout-to-workspace transforms. Expose native-free public mapping/inversion/composition values. Computational preparation and rendering MUST use persisted similarity scales when present, reject stale dimensions and unsupported projective/nonuniform cutout scales, and retain an explicit legacy-estimate path when metadata is absent.
 - Reference-assisted foreground refinement MUST preserve its original input and expose refined, changed, uncertain and rejected-proposal evidence with registration matrices and quality/rejection measurements. Require spatial support, held-out registration/color checks and bounded flow deformation; reject changes affecting more than 35% of board pixels. Do not describe checks fitted on all foreground as independently validated flow. Treat near-black reference coverage as a conservative uncertainty proxy, not an exact validity mask or proof that legitimate dark artwork is absent.
+- Registration MUST keep ORB as its first attempt and try mutual-nearest SIFT matches only after ORB rejection, using the same ratio, spatial, geometric and held-out validation limits. Record both attempts when the fallback runs.
+- Unsafe optical flow MUST NOT be applied. A separately validated homography may still support color correction after spatially held-out color validation. Without safe flow, board refinement MUST only restore reference-compatible color/texture regions, preserve existing foreground and partial alpha, leave uncertain reference coverage unchanged, and retain the 35% change rejection limit. Report that restoration-only mode separately from classification and edge snapping.
 
 ### FR-3: Piece segmentation
 
@@ -576,6 +578,27 @@ slightly decreases (25.65% to 25.38%), most missing artwork remains missing, and
 still rejects this fixture. This is a partial synthetic-fixture improvement, not a complete fix or
 real-photo validation. [Individual comparisons, exact metrics and reproduction](docs/experiments/issue16-background-removal.md)
 record the evidence and remaining limitations.
+
+**Follow-up decision (issue #16): guarded reference-based artwork restoration.** On the identical
+reported photograph, ORB-first mutual-SIFT registration passes the unchanged spatial, geometric and
+held-out checks. Simply retaining a validated homography after unsafe flow is rejected reduces
+saved-mask recall from 30.08% to 26.89%; that destructive classification path is not adopted without
+safe flow. Instead, homography-only refinement restores pixels whose corrected-reference Lab distance
+is below 8 and whose local grayscale standard-deviation difference, divided by reference deviation
+plus a 2-level noise floor, is below 0.7. Texture uses an 11-pixel Gaussian window with sigma 3.
+Keep components down to 1/16 of the estimated piece-cell area, then restore all original foreground;
+do not snap edges or fit another calibration to the newly restored pixels.
+
+The actual annotation pipeline increases saved-mask recall to 39.89% and IoU from 30.06% to 39.84%,
+with precision increasing from 99.72% to 99.75%. It retains every original foreground pixel, restores
+77,993 true foreground pixels and adds 139 false foreground pixels. Four independently rerun controls
+(white 64/seed 7, Millet 80/seed 19, Garden 60/seed 23, Millet 300/seed 42) are unchanged.
+Unfiltered restoration reaches 42.06% recall but adds more background; spatial opening and larger
+component cutoffs sacrifice recall without fixing boundaries. Boundary F1 decreases from 25.38%
+to 21.00%, most missing artwork remains missing, and real-photo accuracy remains unvalidated.
+This is a partial mask-area improvement, not full-piece recovery or a complete resolution of #16.
+[Before/after comparison](docs/experiments/issue16-reference-restoration-before-after.jpg) includes
+the unchanged input and an evaluation-only ground-truth silhouette.
 
 ## 9. Delivery phases
 

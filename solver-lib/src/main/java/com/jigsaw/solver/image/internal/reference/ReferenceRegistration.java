@@ -18,7 +18,9 @@ import org.opencv.core.Point;
 import org.opencv.core.Scalar;
 import org.opencv.core.Size;
 import org.opencv.features2d.BFMatcher;
+import org.opencv.features2d.Feature2D;
 import org.opencv.features2d.ORB;
+import org.opencv.features2d.SIFT;
 import org.opencv.imgproc.Imgproc;
 
 import com.jigsaw.solver.image.internal.ImmutableJsonValues;
@@ -45,6 +47,41 @@ public final class ReferenceRegistration {
                             "referenceWidth", reference.cols(), "referenceHeight", reference.rows()));
         }
 
+        Registration primary = registerReference(board, reference, false);
+        if (primary.colorAvailable()) {
+            return primary;
+        }
+        Registration fallback = null;
+        boolean transferredPrimary = false;
+        boolean transferredFallback = false;
+        try {
+            fallback = registerReference(board, reference, true);
+            Map<String, Object> metrics = new LinkedHashMap<>(
+                    fallback.colorAvailable() ? fallback.metrics() : primary.metrics());
+            metrics.put("orbAttempt", Map.of("note", primary.note(), "metrics", primary.metrics()));
+            metrics.put("siftAttempt", Map.of("note", fallback.note(), "metrics", fallback.metrics()));
+            if (fallback.colorAvailable()) {
+                Registration result = new Registration(fallback.alignedReference(), true,
+                        "ORB registration was rejected. SIFT fallback: " + fallback.note(), metrics);
+                transferredFallback = true;
+                return result;
+            }
+            Registration result = new Registration(primary.alignedReference(), false,
+                    primary.note() + " SIFT fallback was also rejected: " + fallback.note(), metrics);
+            transferredPrimary = true;
+            return result;
+        } finally {
+            if (!transferredPrimary) {
+                primary.alignedReference().release();
+            }
+            if (fallback != null && !transferredFallback) {
+                fallback.alignedReference().release();
+            }
+        }
+    }
+
+    private static Registration registerReference(Mat board, Mat reference, boolean sift) {
+        String method = sift ? "sift-mutual-homography" : "orb-homography";
         double boardScale = Math.min(1, 1600.0 / Math.max(board.cols(), board.rows()));
         double referenceScale = Math.min(1, 1600.0 / Math.max(reference.cols(), reference.rows()));
         Mat boardSmall = new Mat();
@@ -57,6 +94,7 @@ public final class ReferenceRegistration {
         Mat referenceDescriptors = new Mat();
         Mat emptyMask = new Mat();
         List<MatOfDMatch> pairs = new ArrayList<>();
+        List<MatOfDMatch> reversePairs = new ArrayList<>();
         MatOfPoint2f boardPoints = new MatOfPoint2f();
         MatOfPoint2f referencePoints = new MatOfPoint2f();
         Mat inlierMask = new Mat();
@@ -64,8 +102,8 @@ public final class ReferenceRegistration {
         Mat inverse = new Mat();
         Mat alignedReference = new Mat();
         boolean transferredReference = false;
-        ORB orb = ORB.create(5000);
-        BFMatcher matcher = BFMatcher.create(Core.NORM_HAMMING, false);
+        Feature2D features = sift ? SIFT.create(5000) : ORB.create(5000);
+        BFMatcher matcher = BFMatcher.create(sift ? Core.NORM_L2 : Core.NORM_HAMMING, false);
         try {
             Imgproc.resize(board, boardSmall, new Size(
                     Math.max(1, Math.round(board.cols() * boardScale)),
@@ -75,21 +113,34 @@ public final class ReferenceRegistration {
                     Math.max(1, Math.round(reference.rows() * referenceScale))), 0, 0, Imgproc.INTER_AREA);
             Imgproc.cvtColor(boardSmall, boardGray, Imgproc.COLOR_BGR2GRAY);
             Imgproc.cvtColor(referenceSmall, referenceGray, Imgproc.COLOR_BGR2GRAY);
-            orb.detectAndCompute(boardGray, emptyMask, boardKeypoints, boardDescriptors);
-            orb.detectAndCompute(referenceGray, emptyMask, referenceKeypoints, referenceDescriptors);
+            features.detectAndCompute(boardGray, emptyMask, boardKeypoints, boardDescriptors);
+            features.detectAndCompute(referenceGray, emptyMask, referenceKeypoints, referenceDescriptors);
             if (boardDescriptors.empty() || referenceDescriptors.empty()) {
                 transferredReference = true;
-                return noColorRegistration(alignedReference, "Could not register the board to the reference image.");
+                return noColorRegistration(alignedReference, "Could not register the board to the reference image.",
+                        method);
             }
 
             matcher.knnMatch(boardDescriptors, referenceDescriptors, pairs, 2);
+            int[] reverseMatches = new int[referenceDescriptors.rows()];
+            Arrays.fill(reverseMatches, -1);
+            if (sift) {
+                matcher.knnMatch(referenceDescriptors, boardDescriptors, reversePairs, 1);
+                for (MatOfDMatch pair : reversePairs) {
+                    DMatch[] options = pair.toArray();
+                    if (options.length > 0) {
+                        reverseMatches[options[0].queryIdx] = options[0].trainIdx;
+                    }
+                }
+            }
             KeyPoint[] boardPointsArray = boardKeypoints.toArray();
             KeyPoint[] referencePointsArray = referenceKeypoints.toArray();
             List<Point> source = new ArrayList<>();
             List<Point> target = new ArrayList<>();
             for (MatOfDMatch pair : pairs) {
                 DMatch[] options = pair.toArray();
-                if (options.length >= 2 && options[0].distance < FEATURE_RATIO_TEST * options[1].distance) {
+                if (options.length >= 2 && options[0].distance < FEATURE_RATIO_TEST * options[1].distance
+                        && (!sift || reverseMatches[options[0].trainIdx] == options[0].queryIdx)) {
                     Point boardPoint = boardPointsArray[options[0].queryIdx].pt;
                     Point referencePoint = referencePointsArray[options[0].trainIdx].pt;
                     source.add(new Point(boardPoint.x / boardScale, boardPoint.y / boardScale));
@@ -101,7 +152,7 @@ public final class ReferenceRegistration {
                 return new Registration(alignedReference, false,
                         "Board/reference alignment rejected: found " + source.size()
                                 + " feature matches; at least 12 are required for fitting and validation.",
-                        Map.of("method", "orb-homography", "featureMatches", source.size()));
+                        Map.of("method", method, "featureMatches", source.size()));
             }
             List<Point> validationSource = new ArrayList<>();
             List<Point> validationTarget = new ArrayList<>();
@@ -117,12 +168,12 @@ public final class ReferenceRegistration {
                     boardPoints, referencePoints, Calib3d.RANSAC, 4.0 / referenceScale, inlierMask);
             if (homography.empty()) {
                 transferredReference = true;
-                return noColorRegistration(alignedReference, "Board/reference color alignment was not found.");
+                return noColorRegistration(alignedReference, "Board/reference color alignment was not found.", method);
             }
             int inliers = Core.countNonZero(inlierMask);
             double inlierRatio = (double) inliers / source.size();
             Map<String, Object> metrics = new LinkedHashMap<>();
-            metrics.put("method", "orb-homography");
+            metrics.put("method", method);
             metrics.put("limits", Map.of("minimumInliers", MINIMUM_REGISTRATION_INLIERS,
                     "minimumInlierRatio", MINIMUM_REGISTRATION_INLIER_RATIO,
                     "minimumInlierSpanFraction", 0.2, "maximumMedianReprojectionSamplePixels", 3,
@@ -188,6 +239,7 @@ public final class ReferenceRegistration {
             referenceDescriptors.release();
             emptyMask.release();
             pairs.forEach(Mat::release);
+            reversePairs.forEach(Mat::release);
             boardPoints.release();
             referencePoints.release();
             inlierMask.release();
@@ -201,8 +253,8 @@ public final class ReferenceRegistration {
         }
     }
 
-    private static Registration noColorRegistration(Mat alignedReference, String note) {
-        return new Registration(alignedReference, false, note, Map.of("method", "orb-homography"));
+    private static Registration noColorRegistration(Mat alignedReference, String note, String method) {
+        return new Registration(alignedReference, false, note, Map.of("method", method));
     }
 
     static String geometryFailure(List<Point> source, List<Point> target, Mat mask, Mat homography,

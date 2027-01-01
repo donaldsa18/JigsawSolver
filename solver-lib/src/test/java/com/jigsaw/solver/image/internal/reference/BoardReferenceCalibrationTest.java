@@ -92,6 +92,37 @@ class BoardReferenceCalibrationTest {
     }
 
     @Test
+    void registersArtworkWhenThePrintedReferenceIsMuchSmallerThanTheBoard() {
+        Mat reference = new Mat(160, 200, CvType.CV_8UC3, new Scalar(80, 120, 160));
+        Mat board = new Mat();
+        Random random = new Random(91);
+        try {
+            for (int index = 0; index < 200; index++) {
+                Imgproc.circle(reference, new Point(random.nextInt(200), random.nextInt(160)),
+                        2 + random.nextInt(4),
+                        new Scalar(random.nextInt(256), random.nextInt(256), random.nextInt(256)), -1);
+            }
+            Imgproc.resize(reference, board, new Size(1600, 1280), 0, 0, Imgproc.INTER_CUBIC);
+            var registration = ReferenceRegistration.registerReference(board, reference);
+            try {
+                assertTrue(registration.colorAvailable(), registration.note());
+                var forward = (List<?>) registration.metrics().get("boardToReferenceHomography");
+                double[] h = forward.stream().mapToDouble(value -> ((Number) value).doubleValue()).toArray();
+                for (Point point : List.of(new Point(200, 200), new Point(800, 640), new Point(1400, 1100))) {
+                    double denominator = h[6] * point.x + h[7] * point.y + h[8];
+                    assertEquals(point.x / 8, (h[0] * point.x + h[1] * point.y + h[2]) / denominator, 2);
+                    assertEquals(point.y / 8, (h[3] * point.x + h[4] * point.y + h[5]) / denominator, 2);
+                }
+            } finally {
+                registration.alignedReference().release();
+            }
+        } finally {
+            board.release();
+            reference.release();
+        }
+    }
+
+    @Test
     void rejectsUnsafeFlowDisplacementAndFolds() {
         Mat flow = Mat.zeros(80, 100, CvType.CV_32FC2);
         Map<String, Object> metrics = new LinkedHashMap<>();
@@ -119,6 +150,42 @@ class BoardReferenceCalibrationTest {
             assertFalse(ReferenceFlowAligner.safeMap(flow, metrics));
         } finally {
             flow.release();
+        }
+    }
+
+    @Test
+    void retainsValidatedHomographyWhenLocalFlowIsUnsafe() {
+        Mat reference = new Mat(300, 400, CvType.CV_8UC3, new Scalar(80, 120, 160));
+        Mat board = null;
+        Mat foreground = new Mat();
+        Random random = new Random(53);
+        try {
+            for (int index = 0; index < 500; index++) {
+                Imgproc.circle(reference, new Point(random.nextInt(400), random.nextInt(300)),
+                        3 + random.nextInt(7),
+                        new Scalar(random.nextInt(256), random.nextInt(256), random.nextInt(256)), -1);
+            }
+            board = reference.clone();
+            Imgproc.rectangle(board, new Rect(100, 90, 160, 120), new Scalar(180, 160, 130), Imgproc.FILLED);
+            Imgproc.cvtColor(board, foreground, Imgproc.COLOR_BGR2BGRA);
+            var result = BoardReferenceCalibration.correct(board, foreground, reference);
+            try {
+                assertTrue(result.reliable(), result.note());
+                assertEquals(false, result.metrics().get("flowApplied"));
+                assertTrue(((Number) result.metrics().get("heldOutPreFlowMedianLabError")).doubleValue() <= 40);
+                assertNotNull(result.correctedReference());
+                assertTrue(result.note().contains("homography"), result.note());
+            } finally {
+                if (result.correctedReference() != null) {
+                    result.correctedReference().release();
+                }
+            }
+        } finally {
+            foreground.release();
+            if (board != null) {
+                board.release();
+            }
+            reference.release();
         }
     }
 

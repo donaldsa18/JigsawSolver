@@ -109,9 +109,10 @@ public final class BoardReferenceCalibration {
             Map<String, Object> flowMetrics = new LinkedHashMap<>();
             metrics.put("flow", flowMetrics);
             flowAligned = ReferenceFlowAligner.align(boardSample, foregroundSample, alignedReference, flowMetrics);
+            boolean flowApplied = flowAligned != null;
+            metrics.put("flowApplied", flowApplied);
             if (flowAligned == null) {
-                return new Result(false, null, "Reference refinement rejected: optical flow deformation is unsafe.",
-                        metrics);
+                flowAligned = alignedReference.clone();
             }
             Imgproc.resize(flowAligned, referenceSample, sampleSize, 0, 0, Imgproc.INTER_AREA);
             Samples samples = collectSamples(boardSample, referenceSample, foregroundSample);
@@ -148,7 +149,10 @@ public final class BoardReferenceCalibration {
             apply(flowAligned, mapping, lightness);
             transferred = true;
             return new Result(true, flowAligned, registration.note()
-                    + " Flow safety and spatially held-out color validation passed; matched Lab color and lightness.",
+                    + (flowApplied
+                            ? " Flow safety and spatially held-out color validation passed; matched Lab color and lightness."
+                            : " Unsafe optical flow was discarded; retained the validated homography and "
+                                    + "spatially held-out color correction."),
                     metrics);
         } finally {
             if (!transferred && flowAligned != null) {
