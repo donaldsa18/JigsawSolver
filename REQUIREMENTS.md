@@ -611,6 +611,47 @@ The renderer is synthetic; no real-photo accuracy is claimed. Reproduce with
 -megapixels 4 -arrangement <spaced|touching> -annotation-algorithm <threshold|grabcut>`; artwork cases omit
 `-white` and download the seeded public-domain painting.
 
+**GrabCut touching-piece splitting (issue #8).** Region-seeded GrabCut returns connected photo-space
+outlines. When its actual method is `grabcut` and the independent threshold detector provides a piece-size
+estimate, annotation MUST pass each outline through the existing splitter before exporting cutouts. Use the
+`DISTANCE_PARTITION` algorithm for this integration; unavailable size keeps the original outline unchanged.
+Other detector methods and board-piece handling are unchanged.
+
+The splitter integration was compared with baseline `4203d42` on 8 white 64-piece scenes at 50% completion
+and 1 MP. Seeds 61 and 62 were tuning cases; seeds 63 and 64 were held out for the initial candidate
+evaluation. Each seed used classic/spaced and rounded/touching settings. Baseline and candidate scene PNG
+SHA-256 hashes matched for all eight pairs. Candidate metrics use `DISTANCE_PARTITION`. Values are
+matched/detected; IoU and boundary F1 are conditional on matched pieces.
+
+| Seed, cut, arrangement | Baseline matches/detected | Candidate matches/detected | Baseline IoU / boundary F1 | Candidate IoU / boundary F1 |
+|---|---:|---:|---:|---:|
+| 61, classic, spaced | 32/32 | 32/32 | 0.9269 / 0.9998 | 0.9269 / 0.9998 |
+| 61, rounded, touching | 30/31 | 32/32 | 0.9365 / 0.9998 | 0.9365 / 0.9983 |
+| 62, classic, spaced | 32/32 | 32/32 | 0.9217 / 0.9993 | 0.9217 / 0.9993 |
+| 62, rounded, touching | 30/31 | 32/32 | 0.9341 / 0.9999 | 0.9314 / 0.9943 |
+| 63, classic, spaced (held out) | 32/32 | 32/32 | 0.9323 / 0.9998 | 0.9323 / 0.9998 |
+| 63, rounded, touching (held out) | 32/32 | 32/32 | 0.9279 / 0.9990 | 0.9279 / 0.9990 |
+| 64, classic, spaced (held out) | 32/32 | 32/32 | 0.9219 / 0.9998 | 0.9219 / 0.9998 |
+| 64, rounded, touching (held out) | 30/31 | 32/32 | 0.9288 / 0.9999 | 0.9292 / 0.9984 |
+
+Across the four held-out rows, matches improved from 126/128 with 127 detections to 128/128 with 128 detections;
+recall increased from 0.9844 to 1.0000 and precision from 0.9921 to 1.0000. Across all eight rows, matches
+improved from 250/256 with 253 detections to 256/256 with 256 detections. The three rounded/touching scenes
+with baseline merges gained one correctly matched piece each; all other rows were unchanged. A later splitter
+comparison produced the same detection counts with `COLOR_WATERSHED` and `DISTANCE_PARTITION`. The latter had
+higher conditional IoU on corrected touching cases but lower boundary F1 on two; its boundary F1 remains at
+least 0.9943. Because this geometry comparison informed the algorithm choice, the conditional shape scores
+are descriptive rather than an independent held-out validation. The detection-count gains are unchanged
+between splitter options. These measurements are synthetic-only, and single-run elapsed times are not
+performance evidence. Real-photo behavior, cases without a size estimate, and other puzzle scales remain
+unverified.
+
+Reproduce with separate baseline and candidate CLI builds and output folders:
+`java -jar solver-cli\target\solver-cli-0.1.0-SNAPSHOT.jar evaluate annotation <folder> -white -pieces 64
+-seed <61|62|63|64> -completion 50 -cut <classic|rounded> -megapixels 1
+-arrangement <spaced|touching> -annotation-algorithm grabcut`. Compare detection metrics and scene PNG hashes
+in `annotation-evaluation.json`; the saved `END_TO_END_MASKS` measurement includes the actual split contours.
+
 ## 6. Shared architecture and platforms
 
 **Decision (periodic namespace review, issue #21; baseline `8a37bdf`):** move
