@@ -7,7 +7,7 @@
     <parent>
         <groupId>com.jigsaw</groupId>
         <artifactId>jigsaw-solver-parent</artifactId>
-        <version>0.1.0-SNAPSHOT</version>
+        <version>0.16.0-SNAPSHOT</version>
         <relativePath>../pom.xml</relativePath>
     </parent>
 
@@ -37,6 +37,7 @@
     </dependencies>
 
     <build>
+        <finalName>${project.artifactId}</finalName>
         <plugins>
             <plugin>
                 <groupId>org.apache.maven.plugins</groupId>

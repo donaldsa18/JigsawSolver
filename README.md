@@ -25,13 +25,13 @@ mvn clean verify
 ```
 
 This builds the CLI, runs tests and quality checks, and generates coverage reports.
-The executable is `solver-cli\target\solver-cli-0.1.0-SNAPSHOT.jar`.
+The executable is `solver-cli\target\solver-cli.jar`.
 To format Java sources, run `mvn spotless:apply`.
 
 ## Quick start
 
 ```powershell
-$jar = 'solver-cli\target\solver-cli-0.1.0-SNAPSHOT.jar'
+$jar = 'solver-cli\target\solver-cli.jar'
 java -jar $jar annotate path\to\puzzle.jpg puzzle-data
 java -jar $jar solve puzzle-data
 ```

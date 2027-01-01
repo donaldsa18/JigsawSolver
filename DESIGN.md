@@ -87,7 +87,7 @@ The CLI is divided by adapter responsibility:
 - `cli` root classes perform argument parsing, progress reporting, MET artwork download,
   evaluation, and packaged-JAR smoke verification.
 
-The shaded executable is `solver-cli/target/solver-cli-0.1.0-SNAPSHOT.jar`.
+The shaded executable is `solver-cli/target/solver-cli.jar`.
 
 ## 3. Public workflows
 
@@ -426,7 +426,7 @@ mvn test
 mvn package
 ```
 
-The CLI is packaged as `solver-cli\target\solver-cli-0.1.0-SNAPSHOT.jar`.
+The CLI is packaged as `solver-cli\target\solver-cli.jar`.
 
 Java sources, tests, and benchmarks use the checked-in Eclipse formatter and ordered imports. Run
 `mvn spotless:apply` from the repository root to format them, or `mvn spotless:check` to verify them.
@@ -479,7 +479,7 @@ Add `-force` to either command to run it again, for example `annotate photo.jpg 
 To create an initial machine-readable example from a photo, run:
 
 ```powershell
-java -jar solver-cli\target\solver-cli-0.1.0-SNAPSHOT.jar annotate path\to\progress.jpg jigsaw-annotations
+java -jar solver-cli\target\solver-cli.jar annotate path\to\progress.jpg jigsaw-annotations
 ```
 
 `annotate` and `solve` print each processing stage as it starts and its duration when it finishes. The processing total excludes interactive region selection (including its preview preparation); that time is reported separately. Reference-file chooser time is also excluded. Cached runs show only the stages actually performed, and failed stages are labeled as failures.
@@ -487,7 +487,7 @@ java -jar solver-cli\target\solver-cli-0.1.0-SNAPSHOT.jar annotate path\to\progr
 To rerun detection without opening selection windows or changing the saved coordinates, add `-silent`:
 
 ```powershell
-java -jar solver-cli\target\solver-cli-0.1.0-SNAPSHOT.jar annotate path\to\progress.jpg jigsaw-annotations -silent
+java -jar solver-cli\target\solver-cli.jar annotate path\to\progress.jpg jigsaw-annotations -silent
 ```
 
 Silent mode requires an existing `detected\annotations.json` for the same photo and dimensions. It reuses the saved reference choice, board, and loose-piece regions, then regenerates the detection results and previews.
@@ -540,7 +540,7 @@ The threshold detector treats low-saturation areas as pieces on colorful tables;
 To solve from those saved candidates instead of detecting the photo again:
 
 ```powershell
-java -jar solver-cli\target\solver-cli-0.1.0-SNAPSHOT.jar solve jigsaw-annotations
+java -jar solver-cli\target\solver-cli.jar solve jigsaw-annotations
 ```
 
 The default solver is `best-buddy`, a shape-based assembler requiring a saved rectangular grid. The selected algorithm is recorded in the solve report and cache fingerprint. The remaining solvers do not support face-down matching or slot score/margin thresholds; the legacy `-no-flip`, `-min-score` and `-min-margin` options are accepted but ignored.
@@ -567,7 +567,7 @@ This algorithm requires a saved grid, an empty board foreground mask, and every 
 For **unstarted or partially assembled** rectangular puzzles, use the Java port of Joe Zeimen's C++ **PuzzleSolver**:
 
 ```powershell
-java -jar solver-cli\target\solver-cli-0.1.0-SNAPSHOT.jar solve jigsaw-generated -algorithm puzzlesolver
+java -jar solver-cli\target\solver-cli.jar solve jigsaw-generated -algorithm puzzlesolver
 ```
 
 This separate algorithm normalizes contour edges, compares each contour point with its nearest point on the reversed candidate edge, and greedily merges rotating disjoint-set clusters in increasing edge-cost order. A spatial index accelerates the original directional distance without resampling contours. Existing pieces form one fixed cluster, including disconnected islands; only loose pieces become suggestions. Anchors are reconstructed from the saved foreground and grid, so older generated partial puzzles with no placed-piece traces work without consulting ground truth. Hidden seams between fixed pieces are not scored. Photo cutouts use persisted cutout-to-board transforms when available, falling back to saved board/workspace piece-size estimates for older current-format annotations.
@@ -590,7 +590,7 @@ square-piece solvers:
 For example:
 
 ```bat
-java -jar solver-cli\target\solver-cli-0.1.0-SNAPSHOT.jar solve jigsaw-generated -algorithm best-buddy -gif
+java -jar solver-cli\target\solver-cli.jar solve jigsaw-generated -algorithm best-buddy -gif
 ```
 
 These approaches share PuzzleSolver's extracted contours and fixed board anchors, use shape rather than
@@ -620,11 +620,11 @@ this diagnostic misleading. It is off by default and its setting participates in
 Generate paired shape-only and artwork puzzles using the same piece count and seed:
 
 ```powershell
-java -jar solver-cli\target\solver-cli-0.1.0-SNAPSHOT.jar generate puzzle white-puzzle -white -pieces 9 -seed 42
-java -jar solver-cli\target\solver-cli-0.1.0-SNAPSHOT.jar generate puzzle art-puzzle -image path\to\high-res.png -pieces 9 -seed 42
-java -jar solver-cli\target\solver-cli-0.1.0-SNAPSHOT.jar generate puzzle met-puzzle -pieces 9 -seed 42
-java -jar solver-cli\target\solver-cli-0.1.0-SNAPSHOT.jar generate puzzle unstarted -white -pieces 9 -completion 0 -seed 42
-java -jar solver-cli\target\solver-cli-0.1.0-SNAPSHOT.jar generate puzzle quarter-done -white -pieces 9 -completion 25 -seed 42
+java -jar solver-cli\target\solver-cli.jar generate puzzle white-puzzle -white -pieces 9 -seed 42
+java -jar solver-cli\target\solver-cli.jar generate puzzle art-puzzle -image path\to\high-res.png -pieces 9 -seed 42
+java -jar solver-cli\target\solver-cli.jar generate puzzle met-puzzle -pieces 9 -seed 42
+java -jar solver-cli\target\solver-cli.jar generate puzzle unstarted -white -pieces 9 -completion 0 -seed 42
+java -jar solver-cli\target\solver-cli.jar generate puzzle quarter-done -white -pieces 9 -completion 25 -seed 42
 ```
 
 Without `-white` or `-image`, the CLI contacts [The Metropolitan Museum of Art Collection API](https://metmuseum.github.io/) and downloads a public-domain highlighted painting. No puzzle photo or other local image is uploaded. The selected artwork and its source are printed; the original JPEG and its title, artist, credit, object ID, and URLs are saved in the annotation run as `source-artwork.jpg` and `artwork-source.json`. Selection uses a sorted, fixed version-1 snapshot of all 422 IDs returned by the [highlighted-painting query](https://collectionapi.metmuseum.org/public/collection/v1.1/search?hasImages=true&isHighlight=true&medium=Paintings&q=painting&limit=10000&offset=0) on 2026-12-31, rather than live search offsets. Reordering or appending search results cannot change the seed's candidate sequence. Public-domain status, JPEG format and resolution are still checked, with at most 12 distinct candidates. A failed image download stops generation instead of silently selecting a different painting; retry the same seed when the service recovers. The CLI crops likely rectangular frames or borders before generation and saves `cropped-artwork.png` when applicable, preserving the original JPEG. This heuristic can miss frames or remove artwork, so review the result; it does not screen or modify user-supplied `-image` files. Use `-image` or `-white` to avoid the Met download; scene generation also requires the table texture described below. Only HTTPS Met image hosts are accepted, and downloads and image dimensions are bounded.
@@ -639,7 +639,7 @@ The CLI prints `Generation seed: <seed>` before downloads or generation begin, i
 The generated dataset is under `<output>\generated`: `annotations.json` points to a timestamped annotation run under `runs`, and its snapshot is under `history\annotations`. The run contains the solve artifacts, transparent rotated PNGs in `pieces` when pieces remain, and the benchmark's `reference.png`, `board.png`, `workspace.png`, and `ground-truth.json`. It also includes `board-region-background-removed.png`, with transparent gaps derived from the exact generated piece masks rather than photo segmentation. Ground truth records the seed, mode, requested completion percentage (or null for the default), slot outlines, piece IDs, workspace coordinates, and rotations. Annotations record whether artwork is available; both normal solving and the benchmark disable artwork scoring for white puzzles. Older generated puzzles read their mode from ground truth if that annotation field is absent; restore the ground-truth file or regenerate if it is missing. Large workspaces are downscaled in the solve artifacts to the solver's rectification size; the benchmark images retain their original resolution. Pass the project directory directly to `solve`:
 
 ```powershell
-java -jar solver-cli\target\solver-cli-0.1.0-SNAPSHOT.jar solve white-puzzle
+java -jar solver-cli\target\solver-cli.jar solve white-puzzle
 ```
 
 Run `generate` again on the same generated-puzzle directory to create a new run with different options or a newer build. Earlier runs and their report history are preserved. Any existing `matches.json` still describes the previous solve; run `solve` again to update it for the new puzzle.
@@ -657,8 +657,8 @@ IDs, workspace arrangement, and orientations regardless of artwork. Use `-cut` t
 For example:
 
 ```powershell
-java -jar solver-cli\target\solver-cli-0.1.0-SNAPSHOT.jar generate scene classic-puzzle -white -pieces 36 -seed 42 -cut classic
-java -jar solver-cli\target\solver-cli-0.1.0-SNAPSHOT.jar generate puzzle varied-puzzle -white -pieces 36 -seed 42 -cut jittered-grid
+java -jar solver-cli\target\solver-cli.jar generate scene classic-puzzle -white -pieces 36 -seed 42 -cut classic
+java -jar solver-cli\target\solver-cli.jar generate puzzle varied-puzzle -white -pieces 36 -seed 42 -cut jittered-grid
 ```
 
 Generation prints and saves the resolved `cutStyle` in annotations and ground truth.
@@ -674,8 +674,8 @@ The Bezier control-point geometry adapts the CC0 cutting portion of
 `evaluate` generates one input, then scores the solvers against its ground truth:
 
 ```powershell
-java -jar solver-cli\target\solver-cli-0.1.0-SNAPSHOT.jar evaluate puzzle
-java -jar solver-cli\target\solver-cli-0.1.0-SNAPSHOT.jar evaluate scene -pieces 500 -seed 42 -algorithm genetic -json
+java -jar solver-cli\target\solver-cli.jar evaluate puzzle
+java -jar solver-cli\target\solver-cli.jar evaluate scene -pieces 500 -seed 42 -algorithm genetic -json
 ```
 
 `evaluate puzzle` solves the clean generated board and pieces. `evaluate scene` renders the photographed
@@ -821,7 +821,7 @@ are unchanged. Upsampling does not recover missing photographic detail or guaran
 To rerun only selected stages on saved scene data, without regenerating or changing annotations:
 
 ```powershell
-java -jar solver-cli\target\solver-cli-0.1.0-SNAPSHOT.jar evaluate stages path\to\scene-ground-truth.json path\to\annotations.json -stage touching-split -stage cutout-export -json
+java -jar solver-cli\target\solver-cli.jar evaluate stages path\to\scene-ground-truth.json path\to\annotations.json -stage touching-split -stage cutout-export -json
 ```
 
 Omit `-stage` for all stages. Names are `rectification`, `loose-detection`, `touching-split`, `cutout-export`,
@@ -833,7 +833,7 @@ immutable native-free `AnnotationPipelineEvaluation`.
 To compare touching-piece splitters on **the same saved scene**:
 
 ```powershell
-java -jar solver-cli\target\solver-cli-0.1.0-SNAPSHOT.jar evaluate splitters path\to\scene-ground-truth.json path\to\annotations.json -json
+java -jar solver-cli\target\solver-cli.jar evaluate splitters path\to\scene-ground-truth.json path\to\annotations.json -json
 ```
 
 This saves `touching-splitter-evaluation.json` beside the annotations: an array of named
@@ -867,7 +867,7 @@ puzzle; those board pieces are not moved into desk clumps. The layout caps the s
 layouts and fewer than two loose pieces fail explicitly. Orientations and rendering order are unchanged.
 
 ```powershell
-java -jar solver-cli\target\solver-cli-0.1.0-SNAPSHOT.jar generate scene natural-scatter -image artwork.jpg -pieces 300 -seed 42 -completion 50 -megapixels 1 -arrangement clustered
+java -jar solver-cli\target\solver-cli.jar generate scene natural-scatter -image artwork.jpg -pieces 300 -seed 42 -completion 50 -megapixels 1 -arrangement clustered
 ```
 
 `scene-ground-truth.json` retains **full**, not visibility-clipped, plane/photo silhouettes. `clusters`
@@ -882,7 +882,7 @@ is made. This mode changes only loose-piece placement, not the renderer, artwork
 For a repeatable tuning/holdout matrix:
 
 ```powershell
-java -jar solver-cli\target\solver-cli-0.1.0-SNAPSHOT.jar evaluate annotation-suite annotation-suite -white -pieces 16 -seed 42 -completion 50 -megapixels 1
+java -jar solver-cli\target\solver-cli.jar evaluate annotation-suite annotation-suite -white -pieces 16 -seed 42 -completion 50 -megapixels 1
 ```
 
 The suite runs three consecutive seeds across all three cut styles and spaced/touching arrangements (18 scenes).
@@ -934,7 +934,7 @@ The video displays the selected algorithm and the current suggestion's match sco
 
 Related solvers cover different parts of the problem: [puzzle-piece-finder](https://github.com/tiagompita/puzzle-piece-finder) emphasizes scanned piece silhouettes, edge compatibility, artwork matching, and user confirmation; [Alya0's solver](https://github.com/Alya0/Jigsaw-Puzzle-Solver) uses contours, edge types, and optional SIFT hints. These systems solve piece matching/assembly and do not directly establish boundaries between adjacent empty board slots.
 
-Run `java -jar solver-cli\target\solver-cli-0.1.0-SNAPSHOT.jar help` to see all commands.
+Run `java -jar solver-cli\target\solver-cli.jar help` to see all commands.
 
 The [Alya0 Jigsaw Puzzle Solver](https://github.com/Alya0/Jigsaw-Puzzle-Solver) is useful inspiration for a later stage: it separates the preprocessing/contour-finding problem from edge and image-feature matching. Its Python implementation is not used as a dependency here; this Java prototype starts with user-guided regions and its own OpenCV contour pipeline.
 
@@ -1004,7 +1004,7 @@ The optional JMH benchmarks use deterministic synthetic workspaces with 80 and 9
 
 ```powershell
 mvn -Pbenchmarks '-DskipTests' package
-$jar = "solver-cli\target\solver-cli-0.1.0-SNAPSHOT.jar"
+$jar = "solver-cli\target\solver-cli.jar"
 java -cp $jar org.openjdk.jmh.Main PieceDetectorBenchmark -wi 3 -i 5 -f 2
 java -cp $jar org.openjdk.jmh.Main LoosePieceDetectionBenchmark -wi 3 -i 5 -f 2
 ```
@@ -1018,14 +1018,14 @@ The saved annotations must use the current format. The consolidated JSON and run
 
 ```powershell
 mvn -Pbenchmarks -DskipTests package
-java -cp solver-cli\target\solver-cli-0.1.0-SNAPSHOT.jar com.jigsaw.solver.cli.EndToEndBenchmark photo.jpg puzzle-data\detected\annotations.json work before.txt
-java -cp solver-cli\target\solver-cli-0.1.0-SNAPSHOT.jar com.jigsaw.solver.cli.EndToEndBenchmark photo.jpg puzzle-data\detected\annotations.json work after.txt before.txt
+java -cp solver-cli\target\solver-cli.jar com.jigsaw.solver.cli.EndToEndBenchmark photo.jpg puzzle-data\detected\annotations.json work before.txt
+java -cp solver-cli\target\solver-cli.jar com.jigsaw.solver.cli.EndToEndBenchmark photo.jpg puzzle-data\detected\annotations.json work after.txt before.txt
 ```
 
 The default OpenCV thread count is unchanged unless `-Dbenchmark.opencv.threads=N` is explicitly passed; an override is restored after the trial. Use a separate JVM to compare settings serially. `-XX:ActiveProcessorCount=N` is a JVM-level control for Java worker pools that size themselves from `Runtime.availableProcessors()`; it is independent of the benchmark-only OpenCV override:
 
 ```powershell
-$jar = "solver-cli\target\solver-cli-0.1.0-SNAPSHOT.jar"
+$jar = "solver-cli\target\solver-cli.jar"
 $small = "data-9\generated\annotations.json"
 $annotations = "data-500\generated\annotations.json"
 $work = "thread-bench"
@@ -1050,7 +1050,7 @@ benchmark code against different production code. Use a baseline with the curren
 
 ```powershell
 $baselineLib = "C:\bench\baseline\solver-lib\target\solver-lib-0.1.0-SNAPSHOT.jar"
-$jar = "solver-cli\target\solver-cli-0.1.0-SNAPSHOT.jar"
+$jar = "solver-cli\target\solver-cli.jar"
 java -Xmx4g -cp "$baselineLib;$jar" org.openjdk.jmh.Main BestBuddyFrontierBenchmark.select -p side=32 -wi 0 -i 2 -f 1
 java -Xmx4g -cp $jar org.openjdk.jmh.Main BestBuddyFrontierBenchmark.select -p side=32 -wi 0 -i 2 -f 1
 java -Xmx4g -cp "$baselineLib;$jar" org.openjdk.jmh.Main BoardCutoutBenchmark.evidenceAndCutout -p size=7723x4900 -p refinedMask=false -wi 1 -w 1s -i 3 -r 1s -f 1
@@ -1085,7 +1085,7 @@ These guards reduce damage but do not prove tab preservation.
 
 ```powershell
 mvn -pl solver-cli -am package '-DskipTests'
-$cp = 'solver-cli\target\test-classes;solver-cli\target\solver-cli-0.1.0-SNAPSHOT.jar'
+$cp = 'solver-cli\target\test-classes;solver-cli\target\solver-cli.jar'
 java -cp $cp com.jigsaw.solver.cli.CutoutCleanupExperiment jigsaw-generated\detected cutout-comparison
 ```
 
