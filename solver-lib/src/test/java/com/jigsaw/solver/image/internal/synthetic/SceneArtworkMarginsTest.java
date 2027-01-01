@@ -1,5 +1,6 @@
 package com.jigsaw.solver.image.internal.synthetic;
 
+import java.io.IOException;
 import java.nio.file.Path;
 
 import org.junit.jupiter.api.BeforeAll;
@@ -16,12 +17,35 @@ import com.jigsaw.solver.image.SyntheticPuzzle;
 import nu.pattern.OpenCV;
 
 import static org.junit.jupiter.api.Assertions.assertEquals;
+import static org.junit.jupiter.api.Assertions.assertThrows;
 import static org.junit.jupiter.api.Assertions.assertTrue;
 
 class SceneArtworkMarginsTest {
     @BeforeAll
     static void loadRuntime() {
         OpenCV.loadLocally();
+    }
+
+    @Test
+    void preparedArtworkKeepsItsRecordedCropAndNeverUpscales(@TempDir Path directory) throws Exception {
+        Mat source = new Mat(128, 128, CvType.CV_8UC3, Scalar.all(0));
+        Mat content = source.submat(new Rect(0, 4, 128, 120));
+        Mat scene = null;
+        try {
+            content.setTo(Scalar.all(100));
+            Path artwork = directory.resolve("prepared.png");
+            assertTrue(Imgcodecs.imwrite(artwork.toString(), source));
+            scene = SyntheticScene.sceneReference(artwork, 128, 128, true);
+            assertEquals(0, scene.get(0, 0)[0]);
+            assertEquals(100, scene.get(8, 8)[0]);
+            assertThrows(IOException.class, () -> SyntheticScene.sceneReference(artwork, 129, 129, true));
+        } finally {
+            source.release();
+            content.release();
+            if (scene != null) {
+                scene.release();
+            }
+        }
     }
 
     @Test

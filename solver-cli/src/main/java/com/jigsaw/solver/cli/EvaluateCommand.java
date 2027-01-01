@@ -37,6 +37,9 @@ final class EvaluateCommand {
         if (args.length >= 2 && "annotation-suite".equals(args[1])) {
             return AnnotationSuiteEvaluation.run(args, downloader);
         }
+        if (args.length >= 2 && "annotation-search".equals(args[1])) {
+            return AnnotationSearchEvaluation.run(args, downloader);
+        }
         Arguments arguments = parse(args);
         boolean keep = arguments.folder() != null;
         Path temporary = keep ? null : Files.createTempDirectory("jigsaw-evaluate");
