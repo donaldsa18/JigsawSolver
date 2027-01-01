@@ -509,6 +509,18 @@ public final class DatasetAnnotationTool {
                     .sorted(Comparator.comparingInt((MatOfPoint outline) -> Imgproc.boundingRect(outline).y)
                             .thenComparingInt(outline -> Imgproc.boundingRect(outline).x))
                     .toList();
+            List<Rect> bounds = new ArrayList<>();
+            if (pieceSize != null) {
+                for (MatOfPoint outline : ordered) {
+                    MatOfPoint projected = transform(outline, toWorkspace);
+                    try {
+                        bounds.add(Imgproc.boundingRect(projected));
+                    } finally {
+                        projected.release();
+                    }
+                }
+            }
+            LoosePieceDetectionPipeline.PieceSizeEstimate splitSize = outsideSplitSize(pieceSize, bounds);
             List<PieceCandidateAnnotation> pieces = new ArrayList<>();
             for (MatOfPoint outline : ordered) {
                 String id = String.format("piece-%04d", candidates.size() + 1);
@@ -516,12 +528,12 @@ public final class DatasetAnnotationTool {
                         rectified.image(), transform(outline, toWorkspace), id);
                 List<PieceCandidate> split;
                 try {
-                    split = pieceSize == null
+                    split = splitSize == null
                             ? List.of(source)
-                            : splitter.split(rectified.image(), source, pieceSize, id,
+                            : splitter.split(rectified.image(), source, splitSize, id,
                                     PieceCandidateSplitter.Algorithm.DISTANCE_PARTITION);
                 } finally {
-                    if (pieceSize != null) {
+                    if (splitSize != null) {
                         source.close();
                     }
                 }
@@ -552,6 +564,18 @@ public final class DatasetAnnotationTool {
             toNative.release();
             empty.release();
         }
+    }
+
+    static LoosePieceDetectionPipeline.PieceSizeEstimate outsideSplitSize(
+            LoosePieceDetectionPipeline.PieceSizeEstimate estimate, List<Rect> bounds) {
+        if (estimate == null || bounds.size() < 10) {
+            return estimate;
+        }
+        int[] widths = bounds.stream().mapToInt(rect -> rect.width).sorted().toArray();
+        int[] heights = bounds.stream().mapToInt(rect -> rect.height).sorted().toArray();
+        return new LoosePieceDetectionPipeline.PieceSizeEstimate(
+                Math.max(estimate.width(), widths[widths.length / 2]),
+                Math.max(estimate.height(), heights[heights.length / 2]));
     }
 
     private static PieceCandidate workspaceCandidate(Mat workspace, MatOfPoint contour, String id) {

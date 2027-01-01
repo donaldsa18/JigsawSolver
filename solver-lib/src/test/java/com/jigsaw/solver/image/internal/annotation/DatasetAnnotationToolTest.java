@@ -12,6 +12,7 @@ import org.junit.jupiter.api.Test;
 import org.junit.jupiter.api.io.TempDir;
 import org.opencv.core.CvType;
 import org.opencv.core.Mat;
+import org.opencv.core.MatOfPoint;
 import org.opencv.core.Point;
 import org.opencv.core.Rect;
 import org.opencv.core.Scalar;
@@ -19,8 +20,13 @@ import org.opencv.imgcodecs.Imgcodecs;
 import org.opencv.imgproc.Imgproc;
 
 import com.fasterxml.jackson.databind.ObjectMapper;
+import com.jigsaw.solver.core.NormalizedBounds;
+import com.jigsaw.solver.core.PuzzlePiece;
 import com.jigsaw.solver.image.JigsawImageService;
 import com.jigsaw.solver.image.internal.board.BoardPieceTracer;
+import com.jigsaw.solver.image.internal.detection.LoosePieceDetectionPipeline.PieceSizeEstimate;
+import com.jigsaw.solver.image.internal.detection.PieceCandidate;
+import com.jigsaw.solver.image.internal.detection.PieceCandidateSplitter;
 import com.jigsaw.solver.image.internal.model.AnnotationData;
 import com.jigsaw.solver.image.internal.opencv.OpenCvImages;
 
@@ -36,6 +42,47 @@ class DatasetAnnotationToolTest {
     @BeforeAll
     static void loadOpenCv() {
         OpenCV.loadLocally();
+    }
+
+    @Test
+    void correctsUndersizedSplitterEstimateFromTypicalOutlines() {
+        List<Rect> outlines = new ArrayList<>();
+        for (int i = 0; i < 10; i++) {
+            outlines.add(new Rect(0, 0, 66, 51));
+        }
+        outlines.add(new Rect(0, 0, 300, 200));
+        assertEquals(new PieceSizeEstimate(66, 51),
+                DatasetAnnotationTool.outsideSplitSize(new PieceSizeEstimate(40, 37), outlines));
+        assertEquals(new PieceSizeEstimate(70, 60),
+                DatasetAnnotationTool.outsideSplitSize(new PieceSizeEstimate(70, 60), outlines));
+        assertEquals(new PieceSizeEstimate(40, 37),
+                DatasetAnnotationTool.outsideSplitSize(new PieceSizeEstimate(40, 37), outlines.subList(0, 3)));
+        assertEquals(null, DatasetAnnotationTool.outsideSplitSize(null, outlines));
+    }
+
+    @Test
+    void typicalOutlinesPreventSplittingAnIndividualPiece() {
+        Mat workspace = new Mat(100, 100, CvType.CV_8UC3, new Scalar(0, 0, 0));
+        MatOfPoint contour = new MatOfPoint(new Point(20, 20), new Point(79, 20),
+                new Point(79, 79), new Point(20, 79));
+        PieceCandidate source = new PieceCandidate(new PuzzlePiece("piece",
+                new NormalizedBounds(0.2, 0.2, 0.6, 0.6), 4, 1), contour, new Rect(20, 20, 60, 60));
+        PieceSizeEstimate small = new PieceSizeEstimate(40, 37);
+        List<Rect> typical = java.util.Collections.nCopies(10, new Rect(0, 0, 66, 66));
+        PieceCandidateSplitter splitter = new PieceCandidateSplitter();
+        var overSplit = splitter.split(workspace, source, small, "piece",
+                PieceCandidateSplitter.Algorithm.DISTANCE_PARTITION);
+        var corrected = splitter.split(workspace, source, DatasetAnnotationTool.outsideSplitSize(small, typical),
+                "piece", PieceCandidateSplitter.Algorithm.DISTANCE_PARTITION);
+        try {
+            assertTrue(overSplit.size() > 1);
+            assertEquals(1, corrected.size());
+        } finally {
+            overSplit.forEach(PieceCandidate::close);
+            corrected.forEach(PieceCandidate::close);
+            source.close();
+            workspace.release();
+        }
     }
 
     @Test
