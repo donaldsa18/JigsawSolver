@@ -278,6 +278,7 @@ Contour edges MUST include both snapped corner endpoints when calculating their 
 - Never overwrite original photos.
 - Version persisted session/result schemas and define compatibility or migration behavior before saved data becomes a supported cross-version contract.
 - Store complete per-run reports separately and retain compact report references in `previousRuns`. Migrate embedded legacy history on the next successful publication without modifying previous run artifacts.
+- `java -jar <cli.jar> --version` MUST report the nearest reachable `vMAJOR.MINOR.PATCH` Git tag, including commit distance and abbreviated hash when built after that tag. It MUST use build-time Git metadata rather than a separately maintained version file or manually updated Maven version; missing or invalid tag metadata MUST fail clearly.
 
 ### Non-functional requirements
 
