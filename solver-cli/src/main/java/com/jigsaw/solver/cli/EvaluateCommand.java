@@ -9,6 +9,7 @@ import java.util.List;
 
 import com.jigsaw.solver.image.JigsawImageService.AnnotationAlgorithm;
 import com.jigsaw.solver.image.JigsawImageService.BoardAnnotationAlgorithm;
+import com.jigsaw.solver.image.JigsawImageService.GridHint;
 import com.jigsaw.solver.image.JigsawImageService.SolveAlgorithm;
 
 /** Generates an input and evaluates either its annotation or its solvers. */
@@ -17,9 +18,9 @@ final class EvaluateCommand {
     static final int DEFAULT_COMPLETION = 80;
 
     record Settings(int repetitions, boolean json, SolveAlgorithm only, AnnotationAlgorithm annotationAlgorithm,
-            BoardAnnotationAlgorithm boardAlgorithm) {
+            BoardAnnotationAlgorithm boardAlgorithm, GridHint gridHint) {
         Settings(int repetitions, boolean json, SolveAlgorithm only) {
-            this(repetitions, json, only, AnnotationAlgorithm.GRABCUT, BoardAnnotationAlgorithm.DEFAULT);
+            this(repetitions, json, only, AnnotationAlgorithm.GRABCUT, BoardAnnotationAlgorithm.DEFAULT, null);
         }
     }
 
@@ -89,6 +90,7 @@ final class EvaluateCommand {
         int repetitions = 0;
         boolean json = false;
         SolveAlgorithm only = null;
+        var hints = new JigsawSolverCli.GridHintParser();
         List<String> generateOptions = new ArrayList<>();
         for (; index < args.length; index++) {
             switch (args[index]) {
@@ -116,6 +118,12 @@ final class EvaluateCommand {
                     }
                     only = SolveAlgorithm.fromCliName(args[index]);
                 }
+                case "-grid", "-puzzle-pieces" -> {
+                    if (!scene || annotation) {
+                        throw new IllegalArgumentException(args[index] + " applies only to scene solver evaluation");
+                    }
+                    index = hints.consume(args, index, "evaluate");
+                }
                 default -> generateOptions.add(args[index]);
             }
         }
@@ -129,7 +137,7 @@ final class EvaluateCommand {
         }
         return new Arguments(scene, annotation, folder,
                 new Settings(Math.max(1, repetitions), json, only, generate.annotationAlgorithm(),
-                        generate.boardAlgorithm()),
+                        generate.boardAlgorithm(), hints.result()),
                 generate);
     }
 

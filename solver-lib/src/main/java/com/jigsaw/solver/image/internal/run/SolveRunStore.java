@@ -118,6 +118,7 @@ public final class SolveRunStore {
         input.add(Double.toString(options.minimumMargin()));
         input.add(options.algorithm().name());
         input.add(Boolean.toString(options.colorCheck()));
+        input.add(String.valueOf(options.gridHint()));
         return input.finish();
     }
 

@@ -17,6 +17,19 @@ import static org.junit.jupiter.api.Assertions.assertTrue;
 
 class EvaluateCommandTest {
     @Test
+    void acceptsIndependentSceneGridHintsAndRejectsConflicts() {
+        var settings = EvaluateCommand.parse(new String[]{"evaluate", "scene", "-grid", "4x5",
+                "-puzzle-pieces", "20"}).settings();
+        assertEquals(4, settings.gridHint().rows());
+        assertEquals(5, settings.gridHint().columns());
+        assertEquals(20, settings.gridHint().pieceCount());
+        assertThrows(IllegalArgumentException.class,
+                () -> EvaluateCommand.parse(new String[]{"evaluate", "scene", "-grid", "4x5", "-puzzle-pieces", "16"}));
+        assertThrows(IllegalArgumentException.class,
+                () -> EvaluateCommand.parse(new String[]{"evaluate", "annotation", "-grid", "4x5"}));
+    }
+
+    @Test
     void selectsBoardOutlineAlgorithmIndependentlyForGeneratedScenes() {
         var standard = EvaluateCommand.parse(new String[]{"evaluate", "annotation", "-white"});
         assertEquals(BoardOutlineAlgorithm.STANDARD, standard.generate().boardOutlineAlgorithm());
