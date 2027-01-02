@@ -56,22 +56,31 @@ jobs:
         run: bash .github/scripts/format-and-push.sh
 
   verify:
-    name: Verify (${{ matrix.os }}, Java ${{ matrix.java }})
+    name: Verify (container, Java ${{ matrix.java }})
     needs: [lint-tests, format]
     if: >-
       always() && needs.lint-tests.result == 'success' &&
       (needs.format.result == 'success' || needs.format.result == 'skipped')
-    runs-on: ${{ matrix.os }}
+    runs-on: ubuntu-24.04
+    permissions:
+      contents: read
+      packages: read
+    container:
+      image: ghcr.io/donaldsa18/jigsawsolver-ci@sha256:f8f96a7586c7f6da1fc17cfe1839fafe4436f7a7f5d28e995f210d0908aa26d9
+      credentials:
+        username: ${{ github.actor }}
+        password: ${{ secrets.GITHUB_TOKEN }}
+    defaults:
+      run:
+        shell: bash
     timeout-minutes: 45
     strategy:
       fail-fast: false
       matrix:
         include:
-          - os: ubuntu-24.04
-            java: '17'
+          - java: '17'
             modules: -pl solver-lib -am
-          - os: windows-2022
-            java: '21'
+          - java: '21'
             modules: ''
     steps:
       - name: Check out source
@@ -90,28 +99,34 @@ jobs:
           git -c user.name='github-actions[bot]' -c user.email='41898282+github-actions[bot]@users.noreply.github.com' merge --no-edit "$BASE_SHA"
 
       - name: Set up Java
+        if: matrix.java == '17'
         uses: actions/setup-java@v5
         with:
           distribution: temurin
           java-version: ${{ matrix.java }}
-          cache: maven
+
+      - name: Check prebuilt MP4 backend
+        if: matrix.java == '21'
+        run: java -cp /opt/check:/opt/maven-repository/org/openpnp/opencv/4.9.0-0/opencv-4.9.0-0.jar com.jigsaw.ci.VideoBackendCheck
 
       - name: Build, test, and run quality gates
         id: build
         run: mvn --batch-mode --no-transfer-progress "-Djava.awt.headless=true" ${{ matrix.modules }} clean verify
 
-      # Windows is the only job that runs every test, so coverage is gated there.
+      # Java 21 runs the full reactor, so coverage is gated there.
       - name: Enforce overall coverage
-        if: runner.os == 'Windows'
+        if: matrix.java == '21'
         run: node .github/scripts/coverage-gate.cjs solver-lib solver-cli
 
       - name: Enforce coverage of changed lines
-        if: ${{ !cancelled() && steps.build.outcome == 'success' && runner.os == 'Windows' && github.event_name == 'pull_request' }}
+        if: ${{ !cancelled() && steps.build.outcome == 'success' && matrix.java == '21' && github.event_name == 'pull_request' }}
         shell: bash
         env:
           BASE_SHA: ${{ github.event.pull_request.base.sha }}
         run: |
-          python -m pip install --quiet diff_cover==12.1.3
+          python3 -m venv "$RUNNER_TEMP/diff-cover"
+          "$RUNNER_TEMP/diff-cover/bin/python" -m pip install --quiet diff_cover==12.1.3
+          export PATH="$RUNNER_TEMP/diff-cover/bin:$PATH"
           status=0
           diff-cover solver-lib/target/site/jacoco/jacoco.xml solver-cli/target/site/jacoco/jacoco.xml \
             --compare-branch="$BASE_SHA" \
@@ -127,7 +142,7 @@ jobs:
         if: always()
         uses: actions/upload-artifact@v4
         with:
-          name: reports-${{ matrix.os }}-java-${{ matrix.java }}
+          name: reports-container-java-${{ matrix.java }}
           path: |
             **/target/surefire-reports/
             **/target/site/jacoco/
@@ -137,10 +152,10 @@ jobs:
           retention-days: 7
 
       - name: Upload packaged CLI
-        if: success() && runner.os == 'Windows'
+        if: success() && matrix.java == '21'
         uses: actions/upload-artifact@v4
         with:
-          name: solver-cli-${{ matrix.os }}-java-${{ matrix.java }}
+          name: solver-cli-linux-container-java-${{ matrix.java }}
           path: solver-cli/target/solver-cli.jar
           if-no-files-found: error
           retention-days: 7

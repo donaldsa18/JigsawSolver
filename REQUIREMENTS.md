@@ -70,7 +70,7 @@ PMD is the coding standard check. [config/pmd/ruleset.xml](config/pmd/ruleset.xm
 - CPD: production code MUST NOT contain duplicated blocks of 100 tokens or more. Test duplication MAY remain where sharing it would make a test harder to read.
 - Rules excluded from the whole rule set, each with its reason in the file, are the only blanket exceptions. Any other suppression MUST be `@SuppressWarnings("PMD.RuleName")` on the smallest declaration, with a comment explaining why.
 
-Coverage gate (GitHub Actions, full Windows test run; part of the `CI / formatted commit` status):
+Coverage gate (GitHub Actions, full Java 21 container test run; part of the `CI / formatted commit` status):
 
 - **Overall:** `solver-lib` and `solver-cli` MUST each cover at least **80% of lines and 70% of branches**.
 - **New code:** on pull requests, at least **90% of the changed production lines** (against the PR base) MUST be covered. Changes without executable Java lines pass.
@@ -83,7 +83,23 @@ New code is measured by line, with a higher bar so that coverage does not erode.
 
 Status: Spotless, PMD, CPD, Error Prone, and SpotBugs run during `mvn clean verify` and fail on violations. Checkstyle is not implemented. Coverage minimums are enforced by CI, not by `mvn verify`.
 
-GitHub Actions runs headless verification of the full reactor on Windows with Java 21 and the library on Linux with Java 17, and compiles the corresponding benchmark sources. Linux CLI tests are excluded because the bundled OpenCV runtime lacks the MP4 video backend; Windows runs those tests. CI publishes test and analysis reports and the Windows CLI JAR.
+GitHub Actions MUST run headless verification of the full reactor with Java 21 and
+the library with Java 17 in a digest-pinned prebuilt Linux image, including the
+full CLI/MP4 tests and corresponding benchmark sources. Preserve overall and
+changed-line coverage gates, report uploads, packaged CLI checks and formatted-commit
+status behavior. There is no Windows CI job; Windows-specific regressions are
+outside this verification coverage. Container CLI artifacts require compatible
+FFmpeg shared libraries and MUST NOT be described as standalone distributions.
+
+The image MUST be published separately to GitHub Container Registry on image-input
+changes or manual dispatch, using repository-scoped package-write credentials.
+Ordinary project builds MUST pull the prebuilt digest rather than compile native
+OpenCV. Publication MUST retain source-commit provenance and report a digest for
+an explicit CI update; do not silently follow a mutable tag. Verification requires
+only package-read access, MUST preserve the image's private native dependency,
+and MUST fail if the MP4 backend cannot encode/decode. GitHub still supplies a
+Linux host runner. Compare successful equivalent hosted runs, including image-pull
+overhead, before claiming a speedup.
 
 Container experiment (#115, #121): provide a reusable Linux x86-64 Java 21/Maven image
 that builds checksum-verified OpenCV 4.9.0 with FFmpeg, replaces only the Linux

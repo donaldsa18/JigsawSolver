@@ -31,8 +31,9 @@ To format Java sources, run `mvn spotless:apply`.
 
 ### Container verification
 
-Build the experimental Linux x86-64 CI image, then run verification with the
-repository mounted as its workspace:
+CI uses a prebuilt Linux x86-64 image from
+`ghcr.io/donaldsa18/jigsawsolver-ci`, pinned by digest in the CI workflow.
+To build the same environment locally and verify a mounted checkout:
 
 ```powershell
 docker build -t jigsaw-ci .
