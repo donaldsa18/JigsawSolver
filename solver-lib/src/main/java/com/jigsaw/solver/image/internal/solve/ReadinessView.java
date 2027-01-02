@@ -34,7 +34,7 @@ public final class ReadinessView {
             issues.add(new PuzzleReadiness.Issue(PuzzleReadiness.IssueCode.MISSING_BOARD,
                     "The saved board image is missing or unreadable.", "Recreate or restore the board annotation."));
         }
-        String gridProblem = gridProblem(grid, hint);
+        String gridProblem = gridProblem(grid, hint, annotations.confirmedPieceCount());
         String referenceProblem = referenceProblem(annotations);
         if (gridProblem != null) {
             issues.add(new PuzzleReadiness.Issue(PuzzleReadiness.IssueCode.UNRELIABLE_GRID, gridProblem,
@@ -80,9 +80,13 @@ public final class ReadinessView {
                 issues);
     }
 
-    private static String gridProblem(PuzzleReadiness.Grid grid, GridHint hint) {
+    private static String gridProblem(PuzzleReadiness.Grid grid, GridHint hint, Integer confirmedPieceCount) {
         if (grid == null) {
             return null;
+        }
+        if (confirmedPieceCount != null && confirmedPieceCount != grid.totalPieces()) {
+            return "Saved grid has " + grid.totalPieces() + " cells, conflicting with the user-confirmed puzzle "
+                    + "piece count " + confirmedPieceCount + ".";
         }
         if (hint != null && hint.pieceCount() != null && hint.pieceCount() != grid.totalPieces()) {
             return "Saved grid has " + grid.totalPieces() + " cells, conflicting with the supplied count "

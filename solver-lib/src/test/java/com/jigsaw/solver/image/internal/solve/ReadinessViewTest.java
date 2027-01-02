@@ -5,8 +5,10 @@ import java.util.List;
 import org.junit.jupiter.api.Test;
 
 import com.jigsaw.solver.image.PuzzleReadiness;
+import com.jigsaw.solver.image.internal.board.GridOccupancy;
 import com.jigsaw.solver.image.internal.model.AnnotationData;
 
+import static org.junit.jupiter.api.Assertions.assertEquals;
 import static org.junit.jupiter.api.Assertions.assertFalse;
 import static org.junit.jupiter.api.Assertions.assertTrue;
 
@@ -26,5 +28,26 @@ class ReadinessViewTest {
 
         assertFalse(outsideMessage.contains("selected reference object hides cells"));
         assertTrue(insideMessage.contains("selected reference object hides cells"));
+    }
+
+    @Test
+    void confirmedPieceCountThatDisagreesWithSavedGridMakesOccupancyUnknown() {
+        var source = new PreparedPuzzle.Readiness(
+                new PreparedPuzzle.Grid(10, 10, 100, 0),
+                List.of(new GridOccupancy.Cell(0, 0, GridOccupancy.State.EMPTY, 0)),
+                0, 100, 0, 100, 0,
+                new PreparedPuzzle.Capabilities(false, false, false, false, false, false), List.of());
+        var annotations = new AnnotationData.Annotations(
+                null, 0, 0, null, null, null, null, null, null,
+                0, null, null, null, null, null, null, null, null, null, null, null, 500);
+
+        var readiness = ReadinessView.from(source, annotations, false, false, null, List.of(), null);
+
+        var issue = readiness.issues().stream()
+                .filter(candidate -> candidate.code() == PuzzleReadiness.IssueCode.UNRELIABLE_GRID)
+                .findFirst().orElseThrow();
+        assertEquals(PuzzleReadiness.CellState.UNCERTAIN, readiness.cells().stream()
+                .findFirst().orElseThrow().state());
+        assertTrue(issue.message().contains("user-confirmed puzzle piece count 500"));
     }
 }

@@ -92,6 +92,16 @@ public final class DesktopRegionSelector implements RegionSelector {
                 referenceObject == null ? null : toSource(referenceObject, preview, selectionPreview));
     }
 
+    @Override
+    public boolean requiresPuzzlePieceCountConfirmation() {
+        return true;
+    }
+
+    @Override
+    public Integer confirmPuzzlePieceCount(Integer estimate) throws IOException {
+        return ImageAnnotationDialog.selectPuzzlePieceCount(estimate);
+    }
+
     @FunctionalInterface
     interface QuadrilateralSelector {
         List<Point> select(BufferedImage image, String title, String instruction,
