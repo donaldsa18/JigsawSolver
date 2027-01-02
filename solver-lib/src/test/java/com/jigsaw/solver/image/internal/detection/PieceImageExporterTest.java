@@ -1,5 +1,7 @@
 package com.jigsaw.solver.image.internal.detection;
 
+import java.io.IOException;
+import java.nio.file.Files;
 import java.nio.file.Path;
 import java.util.List;
 
@@ -23,12 +25,85 @@ import nu.pattern.OpenCV;
 
 import static org.junit.jupiter.api.Assertions.assertArrayEquals;
 import static org.junit.jupiter.api.Assertions.assertEquals;
+import static org.junit.jupiter.api.Assertions.assertThrows;
 import static org.junit.jupiter.api.Assertions.assertTrue;
 
 class PieceImageExporterTest {
     @BeforeAll
     static void loadOpenCv() {
         OpenCV.loadLocally();
+    }
+
+    @Test
+    void rejectsOversizedCutoutBeforeExport(@TempDir Path outputDirectory) {
+        Mat workspace = new Mat(1401, 1601, CvType.CV_8UC3, new Scalar(0));
+        MatOfPoint contour = new MatOfPoint(new Point(0, 0), new Point(1600, 0),
+                new Point(1600, 1400), new Point(0, 1400));
+        PuzzlePiece piece = new PuzzlePiece("oversized", new NormalizedBounds(0, 0, 1, 1), 4, 1);
+        try (PieceCandidate candidate = new PieceCandidate(piece, contour, Imgproc.boundingRect(contour))) {
+            IOException error = assertThrows(IOException.class,
+                    () -> PieceImageExporter.write(workspace, candidate, piece.id(), outputDirectory));
+            assertTrue(error.getMessage().contains("oversized"));
+            assertTrue(error.getMessage().contains("1601x1401"));
+            assertTrue(error.getMessage().contains("review"));
+            assertTrue(Files.notExists(outputDirectory.resolve("oversized.png")));
+        } finally {
+            workspace.release();
+        }
+    }
+
+    @Test
+    void rejectsOversizedWorkspaceMaskBeforeSupersampling() {
+        Mat workspace = new Mat(1401, 1601, CvType.CV_8UC3, new Scalar(0));
+        MatOfPoint contour = new MatOfPoint(new Point(0, 0), new Point(1600, 0),
+                new Point(1600, 1400), new Point(0, 1400));
+        PuzzlePiece piece = new PuzzlePiece("workspace-large", new NormalizedBounds(0, 0, 1, 1), 4, 1);
+        try (PieceCandidate candidate = new PieceCandidate(piece, contour, Imgproc.boundingRect(contour))) {
+            IOException error = assertThrows(IOException.class, () -> {
+                Mat mask = PieceImageExporter.tracePiecesMask(workspace, List.of(candidate));
+                mask.release();
+            });
+            assertTrue(error.getMessage().contains("workspace-large"));
+            assertTrue(error.getMessage().contains("workspace mask"));
+            assertTrue(error.getMessage().contains("1601x1401"));
+        } finally {
+            workspace.release();
+        }
+    }
+
+    @Test
+    void checksRotatedCutoutSizeAndAllowsOrdinaryTouchingGroups() throws Exception {
+        MatOfPoint diagonal = new MatOfPoint(new Point(0, 10), new Point(10, 0),
+                new Point(1200, 1190), new Point(1190, 1200));
+        MatOfPoint touching = new MatOfPoint(new Point(0, 0), new Point(799, 0),
+                new Point(799, 399), new Point(0, 399));
+        MatOfPoint atLimit = new MatOfPoint(new Point(0, 0), new Point(1999, 0),
+                new Point(1999, 999), new Point(0, 999));
+        try {
+            IOException error = assertThrows(IOException.class,
+                    () -> PieceImageExporter.validateCutoutSize(diagonal, Imgproc.boundingRect(diagonal), "diagonal"));
+            assertTrue(error.getMessage().contains("diagonal"));
+            PieceImageExporter.validateCutoutSize(touching, Imgproc.boundingRect(touching), "touching");
+            PieceImageExporter.validateCutoutSize(atLimit, Imgproc.boundingRect(atLimit), "at-limit");
+        } finally {
+            diagonal.release();
+            touching.release();
+            atLimit.release();
+        }
+    }
+
+    @Test
+    void rejectsExtremeDimensionsWithoutIntegerOverflow() {
+        MatOfPoint contour = new MatOfPoint(new Point(0, 0), new Point(1, 0),
+                new Point(1, 1), new Point(0, 1));
+        try {
+            IOException error = assertThrows(IOException.class,
+                    () -> PieceImageExporter.validateCutoutSize(
+                            contour, new Rect(0, 0, 100_000, 100_000), "extreme"));
+            assertTrue(error.getMessage().contains("100000x100000"));
+        } finally {
+            contour.release();
+        }
     }
 
     @Test
@@ -150,7 +225,7 @@ class PieceImageExporterTest {
     }
 
     @Test
-    void supersamplingKeepsSourcePixelCenters() {
+    void supersamplingKeepsSourcePixelCenters() throws IOException {
         Mat workspace = Mat.zeros(64, 64, CvType.CV_8UC3);
         MatOfPoint contour = new MatOfPoint(new Point(20, 20), new Point(40, 20),
                 new Point(40, 40), new Point(20, 40));

@@ -604,7 +604,7 @@ public final class DatasetAnnotationTool {
         return new PieceCandidate(piece, contour, bounds);
     }
 
-    private static PieceImageExporter.Metadata writeNativeCutout(
+    static PieceImageExporter.Metadata writeNativeCutout(
             Mat photo, MatOfPoint outline, Mat toNative, PuzzlePiece piece, Path outputDirectory,
             PerspectiveCropper.RectifiedRegion rectified)
             throws IOException {
@@ -615,6 +615,7 @@ public final class DatasetAnnotationTool {
         MatOfPoint local = null;
         try {
             Rect bounds = Imgproc.boundingRect(contour);
+            PieceImageExporter.validateCutoutSize(contour, bounds, piece.id());
             shift.put(0, 2, -bounds.x);
             shift.put(1, 2, -bounds.y);
             Core.gemm(shift, toNative, 1, new Mat(), 0, toCutout);
