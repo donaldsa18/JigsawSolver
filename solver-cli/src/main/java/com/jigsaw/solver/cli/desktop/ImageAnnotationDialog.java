@@ -40,9 +40,9 @@ final class ImageAnnotationDialog {
     private ImageAnnotationDialog() {
     }
 
-    static Rectangle selectRectangle(BufferedImage image, String title, String instruction)
+    static void selectRectangle(BufferedImage image, String title, String instruction)
             throws IOException {
-        return selectRectangle(image, title, instruction, null);
+        selectRectangle(image, title, instruction, null);
     }
 
     static Integer selectPuzzlePieceCount(Integer previousCount) throws IOException {

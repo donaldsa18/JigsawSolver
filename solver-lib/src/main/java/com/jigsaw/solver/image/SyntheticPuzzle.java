@@ -488,10 +488,12 @@ public final class SyntheticPuzzle {
         return ScenePipelineEvaluation.evaluate(groundTruth, annotations, stages);
     }
 
-    /** Runs annotation using the scene's known regions rather than interactive selection. */
-    public static JigsawImageService.AnnotationResult annotateScene(Path groundTruth, Path output)
+    /**
+     * Runs annotation using the scene's known regions rather than interactive selection.
+     */
+    public static void annotateScene(Path groundTruth, Path output)
             throws IOException {
-        return annotateScene(groundTruth, output, JigsawImageService.AnnotationAlgorithm.GRABCUT);
+        annotateScene(groundTruth, output, JigsawImageService.AnnotationAlgorithm.GRABCUT);
     }
 
     public static JigsawImageService.AnnotationResult annotateScene(Path groundTruth, Path output,
