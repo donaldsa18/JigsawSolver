@@ -166,7 +166,7 @@ class ReusableSolveTest {
     }
 
     @Test
-    void preflightReportsUncertainCellAndReconciliationAdvice(@TempDir Path directory) throws Exception {
+    void preflightReportsUncertainCellWithoutInventoryAdvice(@TempDir Path directory) throws Exception {
         Path puzzle = directory.resolve("uncertain");
         SyntheticPuzzle.generate(puzzle, new SyntheticPuzzle.Options(2, 2, 42, null, 0));
         Path annotationPath = puzzle.resolve("annotations.json");
@@ -196,8 +196,152 @@ class ReusableSolveTest {
         assertEquals(1, report.uncertain());
         assertEquals(PuzzleReadiness.CellState.UNCERTAIN, report.cells().get(0).state());
         assertTrue(report.issues().stream().anyMatch(i -> i.code() == PuzzleReadiness.IssueCode.UNCERTAIN_OCCUPANCY));
-        assertTrue(report.issues().stream().anyMatch(i -> i.code() == PuzzleReadiness.IssueCode.INVENTORY_MISMATCH
-                && i.action().contains("split") && i.action().contains("remove")));
+        assertEquals(-1, report.expectedLoosePieces());
+        assertFalse(report.issues().stream().anyMatch(i -> i.code() == PuzzleReadiness.IssueCode.INVENTORY_MISMATCH));
+    }
+
+    @Test
+    void countHintsRejectImplausibleGridsWithoutInventoryAdvice(@TempDir Path directory) throws Exception {
+        Path puzzle = directory.resolve("count-hint");
+        SyntheticPuzzle.generate(puzzle, new SyntheticPuzzle.Options(4, 4, 42, null, 0));
+        Path path = puzzle.resolve("annotations.json");
+        ObjectNode annotations = (ObjectNode) JSON.readTree(path.toFile());
+        ObjectNode trace = (ObjectNode) annotations.path("boardTrace");
+        ObjectNode progress = (ObjectNode) trace.path("progress");
+        trace.put("gridProvenance", "INFERRED");
+        var service = new JigsawImageService();
+        var hints = new JigsawImageService.GridHint(1000, null, null);
+        var options = new JigsawImageService.SolveOptions(null, false, false, 0, 0,
+                JigsawImageService.SolveAlgorithm.BEST_BUDDY, false, hints);
+        for (int[] grid : new int[][]{{4, 4}, {20, 30}}) {
+            progress.put("rows", grid[0]);
+            progress.put("columns", grid[1]);
+            progress.put("totalPieces", grid[0] * grid[1]);
+            JSON.writeValue(path.toFile(), annotations);
+            var report = service.inspectReadiness(puzzle, options);
+            assertFalse(report.ready());
+            assertEquals(-1, report.expectedLoosePieces());
+            assertTrue(report.issues().stream().anyMatch(i -> i.code() == PuzzleReadiness.IssueCode.UNRELIABLE_GRID));
+            assertFalse(
+                    report.issues().stream().anyMatch(i -> i.code() == PuzzleReadiness.IssueCode.INVENTORY_MISMATCH));
+            assertEquals(report, assertThrows(PuzzleNotReadyException.class,
+                    () -> service.solveWithoutPublishing(puzzle, options)).readiness());
+        }
+    }
+
+    @Test
+    void inferredGridNeedsExplicitDimensionsAndMustMatchAllHints(@TempDir Path directory) throws Exception {
+        Path puzzle = directory.resolve("grid-hint");
+        SyntheticPuzzle.generate(puzzle, new SyntheticPuzzle.Options(4, 4, 42, null, 0));
+        Path path = puzzle.resolve("annotations.json");
+        ObjectNode annotations = (ObjectNode) JSON.readTree(path.toFile());
+        ((ObjectNode) annotations.path("boardTrace")).put("gridProvenance", "INFERRED");
+        JSON.writeValue(path.toFile(), annotations);
+        var service = new JigsawImageService();
+        assertFalse(service.inspectReadiness(puzzle, JigsawImageService.SolveOptions.defaults()).ready());
+        var countOnly = new JigsawImageService.GridHint(16, null, null);
+        var dimensions = new JigsawImageService.GridHint(16, 4, 4);
+        var wrongDimensions = new JigsawImageService.GridHint(16, 2, 8);
+        assertFalse(service.inspectReadiness(puzzle, hinted(countOnly)).ready());
+        assertTrue(service.inspectReadiness(puzzle, hinted(dimensions)).ready());
+        assertFalse(service.inspectReadiness(puzzle, hinted(wrongDimensions)).ready());
+        assertThrows(IllegalArgumentException.class, () -> new JigsawImageService.GridHint(15, 4, 4));
+        assertThrows(IllegalArgumentException.class, () -> new JigsawImageService.GridHint(null, 4, null));
+        assertThrows(IllegalArgumentException.class, () -> new JigsawImageService.GridHint(null, 1, 4));
+        assertThrows(IllegalArgumentException.class, () -> new JigsawImageService.GridHint(null, 100000, 100000));
+    }
+
+    @Test
+    void overlappingReferenceMakesOccupancyAndInventoryUnknown(@TempDir Path directory) throws Exception {
+        Path puzzle = directory.resolve("occluded");
+        SyntheticPuzzle.generate(puzzle, new SyntheticPuzzle.Options(4, 4, 42, null, 0));
+        Path path = puzzle.resolve("annotations.json");
+        ObjectNode annotations = (ObjectNode) JSON.readTree(path.toFile());
+        ObjectNode reference = annotations.putObject("referenceImage");
+        reference.put("x", 40).put("y", 40).put("width", 50).put("height", 50);
+        Path foregroundPath = puzzle.resolve(annotations.path("artifactDirectory").asText())
+                .resolve("board-gap-outline.png");
+        Mat foreground = Imgcodecs.imread(foregroundPath.toString(), Imgcodecs.IMREAD_UNCHANGED);
+        Mat alpha = new Mat();
+        Mat box = null;
+        try {
+            Core.extractChannel(foreground, alpha, 3);
+            box = alpha.submat(new Rect(28, 28, 50, 50));
+            box.setTo(new Scalar(255));
+            Core.insertChannel(alpha, foreground, 3);
+            assertTrue(Imgcodecs.imwrite(foregroundPath.toString(), foreground));
+        } finally {
+            if (box != null)
+                box.release();
+            alpha.release();
+            foreground.release();
+        }
+        JSON.writeValue(path.toFile(), annotations);
+        var report = new JigsawImageService().inspectReadiness(puzzle,
+                hinted(new JigsawImageService.GridHint(16, 4, 4)));
+        assertFalse(report.ready());
+        assertTrue(report.issues().stream().anyMatch(i -> i.code() == PuzzleReadiness.IssueCode.REFERENCE_OCCLUSION));
+        assertEquals(-1, report.expectedLoosePieces());
+        assertEquals(0, report.occupied());
+        assertEquals(0, report.empty());
+        assertEquals(16, report.uncertain());
+        assertTrue(report.cells().stream().allMatch(c -> c.state() == PuzzleReadiness.CellState.UNCERTAIN));
+        assertFalse(report.issues().stream().anyMatch(i -> i.code() == PuzzleReadiness.IssueCode.INVENTORY_MISMATCH));
+        foreground = Imgcodecs.imread(foregroundPath.toString(), Imgcodecs.IMREAD_UNCHANGED);
+        alpha = new Mat();
+        try {
+            Core.extractChannel(foreground, alpha, 3);
+            alpha.setTo(new Scalar(0));
+            Core.insertChannel(alpha, foreground, 3);
+            assertTrue(Imgcodecs.imwrite(foregroundPath.toString(), foreground));
+        } finally {
+            alpha.release();
+            foreground.release();
+        }
+        reference.put("x", 300);
+        JSON.writeValue(path.toFile(), annotations);
+        var outside = new JigsawImageService().inspectReadiness(puzzle,
+                hinted(new JigsawImageService.GridHint(16, 4, 4)));
+        assertTrue(outside.ready(), outside.issues().toString());
+        assertEquals(16, outside.expectedLoosePieces());
+
+        for (int[][] corners : new int[][][]{
+                {{300, 40}, {310, 40}, {320, 40}, {330, 40}},
+                {{300, 40}, {330, 70}, {330, 40}, {300, 70}}
+        }) {
+            var polygon = annotations.putArray("referenceCorners");
+            for (int[] point : corners) {
+                polygon.addObject().put("x", point[0]).put("y", point[1]);
+            }
+            JSON.writeValue(path.toFile(), annotations);
+            var invalid = new JigsawImageService().inspectReadiness(puzzle,
+                    hinted(new JigsawImageService.GridHint(16, 4, 4)));
+            assertFalse(invalid.ready());
+            assertEquals(-1, invalid.expectedLoosePieces());
+            assertTrue(invalid.issues().stream()
+                    .anyMatch(i -> i.code() == PuzzleReadiness.IssueCode.REFERENCE_OCCLUSION));
+        }
+    }
+
+    @Test
+    void trustedPartialBoardStillReportsRealInventoryMismatch(@TempDir Path directory) throws Exception {
+        Path puzzle = directory.resolve("partial-inventory");
+        SyntheticPuzzle.generate(puzzle, new SyntheticPuzzle.Options(2, 2, 42, null, 50));
+        Path path = puzzle.resolve("annotations.json");
+        ObjectNode annotations = (ObjectNode) JSON.readTree(path.toFile());
+        annotations.withArray("pieceCandidates").remove(0);
+        JSON.writeValue(path.toFile(), annotations);
+        var report = new JigsawImageService().inspectReadiness(puzzle, JigsawImageService.SolveOptions.defaults());
+        assertEquals(2, report.occupied());
+        assertEquals(2, report.expectedLoosePieces());
+        assertEquals(1, report.detectedLoosePieces());
+        assertTrue(report.issues().stream().anyMatch(i -> i.code() == PuzzleReadiness.IssueCode.INVENTORY_MISMATCH));
+        assertTrue(report.ready(), report.issues().toString());
+    }
+
+    private static JigsawImageService.SolveOptions hinted(JigsawImageService.GridHint hint) {
+        return new JigsawImageService.SolveOptions(null, false, false, 0, 0,
+                JigsawImageService.SolveAlgorithm.BEST_BUDDY, false, hint);
     }
 
     @Test

@@ -18,6 +18,7 @@ import com.jigsaw.solver.image.JigsawImageService.AnnotationAlgorithm;
 import com.jigsaw.solver.image.JigsawImageService.AnnotationResult;
 import com.jigsaw.solver.image.JigsawImageService.BoardAnnotationAlgorithm;
 import com.jigsaw.solver.image.JigsawImageService.BoardOutlineAlgorithm;
+import com.jigsaw.solver.image.JigsawImageService.GridHint;
 import com.jigsaw.solver.image.JigsawImageService.PieceSize;
 import com.jigsaw.solver.image.JigsawImageService.SolveAlgorithm;
 import com.jigsaw.solver.image.JigsawImageService.SolveOptions;
@@ -372,10 +373,11 @@ public final class JigsawSolverCli {
     }
 
     private static int solve(String[] args) throws IOException {
-        if (args.length < 2 || args.length > 13) {
+        if (args.length < 2) {
             throw new IllegalArgumentException(
                     "solve expects a project or dataset folder, an optional reference-image path or 'choose', "
-                            + "and optional -gif, -no-flip, -min-score, -min-margin, -algorithm, -color-check, and -force options");
+                            + "and optional -gif, -no-flip, -min-score, -min-margin, -algorithm, -color-check, "
+                            + "-puzzle-pieces, -grid, and -force options");
         }
         SolveArguments parsed = parseSolveArguments(args);
         String referenceArgument = parsed.referenceArgument();
@@ -397,7 +399,8 @@ public final class JigsawSolverCli {
             System.out.println("Face-down and slot-score options are ignored by the remaining assembly solvers.");
         }
         SolveOptions options = new SolveOptions(
-                referencePath, gif, allowFlipped, minimumScore, minimumMargin, algorithm, parsed.colorCheck());
+                referencePath, gif, allowFlipped, minimumScore, minimumMargin, algorithm, parsed.colorCheck(),
+                parsed.gridHint());
         CliProgress progress = new CliProgress(System.out);
         SolveResult result;
         boolean success = false;
@@ -415,7 +418,7 @@ public final class JigsawSolverCli {
 
     private record SolveArguments(String referenceArgument, boolean gif, boolean allowFlipped, boolean force,
             double minimumScore, double minimumMargin, boolean minimumScoreSpecified,
-            boolean minimumMarginSpecified, SolveAlgorithm algorithm, boolean colorCheck) {
+            boolean minimumMarginSpecified, SolveAlgorithm algorithm, boolean colorCheck, GridHint gridHint) {
     }
 
     private static SolveArguments parseSolveArguments(String[] args) {
@@ -430,6 +433,7 @@ public final class JigsawSolverCli {
         SolveAlgorithm algorithm = SolveOptions.defaults().algorithm();
         boolean algorithmSpecified = false;
         boolean colorCheck = false;
+        GridHintParser hints = new GridHintParser();
         for (int index = 2; index < args.length; index++) {
             if (args[index].equals("-gif")) {
                 gif = enableSolveFlag(gif, "-gif");
@@ -484,11 +488,15 @@ public final class JigsawSolverCli {
                 algorithmSpecified = true;
                 continue;
             }
+            if (args[index].equals("-puzzle-pieces") || args[index].equals("-grid")) {
+                index = hints.consume(args, index, "solve");
+                continue;
+            }
             referenceArgument = parseSolveReference(args[index], referenceArgument);
         }
 
         return new SolveArguments(referenceArgument, gif, allowFlipped, force, minimumScore, minimumMargin,
-                minimumScoreSpecified, minimumMarginSpecified, algorithm, colorCheck);
+                minimumScoreSpecified, minimumMarginSpecified, algorithm, colorCheck, hints.result());
     }
 
     private static boolean enableSolveFlag(boolean enabled, String option) {
@@ -496,6 +504,60 @@ public final class JigsawSolverCli {
             throw new IllegalArgumentException("solve accepts " + option + " only once");
         }
         return true;
+    }
+
+    static final class GridHintParser {
+        private Integer pieceCount;
+        private GridHint dimensions;
+
+        int consume(String[] args, int index, String command) {
+            String option = args[index];
+            boolean count = option.equals("-puzzle-pieces");
+            if ((count && pieceCount != null) || (!count && dimensions != null)) {
+                throw new IllegalArgumentException(command + " accepts " + option + " only once");
+            }
+            if (++index >= args.length) {
+                throw new IllegalArgumentException(
+                        option + (count ? " requires a positive integer" : " requires ROWSxCOLUMNS"));
+            }
+            if (count) {
+                pieceCount = parsePuzzleCount(args[index]);
+            } else {
+                dimensions = parseGridDimensions(args[index]);
+            }
+            return index;
+        }
+
+        GridHint result() {
+            return pieceCount == null && dimensions == null
+                    ? null
+                    : new GridHint(pieceCount, dimensions == null ? null : dimensions.rows(),
+                            dimensions == null ? null : dimensions.columns());
+        }
+    }
+
+    private static int parsePuzzleCount(String value) {
+        try {
+            int count = Integer.parseInt(value);
+            if (count > 0) {
+                return count;
+            }
+        } catch (NumberFormatException exception) {
+            throw new IllegalArgumentException("-puzzle-pieces requires a positive integer", exception);
+        }
+        throw new IllegalArgumentException("-puzzle-pieces requires a positive integer");
+    }
+
+    private static GridHint parseGridDimensions(String value) {
+        String[] dimensions = value.split("[xX]", -1);
+        if (dimensions.length != 2) {
+            throw new IllegalArgumentException("-grid requires ROWSxCOLUMNS");
+        }
+        try {
+            return new GridHint(null, Integer.valueOf(dimensions[0]), Integer.valueOf(dimensions[1]));
+        } catch (NumberFormatException exception) {
+            throw new IllegalArgumentException("-grid requires ROWSxCOLUMNS", exception);
+        }
     }
 
     private static String parseSolveReference(String argument, String referenceArgument) {
@@ -538,11 +600,14 @@ public final class JigsawSolverCli {
                             -board-outline-algorithm interlock-photo writes an experimental preview only.
                           java -jar jigsaw-solver.jar solve <project-or-dataset> [reference-image|choose] [-gif] [-no-flip]
                             [-min-score 0..1] [-min-margin 0..1] [-algorithm <name>] [-color-check] [-force]
+                            [-puzzle-pieces <count>] [-grid <rows>x<columns>]
                             Assemble pieces and create an MP4 of unconfirmed suggestions.
                             -gif creates a GIF instead of an MP4.
                             -no-flip, -min-score, and -min-margin are accepted for compatibility but ignored.
                             -algorithm selects the solver (default: best-buddy); zolver requires an unstarted puzzle.
                             -color-check measures artwork after solving; it never changes placements.
+                            -puzzle-pieces checks the known total; -grid confirms board-image rows and columns.
+                            Inferred grids require matching dimensions; neither hint repairs a saved grid.
                             Names: zolver, puzzlesolver, best-buddy, loop-constraints, genetic.
                             The contour assemblers support unstarted and partially assembled puzzles; existing pieces remain fixed.
                           java -jar jigsaw-solver.jar evaluate puzzle|scene|annotation [output-directory]
@@ -552,6 +617,7 @@ public final class JigsawSolverCli {
                             [-annotation-algorithm grabcut|auto|threshold] (scene or annotation)
                             [-board-annotation-algorithm table|threshold|shadow|reference|none] (scene or annotation)
                             [-board-outline-algorithm standard|interlock-photo] (annotation only)
+                            [-puzzle-pieces <count>] [-grid <rows>x<columns>] (scene solver only)
                             [-arrangement spaced|touching|clustered] (scene or annotation)
                             [-board-pieces|-no-board-pieces] (scene or annotation; default: board pieces)
                             [-reference-sheet] (scene or annotation; same as -reference poster)
@@ -559,6 +625,7 @@ public final class JigsawSolverCli {
                             Generate one input and evaluate its solvers or annotations.
                             puzzle solves the clean generated board and pieces.
                             scene renders the photo, annotates it using its known regions, then solves what was detected.
+                            Scene grid hints are explicit inputs, not inferred from generated truth.
                             annotation scores scene annotation only; it does not run solvers.
                             -algorithm and -repeat apply only to puzzle and scene.
                             Defaults: -pieces 300 and -completion 80; other options are as for generate.

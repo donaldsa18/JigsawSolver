@@ -23,6 +23,7 @@ import com.jigsaw.solver.core.AssemblyValidation;
 import com.jigsaw.solver.image.CoordinateTransform;
 import com.jigsaw.solver.image.JigsawImageService;
 import com.jigsaw.solver.image.JigsawImageService.AlgorithmMeasurement;
+import com.jigsaw.solver.image.JigsawImageService.GridHint;
 import com.jigsaw.solver.image.JigsawImageService.SlotMatch;
 import com.jigsaw.solver.image.JigsawImageService.SolveAlgorithm;
 import com.jigsaw.solver.image.JigsawImageService.SolveData;
@@ -71,7 +72,7 @@ final class SceneSolveEvaluation {
             int expectedLoosePieces, String sceneImage, String annotationDirectory,
             String regionSelection, String annotationAlgorithm, String annotationMethod,
             String boardAnnotationAlgorithm,
-            boolean groundTruthUsedForSolving,
+            boolean groundTruthUsedForSolving, GridHint gridHint,
             Integer detectedPieceCount, GridInference gridInference, Segmentation segmentation,
             GroundTruthAgreement groundTruthAgreement, double annotationSeconds, List<SolverResult> solvers,
             List<StageError> errors, List<String> generatorCoverageLimitations, double totalSeconds) {
@@ -156,7 +157,7 @@ final class SceneSolveEvaluation {
         if (segmentation != null && groundTruthAgreement != null) {
             try {
                 evaluateSolvers(groundTruth, annotationsPath, annotationDirectory, context, segmentation,
-                        settings.only(), settings.repetitions(), solverResults, errors);
+                        settings.only(), settings.repetitions(), settings.gridHint(), solverResults, errors);
             } catch (IOException | RuntimeException exception) {
                 errors.add(new StageError("solver", exception.toString()));
             }
@@ -169,7 +170,8 @@ final class SceneSolveEvaluation {
                 context.sceneImage().toString(), annotationDirectory.toString(),
                 "known-scene-regions", settings.annotationAlgorithm().cliName(), annotationMethod,
                 settings.boardAlgorithm().cliName(),
-                false, detectedPieceCount, grid, segmentation, groundTruthAgreement, annotationSeconds,
+                false, settings.gridHint(), detectedPieceCount, grid, segmentation, groundTruthAgreement,
+                annotationSeconds,
                 List.copyOf(solverResults), List.copyOf(errors), List.of(
                         "Seeded table textures, soft lighting, glossy print, cardboard edges and room finishes are procedural approximations, not measured materials.",
                         "A fixed-height pinhole camera adds seed-dependent roll; lens distortion and calibrated phone optics are not modeled.",
@@ -186,7 +188,7 @@ final class SceneSolveEvaluation {
 
     static void evaluateSolvers(Path groundTruth, Path annotationsPath, Path solveDirectory,
             SceneContext context, Segmentation segmentation, SolveAlgorithm only, int repetitions,
-            List<SolverResult> solverResults, List<StageError> errors) throws IOException {
+            GridHint hint, List<SolverResult> solverResults, List<StageError> errors) throws IOException {
         JsonNode annotations = JSON.readTree(annotationsPath.toFile());
         String annotationArtifacts = annotations.path("artifactDirectory").asText(null);
         if (annotationArtifacts == null || annotationArtifacts.isBlank()) {
@@ -194,8 +196,12 @@ final class SceneSolveEvaluation {
         }
         int placedPieces = context.generated().dataset().rows()
                 * context.generated().dataset().columns() - context.generated().dataset().placements().size();
-        JsonNode progress = annotations.path("boardTrace").path("progress");
-        int expectedLoose = progress.path("totalPieces").asInt(-1) - progress.path("placedPieces").asInt(0);
+        var defaults = SolveOptions.defaults();
+        var options = new SolveOptions(null, false, false, defaults.minimumScore(),
+                defaults.minimumMargin(), SolveAlgorithm.GENETIC, false, hint);
+        JigsawImageService service = new JigsawImageService(message -> {
+        });
+        int expectedLoose = service.inspectReadiness(solveDirectory, options).expectedLoosePieces();
         int detectedLoose = annotations.path("pieceCandidates").isArray()
                 ? annotations.path("pieceCandidates").size()
                 : -1;
@@ -206,17 +212,12 @@ final class SceneSolveEvaluation {
                 supported.add(algorithm);
             }
         }
-        var defaults = SolveOptions.defaults();
-        var options = new SolveOptions(null, false, false, defaults.minimumScore(),
-                defaults.minimumMargin(), SolveAlgorithm.GENETIC);
         Map<SolveAlgorithm, AlgorithmMeasurement> measurements = new HashMap<>();
         Map<SolveAlgorithm, PuzzleReadiness> readinessByAlgorithm = new HashMap<>();
         if (!supported.isEmpty()) {
-            JigsawImageService service = new JigsawImageService(message -> {
-            });
             for (SolveAlgorithm algorithm : supported) {
                 var selectedOptions = new SolveOptions(null, false, false, defaults.minimumScore(),
-                        defaults.minimumMargin(), algorithm);
+                        defaults.minimumMargin(), algorithm, false, hint);
                 readinessByAlgorithm.put(algorithm, service.inspectReadiness(solveDirectory, selectedOptions));
             }
             service.measureAlgorithms(solveDirectory, options, annotationArtifacts, supported, repetitions)
