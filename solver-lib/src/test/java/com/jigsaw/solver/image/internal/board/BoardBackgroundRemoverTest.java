@@ -2,6 +2,7 @@ package com.jigsaw.solver.image.internal.board;
 
 import org.junit.jupiter.api.BeforeAll;
 import org.junit.jupiter.api.Test;
+import org.opencv.core.Core;
 import org.opencv.core.CvType;
 import org.opencv.core.Mat;
 import org.opencv.core.Point;
@@ -74,6 +75,47 @@ class BoardBackgroundRemoverTest {
     @Test
     void retainsWhiteFragmentsWhileDiscardingTinySpecks() {
         checkFragmentAndSpeck(new Scalar(245, 245, 245));
+    }
+
+    @Test
+    void recoversBorderArtworkWhenExteriorCornerSamplesMatchArtwork() {
+        Scalar table = new Scalar(180, 100, 30);
+        Scalar artwork = new Scalar(30, 180, 220);
+        Scalar contrastingArtwork = new Scalar(180, 20, 180);
+        Mat source = new Mat(600, 600, CvType.CV_8UC3, table);
+        Point[] corners = {
+                new Point(100, 100), new Point(499, 100), new Point(499, 499), new Point(100, 499)
+        };
+        Mat board = null;
+        Mat rgba = null;
+        try {
+            Imgproc.rectangle(source, new Rect(100, 100, 400, 400), contrastingArtwork, Imgproc.FILLED);
+            Imgproc.rectangle(source, new Rect(100, 100, 400, 30), artwork, Imgproc.FILLED);
+            Imgproc.rectangle(source, new Rect(100, 130, 30, 190), artwork, Imgproc.FILLED);
+            for (int i = 0; i < 6; i++) {
+                Imgproc.circle(source, new Point(155 + i * 50, 200 + (i % 2) * 60),
+                        12, new Scalar(210, 40, 155), Imgproc.FILLED);
+            }
+            for (int y : new int[]{70, 504}) {
+                for (int x : new int[]{70, 504}) {
+                    Imgproc.rectangle(source, new Rect(x, y, 26, 26), artwork, Imgproc.FILLED);
+                }
+            }
+            board = PerspectiveCropper.rectify(source, corners);
+            Core.setRNGSeed(0);
+            rgba = new BoardBackgroundRemover().remove(board, source, corners,
+                    new LoosePieceDetectionPipeline.PieceSizeEstimate(40, 40));
+            assertEquals(255, (int) rgba.get(20, 200)[3]);
+            assertEquals(255, (int) rgba.get(200, 200)[3]);
+        } finally {
+            source.release();
+            if (board != null) {
+                board.release();
+            }
+            if (rgba != null) {
+                rgba.release();
+            }
+        }
     }
 
     private static void checkFragmentAndSpeck(Scalar artwork) {

@@ -179,12 +179,15 @@ An optional live-camera mode highlights a detected loose piece and draws a guide
 
 ### FR-2: Geometric and photometric correction
 
+- Partially assembled board inputs are assumed to have a completed outer border, including all four corners.
+  This does not imply that every pixel along a selected or rectified board edge is puzzle material.
 - Estimate lens distortion when calibration is available; otherwise preserve a best-effort estimate and report its limitations.
 - Rectify the board and reference artwork to stable coordinate spaces using detected corners.
 - Record forward and inverse transforms from source photo to rectified board/reference and back.
 - Normalize rotation and scale for analysis without discarding the original pixels.
 - Keep any color/lighting correction separate from geometry so the solver can compare corrected and original evidence.
 - In the current annotation workflow, save a board-aligned, color-corrected reference when correction is reliable; otherwise retain the original reference. Solve uses the corrected reference by default when available, unless the user supplies another reference.
+- **Initial board foreground:** Where estimated piece scale and surrounding photo permit it, a distributed border-loss heuristic MAY propose a no-reference alternative. Preserve the existing nonzero and partial alpha for this additive alternative and retain the original mask when evidence is insufficient. Do not paint entire cells or border strips as foreground. The heuristic can miss artwork and add table pixels; it does not guarantee gap safety.
 - Save board and corrected-reference fingerprints with verified alignment; reuse that alignment only while both files match. If provenance is absent or stale, report the fallback and register the reference again.
 - Current annotations persist named pixel homographies and dimensions for photo-to-workspace, photo-to-board and board-to-workspace mappings, plus canonical-cutout-to-workspace transforms. Expose native-free public mapping/inversion/composition values. Computational preparation and rendering MUST use persisted similarity scales when present, reject stale dimensions and unsupported projective/nonuniform cutout scales, and retain an explicit legacy-estimate path when metadata is absent.
 - Reference-assisted foreground refinement MUST preserve its original input and expose refined, changed, uncertain and rejected-proposal evidence with registration matrices and quality/rejection measurements. Require spatial support, held-out registration/color checks and bounded flow deformation; reject changes affecting more than 35% of board pixels. Do not describe checks fitted on all foreground as independently validated flow. Treat near-black reference coverage as a conservative uncertainty proxy, not an exact validity mask or proof that legitimate dark artwork is absent.
@@ -1546,6 +1549,8 @@ are in [Design section 10](DESIGN.md#10-detailed-usage-and-operational-reference
 ### 12.1 Board-component validation
 
 The smaller board-component cutoff retains disconnected artwork fragments while still rejecting specks. In the reported Garden View fixture, ordinary saved-mask recall improves from 20.96% to 30.08%, with precision 99.65% to 99.72%; most missing artwork remains missing and boundary F1 slightly decreases. Three white/artwork controls are unchanged and a larger artwork control improves slightly. [Nine isolated hypotheses, before/after images and exact data](docs/experiments/issue16-background-removal.md) document this partial improvement; it is not validated real-photo accuracy.
+
+The conditional border-retention alternative improves the reconstructed synthetic Garden Java final board mask from precision/recall/IoU/boundary-F1 .9975/.3989/.3984/.2100 (807 false pixels) to .9949/.9725/.9677/.7950 (3,966 false pixels). The [before-and-after comparison](docs/experiments/issue16-garden-java-before-after.png) shows an enlarged false-positive overlay. Without a reference, recall changes from .3008 to .9694 and false pixels from 668 to 3,890. In twelve separately generated complete-border scenes, two recover artwork with 39 and 55 additional false pixels; ten remain unchanged. The screen avoids known strong-mask failures in tested cases but misses some undersegmentation. Scenes use truth-derived selections, one renderer and limited artwork; no independently annotated real photograph or general gap-safety guarantee is available. One matched Garden process sample rose from 18.19 to 25.07 seconds and from 924 to 1,286 MiB peak working set; this is not a benchmark distribution.
 
 ### 12.2 Generated-scene replay example
 

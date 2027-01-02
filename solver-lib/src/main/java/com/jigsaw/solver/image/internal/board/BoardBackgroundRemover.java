@@ -128,6 +128,7 @@ public final class BoardBackgroundRemover {
             contextToOutput = Imgproc.getPerspectiveTransform(scaledContextBoard, outputCorners);
             Imgproc.warpPerspective(alpha, outputAlpha, contextToOutput, image.size(),
                     Imgproc.INTER_NEAREST, Core.BORDER_CONSTANT, new Scalar(0));
+            BoardBorderRetention.recover(source, boardCorners, outputAlpha, pieceSize);
 
             Core.split(image, channels);
             channels.add(outputAlpha);

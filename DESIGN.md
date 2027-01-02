@@ -138,6 +138,19 @@ code, and runtime identity, while reuse also checks the report and published art
 Any cache miss reruns all processing stages. Per-stage checkpointing and invalidation are not
 implemented; publication remains transactional.
 
+The initial board mask starts with table-seeded GrabCut. If at least three of eight
+distributed patches on each of at least two border sides have poor opaque coverage,
+a separately seeded, no-reference GrabCut can propose additions using an exterior
+modal table color and narrow interior border bands. The alternative must preserve
+existing alpha, recover distributed border coverage and pass a table-color conflict
+screen and a 35%-additions limit. Missing or implausible piece scale, clipped photo
+context, contexts over three million pixels, substantial partial alpha in a border
+patch, and insufficient table/border evidence leave the original mask unchanged.
+These screens are heuristics, not proof of safe table or seam classification. A worker
+isolates GrabCut's random state from the caller. Reference refinement's existing flow,
+near-black uncertainty, partial-alpha, and 35% guards apply unchanged to the new initial
+mask.
+
 Reference registration tries ORB first, then mutual-nearest SIFT matches if ORB is rejected;
 both use the same spatial, geometric and held-out checks. Reference calibration never applies
 unsafe optical flow, but can retain a separately validated homography and color correction.
