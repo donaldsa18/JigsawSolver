@@ -57,6 +57,23 @@ class LoosePieceDetectionPipelineTest {
     }
 
     @Test
+    void concaveRegionExcludesObjectsInItsBoundingBoxButOutsideTheBoundary() {
+        Mat photo = new Mat(300, 400, CvType.CV_8UC3, new Scalar(35, 90, 150));
+        Imgproc.circle(photo, new Point(80, 90), 22, new Scalar(245, 245, 245), Imgproc.FILLED);
+        Imgproc.circle(photo, new Point(300, 210), 22, new Scalar(245, 245, 245), Imgproc.FILLED);
+        Point[] region = {new Point(0, 0), new Point(399, 0), new Point(399, 150),
+                new Point(200, 150), new Point(200, 299), new Point(0, 299)};
+        try (LoosePieceDetectionPipeline.DetectionResult result = new LoosePieceDetectionPipeline().detect(photo, null,
+                region)) {
+            assertEquals(1, result.candidates().size());
+            assertTrue(result.foregroundMask().get(90, 80)[0] > 0);
+            assertEquals(0, result.foregroundMask().get(210, 300)[0]);
+        } finally {
+            photo.release();
+        }
+    }
+
+    @Test
     void excludesReferenceFromSamplingAndCandidatesWithoutAffectingOtherPieces() {
         Mat photo = new Mat(300, 400, CvType.CV_8UC3, new Scalar(35, 90, 150));
         Imgproc.circle(photo, new Point(80, 90), 22, new Scalar(245, 245, 245), Imgproc.FILLED);

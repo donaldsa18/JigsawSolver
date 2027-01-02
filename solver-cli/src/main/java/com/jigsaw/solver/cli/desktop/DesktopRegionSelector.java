@@ -16,13 +16,19 @@ import com.jigsaw.solver.image.JigsawImageService.AnnotationRegions;
 import com.jigsaw.solver.image.JigsawImageService.RegionSelector;
 
 public final class DesktopRegionSelector implements RegionSelector {
+    private static final String LOOSE_AREA_TITLE = "Select loose-piece area";
     private final QuadrilateralSelector selector;
 
     public DesktopRegionSelector() {
-        this((image, title, instruction, autoFix, initialCorners, optional, savedWithoutReference) -> optional
-                ? ImageAnnotationDialog.selectOptionalQuadrilateral(
-                        image, title, instruction, initialCorners, savedWithoutReference)
-                : ImageAnnotationDialog.selectQuadrilateral(image, title, instruction, autoFix, initialCorners));
+        this((image, title, instruction, autoFix, initialCorners, optional, savedWithoutReference) -> {
+            if (title.equals(LOOSE_AREA_TITLE)) {
+                return ImageAnnotationDialog.selectLoosePolygon(image, title, instruction, initialCorners);
+            }
+            return optional
+                    ? ImageAnnotationDialog.selectOptionalQuadrilateral(
+                            image, title, instruction, initialCorners, savedWithoutReference)
+                    : ImageAnnotationDialog.selectQuadrilateral(image, title, instruction, autoFix, initialCorners);
+        });
     }
 
     DesktopRegionSelector(QuadrilateralSelector selector) {
@@ -80,11 +86,11 @@ public final class DesktopRegionSelector implements RegionSelector {
                         : "Adjust the saved board corners if needed, then click Submit.",
                 corners -> new BoardCornerRefiner().refine(preview, corners), initialBoard, false, false);
         List<Point> loose = selector.select(
-                preview, "Select loose-piece area",
+                preview, LOOSE_AREA_TITLE,
                 initialLoose == null
-                        ? "Drag a rough box around all loose pieces, including pieces lying on the board, then "
-                                + "adjust its four corners. Include a margin around the pieces. Click Submit."
-                        : "Adjust the saved loose-piece area if needed, then click Submit.",
+                        ? "<html>Draw a box around all loose pieces, including those on the board, with a margin."
+                                + "<br>Drag handles; Shift-click an edge to add a point, right-click to remove one.</html>"
+                        : "<html>Drag saved handles; Shift-click an edge to add a point, right-click to remove one.</html>",
                 null, initialLoose, false, false);
         return new AnnotationRegions(
                 toSource(board, preview, selectionPreview), toSource(loose, preview, selectionPreview),
@@ -112,8 +118,11 @@ public final class DesktopRegionSelector implements RegionSelector {
     private static List<Point> toPreview(
             List<AnnotationPoint> points, BufferedImage preview, AnnotationPreview photo) {
         return points.stream().map(point -> new Point(
-                (int) Math.round((double) point.x() * preview.getWidth() / photo.sourceWidth()),
-                (int) Math.round((double) point.y() * preview.getHeight() / photo.sourceHeight()))).toList();
+                Math.min(preview.getWidth() - 1,
+                        (int) Math.round((double) point.x() * preview.getWidth() / photo.sourceWidth())),
+                Math.min(preview.getHeight() - 1,
+                        (int) Math.round((double) point.y() * preview.getHeight() / photo.sourceHeight()))))
+                .toList();
     }
 
     private static List<AnnotationPoint> toSource(

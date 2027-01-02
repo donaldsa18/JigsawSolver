@@ -90,7 +90,7 @@ public final class LoosePieceDetectionPipeline {
             try {
                 Imgproc.morphologyEx(foreground, firstPassMask, Imgproc.MORPH_OPEN, cleanupKernel);
                 Imgproc.morphologyEx(firstPassMask, foreground, Imgproc.MORPH_CLOSE, cleanupKernel);
-                foreground.copyTo(firstPassMask);
+                Core.bitwise_and(foreground, allowedMask, firstPassMask);
                 if (reference != null) {
                     Imgproc.fillPoly(firstPassMask, List.of(reference), new Scalar(0));
                 }
@@ -105,6 +105,7 @@ public final class LoosePieceDetectionPipeline {
             finalMask = pieceSize == null || !hasMergedComponents(firstPassContours, pieceSize)
                     ? firstPassMask.clone()
                     : splitTouchingPieces(image, firstPassMask, pieceSize);
+            Core.bitwise_and(finalMask, allowedMask, finalMask);
             if (reference != null) {
                 Imgproc.fillPoly(finalMask, List.of(reference), new Scalar(0));
             }

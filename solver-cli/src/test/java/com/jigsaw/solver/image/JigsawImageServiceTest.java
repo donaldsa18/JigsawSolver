@@ -68,7 +68,13 @@ class JigsawImageServiceTest {
         Path outputDirectory = directory.resolve("annotations");
         writeAnnotationPhoto(photoPath);
         var board = boardRegion();
-        var loose = looseRegion();
+        var loose = List.of(
+                new JigsawImageService.AnnotationPoint(10, 10),
+                new JigsawImageService.AnnotationPoint(190, 10),
+                new JigsawImageService.AnnotationPoint(190, 90),
+                new JigsawImageService.AnnotationPoint(175, 90),
+                new JigsawImageService.AnnotationPoint(175, 150),
+                new JigsawImageService.AnnotationPoint(10, 150));
         var reference = List.of(
                 new JigsawImageService.AnnotationPoint(60, 50),
                 new JigsawImageService.AnnotationPoint(120, 50),

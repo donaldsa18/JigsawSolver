@@ -80,10 +80,41 @@ final class ZolverAssembly {
     private record State(Choice[][] board, List<Piece> remaining, List<Placement> placements, double cost) {
     }
 
+    static final class EdgeDistanceCache implements ToDoubleBiFunction<Edge, Edge> {
+        private final Edge[] first;
+        private final Edge[] second;
+        private final double[] distances;
+
+        EdgeDistanceCache(int capacity) {
+            first = new Edge[capacity];
+            second = new Edge[capacity];
+            distances = new double[capacity];
+        }
+
+        @Override
+        @SuppressWarnings({"PMD.CompareObjectsWithEquals", "ReferenceEquality"})
+        public double applyAsDouble(Edge a, Edge b) {
+            int index = (31 * System.identityHashCode(a) + System.identityHashCode(b)) & (first.length - 1);
+            if (first[index] != a || second[index] != b) {
+                distances[index] = edgeDistance(a, b);
+                first[index] = a;
+                second[index] = b;
+            }
+            return distances[index];
+        }
+    }
+
     private ZolverAssembly() {
     }
 
     static List<Placement> solve(List<Piece> pieces, int rows, int columns) throws IOException {
+        return solve(pieces, rows, columns, pieces != null && pieces.size() > MAX_BEAM_PIECES
+                ? new EdgeDistanceCache(1 << 16)
+                : ZolverAssembly::edgeDistance);
+    }
+
+    static List<Placement> solve(List<Piece> pieces, int rows, int columns,
+            ToDoubleBiFunction<Edge, Edge> edgeDistance) throws IOException {
         Objects.requireNonNull(pieces, "pieces");
         if (rows < 2 || columns < 2 || (long) rows * columns != pieces.size()
                 || pieces.stream().anyMatch(Objects::isNull)
@@ -93,7 +124,7 @@ final class ZolverAssembly {
         List<Placement> greedy = null;
         IOException failure = null;
         try {
-            greedy = solveGreedy(pieces, rows, columns);
+            greedy = solveGreedy(pieces, rows, columns, edgeDistance);
         } catch (IOException exception) {
             failure = exception;
         }
@@ -200,7 +231,8 @@ final class ZolverAssembly {
         return best;
     }
 
-    private static List<Placement> solveGreedy(List<Piece> pieces, int rows, int columns) throws IOException {
+    private static List<Placement> solveGreedy(List<Piece> pieces, int rows, int columns,
+            ToDoubleBiFunction<Edge, Edge> edgeDistance) throws IOException {
         List<Piece> remaining = new ArrayList<>(pieces);
         remaining.sort(PIECE_ORDER);
         Choice[][] board = new Choice[rows][columns];
@@ -212,7 +244,7 @@ final class ZolverAssembly {
             if (rejected.size() <= step) {
                 rejected.add(new HashSet<>());
             }
-            Choice best = choose(board, remaining, rejected.get(step), step);
+            Choice best = choose(board, remaining, rejected.get(step), step, edgeDistance);
             if (best == null) {
                 if (step == 0) {
                     throw new IOException("Could not assemble the puzzle: no compatible assembly was found.");
@@ -240,7 +272,8 @@ final class ZolverAssembly {
         return List.copyOf(result);
     }
 
-    private static Choice choose(Choice[][] board, List<Piece> remaining, Set<Choice> rejected, int step) {
+    private static Choice choose(Choice[][] board, List<Piece> remaining, Set<Choice> rejected, int step,
+            ToDoubleBiFunction<Edge, Edge> edgeDistance) {
         int rows = board.length;
         int columns = board[0].length;
         boolean borderPhase = step < 2 * rows + 2 * columns - 4;
@@ -256,7 +289,7 @@ final class ZolverAssembly {
                 }
                 for (Piece piece : remaining) {
                     for (int rotation = 0; rotation < 4; rotation++) {
-                        double distance = distance(board, piece, row, column, rotation);
+                        double distance = distance(board, piece, row, column, rotation, edgeDistance);
                         if (!Double.isFinite(distance)) {
                             continue;
                         }

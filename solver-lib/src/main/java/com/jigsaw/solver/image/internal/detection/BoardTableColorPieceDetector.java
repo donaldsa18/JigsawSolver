@@ -19,6 +19,7 @@ import org.opencv.core.Size;
 import org.opencv.imgproc.Imgproc;
 
 import com.jigsaw.solver.image.internal.geometry.PerspectiveCropper;
+import com.jigsaw.solver.image.internal.geometry.PolygonContainment;
 
 /**
  * Finds loose pieces lying on the exposed table inside an unfinished puzzle. The table colour is sampled just
@@ -46,9 +47,9 @@ public final class BoardTableColorPieceDetector {
         if (photo == null || photo.empty() || photo.type() != CvType.CV_8UC3) {
             throw new IllegalArgumentException("Board detection requires an 8-bit BGR photo.");
         }
-        if (board == null || board.length != 4 || region == null || region.length != 4
+        if (board == null || board.length != 4 || region == null || region.length < 3
                 || (reference != null && reference.length < 3)) {
-            throw new IllegalArgumentException("Board and loose-piece region require four corners each.");
+            throw new IllegalArgumentException("Board requires four corners and loose-piece region at least three.");
         }
         try (Workspace workspace = new Workspace(photo, board, region, reference)) {
             Double pieceArea = workspace.measurePiece();
@@ -62,8 +63,10 @@ public final class BoardTableColorPieceDetector {
         private final Mat allowed;
         private final Mat foreground = new Mat();
         private final Mat toPhoto = new Mat();
+        private final Point[] region;
 
         Workspace(Mat photo, Point[] boardCorners, Point[] regionCorners, Point[] reference) {
+            this.region = regionCorners;
             int width = PerspectiveCropper.rectifiedWidth(boardCorners);
             int height = PerspectiveCropper.rectifiedHeight(boardCorners);
             MatOfPoint2f source = new MatOfPoint2f(boardCorners);
@@ -245,7 +248,12 @@ public final class BoardTableColorPieceDetector {
                         point.x = Math.round(point.x);
                         point.y = Math.round(point.y);
                     }
-                    result.add(new MatOfPoint(mapped));
+                    MatOfPoint candidate = new MatOfPoint(mapped);
+                    if (PolygonContainment.contains(region, candidate)) {
+                        result.add(candidate);
+                    } else {
+                        candidate.release();
+                    }
                 }
                 return result;
             } finally {

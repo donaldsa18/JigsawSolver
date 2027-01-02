@@ -14,6 +14,7 @@ import java.awt.event.MouseAdapter;
 import java.awt.event.MouseEvent;
 import java.awt.event.WindowAdapter;
 import java.awt.event.WindowEvent;
+import java.awt.geom.Line2D;
 import java.awt.geom.Rectangle2D;
 import java.awt.image.BufferedImage;
 import java.io.IOException;
@@ -22,6 +23,7 @@ import java.util.ArrayList;
 import java.util.List;
 import java.util.concurrent.CountDownLatch;
 import java.util.concurrent.atomic.AtomicReference;
+import java.util.function.Predicate;
 import java.util.function.UnaryOperator;
 
 import javax.swing.JButton;
@@ -30,6 +32,9 @@ import javax.swing.JLabel;
 import javax.swing.JOptionPane;
 import javax.swing.JPanel;
 import javax.swing.SwingUtilities;
+
+import com.jigsaw.solver.image.internal.annotation.DatasetAnnotationTool;
+import com.jigsaw.solver.image.internal.model.AnnotationData.PixelPoint;
 
 final class ImageAnnotationDialog {
     private ImageAnnotationDialog() {
@@ -134,6 +139,38 @@ final class ImageAnnotationDialog {
         return selectQuadrilateral(image, title, instruction, null, initialCorners, true, savedWithoutReference);
     }
 
+    static List<java.awt.Point> selectLoosePolygon(BufferedImage image, String title, String instruction,
+            List<java.awt.Point> initialCorners) throws IOException {
+        DialogResult<List<java.awt.Point>> result = show(title, instruction, image, panel -> {
+            QuadrilateralSelectionPanel selectionPanel = new QuadrilateralSelectionPanel(image, initialCorners, true);
+            panel.add(selectionPanel, BorderLayout.CENTER);
+            return selectionPanel;
+        }, false, points -> validLoosePolygon(points, image.getWidth(), image.getHeight()));
+        return loosePolygonResult(result, image.getWidth(), image.getHeight());
+    }
+
+    static List<java.awt.Point> loosePolygonResult(DialogResult<List<java.awt.Point>> result, int width, int height)
+            throws IOException {
+        if (result.action() != DialogAction.SUBMIT) {
+            throw new IOException("Loose-piece area selection was cancelled.");
+        }
+        if (!validLoosePolygon(result.value(), width, height)) {
+            throw new IOException("Loose-piece area is not a valid polygon.");
+        }
+        return result.value();
+    }
+
+    static boolean validLoosePolygon(List<java.awt.Point> points, int width, int height) {
+        try {
+            DatasetAnnotationTool.validateLoosePieceRegion(points == null
+                    ? null
+                    : points.stream().map(point -> new PixelPoint(point.x, point.y)).toList(), width, height);
+            return true;
+        } catch (IOException exception) {
+            return false;
+        }
+    }
+
     private static List<java.awt.Point> selectQuadrilateral(
             BufferedImage image, String title, String instruction,
             UnaryOperator<List<java.awt.Point>> autoFix, List<java.awt.Point> initialCorners,
@@ -233,6 +270,12 @@ final class ImageAnnotationDialog {
             BufferedImage image,
             PanelFactory<P> panelFactory,
             boolean optional) throws IOException {
+        return show(title, instruction, image, panelFactory, optional, value -> true);
+    }
+
+    private static <T, P extends ScalableImagePanel<T>> DialogResult<T> show(
+            String title, String instruction, BufferedImage image, PanelFactory<P> panelFactory,
+            boolean optional, Predicate<T> valid) throws IOException {
         if (GraphicsEnvironment.isHeadless()) {
             throw new IOException("Image annotation needs a desktop environment.");
         }
@@ -257,11 +300,18 @@ final class ImageAnnotationDialog {
                 JPanel buttons = new JPanel();
                 JButton submit = new JButton("Submit");
                 JButton cancel = new JButton("Cancel");
+                JLabel validation = new JLabel();
                 submit.addActionListener(event -> {
-                    result.set(new DialogResult<>(DialogAction.SUBMIT, selectionPanel.value()));
+                    T value = selectionPanel.value();
+                    if (!valid.test(value)) {
+                        validation.setText("Draw a non-crossing boundary with at least three distinct points.");
+                        return;
+                    }
+                    result.set(new DialogResult<>(DialogAction.SUBMIT, value));
                     window.dispose();
                 });
                 cancel.addActionListener(event -> window.dispose());
+                buttons.add(validation);
                 buttons.add(submit);
                 if (optional) {
                     JButton skip = new JButton("Skip region");
@@ -440,6 +490,10 @@ final class ImageAnnotationDialog {
         private int activeCorner = -1;
 
         QuadrilateralSelectionPanel(BufferedImage image, List<java.awt.Point> initialCorners) {
+            this(image, initialCorners, false);
+        }
+
+        QuadrilateralSelectionPanel(BufferedImage image, List<java.awt.Point> initialCorners, boolean allowPolygon) {
             super(image);
             if (initialCorners != null) {
                 setCorners(initialCorners);
@@ -448,9 +502,29 @@ final class ImageAnnotationDialog {
                 @Override
                 public void mousePressed(MouseEvent event) {
                     java.awt.Point point = toImage(event.getPoint());
+                    if (allowPolygon && corners != null && SwingUtilities.isRightMouseButton(event)) {
+                        int corner = nearestCorner(event.getPoint());
+                        if (corner >= 0 && corners.size() > 3) {
+                            corners.remove(corner);
+                            repaint();
+                        }
+                        return;
+                    }
+                    if (!SwingUtilities.isLeftMouseButton(event)) {
+                        return;
+                    }
                     if (corners == null) {
                         start = point;
                         current = point;
+                        return;
+                    }
+                    if (allowPolygon && event.isShiftDown()) {
+                        int edge = nearestEdge(event.getPoint());
+                        if (edge >= 0) {
+                            corners.add(edge + 1, point);
+                            activeCorner = edge + 1;
+                            repaint();
+                        }
                         return;
                     }
                     activeCorner = nearestCorner(event.getPoint());
@@ -540,6 +614,21 @@ final class ImageAnnotationDialog {
                 double dx = handle.x - viewPoint.x;
                 double dy = handle.y - viewPoint.y;
                 double distance = dx * dx + dy * dy;
+                if (distance <= nearestDistance) {
+                    nearestDistance = distance;
+                    selected = index;
+                }
+            }
+            return selected;
+        }
+
+        private int nearestEdge(java.awt.Point viewPoint) {
+            int selected = -1;
+            double nearestDistance = 12 * 12;
+            for (int index = 0; index < corners.size(); index++) {
+                java.awt.Point a = toView(corners.get(index));
+                java.awt.Point b = toView(corners.get((index + 1) % corners.size()));
+                double distance = Line2D.ptSegDistSq(a.x, a.y, b.x, b.y, viewPoint.x, viewPoint.y);
                 if (distance <= nearestDistance) {
                     nearestDistance = distance;
                     selected = index;

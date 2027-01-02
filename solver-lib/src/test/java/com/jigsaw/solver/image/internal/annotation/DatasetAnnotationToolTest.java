@@ -47,6 +47,57 @@ class DatasetAnnotationToolTest {
     }
 
     @Test
+    void acceptsSimpleConcaveLooseRegionAndRejectsCrossingsAndDuplicateVertices() throws Exception {
+        var polygon = List.of(new AnnotationData.PixelPoint(5, 5), new AnnotationData.PixelPoint(95, 5),
+                new AnnotationData.PixelPoint(95, 45), new AnnotationData.PixelPoint(55, 45),
+                new AnnotationData.PixelPoint(55, 95), new AnnotationData.PixelPoint(5, 95));
+        DatasetAnnotationTool.validateLoosePieceRegion(polygon, 100, 100);
+        DatasetAnnotationTool.validateLoosePieceRegion(List.of(polygon.get(0), polygon.get(1),
+                polygon.get(2), polygon.get(5)), 100, 100);
+        assertThrows(IOException.class, () -> DatasetAnnotationTool.validateLoosePieceRegion(List.of(
+                new AnnotationData.PixelPoint(5, 5), new AnnotationData.PixelPoint(90, 90),
+                new AnnotationData.PixelPoint(5, 90), new AnnotationData.PixelPoint(90, 5)), 100, 100));
+        assertThrows(IOException.class, () -> DatasetAnnotationTool.validateLoosePieceRegion(List.of(
+                polygon.get(0), polygon.get(1), polygon.get(2), polygon.get(1), polygon.get(5)), 100, 100));
+        assertThrows(IOException.class, () -> DatasetAnnotationTool.validateLoosePieceRegion(List.of(
+                polygon.get(0), polygon.get(1), new AnnotationData.PixelPoint(100, 50)), 100, 100));
+    }
+
+    @Test
+    void annotationDetectorsDoNotExportPiecesOutsideTheConcaveBoundary(@TempDir Path output) throws Exception {
+        Mat photo = new Mat(300, 400, CvType.CV_8UC3, new Scalar(35, 90, 150));
+        Imgproc.circle(photo, new Point(70, 80), 22, new Scalar(245, 245, 245), Imgproc.FILLED);
+        Imgproc.circle(photo, new Point(320, 230), 22, new Scalar(245, 245, 245), Imgproc.FILLED);
+        var board = List.of(new AnnotationData.PixelPoint(140, 80), new AnnotationData.PixelPoint(250, 80),
+                new AnnotationData.PixelPoint(250, 190), new AnnotationData.PixelPoint(140, 190));
+        var loose = List.of(new AnnotationData.PixelPoint(10, 10), new AnnotationData.PixelPoint(390, 10),
+                new AnnotationData.PixelPoint(390, 150), new AnnotationData.PixelPoint(210, 150),
+                new AnnotationData.PixelPoint(210, 290), new AnnotationData.PixelPoint(10, 290));
+        var selection = new AnnotationData.Annotations("photo.jpg", 400, 300, board, loose,
+                null, null, null, List.of());
+        try {
+            for (var algorithm : JigsawImageService.AnnotationAlgorithm.values()) {
+                Path run = output.resolve(algorithm.cliName());
+                Files.createDirectories(run);
+                var result = new DatasetAnnotationTool().process(photo, selection, run, algorithm,
+                        JigsawImageService.BoardAnnotationAlgorithm.NONE);
+                assertTrue(result.pieceCandidates().stream().anyMatch(candidate -> {
+                    var bounds = candidate.bounds();
+                    return bounds.x() <= 70 && bounds.x() + bounds.width() > 70
+                            && bounds.y() <= 80 && bounds.y() + bounds.height() > 80;
+                }), "Inside piece missing for " + algorithm);
+                assertTrue(result.pieceCandidates().stream().noneMatch(candidate -> {
+                    var bounds = candidate.bounds();
+                    return bounds.x() <= 320 && bounds.x() + bounds.width() > 320
+                            && bounds.y() <= 230 && bounds.y() + bounds.height() > 230;
+                }), "Excluded object detected for " + algorithm);
+            }
+        } finally {
+            photo.release();
+        }
+    }
+
+    @Test
     void correctsUndersizedSplitterEstimateFromTypicalOutlines() {
         List<Rect> outlines = new ArrayList<>();
         for (int i = 0; i < 10; i++) {
@@ -154,8 +205,9 @@ class DatasetAnnotationToolTest {
         try (var rectified = PerspectiveCropper.rectifyRegion(photo, board, region)) {
             int width = rectified.image().cols();
             int height = rectified.image().rows();
-            assertTrue((long) width * height > 2_000_000);
-            try (PieceCandidate oversized = candidate(rectangle(0, 0, width, height), width, height);
+            // Inset so the candidate stays inside the selected region and passes containment filtering.
+            assertTrue((long) (width - 10) * (height - 10) > 2_000_000);
+            try (PieceCandidate oversized = candidate(rectangle(5, 5, width - 10, height - 10), width, height);
                     PieceCandidate valid = candidate(rectangle(10, 10, 60, 60), width, height)) {
                 var pieces = DatasetAnnotationTool.exportWorkspaceCandidates(photo, rectified,
                         List.of(oversized, valid), null, candidates, outputDirectory, skipped);
@@ -468,6 +520,32 @@ class DatasetAnnotationToolTest {
             } finally {
                 assembled.release();
             }
+        } finally {
+            photo.release();
+        }
+    }
+
+    @Test
+    void exportsBoardPiecesWhenLooseRegionIsSeparate(@TempDir Path outputDirectory) throws Exception {
+        Mat photo = new Mat(600, 600, CvType.CV_8UC3, new Scalar(20, 30, 40));
+        for (Point outside : new Point[]{new Point(80, 80), new Point(200, 80), new Point(80, 520),
+                new Point(200, 520), new Point(150, 300)}) {
+            Imgproc.circle(photo, outside, 15, new Scalar(255, 255, 255), Imgproc.FILLED);
+        }
+        Imgproc.circle(photo, new Point(400, 300), 15, new Scalar(255, 255, 255), Imgproc.FILLED);
+        AnnotationData.Annotations selection = new AnnotationData.Annotations("photo.jpg", 600, 600,
+                List.of(new AnnotationData.PixelPoint(300, 200), new AnnotationData.PixelPoint(500, 200),
+                        new AnnotationData.PixelPoint(500, 400), new AnnotationData.PixelPoint(300, 400)),
+                List.of(new AnnotationData.PixelPoint(20, 20), new AnnotationData.PixelPoint(295, 20),
+                        new AnnotationData.PixelPoint(295, 580), new AnnotationData.PixelPoint(20, 580)),
+                null, null, null, List.of());
+        try {
+            var result = new DatasetAnnotationTool().process(photo, selection, outputDirectory,
+                    JigsawImageService.AnnotationAlgorithm.THRESHOLD);
+            assertEquals(1, result.pieceCandidates().stream()
+                    .filter(candidate -> candidate.bounds().x() > 370 && candidate.bounds().x() < 400
+                            && candidate.bounds().y() > 270 && candidate.bounds().y() < 300)
+                    .count());
         } finally {
             photo.release();
         }

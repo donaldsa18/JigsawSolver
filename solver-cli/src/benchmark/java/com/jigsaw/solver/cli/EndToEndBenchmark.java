@@ -82,7 +82,7 @@ public final class EndToEndBenchmark {
                 if (!solveOnly) {
                     annotateSeconds = time("annotate", photo.toString(), output.toString(), "-silent");
                 }
-                solveSeconds = time("solve", output.toString());
+                solveSeconds = time(solveArguments(output, System.getProperty("benchmark.solve.algorithm")));
             } finally {
                 System.setOut(console);
             }
@@ -118,6 +118,12 @@ public final class EndToEndBenchmark {
                 Core.setNumThreads(originalThreads);
             }
         }
+    }
+
+    static String[] solveArguments(Path output, String algorithm) {
+        return algorithm == null
+                ? new String[]{"solve", output.toString()}
+                : new String[]{"solve", output.toString(), "-algorithm", algorithm};
     }
 
     static void configureOpenCvThreads(String requested) {

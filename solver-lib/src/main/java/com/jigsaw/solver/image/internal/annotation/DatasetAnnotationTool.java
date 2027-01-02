@@ -1,5 +1,6 @@
 package com.jigsaw.solver.image.internal.annotation;
 
+import java.awt.geom.Line2D;
 import java.io.IOException;
 import java.nio.file.DirectoryStream;
 import java.nio.file.Files;
@@ -37,6 +38,7 @@ import com.jigsaw.solver.image.internal.detection.PieceCandidate;
 import com.jigsaw.solver.image.internal.detection.PieceCandidateSplitter;
 import com.jigsaw.solver.image.internal.detection.PieceImageExporter;
 import com.jigsaw.solver.image.internal.geometry.PerspectiveCropper;
+import com.jigsaw.solver.image.internal.geometry.PolygonContainment;
 import com.jigsaw.solver.image.internal.model.AnnotationData.Annotations;
 import com.jigsaw.solver.image.internal.model.AnnotationData.BoardPieceTraceReport;
 import com.jigsaw.solver.image.internal.model.AnnotationData.CoordinateMetadata;
@@ -101,7 +103,7 @@ public final class DatasetAnnotationTool {
         List<PixelPoint> referenceCorners = toPixelPoints(selection.referenceCorners());
         List<PixelPoint> referenceObjectCorners = toPixelPoints(selection.referenceObjectCorners());
         validateCorners(board, photo.cols(), photo.rows(), "board");
-        validateCorners(looseRegion, photo.cols(), photo.rows(), "loose-piece area");
+        validateLoosePieceRegion(looseRegion, photo.cols(), photo.rows());
         if (referenceCorners != null) {
             validateCorners(referenceCorners, photo.cols(), photo.rows(), "reference-artwork");
         }
@@ -496,7 +498,9 @@ public final class DatasetAnnotationTool {
         PieceCandidateSplitter splitter = new PieceCandidateSplitter();
         int first = candidates.size();
         for (PieceCandidate candidate : detected) {
-            candidates.addAll(splitter.split(rectified.image(), candidate, size, skipped.nextId(candidates)));
+            if (PolygonContainment.contains(rectified.includedPolygon(), candidate.contour())) {
+                candidates.addAll(splitter.split(rectified.image(), candidate, size, skipped.nextId(candidates)));
+            }
         }
         List<PieceCandidateAnnotation> pieces = new ArrayList<>();
         for (PieceCandidate candidate : List.copyOf(candidates.subList(first, candidates.size()))) {
@@ -575,10 +579,19 @@ public final class DatasetAnnotationTool {
             enlarge.put(0, 0, 1 / rectified.scale());
             enlarge.put(1, 1, 1 / rectified.scale());
             Core.gemm(enlarge, toWorkspace, 1, empty, 0, toNative);
-            List<MatOfPoint> ordered = outlines.stream()
-                    .sorted(Comparator.comparingInt((MatOfPoint outline) -> Imgproc.boundingRect(outline).y)
-                            .thenComparingInt(outline -> Imgproc.boundingRect(outline).x))
-                    .toList();
+            List<MatOfPoint> ordered = new ArrayList<>();
+            for (MatOfPoint outline : outlines) {
+                MatOfPoint projected = transform(outline, toWorkspace);
+                try {
+                    if (PolygonContainment.contains(rectified.includedPolygon(), projected)) {
+                        ordered.add(outline);
+                    }
+                } finally {
+                    projected.release();
+                }
+            }
+            ordered.sort(Comparator.comparingInt((MatOfPoint outline) -> Imgproc.boundingRect(outline).y)
+                    .thenComparingInt(outline -> Imgproc.boundingRect(outline).x));
             List<Rect> bounds = new ArrayList<>();
             if (pieceSize != null) {
                 for (MatOfPoint outline : ordered) {
@@ -775,7 +788,7 @@ public final class DatasetAnnotationTool {
             throw new IOException("Existing annotation regions belong to a different photo or image size.");
         }
         validateCorners(saved.board(), imageWidth, imageHeight, "board");
-        validateCorners(saved.loosePieceRegion(), imageWidth, imageHeight, "loose-piece area");
+        validateLoosePieceRegion(saved.loosePieceRegion(), imageWidth, imageHeight);
         validateBounds(saved.referenceImage(), imageWidth, imageHeight);
         if (saved.referenceCorners() != null) {
             validateCorners(saved.referenceCorners(), imageWidth, imageHeight, "reference-artwork");
@@ -895,6 +908,43 @@ public final class DatasetAnnotationTool {
                 || points.stream().anyMatch(point -> point == null || point.x() < 0 || point.x() >= imageWidth
                         || point.y() < 0 || point.y() >= imageHeight)) {
             throw new IOException("Invalid " + regionName + " corners.");
+        }
+    }
+
+    public static void validateLoosePieceRegion(List<PixelPoint> points, int imageWidth, int imageHeight)
+            throws IOException {
+        if (points == null || points.size() < 3 || points.stream().anyMatch(point -> point == null
+                || point.x() < 0 || point.x() >= imageWidth || point.y() < 0 || point.y() >= imageHeight)
+                || new HashSet<>(points).size() != points.size()) {
+            throw new IOException("Invalid loose-piece area polygon: use at least three distinct points in the photo.");
+        }
+        double area = 0;
+        int n = points.size();
+        for (int i = 0; i < n; i++) {
+            PixelPoint a = points.get(i);
+            PixelPoint b = points.get((i + 1) % n);
+            PixelPoint c = points.get((i + 2) % n);
+            area += (double) a.x() * b.y() - (double) b.x() * a.y();
+            double cross = ((double) b.x() - a.x()) * (c.y() - b.y())
+                    - ((double) b.y() - a.y()) * (c.x() - b.x());
+            double dot = ((double) b.x() - a.x()) * (c.x() - b.x())
+                    + ((double) b.y() - a.y()) * (c.y() - b.y());
+            if (cross == 0 && dot < 0) {
+                throw new IOException("Invalid loose-piece area polygon: edges overlap.");
+            }
+            for (int j = i + 1; j < n; j++) {
+                if (j == i + 1 || (i == 0 && j == n - 1)) {
+                    continue;
+                }
+                PixelPoint d = points.get(j);
+                PixelPoint e = points.get((j + 1) % n);
+                if (Line2D.linesIntersect(a.x(), a.y(), b.x(), b.y(), d.x(), d.y(), e.x(), e.y())) {
+                    throw new IOException("Invalid loose-piece area polygon: edges must not cross or touch.");
+                }
+            }
+        }
+        if (Math.abs(area) < 1) {
+            throw new IOException("Invalid loose-piece area polygon: area must be nonzero.");
         }
     }
 

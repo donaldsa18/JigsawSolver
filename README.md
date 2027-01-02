@@ -52,7 +52,10 @@ During annotation:
 
 1. Select the reference artwork, or choose **Skip reference**.
 2. Adjust the four board corners.
-3. Select the loose-piece area, leaving exposed table around the pieces.
+3. Select the loose-piece area, leaving exposed table around the pieces. Shift-click an edge to add points
+   for an irregular boundary; drag handles to adjust them, or right-click a handle to remove it.
+
+The loose-piece area may be separate from the board; both appear in the rectified workspace.
 
 For reference selection, **Auto-fix corners** optionally snaps a user-drawn rough
 quadrilateral toward nearby image edges. Review or adjust the suggestion before
