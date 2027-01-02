@@ -99,6 +99,42 @@ class PlacedPieceOutlinerTest {
     }
 
     @Test
+    void knownCountSelectsGridByBoardAspectEvenWithoutVisibleSeams() {
+        for (int[] example : new int[][]{{800, 600, 48, 8, 6}, {600, 800, 48, 6, 8},
+                {1250, 500, 1000, 50, 20}, {500, 1250, 1000, 20, 50},
+                {1200, 400, 1000, 50, 20},
+                {500, 500, 100, 10, 10}, {600, 400, 24, 6, 4},
+                {400, 600, 24, 4, 6}, {900, 600, 150, 15, 10},
+                {900, 600, 600, 30, 20}, {600, 600, 16, 4, 4}}) {
+            Mat board = new Mat(example[1], example[0], CvType.CV_8UC3, new Scalar(150, 130, 110));
+            Mat mask = new Mat(board.size(), CvType.CV_8UC1, new Scalar(0));
+            try {
+                var result = PlacedPieceOutliner.outline(board, mask, null, example[2]);
+                assertEquals(example[3], result.columns());
+                assertEquals(example[4], result.rows());
+                assertEquals(example[2], result.totalPieces());
+            } finally {
+                board.release();
+                mask.release();
+            }
+        }
+    }
+
+    @Test
+    void knownCountWithoutFeasibleRectangularGridDoesNotInventOne() {
+        Mat board = new Mat(100, 100, CvType.CV_8UC3, new Scalar(150, 130, 110));
+        Mat mask = new Mat(board.size(), CvType.CV_8UC1, new Scalar(255));
+        try {
+            var result = PlacedPieceOutliner.outline(board, mask, null, 37);
+            assertEquals(0, result.columns());
+            assertEquals(0, result.rows());
+        } finally {
+            board.release();
+            mask.release();
+        }
+    }
+
+    @Test
     void countsSmallBoardsInsteadOfDiscardingEveryGridCandidate() {
         Mat original = puzzle(4, 4);
         Mat board = new Mat();

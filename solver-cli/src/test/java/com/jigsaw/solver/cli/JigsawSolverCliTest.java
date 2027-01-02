@@ -58,9 +58,11 @@ class JigsawSolverCliTest {
                 ArtworkProvider::download, (preview, previous) -> {
                     selections.incrementAndGet();
                     return regions;
-                }, error -> {
+                }, (error, grid) -> {
                     if (prompts.getAndIncrement() == 0) {
                         assertNull(error);
+                        assertEquals(4, grid.rows());
+                        assertEquals(4, grid.columns());
                         return "invalid";
                     }
                     assertTrue(error.contains("ROWSxCOLUMNS"));
@@ -76,7 +78,7 @@ class JigsawSolverCliTest {
         String firstRun = mapper.readTree(annotations.toFile()).path("artifactDirectory").asText();
         assertEquals(0, JigsawSolverCli.run(
                 new String[]{"solve", photo.toString(), "-grid", "4x4", "-force"},
-                ArtworkProvider::download, (preview, previous) -> regions, error -> {
+                ArtworkProvider::download, (preview, previous) -> regions, (error, grid) -> {
                     throw new AssertionError("Explicit dimensions must not trigger a prompt");
                 }));
         assertNotEquals(firstRun, mapper.readTree(annotations.toFile()).path("artifactDirectory").asText());
@@ -84,7 +86,7 @@ class JigsawSolverCliTest {
 
         var mismatch = assertThrows(PuzzleNotReadyException.class, () -> JigsawSolverCli.run(
                 new String[]{"solve", photo.toString(), "-grid", "2x8"},
-                ArtworkProvider::download, (preview, previous) -> regions, error -> {
+                ArtworkProvider::download, (preview, previous) -> regions, (error, grid) -> {
                     throw new AssertionError("Explicit dimensions must not trigger a prompt");
                 }));
         assertTrue(mismatch.readiness().issues().stream().anyMatch(i -> i.code() == IssueCode.UNRELIABLE_GRID));
@@ -92,11 +94,20 @@ class JigsawSolverCliTest {
         byte[] report = Files.readAllBytes(project.resolve("detected").resolve("matches.json"));
         IOException cancelled = assertThrows(IOException.class, () -> JigsawSolverCli.run(
                 new String[]{"solve", photo.toString()}, ArtworkProvider::download,
-                (preview, previous) -> regions, error -> {
+                (preview, previous) -> regions, (error, grid) -> {
                     throw new IOException("Grid confirmation cancelled");
                 }));
         assertTrue(cancelled.getMessage().contains("cancelled"));
         assertArrayEquals(report, Files.readAllBytes(project.resolve("detected").resolve("matches.json")));
+        assertEquals(0, JigsawSolverCli.run(new String[]{"solve", photo.toString()},
+                ArtworkProvider::download, (preview, previous) -> regions, (error, grid) -> "estimate"));
+        var estimatedReport = mapper.readTree(project.resolve("detected").resolve("matches.json").toFile());
+        assertTrue(estimatedReport.path("note").asText().contains("unverified"));
+        assertEquals(0, JigsawSolverCli.run(new String[]{"solve", photo.toString(), "-puzzle-pieces", "16"},
+                ArtworkProvider::download, (preview, previous) -> regions, (error, grid) -> "estimate"));
+        var countGuided = mapper.readTree(annotations.toFile());
+        assertEquals(16, countGuided.path("confirmedPieceCount").asInt());
+        assertEquals(16, countGuided.path("boardTrace").path("progress").path("totalPieces").asInt());
     }
 
     @Test
@@ -107,7 +118,7 @@ class JigsawSolverCliTest {
         assertThrows(IOException.class, () -> JigsawSolverCli.run(new String[]{"solve", photo.toString()},
                 ArtworkProvider::download, (preview, previous) -> {
                     throw new AssertionError("Unexpected selection");
-                }, error -> {
+                }, (error, grid) -> {
                     throw new AssertionError("Unexpected grid prompt");
                 }));
         assertEquals("keep", Files.readString(marker));

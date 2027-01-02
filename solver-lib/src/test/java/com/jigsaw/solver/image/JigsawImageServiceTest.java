@@ -25,6 +25,8 @@ import nu.pattern.OpenCV;
 import static org.junit.jupiter.api.Assertions.assertDoesNotThrow;
 import static org.junit.jupiter.api.Assertions.assertEquals;
 import static org.junit.jupiter.api.Assertions.assertFalse;
+import static org.junit.jupiter.api.Assertions.assertNotEquals;
+import static org.junit.jupiter.api.Assertions.assertNull;
 import static org.junit.jupiter.api.Assertions.assertThrows;
 import static org.junit.jupiter.api.Assertions.assertTrue;
 
@@ -139,7 +141,7 @@ class JigsawImageServiceTest {
             @Override
             public Integer confirmPuzzlePieceCount(Integer estimate) {
                 shownEstimate.set(estimate);
-                return 37;
+                return 16;
             }
         };
         var result = service.annotate(photoPath, outputDirectory, selector);
@@ -151,13 +153,11 @@ class JigsawImageServiceTest {
         assertEquals(JSON.valueToTree(loose), annotations.get("loosePieceRegion"));
         assertEquals(JSON.valueToTree(reference), annotations.get("referenceCorners"));
         assertEquals(JSON.valueToTree(referenceObject), annotations.get("referenceObjectCorners"));
-        assertEquals(37, annotations.path("confirmedPieceCount").asInt());
-        assertEquals(37, savedAnnotations.confirmedPieceCount());
+        assertEquals(16, annotations.path("confirmedPieceCount").asInt());
+        assertEquals(16, savedAnnotations.confirmedPieceCount());
         JsonNode estimatedProgress = annotations.path("boardTrace").path("progress");
-        Integer expectedEstimate = estimatedProgress.isMissingNode() || estimatedProgress.isNull()
-                ? null
-                : estimatedProgress.path("totalPieces").asInt();
-        assertEquals(expectedEstimate, shownEstimate.get());
+        assertNull(shownEstimate.get());
+        assertEquals(16, estimatedProgress.path("totalPieces").asInt());
         assertTrue(Files.isRegularFile(outputDirectory.resolve(annotations.path("artifactDirectory").asText())
                 .resolve("board-occlusion-mask.png")));
         assertTrue(annotations.path("referenceAvailable").asBoolean());
@@ -189,6 +189,43 @@ class JigsawImageServiceTest {
         var changed = new JigsawImageService.AnnotationRegions(changedBoard, loose, reference);
         var rerun = service.annotate(photoPath, outputDirectory, (image, previous) -> changed);
         assertFalse(result.previewPath().equals(rerun.previewPath()));
+    }
+
+    @Test
+    void changingKnownCountInvalidatesAnnotationAndUnknownCountCanBeReused(@TempDir Path directory)
+            throws Exception {
+        Path photo = directory.resolve("photo.png");
+        Path output = directory.resolve("annotations");
+        writeAnnotationPhoto(photo);
+        var regions = new JigsawImageService.AnnotationRegions(boardRegion(), looseRegion(), null);
+        AtomicReference<Integer> count = new AtomicReference<>(16);
+        JigsawImageService.RegionSelector selector = new JigsawImageService.RegionSelector() {
+            @Override
+            public JigsawImageService.AnnotationRegions select(JigsawImageService.AnnotationPreview preview,
+                    java.util.Optional<JigsawImageService.AnnotationRegions> previous) {
+                return regions;
+            }
+
+            @Override
+            public boolean requiresPuzzlePieceCountConfirmation() {
+                return true;
+            }
+
+            @Override
+            public Integer confirmPuzzlePieceCount(Integer previousCount) {
+                return count.get();
+            }
+        };
+        var service = new JigsawImageService();
+        var known = service.annotate(photo, output, selector);
+        JsonNode saved = JSON.readTree(output.resolve("annotations.json").toFile());
+        assertEquals(16, saved.path("boardTrace").path("progress").path("totalPieces").asInt());
+        count.set(null);
+        var unknown = service.annotate(photo, output, selector);
+        assertNotEquals(known.previewPath(), unknown.previewPath());
+        saved = JSON.readTree(output.resolve("annotations.json").toFile());
+        assertFalse(saved.has("confirmedPieceCount"));
+        assertEquals(unknown.previewPath(), service.annotate(photo, output, selector).previewPath());
     }
 
     @Test

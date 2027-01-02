@@ -84,6 +84,10 @@ public final class PlacedPieceOutliner {
     }
 
     public static Result outline(Mat board, Mat foregroundMask, Mat occlusionMask) {
+        return outline(board, foregroundMask, occlusionMask, null);
+    }
+
+    public static Result outline(Mat board, Mat foregroundMask, Mat occlusionMask, Integer knownCount) {
         if (board.empty() || board.channels() != 3 || foregroundMask.empty() || foregroundMask.channels() != 1
                 || board.rows() != foregroundMask.rows() || board.cols() != foregroundMask.cols()) {
             throw new IllegalArgumentException("Seam tracing requires a color board and matching foreground mask.");
@@ -97,7 +101,9 @@ public final class PlacedPieceOutliner {
             if (occlusionMask != null) {
                 knownForeground.setTo(new Scalar(0), occlusionMask);
             }
-            Grid grid = countGrid(board, knownForeground);
+            Grid grid = knownCount == null
+                    ? countGrid(board, knownForeground)
+                    : gridFromCount(board.cols(), board.rows(), knownCount);
             if (grid == null) {
                 return new Result(0, 0, 0, List.of());
             }
@@ -128,6 +134,36 @@ public final class PlacedPieceOutliner {
         } finally {
             knownForeground.release();
         }
+    }
+
+    private static Grid gridFromCount(int width, int height, int count) {
+        if (count < 4 || (long) width * height < count) {
+            return null;
+        }
+        Grid best = null;
+        double bestScore = Double.POSITIVE_INFINITY;
+        int maxDimension = (int) (COUNTING_SIZE / SMALLEST_COUNTING_PITCH);
+        int maxColumns = Math.min(width, maxDimension);
+        int maxRows = Math.min(height, maxDimension);
+        for (int factor = 2; factor <= count / factor; factor++) {
+            if (count % factor != 0) {
+                continue;
+            }
+            int other = count / factor;
+            for (int[] dimensions : new int[][]{{factor, other}, {other, factor}}) {
+                int columns = dimensions[0];
+                int rows = dimensions[1];
+                if (columns > maxColumns || rows > maxRows) {
+                    continue;
+                }
+                double score = Math.abs(Math.log((double) width * rows / ((double) height * columns)));
+                if (score < bestScore) {
+                    best = new Grid(columns, rows);
+                    bestScore = score;
+                }
+            }
+        }
+        return best;
     }
 
     private static void resize(Mat board, Mat foregroundMask, double scale, Mat work, Mat mask) {

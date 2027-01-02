@@ -111,7 +111,7 @@ final class DatasetAnnotationImageStages {
                     stages.accept(JigsawImageService.ProcessingStage.TRACE_BOARD);
                     boardTrace = writeBoardPieceTraces(
                             board, boardForegroundMask, puzzleForegroundMask, boardPieceSize, outputDirectory,
-                            input.outlineAlgorithm(), occlusionMask);
+                            input.outlineAlgorithm(), occlusionMask, annotations.confirmedPieceCount());
                 } finally {
                     puzzleForegroundMask.release();
                 }
@@ -447,9 +447,9 @@ final class DatasetAnnotationImageStages {
             Mat outlineForegroundMask,
             LoosePieceDetectionPipeline.PieceSizeEstimate pieceSize,
             Path outputDirectory, JigsawImageService.BoardOutlineAlgorithm outlineAlgorithm,
-            Mat occlusionMask) throws IOException {
+            Mat occlusionMask, Integer knownCount) throws IOException {
         BoardAnalysis.Result analysis = BoardAnalysis.analyze(
-                board, foregroundMask, outlineForegroundMask, occlusionMask, pieceSize, progressListener);
+                board, foregroundMask, outlineForegroundMask, occlusionMask, pieceSize, knownCount, progressListener);
         PlacedPieceOutliner.Result outlines = analysis.grid();
         BoardPieceTracer.TraceResult result = analysis.traces();
         AnnotationData.PuzzleProgress puzzleProgress = outlines.columns() == 0
@@ -457,13 +457,19 @@ final class DatasetAnnotationImageStages {
                 : new AnnotationData.PuzzleProgress(
                         outlines.columns(), outlines.rows(), outlines.totalPieces(), outlines.placedPieces());
         progressListener.accept(puzzleProgress == null
-                ? "No piece grid was found; the piece count is unknown and only gap edges are outlined."
+                ? (knownCount == null
+                        ? "No piece grid was found; the piece count is unknown and only gap edges are outlined."
+                        : "No feasible rectangular grid was found for the supplied piece count; only gap edges are outlined.")
                 : String.format("Puzzle: about %d pieces (%d x %d). Confidently placed: %d (%d%%), "
                         + "not confidently placed: %d.",
                         puzzleProgress.totalPieces(), puzzleProgress.columns(), puzzleProgress.rows(),
                         puzzleProgress.placedPieces(),
                         Math.round(100.0 * puzzleProgress.placedPieces() / puzzleProgress.totalPieces()),
                         puzzleProgress.totalPieces() - puzzleProgress.placedPieces()));
+        if (knownCount != null && puzzleProgress != null) {
+            progressListener.accept("Grid dimensions are an unverified estimate based on the supplied count "
+                    + "and board aspect ratio.");
+        }
         if (outlines.uncertainPieces() > 0) {
             progressListener.accept("Occupancy is uncertain for " + outlines.uncertainPieces()
                     + " grid cells; the saved placed count includes only confidently occupied cells.");

@@ -252,6 +252,31 @@ class ReusableSolveTest {
     }
 
     @Test
+    void explicitEstimateAllowsInferredGridButNotConflictingCountOrMissingInputs(@TempDir Path directory)
+            throws Exception {
+        Path puzzle = directory.resolve("grid-estimate");
+        SyntheticPuzzle.generate(puzzle, new SyntheticPuzzle.Options(4, 4, 42, null, 0));
+        Path path = puzzle.resolve("annotations.json");
+        ObjectNode annotations = (ObjectNode) JSON.readTree(path.toFile());
+        ((ObjectNode) annotations.path("boardTrace")).put("gridProvenance", "INFERRED");
+        JSON.writeValue(path.toFile(), annotations);
+        var service = new JigsawImageService();
+        var estimate = hinted(new JigsawImageService.GridHint(null, null, null, true));
+        assertTrue(service.inspectReadiness(puzzle, estimate).ready());
+        assertTrue(service.solveWithoutPublishing(puzzle, estimate).note().contains("unverified"));
+        assertFalse(service.inspectReadiness(puzzle,
+                hinted(new JigsawImageService.GridHint(1000, null, null, true))).ready());
+        annotations.put("confirmedPieceCount", 1000);
+        JSON.writeValue(path.toFile(), annotations);
+        assertFalse(service.inspectReadiness(puzzle, estimate).ready());
+        annotations.remove("confirmedPieceCount");
+        JSON.writeValue(path.toFile(), annotations);
+        Files.delete(puzzle.resolve(annotations.path("artifactDirectory").asText()).resolve("board-region.jpg"));
+        assertFalse(service.inspectReadiness(puzzle, estimate).ready());
+        assertThrows(IllegalArgumentException.class, () -> new JigsawImageService.GridHint(null, 4, 4, true));
+    }
+
+    @Test
     void overlappingReferenceMakesOccupancyAndInventoryUnknown(@TempDir Path directory) throws Exception {
         Path puzzle = directory.resolve("occluded");
         SyntheticPuzzle.generate(puzzle, new SyntheticPuzzle.Options(4, 4, 42, null, 0));

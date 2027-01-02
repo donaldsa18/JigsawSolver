@@ -45,19 +45,30 @@ final class ImageAnnotationDialog {
         return selectRectangle(image, title, instruction, null);
     }
 
-    static Integer selectPuzzlePieceCount(Integer estimate) throws IOException {
+    static Integer selectPuzzlePieceCount(Integer previousCount) throws IOException {
         if (GraphicsEnvironment.isHeadless()) {
             throw new IOException("Puzzle piece count confirmation needs a desktop session.");
         }
         AtomicReference<Integer> selected = new AtomicReference<>();
-        String message = estimate == null
-                ? "The board analysis could not estimate the puzzle's total piece count. Enter the known count."
-                : "The board analysis estimates " + estimate + " total pieces. Confirm or correct the count.";
+        AtomicReference<Boolean> completed = new AtomicReference<>(false);
         try {
             SwingUtilities.invokeAndWait(() -> {
-                Object initialValue = estimate == null ? "" : estimate.toString();
+                String[] choices = {"Enter known count", "I don't know", "Cancel"};
+                int choice = JOptionPane.showOptionDialog(null,
+                        "Do you know the total number of pieces in the puzzle?",
+                        "Puzzle piece count", JOptionPane.DEFAULT_OPTION, JOptionPane.QUESTION_MESSAGE,
+                        null, choices, choices[1]);
+                if (choice == 1) {
+                    completed.set(true);
+                    return;
+                }
+                if (choice != 0) {
+                    return;
+                }
+                Object initialValue = previousCount == null ? "" : previousCount.toString();
                 while (selected.get() == null) {
-                    Object response = JOptionPane.showInputDialog(null, message, "Confirm puzzle piece count",
+                    Object response = JOptionPane.showInputDialog(null, "Enter the known total puzzle piece count.",
+                            "Puzzle piece count",
                             JOptionPane.QUESTION_MESSAGE, null, null, initialValue);
                     if (response == null) {
                         return;
@@ -65,6 +76,7 @@ final class ImageAnnotationDialog {
                     Integer count = parsePuzzlePieceCount(response.toString());
                     if (count != null) {
                         selected.set(count);
+                        completed.set(true);
                     } else {
                         JOptionPane.showMessageDialog(null, "Enter a positive whole number.",
                                 "Invalid puzzle piece count", JOptionPane.ERROR_MESSAGE);
@@ -78,7 +90,7 @@ final class ImageAnnotationDialog {
         } catch (InvocationTargetException exception) {
             throw new IOException("Could not open puzzle piece count confirmation.", exception);
         }
-        if (selected.get() == null) {
+        if (!completed.get()) {
             throw new IOException("Puzzle piece count confirmation was cancelled; annotation was not published.");
         }
         return selected.get();
