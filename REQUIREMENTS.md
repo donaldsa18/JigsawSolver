@@ -221,6 +221,8 @@ An optional live-camera mode highlights a detected loose piece and draws a guide
 - Consider small piece pitches by enlarging low-resolution boards for grid counting, bounded to 3x and
   2,000 pixels on the longest side. Require distinct periodic seam evidence on both axes; report no grid
   when the evidence is insufficient rather than inventing one from weak texture.
+- Trace small-pitch seams at increased internal resolution, enlarging by at most 2x and never enlarging
+  past a 2,000-pixel longest side; preserve the saved image and return seams in original coordinates.
 - Distinguish true piece seams from printed artwork edges, glare, shadows, and background-removal holes.
 - Identify candidate missing slots from interior gaps and/or neighboring seam evidence.
 - Any estimated grid guides over gaps must be identified as approximate guides, not detected piece boundaries; they must not count as occupied pixels during matching.
@@ -1617,6 +1619,43 @@ results are unchanged: two are correct and seed 17 remains incorrect (6x4 versus
 tracing times on the 12 new scenes had medians of 0.073 s before and 0.182 s after; they include seam
 tracing and unequal detected seam counts and are not a controlled benchmark. The scene tests use
 truth-derived region selections, one renderer and limited artwork; real-photo accuracy is unverified.
+
+For the seam-resolution follow-up, tracing at up to 2x internal enlargement improved mean seam F1
+on the preceding 24 development scenes from 0.850 to 0.889 with pipeline masks, and from 0.923 to
+0.973 with oracle masks. Oracle masks are diagnostic projected piece unions, not production inputs:
+in the unchanged tracer, they raised seed 26011 from 0.399 to 0.889 F1 and seed 37012 from 0 to
+0.915, indicating that foreground segmentation is a major remaining limitation.
+
+A separate set generated after selecting the tracing scale used seeds 48001–48012, dimensions from
+5x5 to 24x24, and completion levels from 60% to 90%. It varied the earlier specifications but still
+used one renderer, limited artwork and truth-derived region selections. Using the same pipeline mask
+and board image for both versions, exact grid counts were unchanged at 11/12, and mean internal-seam
+F1 improved from 0.858 to 0.884. Individual precision / recall / F1 at two rectified-board pixels:
+
+| Seed | Before | After |
+| --- | --- | --- |
+| 48001 | 0.980 / 0.980 / 0.980 | 0.971 / 0.989 / 0.980 |
+| 48002 | 0.657 / 0.848 / 0.740 | 0.672 / 0.972 / 0.795 |
+| 48003 | 0.997 / 0.851 / 0.918 | 1.000 / 0.940 / 0.969 |
+| 48004 | 0.999 / 0.836 / 0.910 | 1.000 / 0.954 / 0.976 |
+| 48005 | 0.986 / 0.967 / 0.976 | 0.985 / 0.991 / 0.988 |
+| 48006 | 0.982 / 0.854 / 0.913 | 0.980 / 0.937 / 0.958 |
+| 48007 | 0.979 / 0.078 / 0.144 | 1.000 / 0.086 / 0.158 |
+| 48008 | 0.990 / 0.976 / 0.983 | 0.991 / 0.998 / 0.995 |
+| 48009 | 0.994 / 0.888 / 0.938 | 0.999 / 0.934 / 0.966 |
+| 48010 | 0.965 / 0.988 / 0.976 | 0.966 / 0.997 / 0.981 |
+| 48011 | 0.791 / 0.917 / 0.849 | 0.795 / 0.942 / 0.862 |
+| 48012 | 1.000 / 0.933 / 0.965 | 1.000 / 0.955 / 0.977 |
+
+Seed 48007 remains incorrectly estimated as 13x14 instead of 13x15; its foreground-mask recall
+against projected truth is 0.087. The tracer still may report unsupported seams when masks are wrong.
+Three incomplete-border control counts remained unchanged, including one wrong count, and 20
+seam-free noise controls still yielded no grid. In a separate local timing check, with one warmup and
+four measured repetitions per case, median full-trace times were 0.126 to 0.176 s for seed 26006 and
+0.155 to 0.195 s for the 20x20 seed 26012. These small, sequential samples are not a controlled
+performance benchmark. Real-photo seam accuracy and reliable uncertainty reporting remain unverified.
+The [before/after seam comparison](docs/experiments/issue80/seam-tracing-before-after.jpg) shows
+the same input in each pair, including the unresolved weak-mask case.
 
 An evaluation against the seeded-table renderer used 16 pieces and 50% completion, with loose pieces
 on the board enabled (now `-board-pieces`). It predates the selectable annotation detectors, so

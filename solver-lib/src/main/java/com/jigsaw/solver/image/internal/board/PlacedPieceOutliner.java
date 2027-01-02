@@ -32,6 +32,8 @@ public final class PlacedPieceOutliner {
     private static final double WORK_PITCH = 100;
     /** Long side of the image the grid is counted on; resolves puzzles of up to about 2000 pieces. */
     private static final double COUNTING_SIZE = 2000;
+    /** Bound tracing enlargement without shrinking images that already exceed this size. */
+    private static final double MAX_ENLARGED_TRACING_SIZE = 2000;
     private static final double SMALLEST_COUNTING_PITCH = 35;
     private static final int SMALLEST_COUNT = 4;
     private static final double MINIMUM_GRID_EVIDENCE = 0.02;
@@ -88,7 +90,9 @@ public final class PlacedPieceOutliner {
         Mat work = new Mat();
         Mat mask = new Mat();
         try {
-            resize(board, foregroundMask, Math.min(1, WORK_PITCH / pitch), work, mask);
+            double maximumScale = Math.min(2,
+                    Math.max(1, MAX_ENLARGED_TRACING_SIZE / Math.max(board.cols(), board.rows())));
+            resize(board, foregroundMask, Math.min(maximumScale, WORK_PITCH / pitch), work, mask);
             List<Point[]> seams = new Tracer(Grooves.measure(work, mask), grid.columns(), grid.rows()).trace();
             double scaleX = (double) board.cols() / work.cols();
             double scaleY = (double) board.rows() / work.rows();

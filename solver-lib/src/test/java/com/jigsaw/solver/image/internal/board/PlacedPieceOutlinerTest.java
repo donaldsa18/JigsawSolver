@@ -123,6 +123,28 @@ class PlacedPieceOutlinerTest {
             assertEquals(8, result.columns());
             assertEquals(8, result.rows());
             assertTrue(distanceToSeam(result, new Point(150.0 * 204 / 800, 112.0 * 173 / 720)) < 4);
+            double distance = 0;
+            int tabs = 0;
+            double scaleX = (double) board.cols() / original.cols();
+            double scaleY = (double) board.rows() / original.rows();
+            for (int row = 0; row < 8; row++) {
+                for (int column = 0; column < 8; column++) {
+                    int left = column * PIECE_WIDTH;
+                    int top = row * PIECE_HEIGHT;
+                    if (row < 7) {
+                        distance += distanceToSeam(result,
+                                new Point((left + PIECE_WIDTH / 2.0) * scaleX, (top + PIECE_HEIGHT + 22) * scaleY));
+                        tabs++;
+                    }
+                    if (column < 7) {
+                        distance += distanceToSeam(result,
+                                new Point((left + PIECE_WIDTH + 22) * scaleX, (top + PIECE_HEIGHT / 2.0) * scaleY));
+                        tabs++;
+                    }
+                }
+            }
+            double meanDistance = distance / tabs;
+            assertTrue(meanDistance < 1.25, "Mean tab-tip distance: " + meanDistance);
         } finally {
             original.release();
             board.release();
