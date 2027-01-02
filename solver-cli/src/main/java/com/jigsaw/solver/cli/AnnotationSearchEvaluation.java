@@ -13,6 +13,7 @@ import java.util.Set;
 import com.fasterxml.jackson.databind.ObjectMapper;
 import com.jigsaw.solver.image.AnnotationPipelineEvaluation;
 import com.jigsaw.solver.image.SyntheticPuzzle;
+import edu.umd.cs.findbugs.annotations.NonNull;
 
 /** Reproducible, bounded search for low-quality synthetic annotations. */
 final class AnnotationSearchEvaluation {
@@ -120,12 +121,7 @@ final class AnnotationSearchEvaluation {
             replay.add("-seed");
             replay.add(Long.toString(seed));
             replay = List.copyOf(replay);
-            var options = new SyntheticPuzzle.Options(base.rows(), base.columns(), seed, base.image(),
-                    base.completionPercentage(), true, base.cutStyle(), base.sceneMegapixels(),
-                    base.sceneArrangement(), base.boardPieces(), base.referenceStyle(), base.manufacturer());
-            var generate = new JigsawSolverCli.GenerateArguments(options, arguments.generate().white(),
-                    arguments.settings().annotationAlgorithm(), arguments.settings().boardAlgorithm(),
-                    arguments.generate().artworkProvider());
+            var generate = getGenerate(base, seed, arguments);
             String[] stage = {"generation"};
             try {
                 ProjectLayout project = ProjectLayout.openOrCreate(directory, "scene");
@@ -172,6 +168,17 @@ final class AnnotationSearchEvaluation {
                     + output.resolve("annotation-search.json"));
         }
         return failures.isEmpty() ? 0 : 1;
+    }
+
+    @NonNull
+    private static JigsawSolverCli.GenerateArguments getGenerate(SyntheticPuzzle.Options base, long seed, EvaluateCommand.Arguments arguments) {
+        var options = new SyntheticPuzzle.Options(base.rows(), base.columns(), seed, base.image(),
+                base.completionPercentage(), true, base.cutStyle(), base.sceneMegapixels(),
+                base.sceneArrangement(), base.boardPieces(), base.referenceStyle(), base.manufacturer());
+        var generate = new JigsawSolverCli.GenerateArguments(options, arguments.generate().white(),
+                arguments.settings().annotationAlgorithm(), arguments.settings().boardAlgorithm(),
+                arguments.generate().artworkProvider());
+        return generate;
     }
 
     static Metrics metrics(int expected, int detected, int matched, Double precision, Double recall,
