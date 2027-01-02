@@ -139,7 +139,7 @@ jobs:
           exit $status
 
       - name: Compile benchmark sources
-        run: mvn --batch-mode --no-transfer-progress "-Djava.awt.headless=true" ${{ matrix.modules }} -Pbenchmarks -DskipTests test-compile
+        run: mvn --batch-mode --no-transfer-progress "-Djava.awt.headless=true" ${{ matrix.modules }} -Pbenchmarks compile
 
       - name: Upload test and analysis reports
         if: always()
