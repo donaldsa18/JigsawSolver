@@ -43,7 +43,7 @@ class DesktopRegionSelectorTest {
                     return optional ? null : PREVIEW_CORNERS;
                 },
                 (photo, board) -> new BoardSampleWarning(false, true),
-                warning -> prompts[0]++ == 0
+                (image, warning) -> prompts[0]++ == 0
                         ? DesktopRegionSelector.WarningAction.RETRY
                         : DesktopRegionSelector.WarningAction.CONTINUE);
         AnnotationRegions result = selector.select(preview(), Optional.empty());
@@ -59,7 +59,7 @@ class DesktopRegionSelectorTest {
                 (image, title, instruction, autoFix, initial, optional,
                         savedWithoutReference) -> optional ? null : PREVIEW_CORNERS,
                 (photo, board) -> new BoardSampleWarning(true, false),
-                warning -> DesktopRegionSelector.WarningAction.CANCEL);
+                (image, warning) -> DesktopRegionSelector.WarningAction.CANCEL);
         assertThrows(IOException.class, () -> selector.select(preview(), Optional.empty()));
     }
 
@@ -69,7 +69,7 @@ class DesktopRegionSelectorTest {
                 (image, title, instruction, autoFix, initial, optional,
                         savedWithoutReference) -> optional ? null : PREVIEW_CORNERS,
                 (photo, board) -> new BoardSampleWarning(false, false),
-                warning -> {
+                (image, warning) -> {
                     fail("Clean samples must not prompt");
                     return DesktopRegionSelector.WarningAction.CANCEL;
                 });

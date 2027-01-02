@@ -101,7 +101,7 @@ public final class DesktopRegionSelector implements RegionSelector {
             if (!warning.unreliable()) {
                 break;
             }
-            WarningAction action = warningPrompt.prompt(warning);
+            WarningAction action = warningPrompt.prompt(preview, warning);
             if (action == WarningAction.CANCEL) {
                 throw new IOException("Board selection was cancelled; annotation was not published.");
             }
@@ -152,7 +152,7 @@ public final class DesktopRegionSelector implements RegionSelector {
 
     @FunctionalInterface
     interface WarningPrompt {
-        WarningAction prompt(BoardSampleWarning warning) throws IOException;
+        WarningAction prompt(BufferedImage preview, BoardSampleWarning warning) throws IOException;
     }
 
     enum WarningAction {

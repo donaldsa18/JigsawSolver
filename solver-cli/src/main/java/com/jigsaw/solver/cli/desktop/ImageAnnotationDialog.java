@@ -15,6 +15,7 @@ import java.awt.event.MouseEvent;
 import java.awt.event.WindowAdapter;
 import java.awt.event.WindowEvent;
 import java.awt.geom.Line2D;
+import java.awt.geom.Path2D;
 import java.awt.geom.Rectangle2D;
 import java.awt.image.BufferedImage;
 import java.io.IOException;
@@ -33,8 +34,11 @@ import javax.swing.JOptionPane;
 import javax.swing.JPanel;
 import javax.swing.SwingUtilities;
 
+import com.jigsaw.solver.image.CoordinatePoint;
 import com.jigsaw.solver.image.JigsawImageService;
 import com.jigsaw.solver.image.JigsawImageService.AnnotationPoint;
+import com.jigsaw.solver.image.JigsawImageService.BoardSample;
+import com.jigsaw.solver.image.JigsawImageService.BoardSampleWarning;
 
 final class ImageAnnotationDialog {
     private ImageAnnotationDialog() {
@@ -97,7 +101,7 @@ final class ImageAnnotationDialog {
     }
 
     static DesktopRegionSelector.WarningAction confirmBoardSampleWarning(
-            JigsawImageService.BoardSampleWarning warning) throws IOException {
+            BufferedImage preview, BoardSampleWarning warning) throws IOException {
         if (GraphicsEnvironment.isHeadless()) {
             throw new IOException("Board sample confirmation needs a desktop session.");
         }
@@ -105,17 +109,16 @@ final class ImageAnnotationDialog {
                 DesktopRegionSelector.WarningAction.CANCEL);
         try {
             SwingUtilities.invokeAndWait(() -> {
-                String details = (warning.outsidePhoto()
-                        ? "The expanded sampling area extends beyond the photo.\n"
-                        : "")
-                        + (warning.inconsistentSamples()
-                                ? "The corner samples appear inconsistent or obstructed.\n"
-                                : "");
+                JPanel content = new JPanel(new BorderLayout(4, 4));
+                content.add(new JLabel("<html>Background removal may remove puzzle artwork. "
+                        + "Solid outline: board; dashed outline: sampling area; shaded area: outside photo.<br>"
+                        + "Review the numbered patches and keep the selection corners on the actual board.</html>"),
+                        BorderLayout.NORTH);
+                content.add(new BoardSamplePanel(preview, warning), BorderLayout.CENTER);
+                content.add(new JLabel(sampleDetails(warning)), BorderLayout.SOUTH);
                 String[] choices = {"Continue anyway", "Reselect board", "Cancel"};
                 int choice = JOptionPane.showOptionDialog(null,
-                        details + "Background removal may remove puzzle artwork. Sample regions should show "
-                                + "unobstructed table; keep the selection corners on the actual board. "
-                                + "Retake the photo if there is not enough surrounding table.",
+                        content,
                         "Board background samples may be unreliable", JOptionPane.DEFAULT_OPTION,
                         JOptionPane.WARNING_MESSAGE, null, choices, choices[1]);
                 if (choice == 0) {
@@ -131,6 +134,124 @@ final class ImageAnnotationDialog {
             throw new IOException("Could not open board sample confirmation.", exception);
         }
         return result.get();
+    }
+
+    static String sampleDetails(BoardSampleWarning warning) {
+        String[] names = {"1 Top left", "2 Top right", "3 Bottom right", "4 Bottom left"};
+        StringBuilder text = new StringBuilder("<html>");
+        if (warning.outsidePhoto()) {
+            text.append("The expanded sampling area extends beyond the photo.<br>");
+        }
+        for (int i = 0; i < warning.samples().size(); i++) {
+            BoardSample sample = warning.samples().get(i);
+            List<String> reasons = new ArrayList<>();
+            addOffPhotoReason(reasons, "left", sample.offLeft());
+            addOffPhotoReason(reasons, "top", sample.offTop());
+            addOffPhotoReason(reasons, "right", sample.offRight());
+            addOffPhotoReason(reasons, "bottom", sample.offBottom());
+            if (sample.tooVaried()) {
+                reasons.add("too varied");
+            }
+            if (sample.differentColor()) {
+                reasons.add("differs in color from other corners");
+            }
+            text.append(names[i]).append(": ").append(reasons.isEmpty()
+                    ? "PASS"
+                    : "FAIL - "
+                            + String.join(", ", reasons))
+                    .append("<br>");
+        }
+        return text.append("Samples are heuristic; clear obstructions or retake the photo if needed.</html>")
+                .toString();
+    }
+
+    private static void addOffPhotoReason(List<String> reasons, String edge, double distance) {
+        if (distance > 0) {
+            reasons.add("off photo " + edge + " by about " + Math.max(1, Math.round(distance)) + " source px");
+        }
+    }
+
+    static final class BoardSamplePanel extends JPanel {
+        private final transient BufferedImage image;
+        private final transient BoardSampleWarning warning;
+
+        BoardSamplePanel(BufferedImage image, BoardSampleWarning warning) {
+            this.image = image;
+            this.warning = warning;
+            setPreferredSize(new Dimension(760, 420));
+        }
+
+        @Override
+        protected void paintComponent(Graphics graphics) {
+            super.paintComponent(graphics);
+            Graphics2D g = (Graphics2D) graphics.create();
+            try {
+                g.setRenderingHint(RenderingHints.KEY_ANTIALIASING, RenderingHints.VALUE_ANTIALIAS_ON);
+                g.setColor(new Color(80, 80, 80));
+                g.fillRect(0, 0, getWidth(), getHeight());
+                double padding = Math.max(image.getWidth(), image.getHeight()) * 0.05;
+                double minX = -padding;
+                double minY = -padding;
+                double maxX = image.getWidth() + padding;
+                double maxY = image.getHeight() + padding;
+                for (CoordinatePoint point : warning.expandedOutline()) {
+                    minX = Math.min(minX, point.x() - padding);
+                    minY = Math.min(minY, point.y() - padding);
+                    maxX = Math.max(maxX, point.x() + padding);
+                    maxY = Math.max(maxY, point.y() + padding);
+                }
+                double scale = Math.min(getWidth() / (maxX - minX), getHeight() / (maxY - minY));
+                double ox = (getWidth() - (maxX - minX) * scale) / 2 - minX * scale;
+                double oy = (getHeight() - (maxY - minY) * scale) / 2 - minY * scale;
+                g.drawImage(image, (int) Math.round(ox), (int) Math.round(oy),
+                        (int) Math.round(image.getWidth() * scale),
+                        (int) Math.round(image.getHeight() * scale), null);
+                drawOutline(g, warning.board(), ox, oy, scale, Color.WHITE, false);
+                drawOutline(g, warning.expandedOutline(), ox, oy, scale, Color.YELLOW, true);
+                for (int i = 0; i < warning.samples().size(); i++) {
+                    BoardSample sample = warning.samples().get(i);
+                    drawOutline(g, sample.outline(), ox, oy, scale, sample.failed() ? Color.RED : Color.GREEN,
+                            sample.failed());
+                    double x = sample.outline().stream().mapToDouble(CoordinatePoint::x).average().orElseThrow();
+                    double y = sample.outline().stream().mapToDouble(CoordinatePoint::y).average().orElseThrow();
+                    int px = (int) Math.round(ox + x * scale);
+                    int py = (int) Math.round(oy + y * scale);
+                    int labelX = px + (i == 0 || i == 3 ? 20 : -20);
+                    int labelY = py + (i < 2 ? 20 : -20);
+                    g.setColor(Color.BLACK);
+                    g.setStroke(new BasicStroke(2));
+                    g.drawLine(px, py, labelX, labelY);
+                    g.setColor(Color.BLACK);
+                    g.fillOval(labelX - 10, labelY - 10, 20, 20);
+                    g.setColor(Color.WHITE);
+                    g.drawString(Integer.toString(i + 1), labelX - 4, labelY + 5);
+                }
+            } finally {
+                g.dispose();
+            }
+        }
+
+        private static void drawOutline(Graphics2D g, List<CoordinatePoint> points, double ox, double oy,
+                double scale, Color color, boolean dashed) {
+            if (points.isEmpty()) {
+                return;
+            }
+            Path2D path = new Path2D.Double();
+            path.moveTo(ox + points.get(0).x() * scale, oy + points.get(0).y() * scale);
+            for (int i = 1; i < points.size(); i++) {
+                path.lineTo(ox + points.get(i).x() * scale, oy + points.get(i).y() * scale);
+            }
+            path.closePath();
+            g.setStroke(new BasicStroke(4));
+            g.setColor(Color.BLACK);
+            g.draw(path);
+            g.setStroke(dashed
+                    ? new BasicStroke(2, BasicStroke.CAP_BUTT, BasicStroke.JOIN_MITER, 10,
+                            new float[]{6, 4}, 0)
+                    : new BasicStroke(2));
+            g.setColor(color);
+            g.draw(path);
+        }
     }
 
     static Integer parsePuzzlePieceCount(String value) {

@@ -695,9 +695,36 @@ public final class JigsawImageService {
     }
 
     /** A heuristic preview check, not a guarantee of correct board segmentation. */
-    public record BoardSampleWarning(boolean outsidePhoto, boolean inconsistentSamples) {
+    public record BoardSampleWarning(boolean outsidePhoto, boolean inconsistentSamples,
+            List<CoordinatePoint> board, List<CoordinatePoint> expandedOutline, List<BoardSample> samples) {
+        public BoardSampleWarning {
+            board = List.copyOf(board);
+            expandedOutline = List.copyOf(expandedOutline);
+            samples = List.copyOf(samples);
+        }
+
+        public BoardSampleWarning(boolean outsidePhoto, boolean inconsistentSamples) {
+            this(outsidePhoto, inconsistentSamples, List.of(), List.of(), List.of());
+        }
+
         public boolean unreliable() {
             return outsidePhoto || inconsistentSamples;
+        }
+    }
+
+    /** Sample outline in preview pixels and off-photo distances in original-photo pixels. */
+    public record BoardSample(List<CoordinatePoint> outline, boolean tooVaried, boolean differentColor,
+            double offLeft, double offTop, double offRight, double offBottom) {
+        public BoardSample {
+            outline = List.copyOf(outline);
+        }
+
+        public boolean offPhoto() {
+            return offLeft > 0 || offTop > 0 || offRight > 0 || offBottom > 0;
+        }
+
+        public boolean failed() {
+            return offPhoto() || tooVaried || differentColor;
         }
     }
 
@@ -721,8 +748,22 @@ public final class JigsawImageService {
                     Math.min(preview.sourceHeight() - 1,
                             Math.round((double) point.y() * preview.sourceHeight() / image.rows()))))
                     .toArray(Point[]::new);
+            double sx = (double) (preview.sourceWidth() - 1) / Math.max(1, image.cols() - 1);
+            double sy = (double) (preview.sourceHeight() - 1) / Math.max(1, image.rows() - 1);
+            List<BoardSample> samples = inspection.samples().stream().map(sample -> {
+                double minX = sample.outline().stream().mapToDouble(CoordinatePoint::x).min().orElseThrow();
+                double maxX = sample.outline().stream().mapToDouble(CoordinatePoint::x).max().orElseThrow();
+                double minY = sample.outline().stream().mapToDouble(CoordinatePoint::y).min().orElseThrow();
+                double maxY = sample.outline().stream().mapToDouble(CoordinatePoint::y).max().orElseThrow();
+                return new BoardSample(sample.outline(), sample.tooVaried(), sample.differentColor(),
+                        Math.max(0, -minX * sx), Math.max(0, -minY * sy),
+                        Math.max(0, maxX * sx - (preview.sourceWidth() - 1)),
+                        Math.max(0, maxY * sy - (preview.sourceHeight() - 1)));
+            }).toList();
             return new BoardSampleWarning(BoardBackgroundRemover.expandedContextOutsidePhoto(
-                    sourceCorners, preview.sourceWidth(), preview.sourceHeight()), inspection.inconsistentSamples());
+                    sourceCorners, preview.sourceWidth(), preview.sourceHeight()), inspection.inconsistentSamples(),
+                    board.stream().map(point -> new CoordinatePoint(point.x(), point.y())).toList(),
+                    inspection.expandedOutline(), samples);
         } finally {
             encoded.release();
             image.release();
