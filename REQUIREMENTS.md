@@ -386,7 +386,7 @@ Contour edges MUST include both snapped corner endpoints when calculating their 
 - **Handheld scene viewpoint:** frame the table from 105 cm above its surface and 20 cm behind its near edge, with small seed-dependent roll and a true pinhole projection rather than forced vertical alignment. Rendering and truth MUST use the same elevation-aware homographies; box occlusion footprints MUST follow the same camera rays. Bias the framing below centre while keeping the fitted tabletop, raised reference and leg-foot centres visible. The view is a reproducible fixture, not a calibrated phone-camera model.
 - **Additional panel/square furniture:** include an open-storage coffee construction with full-depth end panels, a centre partition and raised bottom shelf; a square coffee construction with an apron and shelf; and an oak-inspired dining construction with straight end-frame legs, crossbars/ties and a longitudinal stretcher. Reuse existing seeded selection, face rendering and support/framing geometry. The narrow console and metal-leg desk MUST remain excluded.
 - **Framing evidence and limits:** two manually inspected repository photos of the same room have far desktop-edge midpoints near 0.338 and 0.408 of image height. For 100-piece artwork scenes at seeds 42 and 43 (0.3 and 1.2 megapixels respectively), the old far-edge midpoint was approximately 0.179 and the revised midpoint approximately 0.340. This follows the framing cue without matching camera intrinsics, room contents, table dimensions or artwork. The photos are correlated and manually measured; this narrow comparison does not establish broader realism. Color is unchanged because no matched artwork or calibrated color target is available.
-- **Combined scene comparison:** the [before](docs/experiments/issue1-scene-before.png) and [after](docs/experiments/issue1-scene-after.png) use the same artwork, box, 300 pieces, seed 42, 50% completion, rounded cut, clustered layout and 1 MP output. The after combines the revised framing, clustered layout and gloss; changed piece positions follow from the revised clustering. The optional sheet is not shown. These images illustrate the changes, not a measured realism improvement.
+- **Combined scene comparison:** the [before](https://github.com/donaldsa18/JigsawSolver/blob/7b00da5613633663f4bc257a8daf5ff6770bddf0/docs/experiments/issue1-scene-before.png) and [after](https://github.com/donaldsa18/JigsawSolver/blob/7b00da5613633663f4bc257a8daf5ff6770bddf0/docs/experiments/issue1-scene-after.png) use the same artwork, box, 300 pieces, seed 42, 50% completion, rounded cut, clustered layout and 1 MP output. The after combines the revised framing, clustered layout and gloss; changed piece positions follow from the revised clustering. The optional sheet is not shown. These images illustrate the changes, not a measured realism improvement.
 - **Scene artwork scan margins:** conservatively trim narrow near-black scan borders before both puzzle and high-resolution scene sampling, without changing source files or non-scene generation. Require a near-black outer edge and a bright transition within 5% of that dimension. Log accepted crops; retain ambiguous or wide borders. Deliberately black frames may resemble scans, so this heuristic does not establish artwork fidelity.
 - **Scene contact shadows:** placed pieces, loose pieces, and the box MUST have soft, footprint-adjacent contact darkening in addition to their light-directed shadows, attenuating the underlying surface brightness.
 - **Loose-piece layout variation:** offset the target for loose pieces on the board slightly from its centre and perturb desktop packing positions by a small seeded amount, checking the same widened silhouettes against obstacles and other pieces. Retry without perturbation if the irregular packing cannot fit. This breaks up aligned packing rows without changing the piece inventory, original seeded rotations, physical piece heights, or ground-truth silhouettes.
@@ -396,7 +396,7 @@ Contour edges MUST include both snapped corner endpoints when calculating their 
 - **Brand packaging (issue #31):** scene references MUST look like a real brand's puzzle. `-manufacturer random|<name>` selects Ravensburger, Clementoni, Educa, Trefl, Schmidt, Heye, Eurographics, Castorland, Jumbo, Buffalo Games, Ceaco, MasterPieces, Galison, Pomegranate, eeBoo, Cobble Hill, Springbok, White Mountain or New York Puzzle Company; `-reference random|box|poster` selects the presentation. Random choices MUST be derived from the seed, be reproducible, and be recorded in ground truth as `manufacturer` and `referenceStyle`. With `-cut random`, a scene MUST use its brand's cut; an explicit cut wins, and `generate puzzle` is unchanged.
   - **Decisions:** print real brand names as plain text with brand-like colour schemes and layouts, without official logos or artwork, to keep scenes recognisable without shipping third-party assets. The brand picks the cut so packaging and pieces agree: grid-cut brands use `classic`, ribbon/interlocking-style brands `rounded`, and random-cut brands `jittered-grid` (an approximation; no true random cut exists). White Mountain's cut was not confirmed and is assumed grid. Box sizes and colours are approximations from web research, not measurements.
   - **Not yet supported:** Gibsons, Cra-Z-Art, Dowdle, Lang, Anatolian, Melissa & Doug, wooden puzzles (for example Liberty), Wasgij (its box shows a different scene from the puzzle), Heye's triangular box and a true random cut.
-  - **Evidence:** [before/after scenes](experiments/issue31-before-after.jpg), [all boxes](experiments/issue31-brand-boxes.jpg) and [all posters](experiments/issue31-brand-posters.jpg). Using one Met painting, 100 pieces, 50% completion, classic cut and seeds 1–6, missed loose pieces totalled 81 of 300 with the old box and 74 of 300 with random brand packaging. The grid was inferred in 6/6 old scenes and 4/6 new ones: seed 6's poster also fails with the previous reference sheet; seed 1 fails with a Clementoni box but not with Ravensburger, Eurographics or Heye boxes. The sample is too small to claim a change in accuracy.
+  - **Evidence:** [before/after scenes](https://github.com/donaldsa18/JigsawSolver/blob/a35fb11103cce2c9f045008e707e1cbb154593bd/experiments/issue31-before-after.jpg), [all boxes](https://github.com/donaldsa18/JigsawSolver/blob/a35fb11103cce2c9f045008e707e1cbb154593bd/experiments/issue31-brand-boxes.jpg) and [all posters](https://github.com/donaldsa18/JigsawSolver/blob/a35fb11103cce2c9f045008e707e1cbb154593bd/experiments/issue31-brand-posters.jpg). Using one Met painting, 100 pieces, 50% completion, classic cut and seeds 1–6, missed loose pieces totalled 81 of 300 with the old box and 74 of 300 with random brand packaging. The grid was inferred in 6/6 old scenes and 4/6 new ones: seed 6's poster also fails with the previous reference sheet; seed 1 fails with a Clementoni box but not with Ravensburger, Eurographics or Heye boxes. The sample is too small to claim a change in accuracy.
 
 - **Glossy piece faces:** render a light- and camera-dependent specular response on assembled and loose faces, with independently seeded per-piece surface tilt. Evaluate each face highlight over the same five-point area-light footprint as diffuse illumination (half weight at the center and one-eighth at each corner); this distributes the point-source lobe across a soft source without introducing a new random stream. The approximation is motivated by broad, soft face sheen visible in the repository photos, but does not model reflected surroundings or measured coating properties and is not photometrically calibrated. It must not change geometry, point-light shadow projection, or ground truth.
 
@@ -594,9 +594,9 @@ is a universal improvement. Clustered scenes expose missed pieces despite high m
 The next tuning target is piece-count/seed validity, with spaced controls retained to detect over-splitting.
 No thresholds or production selection were changed from these exploratory results.
 
-[Raw per-case scores](docs/experiments/issue7/splitter-scores.json) retain IoU, boundary quality and
+[Raw per-case scores](https://github.com/donaldsa18/JigsawSolver/blob/2224798dae701a0c40d23dd0b337322c6a13a897/docs/experiments/issue7/splitter-scores.json) retain IoU, boundary quality and
 single-run stage latency (Zulu Java 17.0.14 / OpenCV 4.9); timings are not warmed performance benchmarks.
-[Before/after](docs/experiments/issue7/same-scene-splitters.png) shows the identical seed-42 contact crop
+[Before/after](https://github.com/donaldsa18/JigsawSolver/blob/2224798dae701a0c40d23dd0b337322c6a13a897/docs/experiments/issue7/same-scene-splitters.png) shows the identical seed-42 contact crop
 in every column: unsplit oracle union on the left, each actual splitter output in the middle, and truth
 on the right. The extra distance-partition cut is intentionally visible, not hidden.
 
@@ -726,7 +726,7 @@ Held-out seeds 201-208 (same size settings), unchanged `main` versus the change.
 | **Total of 256** | **160/191** | **208/240** | **226/302** |
 
 Limitations: artwork colours close to the table are still missed, seed 207 remains poor, and GrabCut (the default)
-did not change. ![Seed 205 before and after](docs/experiments/issue8-neutral-table.jpg)
+did not change. ![Seed 205 before and after](https://github.com/donaldsa18/JigsawSolver/blob/8d67ca2ccbdd1706bfefb78e5c1753290ef421b7/docs/experiments/issue8-neutral-table.jpg)
 The renderer is synthetic; no real-photo accuracy is claimed. Reproduce with
 `evaluate annotation <folder> [-white] -pieces 64 -seed <seed> -completion 50 -cut <classic|rounded>
 -megapixels 4 -arrangement <spaced|touching> -annotation-algorithm <threshold|grabcut>`; artwork cases omit
@@ -1063,9 +1063,9 @@ annotation improvement. The final combined `verify` passes 35 focused tests (12 
 10 board-detector, 5 scene-evaluator and 8 command-parser tests), stable-JAR smoke verification,
 Spotless, PMD/CPD and SpotBugs. No full-suite, real-photo or speed improvement is claimed.
 
-Checked-in evidence: [paired comparison CSV](experiments/issue8-annotation-accuracy/comparison.csv),
-[colored detections before/after](experiments/issue8-annotation-accuracy/colored-detections.jpg), and
-[board detections before/after](experiments/issue8-annotation-accuracy/board-detections.jpg).
+Checked-in evidence: [paired comparison CSV](https://github.com/donaldsa18/JigsawSolver/blob/55a0c4b634646d9138253986e3e9de8128c1bbc5/experiments/issue8-annotation-accuracy/comparison.csv),
+[colored detections before/after](https://github.com/donaldsa18/JigsawSolver/blob/55a0c4b634646d9138253986e3e9de8128c1bbc5/experiments/issue8-annotation-accuracy/colored-detections.jpg), and
+[board detections before/after](https://github.com/donaldsa18/JigsawSolver/blob/55a0c4b634646d9138253986e3e9de8128c1bbc5/experiments/issue8-annotation-accuracy/board-detections.jpg).
 
 PR #73 was created before merging latest main into its branch. The clean upstream merge
 `2d5440e` was revalidated with 50 focused tests, packaging and quality checks. Four critical
@@ -1169,7 +1169,7 @@ localized texture/color trials are not adopted because of table leakage or contr
 Spatial closing is not adopted because it adds background and changes gap geometry. Raw boundary F1
 slightly decreases (25.65% to 25.38%), most missing artwork remains missing, and reference calibration
 still rejects this fixture. This is a partial synthetic-fixture improvement, not a complete fix or
-real-photo validation. [Individual comparisons, exact metrics and reproduction](docs/experiments/issue16-background-removal.md)
+real-photo validation. [Individual comparisons, exact metrics and reproduction](https://github.com/donaldsa18/JigsawSolver/blob/4c74c11b5902fd6875ecd77cf84b90fbcac190a9/docs/experiments/issue16-background-removal.md)
 record the evidence and remaining limitations.
 
 **Follow-up decision (issue #16): guarded reference-based artwork restoration.** On the identical
@@ -1190,7 +1190,7 @@ Unfiltered restoration reaches 42.06% recall but adds more background; spatial o
 component cutoffs sacrifice recall without fixing boundaries. Boundary F1 decreases from 25.38%
 to 21.00%, most missing artwork remains missing, and real-photo accuracy remains unvalidated.
 This is a partial mask-area improvement, not full-piece recovery or a complete resolution of #16.
-[Before/after comparison](docs/experiments/issue16-reference-restoration-before-after.jpg) includes
+[Before/after comparison](https://github.com/donaldsa18/JigsawSolver/blob/b8420ce025e98993a39f7de21f0e897eb7d580ab/docs/experiments/issue16-reference-restoration-before-after.jpg) includes
 the unchanged input and an evaluation-only ground-truth silhouette.
 
 **Board-mask regression gates (issue #16).** The saved end-to-end board alpha is scored against
@@ -1617,19 +1617,19 @@ are in [Design section 10](DESIGN.md#10-detailed-usage-and-operational-reference
 
 ### 12.1 Board-component validation
 
-The smaller board-component cutoff retains disconnected artwork fragments while still rejecting specks. In the reported Garden View fixture, ordinary saved-mask recall improves from 20.96% to 30.08%, with precision 99.65% to 99.72%; most missing artwork remains missing and boundary F1 slightly decreases. Three white/artwork controls are unchanged and a larger artwork control improves slightly. [Nine isolated hypotheses, before/after images and exact data](docs/experiments/issue16-background-removal.md) document this partial improvement; it is not validated real-photo accuracy.
+The smaller board-component cutoff retains disconnected artwork fragments while still rejecting specks. In the reported Garden View fixture, ordinary saved-mask recall improves from 20.96% to 30.08%, with precision 99.65% to 99.72%; most missing artwork remains missing and boundary F1 slightly decreases. Three white/artwork controls are unchanged and a larger artwork control improves slightly. [Nine isolated hypotheses, before/after images and exact data](https://github.com/donaldsa18/JigsawSolver/blob/4c74c11b5902fd6875ecd77cf84b90fbcac190a9/docs/experiments/issue16-background-removal.md) document this partial improvement; it is not validated real-photo accuracy.
 
-The conditional border-retention alternative improves the reconstructed synthetic Garden Java final board mask from precision/recall/IoU/boundary-F1 .9975/.3989/.3984/.2100 (807 false pixels) to .9949/.9725/.9677/.7950 (3,966 false pixels). The [before-and-after comparison](docs/experiments/issue16-garden-java-before-after.png) shows an enlarged false-positive overlay. Without a reference, recall changes from .3008 to .9694 and false pixels from 668 to 3,890. In twelve separately generated complete-border scenes, two recover artwork with 39 and 55 additional false pixels; ten remain unchanged. The screen avoids known strong-mask failures in tested cases but misses some undersegmentation. Scenes use truth-derived selections, one renderer and limited artwork; no independently annotated real photograph or general gap-safety guarantee is available. One matched Garden process sample rose from 18.19 to 25.07 seconds and from 924 to 1,286 MiB peak working set; this is not a benchmark distribution.
+The conditional border-retention alternative improves the reconstructed synthetic Garden Java final board mask from precision/recall/IoU/boundary-F1 .9975/.3989/.3984/.2100 (807 false pixels) to .9949/.9725/.9677/.7950 (3,966 false pixels). The [before-and-after comparison](https://github.com/donaldsa18/JigsawSolver/blob/ee0fbcd46ec0b14e306fb6e986814ecde40ada7d/docs/experiments/issue16-garden-java-before-after.png) shows an enlarged false-positive overlay. Without a reference, recall changes from .3008 to .9694 and false pixels from 668 to 3,890. In twelve separately generated complete-border scenes, two recover artwork with 39 and 55 additional false pixels; ten remain unchanged. The screen avoids known strong-mask failures in tested cases but misses some undersegmentation. Scenes use truth-derived selections, one renderer and limited artwork; no independently annotated real photograph or general gap-safety guarantee is available. One matched Garden process sample rose from 18.19 to 25.07 seconds and from 924 to 1,286 MiB peak working set; this is not a benchmark distribution.
 
 ### 12.2 Generated-scene replay example
 
-[Example replayed scene, seed 42](docs/images/reproducible-scene-seed42.png): two independent JVM runs with `-pieces 9 -seed 42 -megapixels 0.1` produced identical generated images and ground truth. The sample uses public-domain Met artwork (object 437609) and a CC0 Poly Haven table texture; it is a stylized synthetic scene, not evidence of real-photo accuracy.
+[Example replayed scene, seed 42](https://github.com/donaldsa18/JigsawSolver/blob/d3dead6a476c4a46fd219985d0522968e028a431/docs/images/reproducible-scene-seed42.png): two independent JVM runs with `-pieces 9 -seed 42 -megapixels 0.1` produced identical generated images and ground truth. The sample uses public-domain Met artwork (object 437609) and a CC0 Poly Haven table texture; it is a stylized synthetic scene, not evidence of real-photo accuracy.
 
 ### 12.3 Touching-splitter observations
 
 The [14-case results and decisions](REQUIREMENTS.md) include spaced controls, touching pairs and
-clusters with white/procedural artwork. See [raw scores](docs/experiments/issue7/splitter-scores.json)
-and [same-scene before/after outputs](docs/experiments/issue7/same-scene-splitters.png).
+clusters with white/procedural artwork. See [raw scores](https://github.com/donaldsa18/JigsawSolver/blob/2224798dae701a0c40d23dd0b337322c6a13a897/docs/experiments/issue7/splitter-scores.json)
+and [same-scene before/after outputs](https://github.com/donaldsa18/JigsawSolver/blob/2224798dae701a0c40d23dd0b337322c6a13a897/docs/experiments/issue7/same-scene-splitters.png).
 The shape-only method found every contact-pair piece in this sample but also over-split single pieces;
 the comparison does not justify changing the default.
 
@@ -1902,7 +1902,7 @@ improvement. Round/oval tops, drawers, chairs, glass, calibrated materials and i
 furniture meshes are not implemented; round tops need a shape-aware packing region,
 so a circular appearance over rectangular placement bounds was not used.
 
-![Paired original and seed-selected table scenes](docs/experiments/issue47/table-comparison.png)
+![Paired original and seed-selected table scenes](https://github.com/donaldsa18/JigsawSolver/blob/a43fb7d0b9602967534a6ebb4075e53548f012c1/docs/experiments/issue47/table-comparison.png)
 
 | Seed | Selected construction | Width × depth × height (cm) | Unchanged clean files | Fresh-JVM photo/truth replay |
 | --- | --- | --- | --- | --- |
@@ -1914,8 +1914,8 @@ The final paired baseline source was `4203d42`, including the newly merged
 manufacturer packaging and reference selection; all three original scenes used the existing
 120 × 60 × 73 cm desk. All 84 non-scene run files, including clean truth and piece
 PNGs, matched before/after bytes; all three photos and their scene truth files
-matched fresh-JVM replay bytes after integration. [Exact comparison data and image hashes](docs/experiments/issue47/table-comparison.csv)
-are retained with the [original procedural artwork](docs/experiments/issue47/artwork.png).
+matched fresh-JVM replay bytes after integration. [Exact comparison data and image hashes](https://github.com/donaldsa18/JigsawSolver/blob/a43fb7d0b9602967534a6ebb4075e53548f012c1/docs/experiments/issue47/table-comparison.csv)
+are retained with the [original procedural artwork](https://github.com/donaldsa18/JigsawSolver/blob/84de5290f15cd64d715d8ada421346f838e84df6/docs/experiments/issue47/artwork.png).
 Publication reports and timestamps are not part of that clean-artifact identity claim.
 
 The new scene-construction regression failed on the original renderer and passed
@@ -2145,11 +2145,11 @@ Scene photos and truth intentionally change with the new catalogue; clean
 puzzle equivalence is not a promise that downstream detections on changed
 photos will be identical.
 
-![Same-seed baseline and new construction scenes](docs/experiments/issue47-coffee-dining/coffee-dining-comparison.png)
+![Same-seed baseline and new construction scenes](https://github.com/donaldsa18/JigsawSolver/blob/bec02804de1f38a627cd24a2e84ef4b8123d2144/docs/experiments/issue47-coffee-dining/coffee-dining-comparison.png)
 
-[All eight construction examples](docs/experiments/issue47-coffee-dining/coffee-dining-catalogue.png),
-[underframe-only diagnostics](docs/experiments/issue47-coffee-dining/coffee-dining-underframes.png)
-and [exact 25-case results](docs/experiments/issue47-coffee-dining/coffee-dining-validation.csv)
+[All eight construction examples](https://github.com/donaldsa18/JigsawSolver/blob/bec02804de1f38a627cd24a2e84ef4b8123d2144/docs/experiments/issue47-coffee-dining/coffee-dining-catalogue.png),
+[underframe-only diagnostics](https://github.com/donaldsa18/JigsawSolver/blob/bec02804de1f38a627cd24a2e84ef4b8123d2144/docs/experiments/issue47-coffee-dining/coffee-dining-underframes.png)
+and [exact 25-case results](https://github.com/donaldsa18/JigsawSolver/blob/bec02804de1f38a627cd24a2e84ef4b8123d2144/docs/experiments/issue47-coffee-dining/coffee-dining-validation.csv)
 are included for review. Diagnostic views omit the tabletop to expose shelves,
 rails and ties hidden in the real high-angle scene; they use the production
 frame renderer, not another proposed scene renderer.
@@ -2221,11 +2221,11 @@ cases use 0.1 MP.
   and pass after it; frame comparisons use identical dimensions and palettes
   to distinguish real geometry from a color-only change.
 
-![Same-seed panel, square and oak before/after scenes](docs/experiments/issue47-panel-square/panel-square-comparison.png)
+![Same-seed panel, square and oak before/after scenes](https://github.com/donaldsa18/JigsawSolver/blob/bf1f40cc8be0081a379bb06eb88e226615f68e2c/docs/experiments/issue47-panel-square/panel-square-comparison.png)
 
-[New scene examples](docs/experiments/issue47-panel-square/panel-square-examples.png),
-[underframe-only diagnostic views](docs/experiments/issue47-panel-square/panel-square-underframes.png)
-and [exact 16-case CSV](docs/experiments/issue47-panel-square/panel-square-validation.csv)
+[New scene examples](https://github.com/donaldsa18/JigsawSolver/blob/bf1f40cc8be0081a379bb06eb88e226615f68e2c/docs/experiments/issue47-panel-square/panel-square-examples.png),
+[underframe-only diagnostic views](https://github.com/donaldsa18/JigsawSolver/blob/bf1f40cc8be0081a379bb06eb88e226615f68e2c/docs/experiments/issue47-panel-square/panel-square-underframes.png)
+and [exact 16-case CSV](https://github.com/donaldsa18/JigsawSolver/blob/bf1f40cc8be0081a379bb06eb88e226615f68e2c/docs/experiments/issue47-panel-square/panel-square-validation.csv)
 are committed for review. The diagnostics omit the tabletop and are not complete
 scene proposals. Scene photos/truth intentionally change; clean-file equivalence
 does not promise identical downstream detections on different photos.

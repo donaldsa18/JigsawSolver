@@ -914,7 +914,7 @@ The reference is packaged like a real brand's puzzle: either a box or a loose po
 | `cobble-hill` | bottom band | `jittered-grid` |
 | `springbok`, `new-york-puzzle-company` | title above, count below | `jittered-grid` |
 
-![Brand boxes](experiments/issue31-brand-boxes.jpg)
+![Brand boxes](https://github.com/donaldsa18/JigsawSolver/blob/a35fb11103cce2c9f045008e707e1cbb154593bd/experiments/issue31-brand-boxes.jpg)
 
 For `generate scene`, the brand therefore decides a `random` cut, so the same seed can give a different cut than `generate puzzle`; an explicit `-cut` always wins.
 
