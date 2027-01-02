@@ -44,6 +44,10 @@ Public entry points are in `com.jigsaw.solver.image`:
 - `CoordinateTransform`, `CoordinatePoint`, `PieceGeometry`, and result records preserve
   coordinate-space boundaries.
 
+Desktop region selectors validate loose-piece polygons through `JigsawImageService` using public
+annotation points. The facade delegates to the same validator used by annotation, keeping the
+desktop adapter independent of internal model and annotation packages.
+
 Implementation packages are under `com.jigsaw.solver.image.internal`:
 
 | Package | Responsibility |

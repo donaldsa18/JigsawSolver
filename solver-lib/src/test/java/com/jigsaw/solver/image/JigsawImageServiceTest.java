@@ -22,6 +22,7 @@ import com.jigsaw.solver.image.internal.opencv.OpenCvImages;
 
 import nu.pattern.OpenCV;
 
+import static org.junit.jupiter.api.Assertions.assertDoesNotThrow;
 import static org.junit.jupiter.api.Assertions.assertEquals;
 import static org.junit.jupiter.api.Assertions.assertFalse;
 import static org.junit.jupiter.api.Assertions.assertThrows;
@@ -60,6 +61,36 @@ class JigsawImageServiceTest {
                 new JigsawImageService.AnnotationPoint(190, 10),
                 new JigsawImageService.AnnotationPoint(190, 150),
                 new JigsawImageService.AnnotationPoint(10, 150));
+    }
+
+    @Test
+    void validatesConcaveLoosePieceRegionThroughPublicApi() {
+        var polygon = List.of(
+                new JigsawImageService.AnnotationPoint(0, 0),
+                new JigsawImageService.AnnotationPoint(9, 0),
+                new JigsawImageService.AnnotationPoint(9, 9),
+                new JigsawImageService.AnnotationPoint(5, 5),
+                new JigsawImageService.AnnotationPoint(0, 9));
+        assertDoesNotThrow(() -> JigsawImageService.validateLoosePieceRegion(polygon, 10, 10));
+    }
+
+    @Test
+    void rejectsInvalidLoosePieceRegionsThroughPublicApi() {
+        var a = new JigsawImageService.AnnotationPoint(0, 0);
+        var b = new JigsawImageService.AnnotationPoint(9, 0);
+        var c = new JigsawImageService.AnnotationPoint(9, 9);
+        var crossing = List.of(a, c, b, new JigsawImageService.AnnotationPoint(0, 9));
+        var nullVertex = java.util.Arrays.asList(a, b, null);
+        var outOfBounds = List.of(a, b, new JigsawImageService.AnnotationPoint(10, 9));
+        var repeatedVertex = List.of(a, b, c, a);
+        for (var polygon : java.util.Arrays.asList(null, nullVertex, outOfBounds, repeatedVertex)) {
+            IOException error = assertThrows(IOException.class,
+                    () -> JigsawImageService.validateLoosePieceRegion(polygon, 10, 10));
+            assertTrue(error.getMessage().contains("at least three distinct points in the photo"));
+        }
+        IOException error = assertThrows(IOException.class,
+                () -> JigsawImageService.validateLoosePieceRegion(crossing, 10, 10));
+        assertTrue(error.getMessage().contains("edges must not cross or touch"));
     }
 
     @Test
