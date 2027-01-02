@@ -154,7 +154,7 @@ final class ImageAnnotationDialog {
         String[] names = {"1 Top left", "2 Top right", "3 Bottom right", "4 Bottom left"};
         StringBuilder text = new StringBuilder("<html>");
         if (warning.outsidePhoto()) {
-            text.append("The expanded sampling area extends beyond the photo.<br>");
+            text.append("Too much of the sampling area extends beyond the photo to check the table.<br>");
         }
         for (int i = 0; i < warning.samples().size(); i++) {
             BoardSample sample = warning.samples().get(i);
@@ -169,10 +169,9 @@ final class ImageAnnotationDialog {
             if (sample.differentColor()) {
                 reasons.add("differs in color from other corners");
             }
-            text.append(names[i]).append(": ").append(reasons.isEmpty()
-                    ? "PASS"
-                    : "FAIL - "
-                            + String.join(", ", reasons))
+            String status = sample.failed() ? "FAIL" : sample.checked() ? "PASS" : "NOT CHECKED";
+            text.append(names[i]).append(": ").append(status)
+                    .append(reasons.isEmpty() ? "" : " - " + String.join(", ", reasons))
                     .append("<br>");
         }
         return text.append("Samples are heuristic; clear obstructions or retake the photo if needed.</html>")
@@ -224,8 +223,8 @@ final class ImageAnnotationDialog {
                 drawOutline(g, warning.expandedOutline(), ox, oy, scale, Color.YELLOW, true);
                 for (int i = 0; i < warning.samples().size(); i++) {
                     BoardSample sample = warning.samples().get(i);
-                    drawOutline(g, sample.outline(), ox, oy, scale, sample.failed() ? Color.RED : Color.GREEN,
-                            sample.failed());
+                    Color color = sample.failed() ? Color.RED : sample.checked() ? Color.GREEN : Color.LIGHT_GRAY;
+                    drawOutline(g, sample.outline(), ox, oy, scale, color, sample.failed() || !sample.checked());
                     double x = sample.outline().stream().mapToDouble(CoordinatePoint::x).average().orElseThrow();
                     double y = sample.outline().stream().mapToDouble(CoordinatePoint::y).average().orElseThrow();
                     int px = (int) Math.round(ox + x * scale);

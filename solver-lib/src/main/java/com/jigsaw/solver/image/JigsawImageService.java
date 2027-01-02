@@ -660,19 +660,18 @@ public final class JigsawImageService {
         }
     }
 
-    /** Sample outline in preview pixels and off-photo distances in original-photo pixels. */
-    public record BoardSample(List<CoordinatePoint> outline, boolean tooVaried, boolean differentColor,
-            double offLeft, double offTop, double offRight, double offBottom) {
+    /**
+     * Sample outline in preview pixels and off-photo distances in original-photo pixels. A sample that lies
+     * mostly outside the photo is not checked.
+     */
+    public record BoardSample(List<CoordinatePoint> outline, boolean checked, boolean tooVaried,
+            boolean differentColor, double offLeft, double offTop, double offRight, double offBottom) {
         public BoardSample {
             outline = List.copyOf(outline);
         }
 
-        public boolean offPhoto() {
-            return offLeft > 0 || offTop > 0 || offRight > 0 || offBottom > 0;
-        }
-
         public boolean failed() {
-            return offPhoto() || tooVaried || differentColor;
+            return tooVaried || differentColor;
         }
     }
 
@@ -690,12 +689,6 @@ public final class JigsawImageService {
             }
             Point[] corners = board.stream().map(point -> new Point(point.x(), point.y())).toArray(Point[]::new);
             var inspection = BoardBackgroundRemover.inspectSamples(image, corners);
-            Point[] sourceCorners = board.stream().map(point -> new Point(
-                    Math.min(preview.sourceWidth() - 1,
-                            Math.round((double) point.x() * preview.sourceWidth() / image.cols())),
-                    Math.min(preview.sourceHeight() - 1,
-                            Math.round((double) point.y() * preview.sourceHeight() / image.rows()))))
-                    .toArray(Point[]::new);
             double sx = (double) (preview.sourceWidth() - 1) / Math.max(1, image.cols() - 1);
             double sy = (double) (preview.sourceHeight() - 1) / Math.max(1, image.rows() - 1);
             List<BoardSample> samples = inspection.samples().stream().map(sample -> {
@@ -703,13 +696,12 @@ public final class JigsawImageService {
                 double maxX = sample.outline().stream().mapToDouble(CoordinatePoint::x).max().orElseThrow();
                 double minY = sample.outline().stream().mapToDouble(CoordinatePoint::y).min().orElseThrow();
                 double maxY = sample.outline().stream().mapToDouble(CoordinatePoint::y).max().orElseThrow();
-                return new BoardSample(sample.outline(), sample.tooVaried(), sample.differentColor(),
+                return new BoardSample(sample.outline(), sample.checked(), sample.tooVaried(), sample.differentColor(),
                         Math.max(0, -minX * sx), Math.max(0, -minY * sy),
                         Math.max(0, maxX * sx - (preview.sourceWidth() - 1)),
                         Math.max(0, maxY * sy - (preview.sourceHeight() - 1)));
             }).toList();
-            return new BoardSampleWarning(BoardBackgroundRemover.expandedContextOutsidePhoto(
-                    sourceCorners, preview.sourceWidth(), preview.sourceHeight()), inspection.inconsistentSamples(),
+            return new BoardSampleWarning(inspection.outsidePhoto(), inspection.inconsistentSamples(),
                     board.stream().map(point -> new CoordinatePoint(point.x(), point.y())).toList(),
                     inspection.expandedOutline(), samples);
         } finally {

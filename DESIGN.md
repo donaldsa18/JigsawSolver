@@ -686,13 +686,14 @@ Every new `annotations.json` records `referenceAvailable` as `true` or `false`. 
 
 Interactive `annotate` asks for an approximate puzzle piece count before board analysis, or allows the user to indicate it is unknown. A supplied positive count is saved as `nominalPieceCount`, separately from an independently confirmed exact `confirmedPieceCount` and the inferred `boardTrace.progress`; it guides approximate grid estimation, not independent confirmation of the grid. Cancelling the prompt aborts publication, while non-interactive annotation does not prompt.
 
-Interactive board selection checks whether the 1.12x expanded context crosses the source photo and compares the four rectified corner seed samples in Lab space on the selection preview. Large inter-sample color differences or within-sample variation trigger a warning with continue, reselect and cancel choices; reselect preserves the previous corners. The color check is approximate because preview scaling can change the samples, and it cannot reliably distinguish patterned table, shadows, or similarly colored obstructions. It is not a segmentation guarantee. Saved-region and noninteractive processing do not prompt or alter coordinates.
+Interactive board selection compares the four rectified corner seed samples of the 1.12x expanded context in Lab space on the selection preview. `PhotoCoverage` marks which context pixels come from the photo: a corner patch less than half covered is skipped, and fewer than three usable patches triggers the off-photo warning. Background removal takes table seeds only from covered pixels and fills the rest with the mean seed color so GrabCut does not learn the black warp border; if no seed pixel is covered it falls back to the unfiltered seeds. Contexts fully inside the photo are processed as before. Large inter-sample color differences or within-sample variation trigger a warning with continue, reselect and cancel choices; reselect preserves the previous corners. The color check is approximate because preview scaling can change the samples, and it cannot reliably distinguish patterned table, shadows, or similarly colored obstructions. It is not a segmentation guarantee. Saved-region and noninteractive processing do not prompt or alter coordinates.
 
 The warning maps each rectified seed rectangle back to the preview using the inverse context homography.
 The photo is padded with shaded space, and the board, expanded context and numbered samples are drawn
 with distinct outlines. Per-corner reasons report excessive variation, largest pairwise color disagreement
 (ties remain ambiguous), and approximate overflow beyond each photo edge in original-image pixels.
-This only explains the existing heuristic; off-photo black fill can still affect its statistics.
+A patch skipped for being mostly off the photo is shown gray and labeled NOT CHECKED rather than failed.
+This only explains the existing heuristic.
 
 Box piece-count suggestions use RapidOCR-Java 0.0.7 with bundled PP-OCRv3 ONNX models in the desktop CLI.
 The library facade supplies only a masked bounding crop of the selected full reference-object footprint
