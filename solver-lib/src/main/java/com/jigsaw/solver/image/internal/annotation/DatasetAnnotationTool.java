@@ -895,7 +895,7 @@ public final class DatasetAnnotationTool {
                         .map(point -> new JigsawImageService.AnnotationPoint(point.x(), point.y())).toList();
     }
 
-    private static List<PixelPoint> toPixelPoints(List<JigsawImageService.AnnotationPoint> points) {
+    public static List<PixelPoint> toPixelPoints(List<JigsawImageService.AnnotationPoint> points) {
         return points == null
                 ? null
                 : points.stream()
