@@ -10,14 +10,18 @@ import java.util.function.UnaryOperator;
 
 import javax.imageio.ImageIO;
 
+import com.jigsaw.solver.image.JigsawImageService;
 import com.jigsaw.solver.image.JigsawImageService.AnnotationPoint;
 import com.jigsaw.solver.image.JigsawImageService.AnnotationPreview;
 import com.jigsaw.solver.image.JigsawImageService.AnnotationRegions;
+import com.jigsaw.solver.image.JigsawImageService.BoardSampleWarning;
 import com.jigsaw.solver.image.JigsawImageService.RegionSelector;
 
 public final class DesktopRegionSelector implements RegionSelector {
     private static final String LOOSE_AREA_TITLE = "Select loose-piece area";
     private final QuadrilateralSelector selector;
+    private final SampleInspector inspector;
+    private final WarningPrompt warningPrompt;
 
     public DesktopRegionSelector() {
         this((image, title, instruction, autoFix, initialCorners, optional, savedWithoutReference) -> {
@@ -32,7 +36,15 @@ public final class DesktopRegionSelector implements RegionSelector {
     }
 
     DesktopRegionSelector(QuadrilateralSelector selector) {
+        this(selector, (preview, points) -> JigsawImageService.inspectBoardSamples(preview,
+                points.stream().map(point -> new AnnotationPoint(point.x, point.y)).toList()),
+                ImageAnnotationDialog::confirmBoardSampleWarning);
+    }
+
+    DesktopRegionSelector(QuadrilateralSelector selector, SampleInspector inspector, WarningPrompt warningPrompt) {
         this.selector = selector;
+        this.inspector = inspector;
+        this.warningPrompt = warningPrompt;
     }
 
     @Override
@@ -77,14 +89,27 @@ public final class DesktopRegionSelector implements RegionSelector {
                                 + "sides, or skip if the object is no longer present.",
                 null, initialReferenceObject, true,
                 saved != null && saved.referenceObjectCorners() == null);
-        List<Point> board = selector.select(
-                preview, "Select puzzle board",
-                initialBoard == null
-                        ? "Drag a rough box around the board, then drag the four numbered corners onto its corners. "
-                                + "Click Auto-fix corners to snap toward nearby edges, review or adjust the result, "
-                                + "then click Submit."
-                        : "Adjust the saved board corners if needed, then click Submit.",
-                corners -> new BoardCornerRefiner().refine(preview, corners), initialBoard, false, false);
+        List<Point> board;
+        while (true) {
+            board = selector.select(
+                    preview, "Select puzzle board",
+                    "<html>Drag a rough box, then align all four corners with the actual board. "
+                            + "Leave unobstructed table visible outside the board, especially near its corners.<br>"
+                            + "Use Auto-fix corners if helpful; review the corners before submitting.</html>",
+                    corners -> new BoardCornerRefiner().refine(preview, corners), initialBoard, false, false);
+            BoardSampleWarning warning = inspector.inspect(selectionPreview, board);
+            if (!warning.unreliable()) {
+                break;
+            }
+            WarningAction action = warningPrompt.prompt(warning);
+            if (action == WarningAction.CANCEL) {
+                throw new IOException("Board selection was cancelled; annotation was not published.");
+            }
+            if (action == WarningAction.CONTINUE) {
+                break;
+            }
+            initialBoard = board;
+        }
         List<Point> loose = selector.select(
                 preview, LOOSE_AREA_TITLE,
                 initialLoose == null
@@ -113,6 +138,20 @@ public final class DesktopRegionSelector implements RegionSelector {
         List<Point> select(BufferedImage image, String title, String instruction,
                 UnaryOperator<List<Point>> autoFix, List<Point> initialCorners,
                 boolean optional, boolean savedWithoutReference) throws IOException;
+    }
+
+    @FunctionalInterface
+    interface SampleInspector {
+        BoardSampleWarning inspect(AnnotationPreview preview, List<Point> board) throws IOException;
+    }
+
+    @FunctionalInterface
+    interface WarningPrompt {
+        WarningAction prompt(BoardSampleWarning warning) throws IOException;
+    }
+
+    enum WarningAction {
+        CONTINUE, RETRY, CANCEL
     }
 
     private static List<Point> toPreview(

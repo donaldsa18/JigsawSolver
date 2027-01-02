@@ -52,7 +52,8 @@ release tags available.
 During annotation:
 
 1. Select the reference artwork, or choose **Skip reference**.
-2. Adjust the four board corners.
+2. Align the four corners with the board itself; keep unobstructed table visible outside its corners.
+   If warned about background samples, reselect, retake the photo, or continue with care.
 3. Select the loose-piece area, leaving exposed table around the pieces. Shift-click an edge to add points
    for an irregular boundary; drag handles to adjust them, or right-click a handle to remove it.
 4. Enter the total piece count if you know it, or choose **I don't know**.

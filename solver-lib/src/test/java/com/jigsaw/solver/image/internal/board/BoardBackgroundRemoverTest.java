@@ -16,12 +16,52 @@ import com.jigsaw.solver.image.internal.geometry.PerspectiveCropper;
 import nu.pattern.OpenCV;
 
 import static org.junit.jupiter.api.Assertions.assertEquals;
+import static org.junit.jupiter.api.Assertions.assertFalse;
 import static org.junit.jupiter.api.Assertions.assertTrue;
 
 class BoardBackgroundRemoverTest {
     @BeforeAll
     static void loadOpenCv() {
         OpenCV.loadLocally();
+    }
+
+    @Test
+    void detectsExpandedContextOutsidePhotoAndInconsistentCornerSamples() {
+        Mat source = new Mat(600, 600, CvType.CV_8UC3, new Scalar(80, 120, 160));
+        Point[] corners = {
+                new Point(100, 100), new Point(499, 100), new Point(499, 499), new Point(100, 499)
+        };
+        try {
+            var clean = BoardBackgroundRemover.inspectSamples(source, corners);
+            assertFalse(clean.outsidePhoto());
+            assertFalse(clean.inconsistentSamples());
+
+            Imgproc.rectangle(source, new Rect(75, 75, 15, 15), new Scalar(240, 240, 240), Imgproc.FILLED);
+            assertTrue(BoardBackgroundRemover.inspectSamples(source, corners).inconsistentSamples());
+
+            corners[0] = new Point(0, 0);
+            assertTrue(BoardBackgroundRemover.inspectSamples(source, corners).outsidePhoto());
+        } finally {
+            source.release();
+        }
+    }
+
+    @Test
+    void toleratesModerateCornerLightingDifferences() {
+        Mat source = new Mat(600, 600, CvType.CV_8UC3);
+        Point[] corners = {
+                new Point(100, 100), new Point(499, 100), new Point(499, 499), new Point(100, 499)
+        };
+        try {
+            for (int y = 0; y < source.rows(); y++) {
+                int shade = 75 + y / 30;
+                Imgproc.line(source, new Point(0, y), new Point(599, y),
+                        new Scalar(shade, shade + 25, shade + 50));
+            }
+            assertFalse(BoardBackgroundRemover.inspectSamples(source, corners).inconsistentSamples());
+        } finally {
+            source.release();
+        }
     }
 
     @Test

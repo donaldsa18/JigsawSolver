@@ -481,6 +481,14 @@ Contour edges MUST include both snapped corner endpoints when calculating their 
 
 Each stage must be callable independently for tests and diagnostics.
 
+Interactive board selection MUST warn before processing when the expanded background context extends beyond
+the photo or its corner samples appear inconsistent, and allow continuing, reselecting with the previous
+corners, or cancelling. Selection guidance MUST keep corners on the actual board and request visible,
+unobstructed table around it. This preview-scale color heuristic can miss similarly colored or uniformly
+contaminated samples and can warn on strongly patterned surfaces or lighting; silent/saved-region workflows
+remain unchanged. In a limited eight-seed synthetic check, 0/8 natural scenes warned and 8/8 warned after
+injecting a contrasting patch into one corner; this is not a real-photo accuracy estimate.
+
 For board-background removal, a rectified context whose shortest side is below 100 pixels MUST be
 upsampled by at most 3x, subject to the 1600-pixel longest-side bound, before GrabCut. Use linear
 interpolation for upsampling and map the segmentation back to board coordinates. This is a bounded
