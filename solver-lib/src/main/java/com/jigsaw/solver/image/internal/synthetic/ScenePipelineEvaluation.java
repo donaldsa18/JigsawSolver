@@ -38,9 +38,9 @@ import com.jigsaw.solver.image.SyntheticPuzzle.DetectionEvaluation;
 import com.jigsaw.solver.image.SyntheticPuzzle.TouchingSplitterEvaluation;
 import com.jigsaw.solver.image.internal.annotation.AnnotationStrategy;
 import com.jigsaw.solver.image.internal.annotation.DatasetAnnotationTool;
-import com.jigsaw.solver.image.internal.board.BoardOcclusionMask;
 import com.jigsaw.solver.image.internal.board.BoardBackgroundRemover;
 import com.jigsaw.solver.image.internal.board.BoardForegroundRefiner;
+import com.jigsaw.solver.image.internal.board.BoardOcclusionMask;
 import com.jigsaw.solver.image.internal.board.BoardPieceTracer;
 import com.jigsaw.solver.image.internal.board.GridOccupancy;
 import com.jigsaw.solver.image.internal.board.PlacedPieceOutliner;
@@ -643,7 +643,8 @@ public final class ScenePipelineEvaluation {
                 uncertain++;
             }
             boolean unknown = !occlusionCells.isEmpty() && occlusionCells.get(index).coverage() > 0.5;
-            GridOccupancy.State expected = unknown ? GridOccupancy.State.UNCERTAIN
+            GridOccupancy.State expected = unknown
+                    ? GridOccupancy.State.UNCERTAIN
                     : placed.contains(index) ? GridOccupancy.State.OCCUPIED : GridOccupancy.State.EMPTY;
             if (state == expected) {
                 correct++;
@@ -914,7 +915,8 @@ public final class ScenePipelineEvaluation {
                 truth.path("clusters").forEach(cluster -> cluster.forEach(id -> contactIds.add(id.asText())));
                 board = own(PerspectiveCropper.rectify(photo, boardCorners));
                 photoToBoard = PerspectiveCropper.photoToBoard(boardCorners, width, height, board.cols(), board.rows());
-                occlusion = referenceObjectCorners == null ? null
+                occlusion = referenceObjectCorners == null
+                        ? null
                         : own(BoardOcclusionMask.project(boardCorners, referenceObjectCorners,
                                 board.cols(), board.rows()));
                 foreground = own(mask(placed, board.cols(), board.rows(), photoToBoard));

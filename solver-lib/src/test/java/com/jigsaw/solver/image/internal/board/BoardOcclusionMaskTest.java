@@ -6,15 +6,16 @@ import org.opencv.core.Core;
 import org.opencv.core.CvType;
 import org.opencv.core.Mat;
 import org.opencv.core.Point;
-import org.opencv.core.Scalar;
 import org.opencv.core.Rect;
+import org.opencv.core.Scalar;
 import org.opencv.imgproc.Imgproc;
 
-import nu.pattern.OpenCV;
 import com.jigsaw.solver.image.internal.reference.ReferenceRegistration;
 
-import static org.junit.jupiter.api.Assertions.assertFalse;
+import nu.pattern.OpenCV;
+
 import static org.junit.jupiter.api.Assertions.assertEquals;
+import static org.junit.jupiter.api.Assertions.assertFalse;
 import static org.junit.jupiter.api.Assertions.assertTrue;
 
 class BoardOcclusionMaskTest {

@@ -519,7 +519,8 @@ public final class JigsawImageService {
                     assets.input, assets.board, assets.foreground, assets.cutouts, ids, assets.occlusion);
             boolean boardOccluded = assets.occlusion != null && Core.countNonZero(assets.occlusion) > 0;
             assets.readiness = ReadinessView.from(assets.prepared.readiness(), inputs.annotations(),
-                    boardOccluded, assets.board.empty(), foregroundProblem, assets.annotationIssues, options.gridHint());
+                    boardOccluded, assets.board.empty(), foregroundProblem, assets.annotationIssues,
+                    options.gridHint());
             return assets;
         } catch (IOException | RuntimeException | Error exception) {
             assets.close();

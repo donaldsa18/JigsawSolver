@@ -116,7 +116,8 @@ public final class PlacedPieceOutliner {
                 }
                 var cells = GridOccupancy.classify(foregroundMask, occlusionMask, grid.columns(), grid.rows());
                 int placed = (int) cells.stream().filter(cell -> cell.state() == GridOccupancy.State.OCCUPIED).count();
-                int uncertain = (int) cells.stream().filter(cell -> cell.state() == GridOccupancy.State.UNCERTAIN).count();
+                int uncertain = (int) cells.stream().filter(cell -> cell.state() == GridOccupancy.State.UNCERTAIN)
+                        .count();
                 return new Result(grid.columns(), grid.rows(), placed, seams, uncertain);
             } finally {
                 work.release();

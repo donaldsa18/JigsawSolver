@@ -69,8 +69,8 @@ public final class DesktopRegionSelector implements RegionSelector {
                                 + "the printed-artwork crop."
                         : "Adjust the saved full reference-object footprint, including lid borders and visible "
                                 + "sides, or skip if the object is no longer present.",
-                        null, initialReferenceObject, true,
-                        saved != null && saved.referenceObjectCorners() == null);
+                null, initialReferenceObject, true,
+                saved != null && saved.referenceObjectCorners() == null);
         List<Point> board = selector.select(
                 preview, "Select puzzle board",
                 initialBoard == null
