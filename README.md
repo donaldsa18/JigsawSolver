@@ -29,6 +29,19 @@ Pull requests must keep each module at 80% line and 70% branch coverage, and cov
 The executable is `solver-cli\target\solver-cli.jar`.
 To format Java sources, run `mvn spotless:apply`.
 
+For small edits on Windows, use explicit test selectors for quick feedback:
+
+```powershell
+.\validate.ps1 -Module solver-lib -Tests 'PuzzlePieceTest'
+.\validate.ps1 -Module solver-cli -Tests 'DesktopRegionSelectorTest'
+.\validate.ps1 -Mode full
+```
+
+Quick mode checks formatting, compiles with Error Prone and runs selected tests; it fails if none
+execute. It does **not** run PMD/CPD, SpotBugs, packaging or coverage reports/gates. Use full mode
+(`mvn clean verify`) before merge; CI still enforces coverage thresholds. Add `-Offline` only when
+dependencies are already available. See [validation decisions and measurements](REQUIREMENTS.md#local-validation-speed-130).
+
 ### Container verification
 
 CI uses a prebuilt Linux x86-64 image from

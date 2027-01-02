@@ -418,6 +418,24 @@ compiles benchmark sources and uploads test/static-analysis reports.
 Tests are JUnit 5 tests in matching packages, with external-client contract tests in a separate
 package. Synthetic image tests are deterministic. File runs use temporary directories.
 
+### Local feedback loop
+
+The root `validate.ps1` provides Windows PowerShell 5.1-compatible quick and full modes.
+Quick mode requires explicit Surefire selectors, selects a module (plus prerequisites for the CLI),
+and runs `spotless:check test` in one Maven invocation. Error Prone and JaCoCo's agent remain enabled.
+Modules without matching tests may be skipped, but the launcher checks live Surefire summaries and
+fails when no non-skipped tests execute anywhere. Maven failures retain their exit code. Deferred
+quality/report/package checks are printed explicitly; partial validation is never described as full.
+Full mode rejects module/test filters and runs the existing headless `clean verify` command.
+CI coverage threshold enforcement remains separate. Node launcher regressions mock Maven in a child
+PowerShell process and run alongside the existing CI helper tests.
+
+PMD uses its built-in analysis cache under each module's `target/pmd/pmd.cache`; source/ruleset changes
+are handled by PMD, not a custom changed-file filter. `-Dpmd.analysisCache=false` permits diagnostic
+uncached comparisons. A clean build removes the cache and remains authoritative. CPD and SpotBugs
+retain their existing scope/settings; there is no parallel execution of native tests or suppression
+of analyzers to claim full verification. Measurements and limitations are in requirements.
+
 ### Container verification image
 
 The root Dockerfile builds an experimental Linux x86-64 Java 21/Maven image.
