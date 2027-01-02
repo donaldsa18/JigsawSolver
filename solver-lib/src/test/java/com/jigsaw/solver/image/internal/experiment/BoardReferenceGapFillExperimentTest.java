@@ -23,8 +23,7 @@ import nu.pattern.OpenCV;
 
 import static com.jigsaw.solver.image.internal.experiment.ExperimentColorConversions.fromLab;
 import static com.jigsaw.solver.image.internal.experiment.ExperimentColorConversions.toLab;
-import static org.junit.jupiter.api.Assertions.assertEquals;
-import static org.junit.jupiter.api.Assertions.assertTrue;
+import static org.junit.jupiter.api.Assertions.*;
 
 @EnabledIfSystemProperty(named = "runBoardGapFillExperiment", matches = "true")
 class BoardReferenceGapFillExperimentTest {
@@ -59,9 +58,9 @@ class BoardReferenceGapFillExperimentTest {
                 sampleDirectory.resolve("reference-image-board-corrected.jpg").toString(),
                 Imgcodecs.IMREAD_COLOR);
         try {
-            assertTrue(!board.empty(), "Could not read the rectified board image.");
-            assertTrue(!foreground.empty(), "Could not read the background-removed board.");
-            assertTrue(!correctedReference.empty(), "Could not read the corrected reference image.");
+            assertFalse(board.empty(), "Could not read the rectified board image.");
+            assertFalse(foreground.empty(), "Could not read the background-removed board.");
+            assertFalse(correctedReference.empty(), "Could not read the corrected reference image.");
             assertEquals(3, board.channels(), "Board image must be BGR.");
             assertEquals(4, foreground.channels(), "Foreground image must preserve alpha.");
             assertEquals(board.size(), foreground.size(), "Foreground and board dimensions differ.");

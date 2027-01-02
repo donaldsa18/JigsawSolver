@@ -34,11 +34,7 @@ import com.jigsaw.solver.image.internal.opencv.OpenCvImages;
 
 import nu.pattern.OpenCV;
 
-import static org.junit.jupiter.api.Assertions.assertEquals;
-import static org.junit.jupiter.api.Assertions.assertFalse;
-import static org.junit.jupiter.api.Assertions.assertNotNull;
-import static org.junit.jupiter.api.Assertions.assertThrows;
-import static org.junit.jupiter.api.Assertions.assertTrue;
+import static org.junit.jupiter.api.Assertions.*;
 
 class DatasetAnnotationToolTest {
     @BeforeAll
@@ -110,7 +106,7 @@ class DatasetAnnotationToolTest {
                 DatasetAnnotationTool.outsideSplitSize(new PieceSizeEstimate(70, 60), outlines));
         assertEquals(new PieceSizeEstimate(40, 37),
                 DatasetAnnotationTool.outsideSplitSize(new PieceSizeEstimate(40, 37), outlines.subList(0, 3)));
-        assertEquals(null, DatasetAnnotationTool.outsideSplitSize(null, outlines));
+        assertNull(DatasetAnnotationTool.outsideSplitSize(null, outlines));
     }
 
     @Test
@@ -302,7 +298,7 @@ class DatasetAnnotationToolTest {
                 assertTrue(Files.isRegularFile(outputDirectory.resolve("annotations-preview.jpg")));
                 assertTrue(Files.isRegularFile(outputDirectory.resolve("loose-pieces-excluding-board.jpg")));
                 assertTrue(Files.isRegularFile(outputDirectory.resolve("loose-pieces-rectified.jpg")));
-                assertTrue(annotations.estimatedPieceSize() != null);
+                assertNotNull(annotations.estimatedPieceSize());
                 assertEquals(1, annotations.pieceCandidates().size());
                 assertTrue(annotations.pieceCandidates().get(0).bounds().x() > 250);
                 assertEquals(4, transparent.channels());
@@ -437,7 +433,7 @@ class DatasetAnnotationToolTest {
                 new AnnotationStrategy.NamedAttempt("local-table",
                         () -> new AnnotationStrategy.Unavailable("was unsuitable", true))));
         assertEquals("threshold", terminal.method());
-        assertTrue(terminal.outcome() instanceof AnnotationStrategy.Unavailable);
+        assertInstanceOf(AnnotationStrategy.Unavailable.class, terminal.outcome());
         assertTrue(terminal.fallbackReason().contains("local-table was unsuitable"));
         var failed = AnnotationStrategy.ranked(List.of(
                 new AnnotationStrategy.NamedAttempt("grabcut", () -> {
@@ -626,8 +622,7 @@ class DatasetAnnotationToolTest {
         legacyJson.remove("referenceImage");
         legacyJson.remove("referenceCorners");
         json.writeValue(annotationsPath.toFile(), legacyJson);
-        assertEquals(null, DatasetAnnotationTool.readAnnotations(annotationsPath).coordinateMetadata(),
-                "Old annotation JSON without transform fields must remain readable.");
+        assertNull(DatasetAnnotationTool.readAnnotations(annotationsPath).coordinateMetadata(), "Old annotation JSON without transform fields must remain readable.");
 
         DatasetAnnotationTool.InitialRegions legacy = DatasetAnnotationTool.loadExistingRegions(annotationsPath, photo,
                 100, 100);

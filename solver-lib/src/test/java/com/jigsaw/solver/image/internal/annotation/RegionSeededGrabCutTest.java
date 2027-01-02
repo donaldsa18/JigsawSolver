@@ -14,9 +14,7 @@ import org.opencv.imgproc.Imgproc;
 
 import nu.pattern.OpenCV;
 
-import static org.junit.jupiter.api.Assertions.assertEquals;
-import static org.junit.jupiter.api.Assertions.assertThrows;
-import static org.junit.jupiter.api.Assertions.assertTrue;
+import static org.junit.jupiter.api.Assertions.*;
 
 class RegionSeededGrabCutTest {
     private static final Point[] REGION = rectangle(5, 5, 194, 154);
@@ -41,8 +39,8 @@ class RegionSeededGrabCutTest {
                 assertEquals(2, contours.size());
                 assertTrue(contains(contours, new Point(35, 40)));
                 assertTrue(contains(contours, new Point(160, 40)));
-                assertTrue(!contains(contours, new Point(100, 75)));
-                assertTrue(!contains(contours, new Point(165, 125)));
+                assertFalse(contains(contours, new Point(100, 75)));
+                assertFalse(contains(contours, new Point(165, 125)));
             } finally {
                 contours.forEach(MatOfPoint::release);
             }
@@ -77,8 +75,8 @@ class RegionSeededGrabCutTest {
             List<MatOfPoint> contours = RegionSeededGrabCut.slice(photo, REGION, BOARD, REFERENCE);
             try {
                 assertTrue(contains(contours, new Point(35, 40)));
-                assertTrue(!contains(contours, new Point(165, 125)));
-                assertTrue(!contains(contours, new Point(100, 75)));
+                assertFalse(contains(contours, new Point(165, 125)));
+                assertFalse(contains(contours, new Point(100, 75)));
             } finally {
                 contours.forEach(MatOfPoint::release);
             }

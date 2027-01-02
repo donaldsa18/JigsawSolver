@@ -28,13 +28,7 @@ import com.jigsaw.solver.image.internal.geometry.PerspectiveCropper;
 
 import nu.pattern.OpenCV;
 
-import static org.junit.jupiter.api.Assertions.assertArrayEquals;
-import static org.junit.jupiter.api.Assertions.assertEquals;
-import static org.junit.jupiter.api.Assertions.assertFalse;
-import static org.junit.jupiter.api.Assertions.assertNotNull;
-import static org.junit.jupiter.api.Assertions.assertNull;
-import static org.junit.jupiter.api.Assertions.assertThrows;
-import static org.junit.jupiter.api.Assertions.assertTrue;
+import static org.junit.jupiter.api.Assertions.*;
 
 class SyntheticPuzzleTest {
     @BeforeAll
@@ -101,7 +95,7 @@ class SyntheticPuzzleTest {
         var selected = java.util.EnumSet.noneOf(SyntheticPuzzle.CutStyle.class);
         for (long seed = 0; seed < 128; seed++) {
             var style = SyntheticPuzzle.CutStyle.RANDOM.resolve(seed);
-            assertFalse(style == SyntheticPuzzle.CutStyle.RANDOM);
+            assertNotSame(style, SyntheticPuzzle.CutStyle.RANDOM);
             assertEquals(style, SyntheticPuzzle.CutStyle.RANDOM.resolve(seed));
             selected.add(style);
         }

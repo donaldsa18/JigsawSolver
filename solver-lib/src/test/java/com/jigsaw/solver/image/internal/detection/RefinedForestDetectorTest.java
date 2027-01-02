@@ -27,10 +27,7 @@ import org.opencv.ml.RTrees;
 
 import nu.pattern.OpenCV;
 
-import static org.junit.jupiter.api.Assertions.assertEquals;
-import static org.junit.jupiter.api.Assertions.assertFalse;
-import static org.junit.jupiter.api.Assertions.assertThrows;
-import static org.junit.jupiter.api.Assertions.assertTrue;
+import static org.junit.jupiter.api.Assertions.*;
 
 class RefinedForestDetectorTest {
     @BeforeAll
@@ -41,7 +38,7 @@ class RefinedForestDetectorTest {
     @Test
     void packagedCheckpointHasOriginalBytes() throws Exception {
         try (InputStream resource = RefinedForestDetectorTest.class.getResourceAsStream(PackagedForestModel.RESOURCE)) {
-            assertTrue(resource != null);
+            assertNotNull(resource);
             byte[] bytes = resource.readAllBytes();
             assertEquals(2_009_088, bytes.length);
             assertEquals("24b286f3566cdf414616a029d68eec5d850c59662380161ecb7fdd29bb26ed16",

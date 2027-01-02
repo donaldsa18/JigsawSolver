@@ -18,10 +18,7 @@ import org.opencv.imgproc.Imgproc;
 
 import nu.pattern.OpenCV;
 
-import static org.junit.jupiter.api.Assertions.assertArrayEquals;
-import static org.junit.jupiter.api.Assertions.assertEquals;
-import static org.junit.jupiter.api.Assertions.assertThrows;
-import static org.junit.jupiter.api.Assertions.assertTrue;
+import static org.junit.jupiter.api.Assertions.*;
 
 class LoosePieceDetectionPipelineTest {
     @BeforeAll
@@ -44,13 +41,13 @@ class LoosePieceDetectionPipelineTest {
         };
         try (LoosePieceDetectionPipeline.DetectionResult result = new LoosePieceDetectionPipeline().detect(photo, null,
                 region)) {
-            assertTrue(result.pieceSize() != null);
+            assertNotNull(result.pieceSize());
             assertTrue(Math.abs(result.pieceSize().width() - 44) <= 4);
             assertEquals(4, result.candidates().size());
             assertTrue(result.candidates().stream()
                     .allMatch(candidate -> candidate.contour().toArray().length >= 4));
             assertTrue(result.foregroundMask().get(90, 80)[0] > 0);
-            assertTrue(result.foregroundMask().get(20, 20)[0] == 0);
+            assertEquals(0, result.foregroundMask().get(20, 20)[0]);
         } finally {
             photo.release();
         }

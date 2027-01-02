@@ -27,8 +27,7 @@ import nu.pattern.OpenCV;
 
 import static com.jigsaw.solver.image.internal.experiment.ExperimentColorConversions.fromLab;
 import static com.jigsaw.solver.image.internal.experiment.ExperimentColorConversions.toLab;
-import static org.junit.jupiter.api.Assertions.assertEquals;
-import static org.junit.jupiter.api.Assertions.assertTrue;
+import static org.junit.jupiter.api.Assertions.*;
 
 @EnabledIfSystemProperty(named = "runReferenceCorrectionExperiment", matches = "true")
 class ReferenceCorrectionExperimentTest {
@@ -77,9 +76,9 @@ class ReferenceCorrectionExperimentTest {
         Mat alignedBoardBgr = new Mat();
         Mat alignedBoardAlpha = new Mat();
         try {
-            assertTrue(!raw.empty(), "Could not read raw aligned reference: " + rawPath);
-            assertTrue(!affine.empty(), "Could not read affine reference: " + affinePath);
-            assertTrue(!boardRgba.empty(), "Could not read background-removed board: " + boardPath);
+            assertFalse(raw.empty(), "Could not read raw aligned reference: " + rawPath);
+            assertFalse(affine.empty(), "Could not read affine reference: " + affinePath);
+            assertFalse(boardRgba.empty(), "Could not read background-removed board: " + boardPath);
             assertEquals(4, boardRgba.channels(), "Board image must preserve its foreground alpha mask.");
             assertEquals(raw.rows(), affine.rows(), "Raw and affine reference heights differ.");
             assertEquals(raw.cols(), affine.cols(), "Raw and affine reference widths differ.");

@@ -16,11 +16,7 @@ import com.jigsaw.solver.image.JigsawImageService.AnnotationPoint;
 import com.jigsaw.solver.image.JigsawImageService.AnnotationPreview;
 import com.jigsaw.solver.image.JigsawImageService.AnnotationRegions;
 
-import static org.junit.jupiter.api.Assertions.assertEquals;
-import static org.junit.jupiter.api.Assertions.assertFalse;
-import static org.junit.jupiter.api.Assertions.assertNull;
-import static org.junit.jupiter.api.Assertions.assertThrows;
-import static org.junit.jupiter.api.Assertions.assertTrue;
+import static org.junit.jupiter.api.Assertions.*;
 
 class DesktopRegionSelectorTest {
     private static final List<Point> PREVIEW_CORNERS = List.of(
@@ -60,7 +56,7 @@ class DesktopRegionSelectorTest {
                         assertFalse(savedWithoutReference);
                         assertNull(initial);
                         assertTrue(instruction.contains("Auto-fix corners"));
-                        assertTrue(autoFix != null);
+                        assertNotNull(autoFix);
                         return null;
                     }
                     if (title.equals("Select reference-object footprint")) {

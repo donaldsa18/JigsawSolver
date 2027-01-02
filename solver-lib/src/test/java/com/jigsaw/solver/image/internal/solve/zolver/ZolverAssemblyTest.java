@@ -22,9 +22,7 @@ import com.jigsaw.solver.image.SyntheticPuzzle;
 
 import nu.pattern.OpenCV;
 
-import static org.junit.jupiter.api.Assertions.assertEquals;
-import static org.junit.jupiter.api.Assertions.assertThrows;
-import static org.junit.jupiter.api.Assertions.assertTrue;
+import static org.junit.jupiter.api.Assertions.*;
 
 class ZolverAssemblyTest {
     @BeforeAll
@@ -202,7 +200,7 @@ class ZolverAssemblyTest {
                 null, false, false, 0, 0, JigsawImageService.SolveAlgorithm.ZOLVER);
         var result = new JigsawImageService().solveWithoutPublishing(root, options);
         assertEquals(9, result.suggestions().size());
-        assertEquals(null, result.referenceImage());
+        assertNull(result.referenceImage());
         assertTrue(result.colorAvailable());
     }
 

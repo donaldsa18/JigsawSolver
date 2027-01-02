@@ -37,9 +37,7 @@ import com.jigsaw.solver.image.internal.solve.contour.ContourExtractor;
 
 import nu.pattern.OpenCV;
 
-import static org.junit.jupiter.api.Assertions.assertEquals;
-import static org.junit.jupiter.api.Assertions.assertThrows;
-import static org.junit.jupiter.api.Assertions.assertTrue;
+import static org.junit.jupiter.api.Assertions.*;
 
 class ContourSolveStageTest {
     @BeforeAll
@@ -52,7 +50,7 @@ class ContourSolveStageTest {
         ObjectMapper json = new ObjectMapper();
         var legacy = new AssemblySummary(false, 2, 1, 2, List.of("piece"));
         String oldFormat = json.writeValueAsString(legacy);
-        assertTrue(!oldFormat.contains("missingPieces"));
+        assertFalse(oldFormat.contains("missingPieces"));
         assertEquals(legacy, json.readValue(oldFormat, AssemblySummary.class));
         var partial = new AssemblySummary(false, 2, 1, 3, List.of("piece"), 1);
         assertEquals(partial, json.readValue(json.writeValueAsString(partial), AssemblySummary.class));
@@ -154,11 +152,11 @@ class ContourSolveStageTest {
             assertEquals(detected, result.suggestions().size() + result.assembly().unresolvedPieceIds().size());
             assertEquals(result.suggestions().size(), result.suggestions().stream()
                     .map(JigsawImageService.SlotMatch::slotId).distinct().count());
-            assertTrue(!result.assembly().complete());
+            assertFalse(result.assembly().complete());
         }
         var zolver = new JigsawImageService.SolveOptions(null, false, false, 0.55, 0.01,
                 JigsawImageService.SolveAlgorithm.ZOLVER);
-        assertTrue(!service.inspectReadiness(root, zolver).ready());
+        assertFalse(service.inspectReadiness(root, zolver).ready());
     }
 
     @Test
@@ -188,7 +186,7 @@ class ContourSolveStageTest {
             var result = service.solveWithoutPublishing(root, options);
             assertTrue(result.note().contains(id + ": PuzzleSolver piece mask is too small"));
             assertTrue(result.assembly().unresolvedPieceIds().contains(id));
-            assertTrue(!result.assembly().complete());
+            assertFalse(result.assembly().complete());
             assertEquals(0, result.assembly().missingPieces());
         }
     }

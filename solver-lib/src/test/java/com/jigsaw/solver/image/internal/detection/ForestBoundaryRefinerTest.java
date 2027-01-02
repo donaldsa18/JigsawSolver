@@ -15,9 +15,7 @@ import org.opencv.imgproc.Imgproc;
 
 import nu.pattern.OpenCV;
 
-import static org.junit.jupiter.api.Assertions.assertNotNull;
-import static org.junit.jupiter.api.Assertions.assertNull;
-import static org.junit.jupiter.api.Assertions.assertTrue;
+import static org.junit.jupiter.api.Assertions.*;
 
 class ForestBoundaryRefinerTest {
     private static final Point[] REGION = rectangle(0, 0, 119, 99);
@@ -58,7 +56,7 @@ class ForestBoundaryRefinerTest {
         try {
             List<MatOfPoint> candidates = new ArrayList<>(List.of(original));
             ForestBoundaryRefiner.refine(photo, candidates, REGION, BOARD, null);
-            assertTrue(candidates.get(0) == original);
+            assertSame(candidates.get(0), original);
         } finally {
             photo.release();
             original.release();

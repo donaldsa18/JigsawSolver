@@ -321,11 +321,11 @@ class BoardReferenceCalibrationTest {
                 assertTrue(((Number) result.metrics().get("heldOutPreFlowMedianLabError")).doubleValue() <= 40);
                 Map<?, ?> registration = (Map<?, ?>) result.metrics().get("registration");
                 assertTrue(((Number) registration.get("heldOutReprojectionMatches")).intValue() >= 3);
-                assertTrue(result.correctedReference().cols() == board.cols());
-                assertTrue(result.correctedReference().rows() == board.rows());
+                assertEquals(result.correctedReference().cols(), board.cols());
+                assertEquals(result.correctedReference().rows(), board.rows());
                 assertTrue(Core.norm(board, result.correctedReference(),
                         Core.NORM_L1) < Core.norm(board, reference, Core.NORM_L1) * 0.5);
-                assertTrue(foreground.get(130, 155)[3] == 0);
+                assertEquals(0, foreground.get(130, 155)[3]);
             } finally {
                 if (result.correctedReference() != null) {
                     result.correctedReference().release();

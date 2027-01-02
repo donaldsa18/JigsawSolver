@@ -21,11 +21,7 @@ import com.jigsaw.solver.image.JigsawImageService.SolveData;
 import com.jigsaw.solver.image.JigsawImageService.SolveOptions;
 import com.jigsaw.solver.image.SyntheticPuzzle;
 
-import static org.junit.jupiter.api.Assertions.assertEquals;
-import static org.junit.jupiter.api.Assertions.assertFalse;
-import static org.junit.jupiter.api.Assertions.assertNull;
-import static org.junit.jupiter.api.Assertions.assertThrows;
-import static org.junit.jupiter.api.Assertions.assertTrue;
+import static org.junit.jupiter.api.Assertions.*;
 
 class SceneSolveEvaluationTest {
     @Test
@@ -277,7 +273,7 @@ class SceneSolveEvaluationTest {
             } else {
                 assertEquals("ok", solver.status(), solver.toString());
                 assertFalse(solver.assemblyComplete());
-                assertTrue(solver.metrics() != null);
+                assertNotNull(solver.metrics());
                 assertEquals(1, solver.assembly().missingPieces());
                 assertTrue(solver.note().contains("Inventory mismatch"));
             }

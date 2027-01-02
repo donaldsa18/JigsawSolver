@@ -15,6 +15,7 @@ import org.opencv.imgproc.Imgproc;
 
 import nu.pattern.OpenCV;
 
+import static org.junit.jupiter.api.Assertions.assertFalse;
 import static org.junit.jupiter.api.Assertions.assertTrue;
 
 class ReferenceArtworkExtractorTest {
@@ -33,7 +34,7 @@ class ReferenceArtworkExtractorTest {
             List<ReferenceArtworkExtractor.Candidate> candidates = new ReferenceArtworkExtractor().extract(photo,
                     outputDirectory);
 
-            assertTrue(!candidates.isEmpty());
+            assertFalse(candidates.isEmpty());
             assertTrue(Files.isRegularFile(outputDirectory.resolve(candidates.get(0).image())));
             assertTrue(Files.isRegularFile(outputDirectory.resolve("reference-candidates.jpg")));
         } finally {
