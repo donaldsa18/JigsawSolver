@@ -60,6 +60,11 @@ final class DatasetAnnotationImageStages {
     }
 
     AnnotationData.BoardPieceTraceReport process(BoardStageInput input) throws IOException {
+        return process(input, null);
+    }
+
+    AnnotationData.BoardPieceTraceReport process(BoardStageInput input, JigsawImageService.GridHint correctedGrid)
+            throws IOException {
         Mat photo = input.photo();
         AnnotationData.Annotations annotations = input.annotations();
         PerspectiveCropper.RectifiedRegion rectified = input.rectified();
@@ -111,7 +116,8 @@ final class DatasetAnnotationImageStages {
                     stages.accept(JigsawImageService.ProcessingStage.TRACE_BOARD);
                     boardTrace = writeBoardPieceTraces(
                             board, boardForegroundMask, puzzleForegroundMask, boardPieceSize, outputDirectory,
-                            input.outlineAlgorithm(), occlusionMask, annotations.confirmedPieceCount());
+                            input.outlineAlgorithm(), occlusionMask, annotations.confirmedPieceCount(),
+                            annotations.nominalPieceCount(), correctedGrid);
                 } finally {
                     puzzleForegroundMask.release();
                 }
@@ -447,9 +453,11 @@ final class DatasetAnnotationImageStages {
             Mat outlineForegroundMask,
             LoosePieceDetectionPipeline.PieceSizeEstimate pieceSize,
             Path outputDirectory, JigsawImageService.BoardOutlineAlgorithm outlineAlgorithm,
-            Mat occlusionMask, Integer knownCount) throws IOException {
+            Mat occlusionMask, Integer knownCount, Integer nominalCount, JigsawImageService.GridHint correctedGrid)
+            throws IOException {
         BoardAnalysis.Result analysis = BoardAnalysis.analyze(
-                board, foregroundMask, outlineForegroundMask, occlusionMask, pieceSize, knownCount, progressListener);
+                board, foregroundMask, outlineForegroundMask, occlusionMask, pieceSize, knownCount, nominalCount,
+                correctedGrid, progressListener);
         PlacedPieceOutliner.Result outlines = analysis.grid();
         BoardPieceTracer.TraceResult result = analysis.traces();
         AnnotationData.PuzzleProgress puzzleProgress = outlines.columns() == 0
@@ -457,7 +465,7 @@ final class DatasetAnnotationImageStages {
                 : new AnnotationData.PuzzleProgress(
                         outlines.columns(), outlines.rows(), outlines.totalPieces(), outlines.placedPieces());
         progressListener.accept(puzzleProgress == null
-                ? (knownCount == null
+                ? (knownCount == null && nominalCount == null
                         ? "No piece grid was found; the piece count is unknown and only gap edges are outlined."
                         : "No feasible rectangular grid was found for the supplied piece count; only gap edges are outlined.")
                 : String.format("Puzzle: about %d pieces (%d x %d). Confidently placed: %d (%d%%), "
@@ -466,9 +474,16 @@ final class DatasetAnnotationImageStages {
                         puzzleProgress.placedPieces(),
                         Math.round(100.0 * puzzleProgress.placedPieces() / puzzleProgress.totalPieces()),
                         puzzleProgress.totalPieces() - puzzleProgress.placedPieces()));
-        if (knownCount != null && puzzleProgress != null) {
+        if (correctedGrid != null && puzzleProgress != null) {
+            progressListener
+                    .accept("Grid dimensions were independently supplied; seams and occupancy remain estimates.");
+        } else if (knownCount != null && puzzleProgress != null) {
             progressListener.accept("Grid dimensions are an unverified estimate based on the supplied count "
                     + "and board aspect ratio.");
+        }
+        if (correctedGrid == null && nominalCount != null && puzzleProgress != null) {
+            progressListener.accept("Grid dimensions are unverified, based on the approximate count, "
+                    + "board aspect ratio and available seam evidence.");
         }
         if (outlines.uncertainPieces() > 0) {
             progressListener.accept("Occupancy is uncertain for " + outlines.uncertainPieces()

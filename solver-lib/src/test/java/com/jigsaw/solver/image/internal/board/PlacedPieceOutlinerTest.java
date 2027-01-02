@@ -18,6 +18,7 @@ import org.opencv.imgproc.Imgproc;
 import nu.pattern.OpenCV;
 
 import static org.junit.jupiter.api.Assertions.assertEquals;
+import static org.junit.jupiter.api.Assertions.assertThrows;
 import static org.junit.jupiter.api.Assertions.assertTrue;
 
 class PlacedPieceOutlinerTest {
@@ -128,6 +129,78 @@ class PlacedPieceOutlinerTest {
             var result = PlacedPieceOutliner.outline(board, mask, null, 37);
             assertEquals(0, result.columns());
             assertEquals(0, result.rows());
+        } finally {
+            board.release();
+            mask.release();
+        }
+    }
+
+    @Test
+    void nominalCountAllowsNearbyGridWithoutSeams() {
+        Mat board = new Mat(600, 840, CvType.CV_8UC3, new Scalar(150, 130, 110));
+        Mat mask = new Mat(board.size(), CvType.CV_8UC1, new Scalar(0));
+        try {
+            var result = PlacedPieceOutliner.outline(board, mask, null, null, 1000);
+            assertEquals(38, result.columns());
+            assertEquals(27, result.rows());
+            assertEquals(1026, result.totalPieces());
+        } finally {
+            board.release();
+            mask.release();
+        }
+    }
+
+    @Test
+    void nominalCountUsesVisibleSeamsWhenActualCountDiffers() {
+        Mat board = puzzle(8, 6);
+        Mat mask = new Mat(board.size(), CvType.CV_8UC1, new Scalar(255));
+        try {
+            var result = PlacedPieceOutliner.outline(board, mask, null, null, 50);
+            assertEquals(8, result.columns());
+            assertEquals(6, result.rows());
+            assertEquals(48, result.totalPieces());
+        } finally {
+            board.release();
+            mask.release();
+        }
+    }
+
+    @Test
+    void nominalThousandCanUseNonSquarePieceSeams() {
+        Mat board = new Mat(994, 1398, CvType.CV_8UC3, new Scalar(190, 180, 170));
+        Mat mask = new Mat(board.size(), CvType.CV_8UC1, new Scalar(255));
+        try {
+            for (int x = 1; x < 36; x++) {
+                int position = (int) Math.round(x * board.cols() / 36.0);
+                Imgproc.line(board, new Point(position, 0), new Point(position, board.rows() - 1),
+                        new Scalar(30, 30, 30), 2);
+            }
+            for (int y = 1; y < 28; y++) {
+                int position = (int) Math.round(y * board.rows() / 28.0);
+                Imgproc.line(board, new Point(0, position), new Point(board.cols() - 1, position),
+                        new Scalar(30, 30, 30), 2);
+            }
+            var result = PlacedPieceOutliner.outline(board, mask, null, null, 1000);
+            assertEquals(36, result.columns());
+            assertEquals(28, result.rows());
+        } finally {
+            board.release();
+            mask.release();
+        }
+    }
+
+    @Test
+    void nominalEstimatesSupportBothOrientationsAndRejectImpossibleCounts() {
+        Mat board = new Mat(840, 600, CvType.CV_8UC3, new Scalar(150, 130, 110));
+        Mat mask = new Mat(board.size(), CvType.CV_8UC1, new Scalar(0));
+        try {
+            var portrait = PlacedPieceOutliner.outline(board, mask, null, null, 1000);
+            assertEquals(27, portrait.columns());
+            assertEquals(38, portrait.rows());
+            var impossible = PlacedPieceOutliner.outline(board, mask, null, null, Integer.MAX_VALUE);
+            assertEquals(0, impossible.totalPieces());
+            assertThrows(IllegalArgumentException.class,
+                    () -> PlacedPieceOutliner.outline(board, mask, null, 1000, 1000));
         } finally {
             board.release();
             mask.release();

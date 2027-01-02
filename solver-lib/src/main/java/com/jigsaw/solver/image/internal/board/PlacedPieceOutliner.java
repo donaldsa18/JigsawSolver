@@ -20,6 +20,7 @@ import org.opencv.core.Scalar;
 import org.opencv.core.Size;
 import org.opencv.imgproc.Imgproc;
 
+import com.jigsaw.solver.image.JigsawImageService;
 import com.jigsaw.solver.image.internal.opencv.ParallelBlur;
 
 /**
@@ -41,6 +42,8 @@ public final class PlacedPieceOutliner {
     private static final double MINIMUM_GRID_EVIDENCE = 0.02;
     /** Minimum prominence over neighboring counts on each axis. */
     private static final double MINIMUM_GRID_PROMINENCE = 0.02;
+    private static final int NOMINAL_COUNT_TOLERANCE_DENOMINATOR = 10;
+    private static final double NOMINAL_COUNT_PENALTY = 0.3;
     private static final int STRIPS = 12;
 
     private PlacedPieceOutliner() {
@@ -88,6 +91,22 @@ public final class PlacedPieceOutliner {
     }
 
     public static Result outline(Mat board, Mat foregroundMask, Mat occlusionMask, Integer knownCount) {
+        return outline(board, foregroundMask, occlusionMask, knownCount, null);
+    }
+
+    public static Result outline(Mat board, Mat foregroundMask, Mat occlusionMask, Integer knownCount,
+            Integer nominalCount) {
+        return outline(board, foregroundMask, occlusionMask, knownCount, nominalCount, null);
+    }
+
+    public static Result outline(Mat board, Mat foregroundMask, Mat occlusionMask, Integer knownCount,
+            Integer nominalCount, JigsawImageService.GridHint correctedGrid) {
+        if (knownCount != null && nominalCount != null) {
+            throw new IllegalArgumentException("A puzzle count cannot be both exact and nominal.");
+        }
+        if (correctedGrid != null && correctedGrid.rows() == null) {
+            throw new IllegalArgumentException("Corrected grid dimensions must be supplied.");
+        }
         if (board.empty() || board.channels() != 3 || foregroundMask.empty() || foregroundMask.channels() != 1
                 || board.rows() != foregroundMask.rows() || board.cols() != foregroundMask.cols()) {
             throw new IllegalArgumentException("Seam tracing requires a color board and matching foreground mask.");
@@ -101,9 +120,23 @@ public final class PlacedPieceOutliner {
             if (occlusionMask != null) {
                 knownForeground.setTo(new Scalar(0), occlusionMask);
             }
-            Grid grid = knownCount == null
-                    ? countGrid(board, knownForeground)
-                    : gridFromCount(board.cols(), board.rows(), knownCount);
+            Grid grid;
+            if (correctedGrid != null) {
+                int columns = correctedGrid.columns();
+                int rows = correctedGrid.rows();
+                int maxDimension = (int) (COUNTING_SIZE / SMALLEST_COUNTING_PITCH);
+                if (columns > Math.min(board.cols(), maxDimension) || rows > Math.min(board.rows(), maxDimension)) {
+                    throw new IllegalArgumentException("Grid dimensions exceed the supported board tracing size.");
+                }
+                grid = new Grid(columns, rows);
+            } else if (knownCount != null) {
+                grid = gridFromCount(board.cols(), board.rows(), knownCount);
+            } else if (nominalCount != null) {
+                Grid observed = countGrid(board, knownForeground, nominalCount);
+                grid = observed != null ? observed : gridFromNominalCount(board.cols(), board.rows(), nominalCount);
+            } else {
+                grid = countGrid(board, knownForeground);
+            }
             if (grid == null) {
                 return new Result(0, 0, 0, List.of());
             }
@@ -134,6 +167,36 @@ public final class PlacedPieceOutliner {
         } finally {
             knownForeground.release();
         }
+    }
+
+    private static boolean nearNominal(int actual, int nominal) {
+        return nominal >= 4
+                && Math.abs((long) actual - nominal) * NOMINAL_COUNT_TOLERANCE_DENOMINATOR <= nominal;
+    }
+
+    private static Grid gridFromNominalCount(int width, int height, int count) {
+        if (count < 4) {
+            return null;
+        }
+        Grid best = null;
+        double bestScore = Double.POSITIVE_INFINITY;
+        int maxDimension = (int) (COUNTING_SIZE / SMALLEST_COUNTING_PITCH);
+        for (int columns = 2; columns <= Math.min(width, maxDimension); columns++) {
+            for (int rows = 2; rows <= Math.min(height, maxDimension); rows++) {
+                int total = columns * rows;
+                if (!nearNominal(total, count)) {
+                    continue;
+                }
+                double shape = Math.abs(Math.log((double) width * rows / ((double) height * columns)));
+                double difference = Math.abs(Math.log((double) total / count));
+                double score = shape + NOMINAL_COUNT_PENALTY * difference;
+                if (score < bestScore) {
+                    best = new Grid(columns, rows);
+                    bestScore = score;
+                }
+            }
+        }
+        return best;
     }
 
     private static Grid gridFromCount(int width, int height, int count) {
@@ -178,6 +241,10 @@ public final class PlacedPieceOutliner {
      * to the puzzle's edges, so each pitch must divide its length.
      */
     private static Grid countGrid(Mat board, Mat foregroundMask) {
+        return countGrid(board, foregroundMask, null);
+    }
+
+    private static Grid countGrid(Mat board, Mat foregroundMask, Integer nominalCount) {
         Mat work = new Mat();
         Mat mask = new Mat();
         try {
@@ -191,7 +258,8 @@ public final class PlacedPieceOutliner {
             for (int columns = SMALLEST_COUNT; columns < across.length; columns++) {
                 for (int rows = SMALLEST_COUNT; rows < down.length; rows++) {
                     double shape = ((double) work.cols() / columns) / ((double) work.rows() / rows);
-                    if (shape > 0.75 && shape < 1.33
+                    if ((nominalCount == null || nearNominal(columns * rows, nominalCount))
+                            && shape > 0.75 && shape < 1.33
                             && across[columns] > MINIMUM_GRID_PROMINENCE
                             && down[rows] > MINIMUM_GRID_PROMINENCE
                             && across[columns] + down[rows] > bestScore) {

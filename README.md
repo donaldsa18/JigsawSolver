@@ -56,12 +56,12 @@ During annotation:
    If warned about background samples, reselect, retake the photo, or continue with care.
 3. Select the loose-piece area, leaving exposed table around the pieces. Shift-click an edge to add points
    for an irregular boundary; drag handles to adjust them, or right-click a handle to remove it.
-4. Enter the total piece count if you know it, or choose **I don't know**.
+4. Enter the approximate piece count, such as the number on the box, or choose **I don't know**.
 
 The loose-piece area may be separate from the board; both appear in the rectified workspace.
-When a count is supplied, the app estimates rows and columns using that count
-and the board proportions. Otherwise it estimates them from the image. Either
-estimate can be wrong, especially for non-square pieces.
+When an approximate count is supplied, the app considers nearby totals, board proportions,
+and visible seams. Otherwise it estimates the grid from the image. Either estimate can be
+wrong, especially when seams are obscured or pieces are not square.
 
 For reference selection, **Auto-fix corners** optionally snaps a user-drawn rough
 quadrilateral toward nearby image edges. Review or adjust the suggestion before
@@ -75,11 +75,12 @@ area and try a smaller loose-piece region.
 
 For photo-inferred grids, pass independently confirmed board-image dimensions as
 `-grid <rows>x<columns>`; optionally add
-`-puzzle-pieces <count>` to check the known total. For image input, the supplied
-count also guides annotation. These options do not repair an incorrect saved
-grid or determine hidden occupancy. When solving an image interactively, you
-can instead explicitly use the unverified estimate; this may produce incorrect
-results. Reannotate to apply improvements to grid counting to an existing photo.
+`-puzzle-pieces <count>` to check an independently confirmed exact total, not a box estimate.
+For image input, the exact count guides annotation, and different supplied grid dimensions
+retrace the board using the saved selections. When solving a project or dataset instead,
+the dimensions only check the saved grid. Neither option determines hidden occupancy.
+When solving an image interactively, you can instead explicitly use the unverified estimate;
+this may produce incorrect results. Reannotate to apply improvements to an existing photo.
 
 ### Common options
 

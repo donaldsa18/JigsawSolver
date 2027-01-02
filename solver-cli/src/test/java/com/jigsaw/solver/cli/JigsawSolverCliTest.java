@@ -84,12 +84,26 @@ class JigsawSolverCliTest {
         assertNotEquals(firstRun, mapper.readTree(annotations.toFile()).path("artifactDirectory").asText());
         assertArrayEquals(originalPhoto, Files.readAllBytes(photo));
 
-        var mismatch = assertThrows(PuzzleNotReadyException.class, () -> JigsawSolverCli.run(
-                new String[]{"solve", photo.toString(), "-grid", "2x8"},
-                ArtworkProvider::download, (preview, previous) -> regions, (error, grid) -> {
-                    throw new AssertionError("Explicit dimensions must not trigger a prompt");
-                }));
-        assertTrue(mismatch.readiness().issues().stream().anyMatch(i -> i.code() == IssueCode.UNRELIABLE_GRID));
+        try {
+            JigsawSolverCli.run(new String[]{"solve", photo.toString(), "-grid", "2x8"},
+                    ArtworkProvider::download, (preview, previous) -> regions, (error, grid) -> {
+                        throw new AssertionError("Explicit dimensions must not trigger a prompt");
+                    });
+        } catch (PuzzleNotReadyException exception) {
+            assertFalse(exception.readiness().issues().stream().anyMatch(i -> i.code() == IssueCode.UNRELIABLE_GRID));
+        }
+        var corrected = mapper.readTree(annotations.toFile()).path("boardTrace").path("progress");
+        assertEquals(2, corrected.path("rows").asInt());
+        assertEquals(8, corrected.path("columns").asInt());
+        try {
+            JigsawSolverCli.run(new String[]{"solve", photo.toString()},
+                    ArtworkProvider::download, (preview, previous) -> regions, (error, grid) -> "2x8");
+        } catch (PuzzleNotReadyException exception) {
+            assertFalse(exception.readiness().issues().stream().anyMatch(i -> i.code() == IssueCode.UNRELIABLE_GRID));
+        }
+        corrected = mapper.readTree(annotations.toFile()).path("boardTrace").path("progress");
+        assertEquals(2, corrected.path("rows").asInt());
+        assertEquals(8, corrected.path("columns").asInt());
 
         byte[] report = Files.readAllBytes(project.resolve("detected").resolve("matches.json"));
         IOException cancelled = assertThrows(IOException.class, () -> JigsawSolverCli.run(
