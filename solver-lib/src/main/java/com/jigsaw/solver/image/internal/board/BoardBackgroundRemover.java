@@ -26,6 +26,7 @@ public final class BoardBackgroundRemover {
     private static final double TABLE_COLOR_SIGMA = 1.5;
     private static final double MINIMUM_TABLE_COLOR_RANGE = 10;
     private static final double MINIMUM_REMAINING_FOREGROUND_FRACTION = 0.01;
+    private static final int MINIMUM_USABLE_SAMPLES = 3;
     // A disconnected artwork fragment can be much smaller than a whole puzzle cell.
     private static final double MINIMUM_COMPONENT_PIECE_AREA_FRACTION = 1.0 / 16;
 
@@ -105,6 +106,9 @@ public final class BoardBackgroundRemover {
             foregroundModel = Mat.zeros(1, 65, CvType.CV_64FC1);
             backgroundSeeds = backgroundSeedMask(workImage.rows(), workImage.cols(),
                     Math.max(2, workImage.cols() / 40), Math.max(2, workImage.rows() / 40));
+            if (outsidePhoto(expandedCorners, source.cols(), source.rows())) {
+                excludeOutsidePhoto(source, expandedCorners, workImage, backgroundSeeds);
+            }
             seedLikelyTablePixels(workImage, mask, backgroundSeeds);
             Imgproc.grabCut(workImage, mask, new Rect(), backgroundModel, foregroundModel,
                     5, Imgproc.GC_INIT_WITH_MASK);
@@ -209,10 +213,10 @@ public final class BoardBackgroundRemover {
             throw new IllegalArgumentException("Sample inspection requires a color image and four board corners.");
         }
         Point[] expanded = expand(boardCorners);
-        boolean outside = outsidePhoto(expanded, source.cols(), source.rows());
         Mat context = PerspectiveCropper.rectify(source, expanded);
         Mat work = new Mat();
         Mat lab = new Mat();
+        Mat coverage = null;
         try {
             double scale = workScale(context);
             Imgproc.resize(context, work, new Size(
@@ -222,44 +226,78 @@ public final class BoardBackgroundRemover {
             Imgproc.cvtColor(work, lab, Imgproc.COLOR_BGR2Lab);
             int width = Math.max(2, work.cols() / 40);
             int height = Math.max(2, work.rows() / 40);
-            double[][] means = new double[4][];
+            if (outsidePhoto(expanded, source.cols(), source.rows())) {
+                coverage = PhotoCoverage.mask(source, expanded, work.size());
+            }
+            List<double[]> means = new ArrayList<>();
             boolean inconsistent = false;
             for (int i = 0; i < 4; i++) {
                 int x = (i % 2 == 0) ? 0 : work.cols() - width;
                 int y = (i < 2) ? 0 : work.rows() - height;
-                Mat sample = lab.submat(new Rect(x, y, width, height));
+                Rect patch = new Rect(x, y, width, height);
+                Mat sample = lab.submat(patch);
+                Mat covered = coverage == null ? new Mat() : coverage.submat(patch);
                 MatOfDouble mean = new MatOfDouble();
                 MatOfDouble deviation = new MatOfDouble();
                 try {
-                    Core.meanStdDev(sample, mean, deviation);
-                    means[i] = mean.toArray();
+                    if (coverage != null && Core.countNonZero(covered) * 2 < width * height) {
+                        continue;
+                    }
+                    Core.meanStdDev(sample, mean, deviation, covered);
+                    means.add(mean.toArray());
                     double[] spread = deviation.toArray();
                     inconsistent |= spread[0] > 45 || spread[1] > 30 || spread[2] > 30;
                 } finally {
                     sample.release();
+                    covered.release();
                     mean.release();
                     deviation.release();
                 }
             }
-            for (int i = 0; i < means.length; i++) {
+            for (int i = 0; i < means.size(); i++) {
                 for (int j = 0; j < i; j++) {
-                    inconsistent |= Math.abs(means[i][0] - means[j][0]) > 55
-                            || Math.hypot(means[i][1] - means[j][1], means[i][2] - means[j][2]) > 30;
+                    double[] first = means.get(i);
+                    double[] second = means.get(j);
+                    inconsistent |= Math.abs(first[0] - second[0]) > 55
+                            || Math.hypot(first[1] - second[1], first[2] - second[2]) > 30;
                 }
             }
-            return new SampleInspection(outside, inconsistent);
+            return new SampleInspection(means.size() < MINIMUM_USABLE_SAMPLES, inconsistent);
         } finally {
             context.release();
             work.release();
             lab.release();
+            if (coverage != null) {
+                coverage.release();
+            }
         }
     }
 
+    /**
+     * Result of checking the four corner samples.
+     *
+     * @param outsidePhoto too few corner samples lie inside the photo to judge the table
+     */
     public record SampleInspection(boolean outsidePhoto, boolean inconsistentSamples) {
     }
 
-    public static boolean expandedContextOutsidePhoto(Point[] corners, int width, int height) {
-        return outsidePhoto(expand(corners), width, height);
+    /** Keeps warp border fill out of the table seeds, and stops GrabCut learning it as table. */
+    private static void excludeOutsidePhoto(Mat source, Point[] expanded, Mat workImage, Mat seeds) {
+        Mat coverage = PhotoCoverage.mask(source, expanded, workImage.size());
+        Mat coveredSeeds = new Mat();
+        Mat outside = new Mat();
+        try {
+            Core.bitwise_and(seeds, coverage, coveredSeeds);
+            if (Core.countNonZero(coveredSeeds) > 0) {
+                Core.bitwise_not(coverage, outside);
+                workImage.setTo(Core.mean(workImage, coveredSeeds), outside);
+                coveredSeeds.copyTo(seeds);
+            }
+        } finally {
+            coverage.release();
+            coveredSeeds.release();
+            outside.release();
+        }
     }
 
     private static boolean outsidePhoto(Point[] corners, int width, int height) {

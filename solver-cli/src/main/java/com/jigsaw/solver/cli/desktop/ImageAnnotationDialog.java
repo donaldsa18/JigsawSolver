@@ -106,7 +106,7 @@ final class ImageAnnotationDialog {
         try {
             SwingUtilities.invokeAndWait(() -> {
                 String details = (warning.outsidePhoto()
-                        ? "The expanded sampling area extends beyond the photo.\n"
+                        ? "Too much of the sampling area extends beyond the photo to check the table.\n"
                         : "")
                         + (warning.inconsistentSamples()
                                 ? "The corner samples appear inconsistent or obstructed.\n"

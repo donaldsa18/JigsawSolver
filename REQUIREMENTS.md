@@ -484,13 +484,18 @@ Contour edges MUST include both snapped corner endpoints when calculating their 
 
 Each stage must be callable independently for tests and diagnostics.
 
-Interactive board selection MUST warn before processing when the expanded background context extends beyond
-the photo or its corner samples appear inconsistent, and allow continuing, reselecting with the previous
+Interactive board selection MUST warn before processing when the corner samples appear inconsistent, or when
+fewer than three of the four lie inside the photo, and allow continuing, reselecting with the previous
 corners, or cancelling. Selection guidance MUST keep corners on the actual board and request visible,
 unobstructed table around it. This preview-scale color heuristic can miss similarly colored or uniformly
 contaminated samples and can warn on strongly patterned surfaces or lighting; silent/saved-region workflows
 remain unchanged. In a limited eight-seed synthetic check, 0/8 natural scenes warned and 8/8 warned after
 injecting a contrasting patch into one corner; this is not a real-photo accuracy estimate.
+
+Pixels of the expanded context that lie outside the photo MUST NOT be sampled as table, either for the
+warning or for background removal (#127). Decision: a single off-photo corner no longer warns. The earlier
+rule warned whenever the context left the photo, and the black warp fill also triggered the inconsistency
+warning. In a synthetic case with one corner off-photo, that fill caused shaded artwork to be removed.
 
 For board-background removal, a rectified context whose shortest side is below 100 pixels MUST be
 upsampled by at most 3x, subject to the 1600-pixel longest-side bound, before GrabCut. Use linear

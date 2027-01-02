@@ -715,14 +715,7 @@ public final class JigsawImageService {
             }
             Point[] corners = board.stream().map(point -> new Point(point.x(), point.y())).toArray(Point[]::new);
             var inspection = BoardBackgroundRemover.inspectSamples(image, corners);
-            Point[] sourceCorners = board.stream().map(point -> new Point(
-                    Math.min(preview.sourceWidth() - 1,
-                            Math.round((double) point.x() * preview.sourceWidth() / image.cols())),
-                    Math.min(preview.sourceHeight() - 1,
-                            Math.round((double) point.y() * preview.sourceHeight() / image.rows()))))
-                    .toArray(Point[]::new);
-            return new BoardSampleWarning(BoardBackgroundRemover.expandedContextOutsidePhoto(
-                    sourceCorners, preview.sourceWidth(), preview.sourceHeight()), inspection.inconsistentSamples());
+            return new BoardSampleWarning(inspection.outsidePhoto(), inspection.inconsistentSamples());
         } finally {
             encoded.release();
             image.release();
