@@ -1772,6 +1772,109 @@ not new measurements or additional accuracy guarantees. The functional requireme
 and decision records above remain authoritative. Detailed operational instructions
 are in [Design section 10](DESIGN.md#10-detailed-usage-and-operational-reference).
 
+### Reference-assisted candidate experiment (issue #145)
+
+**Decision:** Keep this independently implemented matcher outside the application.
+Do not promote it to a solver or automatically place pieces. Its apparent successes
+depend heavily on detection, registration and occupancy, and its scores and
+0.05 separation threshold are uncalibrated, not probabilities. No code was copied
+from PuzzleSorter. The scripts under `solver-lib/experiments` are opt-in research
+tools, not application dependencies or a new command-line feature.
+
+The diagnostic uses detected RGBA cutouts scaled from saved coordinate transforms,
+a board-corrected reference and the existing per-cell occupancy classifications.
+It searches masked, normalized color correlation at 15-degree rotations, retaining
+the best pose in each of up to five distinct **empty** grid cells. Candidate pixels
+must have complete reference coverage; near-black corrected pixels are treated as
+unknown, as in the existing color diagnostic. It abstains for missing registration,
+insufficient mask or texture, unknown/occupied cells, and a top-two difference below
+0.05 or fewer than two alternatives. Even a non-ambiguous result is unconfirmed.
+The experiment does not score shape, choose globally unique assignments, check
+neighbor geometry or independently verify that reference registration is correct.
+Matching board/reference fingerprints establishes saved-file integrity, not
+registration correctness or protection against the printed-box failure in #86.
+
+The results below use the original scene-evaluator's known region selections,
+explicit generated grid hints, 0.5-IoU one-to-one detection mapping and saved
+board occupancy. Truth is used only to score outcomes, not to create candidates.
+Top-1/top-5 counts mean the true **cell** appears in the respective ranked list,
+even for ambiguous results; they do not establish position within the cell or
+rotation correctness. Denominators include all ground-truth loose pieces, including
+missed detections. Non-ambiguous counts are diagnostics, not accepted placements.
+Duplicate claims count every repeated top-1 cell after its first claim, including
+ambiguous and unmapped detections.
+
+| Scene | Conditions and detected/truth (matched) | Raw correct cell top-1 / top-5 | Non-ambiguous correct / wrong or unmapped | Duplicate claims | Existing best-buddy baseline |
+| --- | --- | --- | --- | --- | --- |
+| 14101 | 5x5, spaced, poster; 10/8 (8) | 0/8, 0/8 | 0 / 0 | 0 | 0 suggestions; all cells estimated occupied. |
+| 14102 | 5x5, touching/on-board, box; 12/8 (8) | 8/8, 8/8 | 8 / 0 | 1 | Failed on inconsistent fixed-piece geometry. |
+| 14103 | 6x6, spaced, poster; 45/9 (9) | 9/9, 9/9 | 8 / 2 | 24 | 8 suggestions, 0 correct cells. |
+| 14511 | 5x5, spaced, poster; 12/10 (10) | unavailable | unavailable | unavailable | Readiness failed; reference registration rejected. |
+| 14512 | 5x5, touching/on-board, box; 9/7 (6) | 1/7, 1/7 | 0 / 0 | 7 | Readiness failed on uncertain occupancy. |
+| 14513 | 5x5, clustered, walnut-grain artwork, poster; 3/8 (0) | unavailable | unavailable | unavailable | 0 suggestions; all cells estimated occupied. |
+
+For 14101 all ten detected candidates abstained because no cell was considered
+empty. For 14512 four of the six mapped true cells were classified occupied and
+one uncertain; only one was empty. Eight detections produced ambiguous diagnostic
+lists (all claiming that same single empty cell), and one was unavailable.
+For 14511 both ORB and SIFT registration were rejected; 14513 also lacked a usable
+size estimate and both registration methods were rejected. These are explicit
+stage failures, not zero-accuracy matcher observations. For 14103 two extra
+detections passed the uncalibrated separation screen and claimed wrong/unmapped
+slots; this is not a measured high-confidence false-positive rate.
+
+The three 141xx cases informed the earlier investigation; 14102 and 14103 share
+artwork. The fresh 145xx cases use two new procedural artwork seeds and a resized
+CC0 Poly Haven American walnut texture, with no matcher threshold changes after
+the first results. The artwork seeds share a drawing procedure, and all six scenes
+share a synthetic renderer and truth-derived selections; these are not independent
+real-photo validation. An available local phone photo lacks reviewed piece/pose
+truth and was not scored. No position-distance, rotation, wrong-high-confidence
+rate, downstream geometry/assembly accuracy, or real-photo accuracy is claimed.
+Single local matcher runs took about 0.01, 29.1, 17.6 and 1.1 seconds for 14101,
+14102, 14103 and 14512 respectively, excluding annotation and registration.
+Baseline solver times were 0.077 and 0.196 seconds for 14101 and 14103; 14102
+and 14512 failed before a solver timing was available. These are not comparable
+benchmarks and include neither warmup nor a timing distribution.
+
+Reproduction requires a built CLI, cached scene textures, and a separate Python
+environment with NumPy and OpenCV (tested with Python 3.13, NumPy 2.6.0 and
+OpenCV 4.14.0). Run the following in PowerShell from the repository root; the
+scene evaluator can return a nonzero exit code while still emitting the failure
+report. The local paths and generated files are examples:
+
+```powershell
+$py = (Resolve-Path 'path\to\python.exe').Path
+$tool = 'solver-lib\experiments\evaluate_reference_candidates.py'
+$jar = 'solver-cli\target\solver-cli.jar'
+foreach ($seed in 14101,14102,14511,14512) {
+  & $py $tool artwork $seed "art-$seed.png"
+}
+$wood = "$env:LOCALAPPDATA\JigsawSolver\scene-textures\american_walnut_veneer_diff_8k.jpg"
+& $py -c "import cv2,sys; im=cv2.imread(sys.argv[1]); assert im is not None; assert cv2.imwrite(sys.argv[2],cv2.resize(im,(1600,1600)))" $wood 'art-14513.png'
+java -jar $jar evaluate scene case-14101 -image art-14101.png -pieces 25 -seed 14101 -completion 68 -cut classic -megapixels 1 -no-board-pieces -reference poster -grid 5x5 -puzzle-pieces 25 -algorithm best-buddy -json | Out-File -Encoding Unicode scene-14101.json
+java -jar $jar evaluate scene case-14102 -image art-14102.png -pieces 25 -seed 14102 -completion 68 -cut rounded -megapixels 4 -board-pieces -arrangement touching -reference box -grid 5x5 -puzzle-pieces 25 -algorithm best-buddy -json | Out-File -Encoding Unicode scene-14102.json
+java -jar $jar evaluate scene case-14103 -image art-14102.png -pieces 36 -seed 14103 -completion 75 -cut jittered-grid -megapixels 2 -no-board-pieces -reference poster -grid 6x6 -puzzle-pieces 36 -algorithm best-buddy -json | Out-File -Encoding Unicode scene-14103.json
+java -jar $jar evaluate scene case-14511 -image art-14511.png -pieces 25 -seed 14511 -completion 60 -cut jittered-grid -megapixels 1 -no-board-pieces -reference poster -grid 5x5 -puzzle-pieces 25 -algorithm best-buddy -json | Out-File -Encoding Unicode scene-14511.json
+java -jar $jar evaluate scene case-14512 -image art-14512.png -pieces 25 -seed 14512 -completion 72 -cut rounded -megapixels 2 -board-pieces -arrangement touching -reference box -grid 5x5 -puzzle-pieces 25 -algorithm best-buddy -json | Out-File -Encoding Unicode scene-14512.json
+java -jar $jar evaluate scene case-14513 -image art-14513.png -pieces 25 -seed 14513 -completion 68 -cut classic -megapixels 1 -no-board-pieces -arrangement clustered -reference poster -grid 5x5 -puzzle-pieces 25 -algorithm best-buddy -json | Out-File -Encoding Unicode scene-14513.json
+foreach ($seed in 14101,14102,14103,14511,14512,14513) {
+  & $py $tool evaluate "scene-$seed.json" "case-$seed\generated"
+}
+Push-Location solver-lib\experiments
+& $py -m unittest -v test_reference_candidates
+Pop-Location
+```
+
+The source walnut JPEG SHA-256 was
+`269ae158bafa7a9b553b3fd5efbb36f3678c383d7692efaf10c5f10c293aaa60`;
+the resized PNG hash was
+`dc90bb47d6d5ebec22ca019705839538e5926193683c6d62dd9d51039bb35298`.
+Native-library versions and generation inputs can change outputs. More diverse
+independently reviewed photos, reliable registration/occupancy, pose scoring,
+shape/geometry checks and calibrated abstention are required before production
+evaluation.
+
 ### 12.1 Board-component validation
 
 The smaller board-component cutoff retains disconnected artwork fragments while still rejecting specks. In the reported Garden View fixture, ordinary saved-mask recall improves from 20.96% to 30.08%, with precision 99.65% to 99.72%; most missing artwork remains missing and boundary F1 slightly decreases. Three white/artwork controls are unchanged and a larger artwork control improves slightly. [Nine isolated hypotheses, before/after images and exact data](https://github.com/donaldsa18/JigsawSolver/blob/4c74c11b5902fd6875ecd77cf84b90fbcac190a9/docs/experiments/issue16-background-removal.md) document this partial improvement; it is not validated real-photo accuracy.
