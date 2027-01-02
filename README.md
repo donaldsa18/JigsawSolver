@@ -29,6 +29,30 @@ Pull requests must keep each module at 80% line and 70% branch coverage, and cov
 The executable is `solver-cli\target\solver-cli.jar`.
 To format Java sources, run `mvn spotless:apply`.
 
+### Container verification
+
+CI uses a prebuilt Linux x86-64 image from
+`ghcr.io/donaldsa18/jigsawsolver-ci`, pinned by digest in the CI workflow.
+To build the same environment locally and verify a mounted checkout:
+
+```powershell
+docker build -t jigsaw-ci .
+docker run --rm --mount "type=bind,source=$($PWD.Path),target=/workspace" jigsaw-ci
+```
+
+The image builds OpenCV 4.9.0 with FFmpeg and checks MP4 encoding and decoding.
+Its private Maven repository contains a replacement Linux native binary; do not
+mount another Maven repository over `/opt/maven-repository`. Container-built CLI
+JARs include that binary and require compatible Linux FFmpeg runtime libraries.
+This is a headless verification image, not a portable desktop distribution.
+Use a normal clone: a Windows Git worktree's `.git` pointer is not valid inside
+the Linux container unless its referenced Git directories are also mounted.
+Shell scripts must use LF line endings; use a fresh checkout if an existing
+Windows checkout still has CRLF shell scripts.
+Windows bind mounts can be slow; use a Linux-local checkout or Docker volume
+for performance comparisons.
+See [DESIGN.md](DESIGN.md#container-verification-image) for details.
+
 ## Quick start
 
 ```powershell
@@ -57,6 +81,10 @@ During annotation:
 3. Select the loose-piece area, leaving exposed table around the pieces. Shift-click an edge to add points
    for an irregular boundary; drag handles to adjust them, or right-click a handle to remove it.
 4. Enter the approximate piece count, such as the number on the box, or choose **I don't know**.
+
+When a full reference-box footprint is selected and no count is saved, local OCR tries to read the
+advertised piece count before the count prompt. Review or correct its unverified suggestion, or choose
+unknown. No image is uploaded. If OCR fails, the prompt explains the failure and manual entry remains available.
 
 The loose-piece area may be separate from the board; both appear in the rectified workspace.
 When an approximate count is supplied, the app considers nearby totals, board proportions,

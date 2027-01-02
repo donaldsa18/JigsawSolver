@@ -396,17 +396,64 @@ The root POM uses Java 17 as the release target and a Maven reactor with `solver
 - Error Prone runs with `-Werror`; only `ArrayRecordComponent` is disabled.
 - PMD/CPD inspect production and test Java and exclude generated JMH sources.
 - SpotBugs runs with max effort and low threshold.
-- JaCoCo prepares coverage data and publishes reports during `verify`. The Windows CI job enforces
+- JaCoCo prepares coverage data and publishes reports during `verify`. The Java 21 container job enforces
   80% line/70% branch coverage per module and 90% line coverage of a PR's changed lines.
 - Maven package verifies the shaded JAR, CLI help, adapter discovery, and native loading.
 - Checkstyle is not currently implemented.
 
 CI runs Node tests for formatting automation, applies formatting only for main/same-repository
-PR pushes, and verifies Linux Java 17 library builds and Windows Java 21 full builds. It also
+PR pushes, and verifies Java 17 library builds and Java 21 full builds in the prebuilt Linux image. It also
 compiles benchmark sources and uploads test/static-analysis reports.
 
 Tests are JUnit 5 tests in matching packages, with external-client contract tests in a separate
 package. Synthetic image tests are deterministic. File runs use temporary directories.
+
+### Container verification image
+
+The root Dockerfile builds an experimental Linux x86-64 Java 21/Maven image.
+OpenCV 4.9.0 is built from a checksum-verified source archive with static OpenCV
+modules and a dynamically linked FFmpeg backend. A separate final stage contains
+FFmpeg runtime libraries, Node 24 and Python for the existing CI scripts.
+Native compilation uses two workers to bound memory usage; build the image once
+and reuse it rather than rebuilding native code for every verification run.
+
+Only `nu/pattern/opencv/linux/x86_64/libopencv_java490.so` in the image's private
+`org.openpnp:opencv:4.9.0-0` Maven dependency is replaced. The Java classes and other
+platform binaries remain unchanged. This deliberately produces a container-specific
+dependency and shaded CLI, without changing the application loader or skipping video
+tests. The same-version replacement must pass the existing suite; it is not assumed
+equivalent to the upstream native build. The image build also runs a three-frame
+mp4v encode/decode check through the actual Java dependency.
+
+The private repository is `/opt/maven-repository`, selected by `MAVEN_ARGS`.
+Do not override that path or mount a different dependency cache over it.
+Bind-mount the checkout at `/workspace`; the default command runs headless
+`mvn clean verify`. Coverage scripts and benchmark compilation remain separate
+commands, as in CI.
+Container-built artifacts require the compatible FFmpeg shared libraries included
+in the image and are not standalone Linux distributions. Licensing review is
+required before redistributing the native binary and its codec dependencies.
+GitHub Actions container jobs still need a Linux host runner.
+
+`publish-ci-image.yml` builds and publishes to
+`ghcr.io/donaldsa18/jigsawsolver-ci` only on pushes changing image inputs or manual
+dispatch. It uses repository-scoped package-write credentials, links the package
+to this repository, caches native build layers and tags each build with its source
+commit. Publication does not automatically advance CI: copy the successful run's
+digest from its summary into `ci.yml`. This makes dependency upgrades explicit and
+keeps ordinary project changes from rebuilding OpenCV.
+
+The verification jobs pull that digest with package-read credentials. Java 21
+comes from the image; the library job installs Java 17 without replacing the
+private native dependency. No Maven cache is restored over the image's private
+repository. Each job trusts only its checked-out workspace in Git's global
+configuration, because the runner mount and container user can have different
+owners. The full job checks the MP4 backend before building, retains all quality
+and coverage gates, compiles benchmarks, and uploads the container-built CLI.
+Changed-line coverage installs its Python tool in a virtual environment rather than
+modifying the image's externally managed Python. Formatting and status-report jobs
+remain separate host jobs. There is no Windows CI job, so Windows-specific native
+loading, path and process regressions are no longer checked.
 
 For release verification from the repository root:
 
@@ -609,9 +656,33 @@ The first window lets you select the reference artwork or choose **Skip referenc
 
 Every new `annotations.json` records `referenceAvailable` as `true` or `false`. A reference image and its coordinates are present only when selected. This is separate from artwork scoring: a white generated puzzle has a reference image but disables artwork scoring. Older annotations without the field infer availability from saved regions and artifacts; silent reannotation still requires saved reference coordinates unless the annotation explicitly records `false`.
 
-Interactive `annotate` asks for a known total puzzle piece count before board analysis, or allows the user to indicate it is unknown. A supplied positive count is saved as `confirmedPieceCount`, separately from the inferred `boardTrace.progress`; it guides the provisional grid and occupancy computation, not independent confirmation of the grid. A disagreement with a saved count makes the grid unreliable during readiness inspection. Cancelling the prompt aborts publication, while non-interactive annotation does not prompt.
+Interactive `annotate` asks for an approximate puzzle piece count before board analysis, or allows the user to indicate it is unknown. A supplied positive count is saved as `nominalPieceCount`, separately from an independently confirmed exact `confirmedPieceCount` and the inferred `boardTrace.progress`; it guides approximate grid estimation, not independent confirmation of the grid. Cancelling the prompt aborts publication, while non-interactive annotation does not prompt.
 
 Interactive board selection compares the four rectified corner seed samples of the 1.12x expanded context in Lab space on the selection preview. `PhotoCoverage` marks which context pixels come from the photo: a corner patch less than half covered is skipped, and fewer than three usable patches triggers the off-photo warning. Background removal takes table seeds only from covered pixels and fills the rest with the mean seed color so GrabCut does not learn the black warp border; if no seed pixel is covered it falls back to the unfiltered seeds. Contexts fully inside the photo are processed as before. Large inter-sample color differences or within-sample variation trigger a warning with continue, reselect and cancel choices; reselect preserves the previous corners. The color check is approximate because preview scaling can change the samples, and it cannot reliably distinguish patterned table, shadows, or similarly colored obstructions. It is not a segmentation guarantee. Saved-region and noninteractive processing do not prompt or alter coordinates.
+
+The warning maps each rectified seed rectangle back to the preview using the inverse context homography.
+The photo is padded with shaded space, and the board, expanded context and numbered samples are drawn
+with distinct outlines. Per-corner reasons report excessive variation, largest pairwise color disagreement
+(ties remain ambiguous), and approximate overflow beyond each photo edge in original-image pixels.
+A patch skipped for being mostly off the photo is shown gray and labeled NOT CHECKED rather than failed.
+This only explains the existing heuristic.
+
+Box piece-count suggestions use RapidOCR-Java 0.0.7 with bundled PP-OCRv3 ONNX models in the desktop CLI.
+The library facade supplies only a masked bounding crop of the selected full reference-object footprint
+from original photo pixels (longest side at most 2400), not the artwork-only crop or selection thumbnail.
+The crop is not rectified as a single plane: a footprint can contain both lid and side faces.
+An isolated JVM performs text detection/recognition; native failure, unsupported platform, or a 25-second
+timeout produces an explicit manual-entry notice. Temporary crop/result files are deleted after the worker
+exits; the dependency maintains its own extracted model/native cache in the system temporary directory.
+No external OCR service is used. The API overload defaults to the existing count callback, preserving other
+selectors; only the desktop selector requests the crop. Saved counts take precedence and bypass OCR.
+
+Suggestions require a positive numeric count (up to 99999) beside a recognized piece-count label or combined
+with it, with mean character scores at least 0.75; unsupported languages and low-resolution labels may be
+missed. Bare numbers, ages and dimensions are not accepted merely because they are plausible puzzle sizes.
+The worker first tries native-size input, then bounded upscaling and quarter-turn rotations if no candidate
+was found. Conflicting candidates abstain. Scores are not calibrated probabilities; acceptance remains a
+user action, and the advertised nominal count does not independently confirm exact grid dimensions.
 
 `annotations.json` contains board and loose-region coordinates, estimated piece size, detected source/rectified polygons and bounds, each cutout’s filename and canonical rotation, and, when selected, the four reference-artwork corners (and a bounding box for compatibility) plus separate `referenceObjectCorners`; when present, `reference-image.jpg` is cropped to the detected printed-artwork boundaries and aligned to the output edges when all four boundaries are reliable, otherwise the perspective-corrected crop is retained; `annotations-preview.jpg` overlays the regions and detected polygons with thin, unlabeled outlines; `board-region.jpg` is the perspective-corrected board; `board-region-background-removed.png` is a best-effort GrabCut preview seeded from a context band outside the selected board corners and Lab colors similar to its table samples, with isolated foreground components smaller than 1/16 of an estimated piece cell removed using the transformed board area rather than the expanded table context; optional `board-occlusion-mask.png` marks the selected reference object's projection in board coordinates. The mask is applied to board segmentation/refinement, grid/seam analysis, and occupancy; cells mostly hidden by it remain uncertain, not empty. `board-gap-outline.png` keeps removed table areas transparent, cuts out only those loose-piece candidates on the board that do not match the color-corrected reference at that spot (stray pieces rather than placed ones; none are cut without a reliable reference), and draws smoothed antialiased foreground boundaries, including openings that reach the board-crop edge (a narrow band along the crop border is left unmarked so the puzzle's solved outer edge is not highlighted), plus the seams between placed pieces (the piece grid is counted from the seam lines, assuming a board cropped to the puzzle's edges and roughly square pieces, up to about 2000 pieces; each seam follows the visible groove, or a standard tab shape where the groove is faint, so some seams are guesses; a seam that would run alongside a gap edge is left out so each edge is drawn once). `annotate` also prints the puzzle's piece count, how many pieces are placed (grid cells mostly covered by puzzle) and how many remain, and stores these under `boardTrace.progress` in `annotations.json`; `boardTrace` also contains experimental watershed traces of likely occupied piece regions plus connected internal gaps in board coordinates; `loose-pieces-rectified.jpg` shows the selected workspace, including the board; `loose-pieces-excluding-board.jpg` is a downscaled preview of the selected region in the original photo with the board masked; and `loose-pieces-background-removed.png` contains traced, smoothed piece silhouettes with transparency. Traces and gaps are not merged into loose-piece candidates and remain incomplete and noisy; watershed and background removal can split artwork details or miss real seams, so review them rather than treating them as confirmed piece boundaries. Small disconnected solved groups may also be removed if they fall below the isolated-component size threshold. Each resulting piece candidate gets its own antialiased, transparent, silhouette-oriented image under `pieces\piece-####.png`; when size and shape cues suggest a merged candidate, an OpenCV watershed pass attempts to split it into separately annotated pieces (with `-part-##` suffixes). The canonical angle aligns the piece’s principal silhouette axis; a symmetric piece may still have 180-degree ambiguity. The previous annotation format is not supported; create a new annotation folder. Board-area candidates can include seams from already assembled pieces. Segmentation and piece detection remain best-effort: similar colors, shadows, glare, merged pieces, or poor region selections can cause misses or false detections.
 
@@ -1156,14 +1227,14 @@ Run the full test suite and generate JaCoCo line/branch coverage reports with:
 mvn clean verify
 ```
 
-GitHub Actions runs headless verification for the library on Linux with Java 17 and for the full
-reactor on Windows with Java 21, on pushes and pull requests. The Windows job tests the CLI and its
-MP4 rendering; the bundled Linux OpenCV runtime lacks the required video backend, so Linux does not
-run the CLI tests. CI uploads test/coverage reports and the Windows CLI JAR as workflow artifacts.
+GitHub Actions runs headless verification for the library with Java 17 and for the full
+reactor with Java 21 in a digest-pinned prebuilt Linux container, on pushes and pull requests.
+The container supplies a video-capable OpenCV native dependency, so the full job tests the CLI
+and its MP4 rendering. CI uploads test/coverage reports and the container-built CLI JAR as artifacts.
 The Maven quality gates include Spotless, PMD/CPD and Error Prone. CI also compiles the optional
 benchmark sources in each job's scope.
 
-Coverage is gated after the Windows build, the only job that runs every test.
+Coverage is gated after the Java 21 build, the only job that runs every test.
 [coverage-gate.cjs](.github/scripts/coverage-gate.cjs) reads each module's JaCoCo XML and requires 80%
 line and 70% branch coverage; on pull requests `diff-cover` requires 90% line coverage of changed lines.
 Both tables appear in the job summary, and a failure fails `CI / formatted commit`.

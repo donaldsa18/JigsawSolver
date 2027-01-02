@@ -22,6 +22,8 @@ public final class DesktopRegionSelector implements RegionSelector {
     private final QuadrilateralSelector selector;
     private final SampleInspector inspector;
     private final WarningPrompt warningPrompt;
+    private final CountReader countReader;
+    private final CountPrompt countPrompt;
 
     public DesktopRegionSelector() {
         this((image, title, instruction, autoFix, initialCorners, optional, savedWithoutReference) -> {
@@ -42,9 +44,17 @@ public final class DesktopRegionSelector implements RegionSelector {
     }
 
     DesktopRegionSelector(QuadrilateralSelector selector, SampleInspector inspector, WarningPrompt warningPrompt) {
+        this(selector, inspector, warningPrompt, BoxPieceCountReader::read,
+                ImageAnnotationDialog::selectPuzzlePieceCount);
+    }
+
+    DesktopRegionSelector(QuadrilateralSelector selector, SampleInspector inspector, WarningPrompt warningPrompt,
+            CountReader countReader, CountPrompt countPrompt) {
         this.selector = selector;
         this.inspector = inspector;
         this.warningPrompt = warningPrompt;
+        this.countReader = countReader;
+        this.countPrompt = countPrompt;
     }
 
     @Override
@@ -101,7 +111,7 @@ public final class DesktopRegionSelector implements RegionSelector {
             if (!warning.unreliable()) {
                 break;
             }
-            WarningAction action = warningPrompt.prompt(warning);
+            WarningAction action = warningPrompt.prompt(preview, warning);
             if (action == WarningAction.CANCEL) {
                 throw new IOException("Board selection was cancelled; annotation was not published.");
             }
@@ -135,7 +145,31 @@ public final class DesktopRegionSelector implements RegionSelector {
 
     @Override
     public Integer confirmPuzzlePieceCount(Integer previousCount) throws IOException {
-        return ImageAnnotationDialog.selectPuzzlePieceCount(previousCount);
+        return confirmPuzzlePieceCount(previousCount, null);
+    }
+
+    @Override
+    public boolean requiresBoxPieceCountPreview() {
+        return true;
+    }
+
+    @Override
+    public Integer confirmPuzzlePieceCount(Integer previousCount, AnnotationPreview box) throws IOException {
+        BoxPieceCountReader.Suggestion suggestion = new BoxPieceCountReader.Suggestion(null, 0,
+                previousCount == null
+                        ? "No box region was selected."
+                        : "Keeping the saved count as the initial value.");
+        if (previousCount == null && box != null) {
+            try {
+                suggestion = countReader.read(box.png());
+            } catch (IOException exception) {
+                if (Thread.currentThread().isInterrupted()) {
+                    throw exception;
+                }
+                suggestion = new BoxPieceCountReader.Suggestion(null, 0, exception.getMessage());
+            }
+        }
+        return countPrompt.confirm(previousCount, suggestion);
     }
 
     @FunctionalInterface
@@ -152,7 +186,17 @@ public final class DesktopRegionSelector implements RegionSelector {
 
     @FunctionalInterface
     interface WarningPrompt {
-        WarningAction prompt(BoardSampleWarning warning) throws IOException;
+        WarningAction prompt(BufferedImage preview, BoardSampleWarning warning) throws IOException;
+    }
+
+    @FunctionalInterface
+    interface CountReader {
+        BoxPieceCountReader.Suggestion read(byte[] png) throws IOException;
+    }
+
+    @FunctionalInterface
+    interface CountPrompt {
+        Integer confirm(Integer previous, BoxPieceCountReader.Suggestion suggestion) throws IOException;
     }
 
     enum WarningAction {

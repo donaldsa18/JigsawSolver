@@ -27,6 +27,55 @@ class DesktopRegionSelectorTest {
             new AnnotationPoint(80, 80), new AnnotationPoint(20, 80));
 
     @Test
+    void reviewsBoxSuggestionWithoutOverwritingSavedCount() throws Exception {
+        int[] reads = {0};
+        DesktopRegionSelector selector = new DesktopRegionSelector(
+                (image, title, instruction, autoFix, initial, optional, savedWithoutReference) -> PREVIEW_CORNERS,
+                (photo, board) -> new BoardSampleWarning(false, false),
+                (image, warning) -> DesktopRegionSelector.WarningAction.CONTINUE,
+                png -> {
+                    reads[0]++;
+                    return new BoxPieceCountReader.Suggestion(1000, 0.9, "Unverified box count");
+                },
+                (previous, suggestion) -> {
+                    assertEquals(previous == null ? 1000 : null, suggestion.count());
+                    return previous == null ? 1008 : previous;
+                });
+        assertEquals(1008, selector.confirmPuzzlePieceCount(null, preview()));
+        assertEquals(750, selector.confirmPuzzlePieceCount(750, preview()));
+        assertEquals(1, reads[0]);
+    }
+
+    @Test
+    void failedBoxOcrExplainsManualFallbackAndPromptCanCancel() throws Exception {
+        DesktopRegionSelector selector = new DesktopRegionSelector(
+                (image, title, instruction, autoFix, initial, optional, savedWithoutReference) -> PREVIEW_CORNERS,
+                (photo, board) -> new BoardSampleWarning(false, false),
+                (image, warning) -> DesktopRegionSelector.WarningAction.CONTINUE,
+                png -> {
+                    throw new IOException("OCR runtime unavailable");
+                },
+                (previous, suggestion) -> {
+                    assertNull(suggestion.count());
+                    assertEquals("OCR runtime unavailable", suggestion.message());
+                    return null;
+                });
+        assertNull(selector.confirmPuzzlePieceCount(null, preview()));
+        DesktopRegionSelector cancelled = new DesktopRegionSelector(
+                (image, title, instruction, autoFix, initial, optional, savedWithoutReference) -> PREVIEW_CORNERS,
+                (photo, board) -> new BoardSampleWarning(false, false),
+                (image, warning) -> DesktopRegionSelector.WarningAction.CONTINUE,
+                png -> {
+                    fail("No selected box must not invoke OCR");
+                    return null;
+                },
+                (previous, suggestion) -> {
+                    throw new IOException("cancelled");
+                });
+        assertThrows(IOException.class, () -> cancelled.confirmPuzzlePieceCount(null, null));
+    }
+
+    @Test
     void warningCanRetryOrContinueWithoutRepeatingOtherSelections() throws Exception {
         List<String> visited = new ArrayList<>();
         int[] boards = {0};
@@ -43,7 +92,7 @@ class DesktopRegionSelectorTest {
                     return optional ? null : PREVIEW_CORNERS;
                 },
                 (photo, board) -> new BoardSampleWarning(false, true),
-                warning -> prompts[0]++ == 0
+                (image, warning) -> prompts[0]++ == 0
                         ? DesktopRegionSelector.WarningAction.RETRY
                         : DesktopRegionSelector.WarningAction.CONTINUE);
         AnnotationRegions result = selector.select(preview(), Optional.empty());
@@ -59,7 +108,7 @@ class DesktopRegionSelectorTest {
                 (image, title, instruction, autoFix, initial, optional,
                         savedWithoutReference) -> optional ? null : PREVIEW_CORNERS,
                 (photo, board) -> new BoardSampleWarning(true, false),
-                warning -> DesktopRegionSelector.WarningAction.CANCEL);
+                (image, warning) -> DesktopRegionSelector.WarningAction.CANCEL);
         assertThrows(IOException.class, () -> selector.select(preview(), Optional.empty()));
     }
 
@@ -69,7 +118,7 @@ class DesktopRegionSelectorTest {
                 (image, title, instruction, autoFix, initial, optional,
                         savedWithoutReference) -> optional ? null : PREVIEW_CORNERS,
                 (photo, board) -> new BoardSampleWarning(false, false),
-                warning -> {
+                (image, warning) -> {
                     fail("Clean samples must not prompt");
                     return DesktopRegionSelector.WarningAction.CANCEL;
                 });

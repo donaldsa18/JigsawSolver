@@ -17,7 +17,10 @@ import org.opencv.core.MatOfByte;
 import org.opencv.core.MatOfPoint;
 import org.opencv.core.Point;
 import org.opencv.core.Rect;
+import org.opencv.core.Scalar;
+import org.opencv.core.Size;
 import org.opencv.imgcodecs.Imgcodecs;
+import org.opencv.imgproc.Imgproc;
 
 import com.fasterxml.jackson.databind.ObjectMapper;
 import com.fasterxml.jackson.databind.SerializationFeature;
@@ -274,7 +277,14 @@ public final class JigsawImageService {
             if (selector != null && selector.requiresPuzzlePieceCountConfirmation()) {
                 boolean nominal = selector.puzzlePieceCountIsNominal();
                 Integer previousCount = nominal ? selection.nominalPieceCount() : selection.confirmedPieceCount();
-                Integer count = selector.confirmPuzzlePieceCount(previousCount);
+                AnnotationPreview box = previousCount == null
+                        && selector.requiresBoxPieceCountPreview()
+                                ? boxPreview(photo, selection.referenceObjectCorners() == null
+                                        ? null
+                                        : selection.referenceObjectCorners().stream()
+                                                .map(point -> new AnnotationPoint(point.x(), point.y())).toList())
+                                : null;
+                Integer count = selector.confirmPuzzlePieceCount(previousCount, box);
                 if (count != null && count < 1) {
                     throw new IOException("Puzzle piece count must be a positive integer when supplied.");
                 }
@@ -682,6 +692,49 @@ public final class JigsawImageService {
         }
     }
 
+    static AnnotationPreview boxPreview(Mat photo, List<AnnotationPoint> corners) throws IOException {
+        if (corners == null) {
+            return null;
+        }
+        MatOfPoint polygon = new MatOfPoint(corners.stream()
+                .map(point -> new Point(point.x(), point.y())).toArray(Point[]::new));
+        Mat mask = null;
+        Mat region = null;
+        Mat source = null;
+        Mat resized = new Mat();
+        MatOfByte encoded = new MatOfByte();
+        try {
+            Rect bounds = Imgproc.boundingRect(polygon);
+            source = photo.submat(bounds);
+            region = new Mat(bounds.height, bounds.width, photo.type(), Scalar.all(255));
+            mask = Mat.zeros(bounds.height, bounds.width, org.opencv.core.CvType.CV_8UC1);
+            Imgproc.fillPoly(mask, List.of(polygon), Scalar.all(255), Imgproc.LINE_8, 0,
+                    new Point(-bounds.x, -bounds.y));
+            source.copyTo(region, mask);
+            double scale = Math.min(1, 2400.0 / Math.max(bounds.width, bounds.height));
+            Imgproc.resize(region, resized, new Size(
+                    Math.max(1, Math.round(bounds.width * scale)), Math.max(1, Math.round(bounds.height * scale))),
+                    0, 0, scale > 1 ? Imgproc.INTER_CUBIC : Imgproc.INTER_AREA);
+            if (!Imgcodecs.imencode(".png", resized, encoded)) {
+                throw new IOException("Could not encode the box piece-count preview.");
+            }
+            return new AnnotationPreview(encoded.toArray(), bounds.width, bounds.height);
+        } finally {
+            polygon.release();
+            if (mask != null) {
+                mask.release();
+            }
+            if (region != null) {
+                region.release();
+            }
+            if (source != null) {
+                source.release();
+            }
+            resized.release();
+            encoded.release();
+        }
+    }
+
     /** A scaled PNG preview and the dimensions of the original photo. */
     public record AnnotationPreview(byte[] png, int sourceWidth, int sourceHeight) {
         public AnnotationPreview {
@@ -695,9 +748,35 @@ public final class JigsawImageService {
     }
 
     /** A heuristic preview check, not a guarantee of correct board segmentation. */
-    public record BoardSampleWarning(boolean outsidePhoto, boolean inconsistentSamples) {
+    public record BoardSampleWarning(boolean outsidePhoto, boolean inconsistentSamples,
+            List<CoordinatePoint> board, List<CoordinatePoint> expandedOutline, List<BoardSample> samples) {
+        public BoardSampleWarning {
+            board = List.copyOf(board);
+            expandedOutline = List.copyOf(expandedOutline);
+            samples = List.copyOf(samples);
+        }
+
+        public BoardSampleWarning(boolean outsidePhoto, boolean inconsistentSamples) {
+            this(outsidePhoto, inconsistentSamples, List.of(), List.of(), List.of());
+        }
+
         public boolean unreliable() {
             return outsidePhoto || inconsistentSamples;
+        }
+    }
+
+    /**
+     * Sample outline in preview pixels and off-photo distances in original-photo pixels. A sample that lies
+     * mostly outside the photo is not checked.
+     */
+    public record BoardSample(List<CoordinatePoint> outline, boolean checked, boolean tooVaried,
+            boolean differentColor, double offLeft, double offTop, double offRight, double offBottom) {
+        public BoardSample {
+            outline = List.copyOf(outline);
+        }
+
+        public boolean failed() {
+            return tooVaried || differentColor;
         }
     }
 
@@ -715,7 +794,21 @@ public final class JigsawImageService {
             }
             Point[] corners = board.stream().map(point -> new Point(point.x(), point.y())).toArray(Point[]::new);
             var inspection = BoardBackgroundRemover.inspectSamples(image, corners);
-            return new BoardSampleWarning(inspection.outsidePhoto(), inspection.inconsistentSamples());
+            double sx = (double) (preview.sourceWidth() - 1) / Math.max(1, image.cols() - 1);
+            double sy = (double) (preview.sourceHeight() - 1) / Math.max(1, image.rows() - 1);
+            List<BoardSample> samples = inspection.samples().stream().map(sample -> {
+                double minX = sample.outline().stream().mapToDouble(CoordinatePoint::x).min().orElseThrow();
+                double maxX = sample.outline().stream().mapToDouble(CoordinatePoint::x).max().orElseThrow();
+                double minY = sample.outline().stream().mapToDouble(CoordinatePoint::y).min().orElseThrow();
+                double maxY = sample.outline().stream().mapToDouble(CoordinatePoint::y).max().orElseThrow();
+                return new BoardSample(sample.outline(), sample.checked(), sample.tooVaried(), sample.differentColor(),
+                        Math.max(0, -minX * sx), Math.max(0, -minY * sy),
+                        Math.max(0, maxX * sx - (preview.sourceWidth() - 1)),
+                        Math.max(0, maxY * sy - (preview.sourceHeight() - 1)));
+            }).toList();
+            return new BoardSampleWarning(inspection.outsidePhoto(), inspection.inconsistentSamples(),
+                    board.stream().map(point -> new CoordinatePoint(point.x(), point.y())).toList(),
+                    inspection.expandedOutline(), samples);
         } finally {
             encoded.release();
             image.release();
@@ -739,6 +832,15 @@ public final class JigsawImageService {
         /** Return the count or null if unknown; cancellation must throw an IOException. */
         default Integer confirmPuzzlePieceCount(Integer previousCount) throws IOException {
             return null;
+        }
+
+        default boolean requiresBoxPieceCountPreview() {
+            return false;
+        }
+
+        /** Optional bounded source-resolution box crop; OCR suggestions still require user acceptance. */
+        default Integer confirmPuzzlePieceCount(Integer previousCount, AnnotationPreview box) throws IOException {
+            return confirmPuzzlePieceCount(previousCount);
         }
     }
 

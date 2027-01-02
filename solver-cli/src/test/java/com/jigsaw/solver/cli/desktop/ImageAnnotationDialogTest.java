@@ -17,11 +17,16 @@ import java.util.concurrent.TimeUnit;
 import java.util.concurrent.atomic.AtomicReference;
 
 import javax.swing.JButton;
+import javax.swing.JDialog;
 import javax.swing.JFrame;
 import javax.swing.JLabel;
 import javax.swing.SwingUtilities;
 
 import org.junit.jupiter.api.Test;
+
+import com.jigsaw.solver.image.CoordinatePoint;
+import com.jigsaw.solver.image.JigsawImageService.BoardSample;
+import com.jigsaw.solver.image.JigsawImageService.BoardSampleWarning;
 
 import static org.junit.jupiter.api.Assertions.assertEquals;
 import static org.junit.jupiter.api.Assertions.assertFalse;
@@ -31,6 +36,91 @@ import static org.junit.jupiter.api.Assertions.assertTrue;
 import static org.junit.jupiter.api.Assumptions.assumeTrue;
 
 class ImageAnnotationDialogTest {
+    @Test
+    void sampleWarningNamesCornersAndExplainsFailures() {
+        List<CoordinatePoint> outline = List.of(new CoordinatePoint(-5, -3), new CoordinatePoint(5, -3),
+                new CoordinatePoint(5, 5), new CoordinatePoint(-5, 5));
+        BoardSample failed = new BoardSample(outline, true, true, true, 10, 6, 0, 0);
+        BoardSample passed = new BoardSample(outline, true, false, false, 0, 0, 0, 0);
+        BoardSample skipped = new BoardSample(outline, false, false, false, 0, 0, 20, 0);
+        var warning = new BoardSampleWarning(true, true, outline, outline,
+                List.of(failed, skipped, passed, passed));
+        String details = ImageAnnotationDialog.sampleDetails(warning);
+        assertTrue(details.contains("1 Top left: FAIL"));
+        assertTrue(details.contains("2 Top right: NOT CHECKED - off photo right by about 20 source px"));
+        assertTrue(details.contains("left by about 10 source px"));
+        assertTrue(details.contains("top by about 6 source px"));
+        assertTrue(details.contains("too varied"));
+        assertTrue(details.contains("differs in color"));
+        assertTrue(details.contains("3 Bottom right: PASS"));
+
+        var panel = new ImageAnnotationDialog.BoardSamplePanel(
+                new BufferedImage(100, 100, BufferedImage.TYPE_INT_RGB), warning);
+        panel.setSize(300, 200);
+        BufferedImage rendered = new BufferedImage(300, 200, BufferedImage.TYPE_INT_RGB);
+        var graphics = rendered.createGraphics();
+        try {
+            panel.paint(graphics);
+        } finally {
+            graphics.dispose();
+        }
+        assertEquals(new java.awt.Color(80, 80, 80).getRGB(), rendered.getRGB(0, 0));
+    }
+
+    @Test
+    void sampleWarningButtonsPreserveAllChoices() throws Exception {
+        assumeTrue(!GraphicsEnvironment.isHeadless());
+        assertEquals(DesktopRegionSelector.WarningAction.CONTINUE, runSampleWarning("Continue anyway"));
+        assertEquals(DesktopRegionSelector.WarningAction.RETRY, runSampleWarning("Reselect board"));
+        assertEquals(DesktopRegionSelector.WarningAction.CANCEL, runSampleWarning("Cancel"));
+    }
+
+    private static DesktopRegionSelector.WarningAction runSampleWarning(String button) throws Exception {
+        List<CoordinatePoint> outline = List.of(new CoordinatePoint(5, 5), new CoordinatePoint(95, 5),
+                new CoordinatePoint(95, 95), new CoordinatePoint(5, 95));
+        BoardSample sample = new BoardSample(outline, true, true, false, 0, 0, 0, 0);
+        BoardSampleWarning warning = new BoardSampleWarning(false, true, outline, outline,
+                List.of(sample, sample, sample, sample));
+        FutureTask<DesktopRegionSelector.WarningAction> task = new FutureTask<>(
+                () -> ImageAnnotationDialog.confirmBoardSampleWarning(
+                        new BufferedImage(100, 100, BufferedImage.TYPE_INT_RGB), warning));
+        Thread thread = new Thread(task, "sample-warning-test");
+        thread.setDaemon(true);
+        thread.start();
+        AtomicReference<JDialog> dialog = new AtomicReference<>();
+        try {
+            long deadline = System.nanoTime() + TimeUnit.SECONDS.toNanos(10);
+            while (dialog.get() == null && System.nanoTime() < deadline) {
+                SwingUtilities.invokeAndWait(() -> {
+                    for (Window window : Window.getWindows()) {
+                        if (window instanceof JDialog candidate
+                                && "Board background samples may be unreliable".equals(candidate.getTitle())
+                                && candidate.isShowing()) {
+                            dialog.set(candidate);
+                        }
+                    }
+                });
+                if (dialog.get() == null) {
+                    Thread.sleep(25);
+                }
+            }
+            if (dialog.get() == null) {
+                throw new AssertionError("Sample warning did not open.");
+            }
+            SwingUtilities.invokeAndWait(() -> {
+                JButton found = findButton(dialog.get(), button);
+                if (found == null) {
+                    throw new AssertionError("Button not found: " + button);
+                }
+                found.doClick();
+            });
+            return task.get(10, TimeUnit.SECONDS);
+        } finally {
+            if (dialog.get() != null) {
+                SwingUtilities.invokeAndWait(() -> dialog.get().dispose());
+            }
+        }
+    }
     @Test
     void puzzlePieceCountParserAcceptsOnlyPositiveWholeNumbers() {
         assertEquals(750, ImageAnnotationDialog.parsePuzzlePieceCount("750"));

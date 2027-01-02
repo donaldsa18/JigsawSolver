@@ -1,5 +1,7 @@
 package com.jigsaw.solver.image.internal.board;
 
+import java.util.List;
+
 import org.junit.jupiter.api.BeforeAll;
 import org.junit.jupiter.api.Test;
 import org.opencv.core.Core;
@@ -11,8 +13,11 @@ import org.opencv.core.Rect;
 import org.opencv.core.Scalar;
 import org.opencv.imgproc.Imgproc;
 
+import com.jigsaw.solver.image.JigsawImageService;
+import com.jigsaw.solver.image.JigsawImageService.AnnotationPoint;
 import com.jigsaw.solver.image.internal.detection.LoosePieceDetectionPipeline;
 import com.jigsaw.solver.image.internal.geometry.PerspectiveCropper;
+import com.jigsaw.solver.image.internal.opencv.OpenCvImages;
 
 import nu.pattern.OpenCV;
 
@@ -58,6 +63,8 @@ class BoardBackgroundRemoverTest {
             var inspection = BoardBackgroundRemover.inspectSamples(source, oneCornerOutside);
             assertFalse(inspection.inconsistentSamples());
             assertFalse(inspection.outsidePhoto());
+            assertTrue(inspection.samples().get(0).checked());
+            assertFalse(inspection.samples().get(2).checked());
 
             Imgproc.rectangle(source, new Rect(50, 50, 40, 40), new Scalar(240, 240, 240), Imgproc.FILLED);
             assertTrue(BoardBackgroundRemover.inspectSamples(source, oneCornerOutside).inconsistentSamples());
@@ -66,6 +73,35 @@ class BoardBackgroundRemoverTest {
             var mostlyOutside = BoardBackgroundRemover.inspectSamples(source, corners);
             assertTrue(mostlyOutside.outsidePhoto());
             assertFalse(mostlyOutside.inconsistentSamples());
+        } finally {
+            source.release();
+        }
+    }
+
+    @Test
+    void reportsIndividualSampleReasonsAndMappedOutlines() {
+        Mat source = new Mat(600, 600, CvType.CV_8UC3, new Scalar(80, 120, 160));
+        Point[] corners = {
+                new Point(100, 100), new Point(499, 100), new Point(499, 499), new Point(100, 499)
+        };
+        try {
+            Imgproc.rectangle(source, new Rect(75, 75, 6, 15), new Scalar(0, 0, 0), Imgproc.FILLED);
+            var inspection = BoardBackgroundRemover.inspectSamples(source, corners);
+            assertEquals(4, inspection.samples().size());
+            assertEquals(4, inspection.expandedOutline().size());
+            var topLeft = inspection.samples().get(0);
+            assertEquals(4, topLeft.outline().size());
+            assertTrue(topLeft.outline().get(0).x() < corners[0].x);
+            assertTrue(topLeft.tooVaried());
+            assertFalse(inspection.samples().get(2).tooVaried());
+            assertTrue(inspection.inconsistentSamples());
+
+            Point[] nearEdge = {
+                    new Point(10, 10), new Point(590, 10), new Point(590, 590), new Point(10, 590)
+            };
+            var edge = BoardBackgroundRemover.inspectSamples(source, nearEdge);
+            assertTrue(edge.samples().get(0).outline().stream().anyMatch(point -> point.x() < 0));
+            assertTrue(edge.samples().get(2).outline().stream().anyMatch(point -> point.x() > 599));
         } finally {
             source.release();
         }
@@ -104,6 +140,56 @@ class BoardBackgroundRemoverTest {
         var transform = PerspectiveCropper.photoToBoard(corners, 600, 600, rgba.cols(), rgba.rows());
         var mapped = transform.map(photoPoint.x, photoPoint.y);
         return (int) rgba.get((int) mapped.y(), (int) mapped.x())[3];
+    }
+
+    @Test
+    void identifiesColorOutlierWithoutBlamingTheOtherThreeCorners() {
+        Mat source = new Mat(600, 600, CvType.CV_8UC3, new Scalar(80, 120, 160));
+        Point[] corners = {
+                new Point(100, 100), new Point(499, 100), new Point(499, 499), new Point(100, 499)
+        };
+        try {
+            Imgproc.rectangle(source, new Rect(510, 510, 30, 30), new Scalar(0, 0, 0), Imgproc.FILLED);
+            var samples = BoardBackgroundRemover.inspectSamples(source, corners).samples();
+            assertTrue(samples.get(2).differentColor());
+            assertFalse(samples.get(0).differentColor());
+            assertFalse(samples.get(1).differentColor());
+            assertFalse(samples.get(3).differentColor());
+        } finally {
+            source.release();
+        }
+    }
+
+    @Test
+    void serviceExposesPreviewOutlinesAndOriginalPixelOffsets() throws Exception {
+        Mat source = new Mat(600, 600, CvType.CV_8UC3, new Scalar(80, 120, 160));
+        try {
+            var warning = JigsawImageService.inspectBoardSamples(OpenCvImages.selectionPreview(source),
+                    List.of(new AnnotationPoint(10, 10), new AnnotationPoint(590, 10),
+                            new AnnotationPoint(590, 590), new AnnotationPoint(10, 590)));
+            assertTrue(warning.outsidePhoto());
+            assertEquals(4, warning.board().size());
+            assertEquals(4, warning.expandedOutline().size());
+            assertEquals(4, warning.samples().size());
+            assertTrue(warning.samples().get(0).offLeft() > 20);
+            assertTrue(warning.samples().get(0).offTop() > 20);
+            assertFalse(warning.samples().get(0).checked());
+            assertFalse(warning.samples().get(0).failed());
+            assertEquals(0, warning.samples().get(0).offRight());
+            assertTrue(warning.samples().get(2).offRight() > 20);
+            assertTrue(warning.samples().get(2).offBottom() > 20);
+            var preview = OpenCvImages.selectionPreview(source);
+            var scaled = JigsawImageService.inspectBoardSamples(
+                    new JigsawImageService.AnnotationPreview(preview.png(), 1200, 1200),
+                    List.of(new AnnotationPoint(10, 10), new AnnotationPoint(590, 10),
+                            new AnnotationPoint(590, 590), new AnnotationPoint(10, 590)));
+            assertEquals(warning.samples().get(0).offLeft() * 1199 / 599,
+                    scaled.samples().get(0).offLeft(), 0.001);
+            assertEquals(warning.samples().get(2).offRight() * 1199 / 599,
+                    scaled.samples().get(2).offRight(), 0.001);
+        } finally {
+            source.release();
+        }
     }
 
     @Test
