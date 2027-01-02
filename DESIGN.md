@@ -955,7 +955,7 @@ the cumulative detection report still scores the saved annotations. Older stage 
 warm-table detector regardless of the selected strategy must not be used to compare strategies.
 
 Cutout-mask supersampling preserves pixel centers. Seam-grid counting rescales the longest board dimension
-to at most 2,000 pixels, enlarging by at most 3x so small piece pitches are considered. A candidate grid
+to at most 2,000 pixels, enlarging by at most 6x so smaller piece pitches are considered. A candidate grid
 must have sufficiently prominent periodic seam evidence on both axes; otherwise the grid is unavailable.
 This rescaling is internal to counting: the input puzzle and its saved images are unchanged, and traced
 seams are returned in the original board-image coordinates. After counting, tracing separately enlarges
@@ -963,7 +963,8 @@ small-pitch boards by at most 2x, targeting a 100-pixel working pitch and a maxi
 of 2,000 pixels. Boards already larger than that limit are not enlarged; larger pitches may still be
 downscaled. The foreground mask is resized with nearest-neighbor interpolation.
 Upsampling does not recover missing photographic detail, and the prominence screen is a heuristic rather
-than a guarantee against artwork texture or an incorrect grid.
+than a guarantee against artwork texture or an incorrect grid. It increases counting work and does not
+change the requirement to independently confirm inferred grid dimensions before solving.
 
 To rerun only selected stages on saved scene data, without regenerating or changing annotations:
 

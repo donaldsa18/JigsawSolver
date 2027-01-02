@@ -32,6 +32,8 @@ public final class PlacedPieceOutliner {
     private static final double WORK_PITCH = 100;
     /** Long side of the image the grid is counted on; resolves puzzles of up to about 2000 pieces. */
     private static final double COUNTING_SIZE = 2000;
+    /** Bound counting enlargement while allowing small board crops to retain more candidate pitches. */
+    private static final double MAX_COUNTING_UPSCALE = 6;
     /** Bound tracing enlargement without shrinking images that already exceed this size. */
     private static final double MAX_ENLARGED_TRACING_SIZE = 2000;
     private static final double SMALLEST_COUNTING_PITCH = 35;
@@ -179,7 +181,7 @@ public final class PlacedPieceOutliner {
         Mat work = new Mat();
         Mat mask = new Mat();
         try {
-            double scale = Math.min(3, COUNTING_SIZE / Math.max(board.cols(), board.rows()));
+            double scale = Math.min(MAX_COUNTING_UPSCALE, COUNTING_SIZE / Math.max(board.cols(), board.rows()));
             resize(board, foregroundMask, scale, work, mask);
             Grooves grooves = Grooves.measure(work, mask);
             double[] across = grooves.prominence(true);

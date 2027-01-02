@@ -76,9 +76,9 @@ For photo-inferred grids, pass independently confirmed board-image dimensions as
 `-grid <rows>x<columns>`; optionally add
 `-puzzle-pieces <count>` to check the known total. For image input, the supplied
 count also guides annotation. These options do not repair an incorrect saved
-grid or determine hidden occupancy. When
-solving an image interactively, you can instead explicitly use the unverified
-estimate; this may produce incorrect results.
+grid or determine hidden occupancy. When solving an image interactively, you
+can instead explicitly use the unverified estimate; this may produce incorrect
+results. Reannotate to apply improvements to grid counting to an existing photo.
 
 ### Common options
 
