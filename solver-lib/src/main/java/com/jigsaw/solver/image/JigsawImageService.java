@@ -862,7 +862,7 @@ public final class JigsawImageService {
                 if (coordinates == null) {
                     var boardCorners = DatasetAnnotationTool.toOpenCvPoints(annotations.board());
                     var regionCorners = DatasetAnnotationTool.toOpenCvPoints(annotations.loosePieceRegion());
-                    var boardToWorkspace = PerspectiveCropper.boardToWorkspaceTransform(
+                    var boardToWorkspace = PerspectiveCropper.legacyBoardToWorkspaceTransform(
                             boardCorners, regionCorners, traceReport.boardWidth(), traceReport.boardHeight(),
                             workspace.cols(), workspace.rows());
                     var photoToBoard = PerspectiveCropper.photoToBoard(

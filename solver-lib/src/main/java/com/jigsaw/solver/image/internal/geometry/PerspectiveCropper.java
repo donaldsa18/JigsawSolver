@@ -76,7 +76,7 @@ public final class PerspectiveCropper {
         try {
             Core.perspectiveTransform(regionInput, transformedRegion, boardTransform);
             Point[] transformedRegionPoints = transformedRegion.toArray();
-            RegionGeometry geometry = regionGeometry(transformedRegionPoints);
+            RegionGeometry geometry = regionGeometry(transformedRegionPoints, boardOutput.toArray());
             double left = geometry.left();
             double top = geometry.top();
             double scale = geometry.scale();
@@ -140,6 +140,13 @@ public final class PerspectiveCropper {
     public static WorkspaceMapping boardToWorkspace(
             Point[] boardCorners, Point[] regionCorners, int boardWidth, int boardHeight,
             int workspaceWidth, int workspaceHeight) {
+        return boardToWorkspace(boardCorners, regionCorners, boardWidth, boardHeight,
+                workspaceWidth, workspaceHeight, true);
+    }
+
+    private static WorkspaceMapping boardToWorkspace(
+            Point[] boardCorners, Point[] regionCorners, int boardWidth, int boardHeight,
+            int workspaceWidth, int workspaceHeight, boolean includeBoard) {
         int expectedWidth = Math.max(1, (int) Math.round(Math.max(
                 distance(boardCorners[0], boardCorners[1]), distance(boardCorners[3], boardCorners[2]))));
         int expectedHeight = Math.max(1, (int) Math.round(Math.max(
@@ -157,7 +164,9 @@ public final class PerspectiveCropper {
         Mat transform = Imgproc.getPerspectiveTransform(boardInput, boardOutput);
         try {
             Core.perspectiveTransform(regionInput, transformedRegion, transform);
-            RegionGeometry geometry = regionGeometry(transformedRegion.toArray());
+            RegionGeometry geometry = includeBoard
+                    ? regionGeometry(transformedRegion.toArray(), boardOutput.toArray())
+                    : regionGeometry(transformedRegion.toArray());
             if (workspaceWidth != geometry.width() || workspaceHeight != geometry.height()) {
                 throw new IllegalArgumentException(
                         "Workspace image dimensions do not match the saved board and loose-piece regions: expected "
@@ -208,12 +217,12 @@ public final class PerspectiveCropper {
         }
     }
 
-    /** Full persisted board-pixel to workspace-pixel transform; includes padding and downscale. */
-    public static CoordinateTransform boardToWorkspaceTransform(
+    /** Reconstructs pre-coordinate-metadata workspaces that covered only the loose-piece region. */
+    public static CoordinateTransform legacyBoardToWorkspaceTransform(
             Point[] boardCorners, Point[] regionCorners, int boardWidth, int boardHeight,
             int workspaceWidth, int workspaceHeight) {
         WorkspaceMapping mapping = boardToWorkspace(
-                boardCorners, regionCorners, boardWidth, boardHeight, workspaceWidth, workspaceHeight);
+                boardCorners, regionCorners, boardWidth, boardHeight, workspaceWidth, workspaceHeight, false);
         return CoordinateTransform.affine("rectified-board", "rectified-workspace",
                 boardWidth, boardHeight, workspaceWidth, workspaceHeight,
                 mapping.scale(), 0, mapping.x(), 0, mapping.scale(), mapping.y());
@@ -247,12 +256,14 @@ public final class PerspectiveCropper {
                 distance(corners[0], corners[3]), distance(corners[1], corners[2]))));
     }
 
-    private static RegionGeometry regionGeometry(Point[] transformedRegion) {
+    private static RegionGeometry regionGeometry(Point[] transformedRegion, Point... additionalPoints) {
+        Point[] points = Arrays.copyOf(transformedRegion, transformedRegion.length + additionalPoints.length);
+        System.arraycopy(additionalPoints, 0, points, transformedRegion.length, additionalPoints.length);
         double minX = Double.POSITIVE_INFINITY;
         double minY = Double.POSITIVE_INFINITY;
         double maxX = Double.NEGATIVE_INFINITY;
         double maxY = Double.NEGATIVE_INFINITY;
-        for (Point point : transformedRegion) {
+        for (Point point : points) {
             minX = Math.min(minX, point.x);
             minY = Math.min(minY, point.y);
             maxX = Math.max(maxX, point.x);
