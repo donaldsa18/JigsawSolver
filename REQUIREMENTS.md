@@ -481,6 +481,31 @@ Contour edges MUST include both snapped corner endpoints when calculating their 
 
 Each stage must be callable independently for tests and diagnostics.
 
+### Box piece-count OCR (#124)
+
+Interactive annotation SHOULD suggest the advertised count from a selected full reference-box footprint
+when no count is saved. Users MUST review/correct, choose unknown, or cancel; saved values and explicit CLI
+counts take precedence. OCR MUST remain local, bound image/worker resources, surface failure to the manual
+prompt, and never treat a suggestion as independently verified grid dimensions. Silent workflows remain
+unchanged. Missing labels, unreadable text, conflicting numbers, glare, occlusion, and unsupported languages
+can require manual entry. This implementation does not automatically find a box in an unselected photo.
+
+Java-library comparison used the same local crops: Tess4J 5.23.0 failed native initialization on this Windows
+machine; JavaCPP Tesseract 5.5.3-1.5.14 read 1000 among noisy real-box output but did not correctly read the
+three initial generated boxes; RapidOCR-Java 0.0.7 detected 1000 next to PIECES in the real-box crop.
+These are different bindings/models, not three independent Tesseract algorithms. RapidOCR was selected for
+its learned text detector and demonstrated box-label result; its native/model packages add approximately
+31 MB of compressed artifacts on Windows, plus transitive dependencies.
+
+An initial low-resolution generated set (100, 500, 1000 pieces; three manufacturers, 1 MP) exposed unreadable
+labels and an incorrect low-score raw reading of 800 for 500. The final packaged reader abstained on all
+three rather than promoting the misread. On a separate-seed 4 MP set, it suggested all three advertised counts
+correctly; the local real-box crop suggested 1000 with an uncalibrated OCR score about 0.88. Final packaged
+worker calls took roughly 1.5-3.3 seconds including startup in this small test. The Windows shaded CLI was
+146,309,695 bytes (about 140 MiB), including existing OpenCV dependencies. These are localized crop
+checks, not a representative accuracy estimate or evidence of automatic box localization; no private
+images were uploaded. Wider real-photo, language, layout, and resolution evaluation remains necessary.
+
 Interactive board selection MUST warn before processing when the expanded background context extends beyond
 the photo or its corner samples appear inconsistent, and allow continuing, reselecting with the previous
 corners, or cancelling. Selection guidance MUST keep corners on the actual board and request visible,

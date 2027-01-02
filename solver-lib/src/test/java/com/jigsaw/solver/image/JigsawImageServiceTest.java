@@ -66,6 +66,31 @@ class JigsawImageServiceTest {
     }
 
     @Test
+    void boxPreviewUsesOriginalPixelsMasksSurroundingsAndBoundsItsSize() throws Exception {
+        Mat photo = new Mat(1200, 4000, CvType.CV_8UC3, new Scalar(10, 20, 30));
+        try {
+            var points = List.of(new JigsawImageService.AnnotationPoint(0, 600),
+                    new JigsawImageService.AnnotationPoint(2000, 0),
+                    new JigsawImageService.AnnotationPoint(3999, 600),
+                    new JigsawImageService.AnnotationPoint(2000, 1199));
+            var preview = JigsawImageService.boxPreview(photo, points);
+            var encoded = new org.opencv.core.MatOfByte(preview.png());
+            Mat image = org.opencv.imgcodecs.Imgcodecs.imdecode(encoded, org.opencv.imgcodecs.Imgcodecs.IMREAD_COLOR);
+            try {
+                assertTrue(image.cols() <= 2400);
+                assertEquals(255, image.get(0, 0)[0]);
+                assertEquals(10, image.get(image.rows() / 2, image.cols() / 2)[0]);
+            } finally {
+                image.release();
+                encoded.release();
+            }
+            assertNull(JigsawImageService.boxPreview(photo, null));
+        } finally {
+            photo.release();
+        }
+    }
+
+    @Test
     void validatesConcaveLoosePieceRegionThroughPublicApi() {
         var polygon = List.of(
                 new JigsawImageService.AnnotationPoint(0, 0),
