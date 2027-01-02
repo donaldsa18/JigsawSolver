@@ -12,6 +12,7 @@ import java.util.Set;
 import java.util.concurrent.ThreadLocalRandom;
 
 import com.jigsaw.solver.cli.desktop.DesktopRegionSelector;
+import com.jigsaw.solver.cli.desktop.GridDimensionsChooser;
 import com.jigsaw.solver.cli.desktop.ReferenceImageChooser;
 import com.jigsaw.solver.image.JigsawImageService;
 import com.jigsaw.solver.image.JigsawImageService.AnnotationAlgorithm;
@@ -20,9 +21,12 @@ import com.jigsaw.solver.image.JigsawImageService.BoardAnnotationAlgorithm;
 import com.jigsaw.solver.image.JigsawImageService.BoardOutlineAlgorithm;
 import com.jigsaw.solver.image.JigsawImageService.GridHint;
 import com.jigsaw.solver.image.JigsawImageService.PieceSize;
+import com.jigsaw.solver.image.JigsawImageService.RegionSelector;
 import com.jigsaw.solver.image.JigsawImageService.SolveAlgorithm;
 import com.jigsaw.solver.image.JigsawImageService.SolveOptions;
 import com.jigsaw.solver.image.JigsawImageService.SolveResult;
+import com.jigsaw.solver.image.PuzzleReadiness.GridProvenance;
+import com.jigsaw.solver.image.PuzzleReadiness.IssueCode;
 import com.jigsaw.solver.image.SyntheticPuzzle;
 
 public final class JigsawSolverCli {
@@ -51,6 +55,11 @@ public final class JigsawSolverCli {
     }
 
     static int run(String[] args, ArtworkDownloader downloader) throws IOException {
+        return run(args, downloader, new DesktopRegionSelector(), GridDimensionsChooser::choose);
+    }
+
+    static int run(String[] args, ArtworkDownloader downloader, RegionSelector selector, GridPrompt gridPrompt)
+            throws IOException {
         if (args.length == 0) {
             printUsage();
             return 2;
@@ -72,11 +81,16 @@ public final class JigsawSolverCli {
                 printUsage();
                 yield 0;
             }
-            case "solve" -> solve(args);
+            case "solve" -> solve(args, selector, gridPrompt);
             case "evaluate" -> EvaluateCommand.run(args, downloader);
             case "generate" -> generate(args, downloader);
-            case "annotate" -> annotate(args);
-            default -> throw new IllegalArgumentException("Unknown command: " + args[0]);
+            case "annotate" -> annotate(args, selector);
+            default -> {
+                if (args.length == 1 && Files.isRegularFile(Path.of(args[0]))) {
+                    yield solve(new String[]{"solve", args[0]}, selector, gridPrompt);
+                }
+                throw new IllegalArgumentException("Unknown command: " + args[0]);
+            }
         };
     }
 
@@ -290,7 +304,7 @@ public final class JigsawSolverCli {
                 throws IOException;
     }
 
-    private static int annotate(String[] args) throws IOException {
+    private static int annotate(String[] args, RegionSelector selector) throws IOException {
         if (args.length < 2) {
             throw new IllegalArgumentException(
                     "annotate expects a puzzle photo, an optional output folder, and optional -silent and -force");
@@ -354,7 +368,7 @@ public final class JigsawSolverCli {
             result = silent
                     ? service.annotateSaved(photoPath, outputDirectory, force, algorithm, boardAlgorithm,
                             outlineAlgorithm)
-                    : service.annotate(photoPath, outputDirectory, new DesktopRegionSelector(), force, algorithm,
+                    : service.annotate(photoPath, outputDirectory, selector, force, algorithm,
                             boardAlgorithm, outlineAlgorithm);
             success = true;
         } finally {
@@ -372,7 +386,12 @@ public final class JigsawSolverCli {
         return size.width() + "x" + size.height() + " rectified pixels";
     }
 
-    private static int solve(String[] args) throws IOException {
+    @FunctionalInterface
+    interface GridPrompt {
+        String choose(String error) throws IOException;
+    }
+
+    private static int solve(String[] args, RegionSelector selector, GridPrompt gridPrompt) throws IOException {
         if (args.length < 2) {
             throw new IllegalArgumentException(
                     "solve expects a project or dataset folder, an optional reference-image path or 'choose', "
@@ -401,12 +420,51 @@ public final class JigsawSolverCli {
         SolveOptions options = new SolveOptions(
                 referencePath, gif, allowFlipped, minimumScore, minimumMargin, algorithm, parsed.colorCheck(),
                 parsed.gridHint());
+        Path input = Path.of(args[1]).toAbsolutePath().normalize();
+        boolean image = Files.isRegularFile(input);
+        if (image) {
+            Path fileName = input.getFileName();
+            if (fileName == null) {
+                throw new IOException("Image path has no file name: " + input);
+            }
+            Path project = input.resolveSibling(fileName.toString() + ".jigsaw");
+            ProjectLayout.openOrCreate(project, "photo");
+            System.out.println("Image project: " + project);
+            annotate(force
+                    ? new String[]{"annotate", input.toString(), project.toString(), "-force"}
+                    : new String[]{"annotate", input.toString(), project.toString()}, selector);
+            input = project;
+        }
+        Path dataset = ProjectLayout.solveDirectory(input);
         CliProgress progress = new CliProgress(System.out);
+        JigsawImageService service = new JigsawImageService(System.out::println, progress::start);
+        if (image && (options.gridHint() == null || options.gridHint().rows() == null)) {
+            var readiness = new JigsawImageService().inspectReadiness(dataset, options);
+            var grid = readiness.grid();
+            Integer count = options.gridHint() == null ? null : options.gridHint().pieceCount();
+            if (grid != null && grid.provenance() != GridProvenance.EXACT
+                    && (count == null || count == grid.totalPieces())
+                    && readiness.issues().stream().anyMatch(issue -> issue.code() == IssueCode.UNRELIABLE_GRID)) {
+                String error = null;
+                GridHint dimensions;
+                while (true) {
+                    String entered = gridPrompt.choose(error);
+                    try {
+                        dimensions = parseGridDimensions(entered);
+                        break;
+                    } catch (IllegalArgumentException exception) {
+                        error = exception.getMessage();
+                    }
+                }
+                GridHint hint = new GridHint(count, dimensions.rows(), dimensions.columns());
+                options = new SolveOptions(referencePath, gif, allowFlipped, minimumScore, minimumMargin,
+                        algorithm, parsed.colorCheck(), hint);
+            }
+        }
         SolveResult result;
         boolean success = false;
         try {
-            result = new JigsawImageService(System.out::println, progress::start)
-                    .solve(ProjectLayout.solveDirectory(Path.of(args[1])), options, force);
+            result = service.solve(dataset, options, force);
             success = true;
         } finally {
             progress.finish(success);
@@ -588,6 +646,8 @@ public final class JigsawSolverCli {
                         Usage:
                           java -jar jigsaw-solver.jar --version
                           java -jar jigsaw-solver.jar help
+                          java -jar jigsaw-solver.jar <image>
+                            Annotate and solve the image using the default options.
                           java -jar jigsaw-solver.jar annotate <photo> [output-folder] [-silent] [-force]
                             [-annotation-algorithm grabcut|auto|threshold]
                             [-board-annotation-algorithm table|threshold|shadow|reference|none]
@@ -598,10 +658,13 @@ public final class JigsawSolverCli {
                             -annotation-algorithm selects the detector (default: grabcut).
                             -board-annotation-algorithm finds loose pieces inside the puzzle (default: table).
                             -board-outline-algorithm interlock-photo writes an experimental preview only.
-                          java -jar jigsaw-solver.jar solve <project-or-dataset> [reference-image|choose] [-gif] [-no-flip]
+                          java -jar jigsaw-solver.jar solve <image|project|dataset> [reference-image|choose] [-gif] [-no-flip]
                             [-min-score 0..1] [-min-margin 0..1] [-algorithm <name>] [-color-check] [-force]
                             [-puzzle-pieces <count>] [-grid <rows>x<columns>]
                             Assemble pieces and create an MP4 of unconfirmed suggestions.
+                            Image input opens annotation selections, saves a project beside the image, then solves.
+                            An inferred grid prompts for independently known dimensions unless -grid is supplied.
+                            -force reprocesses both annotation and solve for image input.
                             -gif creates a GIF instead of an MP4.
                             -no-flip, -min-score, and -min-margin are accepted for compatibility but ignored.
                             -algorithm selects the solver (default: best-buddy); zolver requires an unstarted puzzle.
