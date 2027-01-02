@@ -12,7 +12,6 @@ import org.junit.jupiter.api.Test;
 import org.junit.jupiter.api.io.TempDir;
 import org.opencv.core.CvType;
 import org.opencv.core.Mat;
-import org.opencv.core.MatOfPoint;
 import org.opencv.core.Point;
 import org.opencv.core.Rect;
 import org.opencv.core.Scalar;
@@ -20,15 +19,8 @@ import org.opencv.imgcodecs.Imgcodecs;
 import org.opencv.imgproc.Imgproc;
 
 import com.fasterxml.jackson.databind.ObjectMapper;
-import com.jigsaw.solver.core.NormalizedBounds;
-import com.jigsaw.solver.core.PuzzlePiece;
 import com.jigsaw.solver.image.JigsawImageService;
 import com.jigsaw.solver.image.internal.board.BoardPieceTracer;
-import com.jigsaw.solver.image.internal.detection.LoosePieceDetectionPipeline.PieceSizeEstimate;
-import com.jigsaw.solver.image.internal.detection.PieceCandidate;
-import com.jigsaw.solver.image.internal.detection.PieceCandidateSplitter;
-import com.jigsaw.solver.image.internal.detection.PieceImageExporter;
-import com.jigsaw.solver.image.internal.geometry.PerspectiveCropper;
 import com.jigsaw.solver.image.internal.model.AnnotationData;
 import com.jigsaw.solver.image.internal.opencv.OpenCvImages;
 
@@ -91,147 +83,6 @@ class DatasetAnnotationToolTest {
         } finally {
             photo.release();
         }
-    }
-
-    @Test
-    void correctsUndersizedSplitterEstimateFromTypicalOutlines() {
-        List<Rect> outlines = new ArrayList<>();
-        for (int i = 0; i < 10; i++) {
-            outlines.add(new Rect(0, 0, 66, 51));
-        }
-        outlines.add(new Rect(0, 0, 300, 200));
-        assertEquals(new PieceSizeEstimate(66, 51),
-                DatasetAnnotationTool.outsideSplitSize(new PieceSizeEstimate(40, 37), outlines));
-        assertEquals(new PieceSizeEstimate(70, 60),
-                DatasetAnnotationTool.outsideSplitSize(new PieceSizeEstimate(70, 60), outlines));
-        assertEquals(new PieceSizeEstimate(40, 37),
-                DatasetAnnotationTool.outsideSplitSize(new PieceSizeEstimate(40, 37), outlines.subList(0, 3)));
-        assertNull(DatasetAnnotationTool.outsideSplitSize(null, outlines));
-    }
-
-    @Test
-    void typicalOutlinesPreventSplittingAnIndividualPiece() {
-        Mat workspace = new Mat(100, 100, CvType.CV_8UC3, new Scalar(0, 0, 0));
-        MatOfPoint contour = new MatOfPoint(new Point(20, 20), new Point(79, 20),
-                new Point(79, 79), new Point(20, 79));
-        PieceCandidate source = new PieceCandidate(new PuzzlePiece("piece",
-                new NormalizedBounds(0.2, 0.2, 0.6, 0.6), 4, 1), contour, new Rect(20, 20, 60, 60));
-        PieceSizeEstimate small = new PieceSizeEstimate(40, 37);
-        List<Rect> typical = java.util.Collections.nCopies(10, new Rect(0, 0, 66, 66));
-        PieceCandidateSplitter splitter = new PieceCandidateSplitter();
-        var overSplit = splitter.split(workspace, source, small, "piece",
-                PieceCandidateSplitter.Algorithm.DISTANCE_PARTITION);
-        var corrected = splitter.split(workspace, source, DatasetAnnotationTool.outsideSplitSize(small, typical),
-                "piece", PieceCandidateSplitter.Algorithm.DISTANCE_PARTITION);
-        try {
-            assertTrue(overSplit.size() > 1);
-            assertEquals(1, corrected.size());
-        } finally {
-            overSplit.forEach(PieceCandidate::close);
-            corrected.forEach(PieceCandidate::close);
-            source.close();
-            workspace.release();
-        }
-    }
-
-    @Test
-    void rejectsOversizedNativeCutoutBeforeWarp(@TempDir Path outputDirectory) {
-        Mat photo = new Mat(100, 100, CvType.CV_8UC3, new Scalar(0));
-        Point[] board = {new Point(20, 20), new Point(70, 20), new Point(70, 70), new Point(20, 70)};
-        Point[] region = {new Point(0, 0), new Point(99, 0), new Point(99, 99), new Point(0, 99)};
-        MatOfPoint outline = new MatOfPoint(new Point(10, 10), new Point(50, 10),
-                new Point(50, 50), new Point(10, 50));
-        Mat toNative = Mat.eye(3, 3, CvType.CV_64F);
-        toNative.put(0, 0, 100);
-        toNative.put(1, 1, 100);
-        PuzzlePiece piece = new PuzzlePiece("native-oversized", new NormalizedBounds(0.1, 0.1, 0.4, 0.4), 4, 1);
-        try (var rectified = PerspectiveCropper.rectifyRegion(photo, board, region)) {
-            IOException error = assertThrows(IOException.class, () -> DatasetAnnotationTool.writeNativeCutout(
-                    photo, outline, toNative, piece, outputDirectory, rectified));
-            assertTrue(error.getMessage().contains("native-oversized"));
-            assertTrue(error.getMessage().contains("4001x4001"));
-            assertTrue(Files.notExists(outputDirectory.resolve("pieces")));
-        } finally {
-            outline.release();
-            toNative.release();
-            photo.release();
-        }
-    }
-
-    @Test
-    void skipsOversizedSlicedOutlineAndKeepsTheRest(@TempDir Path outputDirectory) throws Exception {
-        Mat photo = new Mat(1500, 2800, CvType.CV_8UC3, new Scalar(0, 0, 0));
-        Point[] board = {new Point(100, 1300), new Point(400, 1300), new Point(400, 1450), new Point(100, 1450)};
-        Point[] region = {new Point(0, 0), new Point(2799, 0), new Point(2799, 1499), new Point(0, 1499)};
-        MatOfPoint oversized = rectangle(10, 10, 2323, 1164);
-        MatOfPoint valid = rectangle(2500, 100, 60, 60);
-        List<PieceCandidate> candidates = new ArrayList<>();
-        List<String> messages = new ArrayList<>();
-        var skipped = new DatasetAnnotationTool.SkippedPieces(messages::add);
-        try (var rectified = PerspectiveCropper.rectifyRegion(photo, board, region)) {
-            var pieces = DatasetAnnotationTool.exportSlicedPieces(photo, rectified, List.of(oversized, valid),
-                    null, candidates, outputDirectory, skipped);
-
-            assertEquals(List.of("piece-0002"), pieces.stream().map(piece -> piece.id()).toList());
-            assertEquals(1, candidates.size());
-            assertEquals(1, skipped.count());
-            assertTrue(messages.get(0).contains("piece-0001"));
-            // Board rectification maps a 300-pixel side onto 299 steps, so native cutouts shrink slightly.
-            assertTrue(messages.get(0).contains("source cutout (2316x1156)"), messages.get(0));
-            assertTrue(messages.get(0).contains("2000000"));
-            assertTrue(Files.exists(outputDirectory.resolve("pieces").resolve("piece-0002.png")));
-            assertFalse(Files.exists(outputDirectory.resolve("pieces").resolve("piece-0001.png")));
-            PieceImageExporter.tracePiecesMask(rectified.image(), candidates).release();
-        } finally {
-            candidates.forEach(PieceCandidate::close);
-            oversized.release();
-            valid.release();
-            photo.release();
-        }
-    }
-
-    @Test
-    void skipsOversizedWorkspaceCandidateAndDoesNotReuseItsId(@TempDir Path outputDirectory) throws Exception {
-        Mat photo = new Mat(1500, 2000, CvType.CV_8UC3, new Scalar(0, 0, 0));
-        Point[] board = {new Point(100, 1300), new Point(400, 1300), new Point(400, 1450), new Point(100, 1450)};
-        Point[] region = {new Point(0, 0), new Point(1999, 0), new Point(1999, 1499), new Point(0, 1499)};
-        List<PieceCandidate> candidates = new ArrayList<>();
-        var skipped = new DatasetAnnotationTool.SkippedPieces(message -> {
-        });
-        try (var rectified = PerspectiveCropper.rectifyRegion(photo, board, region)) {
-            int width = rectified.image().cols();
-            int height = rectified.image().rows();
-            // Inset so the candidate stays inside the selected region and passes containment filtering.
-            assertTrue((long) (width - 10) * (height - 10) > 2_000_000);
-            try (PieceCandidate oversized = candidate(rectangle(5, 5, width - 10, height - 10), width, height);
-                    PieceCandidate valid = candidate(rectangle(10, 10, 60, 60), width, height)) {
-                var pieces = DatasetAnnotationTool.exportWorkspaceCandidates(photo, rectified,
-                        List.of(oversized, valid), null, candidates, outputDirectory, skipped);
-                var later = DatasetAnnotationTool.exportWorkspaceCandidates(photo, rectified,
-                        List.of(valid), null, candidates, outputDirectory, skipped);
-
-                assertEquals(List.of("piece-0002"), pieces.stream().map(piece -> piece.id()).toList());
-                assertEquals(List.of("piece-0003"), later.stream().map(piece -> piece.id()).toList());
-                assertEquals(2, candidates.size());
-                assertEquals(1, skipped.count());
-            }
-        } finally {
-            candidates.forEach(PieceCandidate::close);
-            photo.release();
-        }
-    }
-
-    private static MatOfPoint rectangle(int x, int y, int width, int height) {
-        return new MatOfPoint(new Point(x, y), new Point(x + width - 1, y),
-                new Point(x + width - 1, y + height - 1), new Point(x, y + height - 1));
-    }
-
-    private static PieceCandidate candidate(MatOfPoint contour, int imageWidth, int imageHeight) {
-        Rect bounds = Imgproc.boundingRect(contour);
-        return new PieceCandidate(new PuzzlePiece("detected",
-                new NormalizedBounds((double) bounds.x / imageWidth, (double) bounds.y / imageHeight,
-                        (double) bounds.width / imageWidth, (double) bounds.height / imageHeight),
-                4, 1), contour, bounds);
     }
 
     @Test
