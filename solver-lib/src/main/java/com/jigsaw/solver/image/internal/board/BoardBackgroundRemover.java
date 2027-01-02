@@ -14,6 +14,7 @@ import org.opencv.core.Scalar;
 import org.opencv.core.Size;
 import org.opencv.imgproc.Imgproc;
 
+import com.jigsaw.solver.image.CoordinatePoint;
 import com.jigsaw.solver.image.internal.detection.LoosePieceDetectionPipeline;
 import com.jigsaw.solver.image.internal.geometry.PerspectiveCropper;
 
@@ -223,9 +224,12 @@ public final class BoardBackgroundRemover {
             int width = Math.max(2, work.cols() / 40);
             int height = Math.max(2, work.rows() / 40);
             double[][] means = new double[4][];
+            boolean[] varied = new boolean[4];
+            int[] disagreements = new int[4];
+            List<List<CoordinatePoint>> outlines = sampleOutlines(expanded, context, work, width, height);
             boolean inconsistent = false;
             for (int i = 0; i < 4; i++) {
-                int x = (i % 2 == 0) ? 0 : work.cols() - width;
+                int x = (i == 0 || i == 3) ? 0 : work.cols() - width;
                 int y = (i < 2) ? 0 : work.rows() - height;
                 Mat sample = lab.submat(new Rect(x, y, width, height));
                 MatOfDouble mean = new MatOfDouble();
@@ -234,7 +238,8 @@ public final class BoardBackgroundRemover {
                     Core.meanStdDev(sample, mean, deviation);
                     means[i] = mean.toArray();
                     double[] spread = deviation.toArray();
-                    inconsistent |= spread[0] > 45 || spread[1] > 30 || spread[2] > 30;
+                    varied[i] = spread[0] > 45 || spread[1] > 30 || spread[2] > 30;
+                    inconsistent |= varied[i];
                 } finally {
                     sample.release();
                     mean.release();
@@ -243,11 +248,22 @@ public final class BoardBackgroundRemover {
             }
             for (int i = 0; i < means.length; i++) {
                 for (int j = 0; j < i; j++) {
-                    inconsistent |= Math.abs(means[i][0] - means[j][0]) > 55
+                    boolean different = Math.abs(means[i][0] - means[j][0]) > 55
                             || Math.hypot(means[i][1] - means[j][1], means[i][2] - means[j][2]) > 30;
+                    if (different) {
+                        disagreements[i]++;
+                        disagreements[j]++;
+                        inconsistent = true;
+                    }
                 }
             }
-            return new SampleInspection(outside, inconsistent);
+            int maximum = java.util.Arrays.stream(disagreements).max().orElse(0);
+            List<Sample> samples = new ArrayList<>();
+            for (int i = 0; i < 4; i++) {
+                samples.add(new Sample(outlines.get(i), varied[i],
+                        maximum > 0 && disagreements[i] == maximum));
+            }
+            return new SampleInspection(outside, inconsistent, points(expanded), samples);
         } finally {
             context.release();
             work.release();
@@ -255,7 +271,57 @@ public final class BoardBackgroundRemover {
         }
     }
 
-    public record SampleInspection(boolean outsidePhoto, boolean inconsistentSamples) {
+    public record Sample(List<CoordinatePoint> outline, boolean tooVaried, boolean differentColor) {
+        public Sample {
+            outline = List.copyOf(outline);
+        }
+    }
+
+    public record SampleInspection(boolean outsidePhoto, boolean inconsistentSamples,
+            List<CoordinatePoint> expandedOutline, List<Sample> samples) {
+        public SampleInspection {
+            expandedOutline = List.copyOf(expandedOutline);
+            samples = List.copyOf(samples);
+        }
+    }
+
+    private static List<CoordinatePoint> points(Point[] points) {
+        return java.util.Arrays.stream(points).map(point -> new CoordinatePoint(point.x, point.y)).toList();
+    }
+
+    private static List<List<CoordinatePoint>> sampleOutlines(
+            Point[] expanded, Mat context, Mat work, int width, int height) {
+        MatOfPoint2f contextCorners = new MatOfPoint2f(
+                new Point(0, 0), new Point(context.cols() - 1, 0),
+                new Point(context.cols() - 1, context.rows() - 1), new Point(0, context.rows() - 1));
+        MatOfPoint2f photoCorners = new MatOfPoint2f(expanded);
+        Mat transform = Imgproc.getPerspectiveTransform(contextCorners, photoCorners);
+        List<List<CoordinatePoint>> result = new ArrayList<>();
+        try {
+            for (int i = 0; i < 4; i++) {
+                int x = (i == 0 || i == 3) ? 0 : work.cols() - width;
+                int y = i < 2 ? 0 : work.rows() - height;
+                double sx = (double) (context.cols() - 1) / Math.max(1, work.cols() - 1);
+                double sy = (double) (context.rows() - 1) / Math.max(1, work.rows() - 1);
+                MatOfPoint2f input = new MatOfPoint2f(
+                        new Point(x * sx, y * sy), new Point((x + width - 1) * sx, y * sy),
+                        new Point((x + width - 1) * sx, (y + height - 1) * sy),
+                        new Point(x * sx, (y + height - 1) * sy));
+                MatOfPoint2f output = new MatOfPoint2f();
+                try {
+                    Core.perspectiveTransform(input, output, transform);
+                    result.add(points(output.toArray()));
+                } finally {
+                    input.release();
+                    output.release();
+                }
+            }
+            return result;
+        } finally {
+            contextCorners.release();
+            photoCorners.release();
+            transform.release();
+        }
     }
 
     public static boolean expandedContextOutsidePhoto(Point[] corners, int width, int height) {

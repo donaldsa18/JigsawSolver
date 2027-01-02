@@ -32,7 +32,7 @@ class DesktopRegionSelectorTest {
         DesktopRegionSelector selector = new DesktopRegionSelector(
                 (image, title, instruction, autoFix, initial, optional, savedWithoutReference) -> PREVIEW_CORNERS,
                 (photo, board) -> new BoardSampleWarning(false, false),
-                warning -> DesktopRegionSelector.WarningAction.CONTINUE,
+                (image, warning) -> DesktopRegionSelector.WarningAction.CONTINUE,
                 png -> {
                     reads[0]++;
                     return new BoxPieceCountReader.Suggestion(1000, 0.9, "Unverified box count");
@@ -51,7 +51,7 @@ class DesktopRegionSelectorTest {
         DesktopRegionSelector selector = new DesktopRegionSelector(
                 (image, title, instruction, autoFix, initial, optional, savedWithoutReference) -> PREVIEW_CORNERS,
                 (photo, board) -> new BoardSampleWarning(false, false),
-                warning -> DesktopRegionSelector.WarningAction.CONTINUE,
+                (image, warning) -> DesktopRegionSelector.WarningAction.CONTINUE,
                 png -> {
                     throw new IOException("OCR runtime unavailable");
                 },
@@ -64,7 +64,7 @@ class DesktopRegionSelectorTest {
         DesktopRegionSelector cancelled = new DesktopRegionSelector(
                 (image, title, instruction, autoFix, initial, optional, savedWithoutReference) -> PREVIEW_CORNERS,
                 (photo, board) -> new BoardSampleWarning(false, false),
-                warning -> DesktopRegionSelector.WarningAction.CONTINUE,
+                (image, warning) -> DesktopRegionSelector.WarningAction.CONTINUE,
                 png -> {
                     fail("No selected box must not invoke OCR");
                     return null;
@@ -92,7 +92,7 @@ class DesktopRegionSelectorTest {
                     return optional ? null : PREVIEW_CORNERS;
                 },
                 (photo, board) -> new BoardSampleWarning(false, true),
-                warning -> prompts[0]++ == 0
+                (image, warning) -> prompts[0]++ == 0
                         ? DesktopRegionSelector.WarningAction.RETRY
                         : DesktopRegionSelector.WarningAction.CONTINUE);
         AnnotationRegions result = selector.select(preview(), Optional.empty());
@@ -108,7 +108,7 @@ class DesktopRegionSelectorTest {
                 (image, title, instruction, autoFix, initial, optional,
                         savedWithoutReference) -> optional ? null : PREVIEW_CORNERS,
                 (photo, board) -> new BoardSampleWarning(true, false),
-                warning -> DesktopRegionSelector.WarningAction.CANCEL);
+                (image, warning) -> DesktopRegionSelector.WarningAction.CANCEL);
         assertThrows(IOException.class, () -> selector.select(preview(), Optional.empty()));
     }
 
@@ -118,7 +118,7 @@ class DesktopRegionSelectorTest {
                 (image, title, instruction, autoFix, initial, optional,
                         savedWithoutReference) -> optional ? null : PREVIEW_CORNERS,
                 (photo, board) -> new BoardSampleWarning(false, false),
-                warning -> {
+                (image, warning) -> {
                     fail("Clean samples must not prompt");
                     return DesktopRegionSelector.WarningAction.CANCEL;
                 });

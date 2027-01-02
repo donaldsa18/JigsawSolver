@@ -678,6 +678,12 @@ Interactive `annotate` asks for an approximate puzzle piece count before board a
 
 Interactive board selection checks whether the 1.12x expanded context crosses the source photo and compares the four rectified corner seed samples in Lab space on the selection preview. Large inter-sample color differences or within-sample variation trigger a warning with continue, reselect and cancel choices; reselect preserves the previous corners. The color check is approximate because preview scaling can change the samples, and it cannot reliably distinguish patterned table, shadows, or similarly colored obstructions. It is not a segmentation guarantee. Saved-region and noninteractive processing do not prompt or alter coordinates.
 
+The warning maps each rectified seed rectangle back to the preview using the inverse context homography.
+The photo is padded with shaded space, and the board, expanded context and numbered samples are drawn
+with distinct outlines. Per-corner reasons report excessive variation, largest pairwise color disagreement
+(ties remain ambiguous), and approximate overflow beyond each photo edge in original-image pixels.
+This only explains the existing heuristic; off-photo black fill can still affect its statistics.
+
 Box piece-count suggestions use RapidOCR-Java 0.0.7 with bundled PP-OCRv3 ONNX models in the desktop CLI.
 The library facade supplies only a masked bounding crop of the selected full reference-object footprint
 from original photo pixels (longest side at most 2400), not the artwork-only crop or selection thumbnail.

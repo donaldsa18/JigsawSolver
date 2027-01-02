@@ -622,6 +622,10 @@ unobstructed table around it. This preview-scale color heuristic can miss simila
 contaminated samples and can warn on strongly patterned surfaces or lighting; silent/saved-region workflows
 remain unchanged. In a limited eight-seed synthetic check, 0/8 natural scenes warned and 8/8 warned after
 injecting a contrasting patch into one corner; this is not a real-photo accuracy estimate.
+The warning MUST show the photo, board and expanded sampling outlines, numbered sample patches, shaded
+off-photo space, and per-corner pass/fail explanations including approximate original-pixel edge overflows.
+Use labels and line styles as well as color. Color disagreement identifies the corners with the greatest
+number of inconsistent pairwise comparisons; ties are ambiguous rather than proof of obstruction.
 
 For board-background removal, a rectified context whose shortest side is below 100 pixels MUST be
 upsampled by at most 3x, subject to the 1600-pixel longest-side bound, before GrabCut. Use linear
