@@ -40,12 +40,14 @@ class ImageAnnotationDialogTest {
     void sampleWarningNamesCornersAndExplainsFailures() {
         List<CoordinatePoint> outline = List.of(new CoordinatePoint(-5, -3), new CoordinatePoint(5, -3),
                 new CoordinatePoint(5, 5), new CoordinatePoint(-5, 5));
-        BoardSample failed = new BoardSample(outline, true, true, 10, 6, 0, 0);
-        BoardSample passed = new BoardSample(outline, false, false, 0, 0, 0, 0);
+        BoardSample failed = new BoardSample(outline, true, true, true, 10, 6, 0, 0);
+        BoardSample passed = new BoardSample(outline, true, false, false, 0, 0, 0, 0);
+        BoardSample skipped = new BoardSample(outline, false, false, false, 0, 0, 20, 0);
         var warning = new BoardSampleWarning(true, true, outline, outline,
-                List.of(failed, passed, passed, passed));
+                List.of(failed, skipped, passed, passed));
         String details = ImageAnnotationDialog.sampleDetails(warning);
         assertTrue(details.contains("1 Top left: FAIL"));
+        assertTrue(details.contains("2 Top right: NOT CHECKED - off photo right by about 20 source px"));
         assertTrue(details.contains("left by about 10 source px"));
         assertTrue(details.contains("top by about 6 source px"));
         assertTrue(details.contains("too varied"));
@@ -76,7 +78,7 @@ class ImageAnnotationDialogTest {
     private static DesktopRegionSelector.WarningAction runSampleWarning(String button) throws Exception {
         List<CoordinatePoint> outline = List.of(new CoordinatePoint(5, 5), new CoordinatePoint(95, 5),
                 new CoordinatePoint(95, 95), new CoordinatePoint(5, 95));
-        BoardSample sample = new BoardSample(outline, true, false, 0, 0, 0, 0);
+        BoardSample sample = new BoardSample(outline, true, true, false, 0, 0, 0, 0);
         BoardSampleWarning warning = new BoardSampleWarning(false, true, outline, outline,
                 List.of(sample, sample, sample, sample));
         FutureTask<DesktopRegionSelector.WarningAction> task = new FutureTask<>(

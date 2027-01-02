@@ -7,6 +7,7 @@ import org.junit.jupiter.api.Test;
 import org.opencv.core.Core;
 import org.opencv.core.CvType;
 import org.opencv.core.Mat;
+import org.opencv.core.MatOfPoint;
 import org.opencv.core.Point;
 import org.opencv.core.Rect;
 import org.opencv.core.Scalar;
@@ -44,8 +45,34 @@ class BoardBackgroundRemoverTest {
             Imgproc.rectangle(source, new Rect(75, 75, 15, 15), new Scalar(240, 240, 240), Imgproc.FILLED);
             assertTrue(BoardBackgroundRemover.inspectSamples(source, corners).inconsistentSamples());
 
-            corners[0] = new Point(0, 0);
-            assertTrue(BoardBackgroundRemover.inspectSamples(source, corners).outsidePhoto());
+        } finally {
+            source.release();
+        }
+    }
+
+    @Test
+    void ignoresASingleCornerSampleOutsideThePhoto() {
+        Mat source = new Mat(600, 600, CvType.CV_8UC3, new Scalar(80, 120, 160));
+        Point[] corners = {
+                new Point(190, 190), new Point(589, 190), new Point(589, 589), new Point(190, 589)
+        };
+        Point[] oneCornerOutside = {
+                new Point(100, 100), new Point(499, 100), new Point(589, 589), new Point(100, 499)
+        };
+        try {
+            var inspection = BoardBackgroundRemover.inspectSamples(source, oneCornerOutside);
+            assertFalse(inspection.inconsistentSamples());
+            assertFalse(inspection.outsidePhoto());
+            assertTrue(inspection.samples().get(0).checked());
+            assertFalse(inspection.samples().get(2).checked());
+
+            Imgproc.rectangle(source, new Rect(50, 50, 40, 40), new Scalar(240, 240, 240), Imgproc.FILLED);
+            assertTrue(BoardBackgroundRemover.inspectSamples(source, oneCornerOutside).inconsistentSamples());
+
+            // Two sides leave the photo, so only the top-left sample remains.
+            var mostlyOutside = BoardBackgroundRemover.inspectSamples(source, corners);
+            assertTrue(mostlyOutside.outsidePhoto());
+            assertFalse(mostlyOutside.inconsistentSamples());
         } finally {
             source.release();
         }
@@ -81,6 +108,41 @@ class BoardBackgroundRemoverTest {
     }
 
     @Test
+    void keepsDarkArtworkWhenASampleCornerIsOutsideThePhoto() {
+        Mat source = new Mat(600, 600, CvType.CV_8UC3, new Scalar(20, 70, 150));
+        Point[] corners = {
+                new Point(100, 100), new Point(499, 100), new Point(589, 589), new Point(100, 499)
+        };
+        Mat board = null;
+        Mat rgba = null;
+        try {
+            Imgproc.fillConvexPoly(source, new MatOfPoint(corners), new Scalar(220, 80, 30));
+            Imgproc.rectangle(source, new Rect(200, 200, 120, 120), new Scalar(12, 42, 90), Imgproc.FILLED);
+            Imgproc.rectangle(source, new Rect(350, 200, 60, 60), new Scalar(20, 70, 150), Imgproc.FILLED);
+            board = PerspectiveCropper.rectify(source, corners);
+            Core.setRNGSeed(0);
+            rgba = new BoardBackgroundRemover().remove(board, source, corners);
+
+            assertEquals(255, alphaAt(rgba, corners, new Point(260, 260)));
+            assertEquals(0, alphaAt(rgba, corners, new Point(380, 230)));
+        } finally {
+            source.release();
+            if (board != null) {
+                board.release();
+            }
+            if (rgba != null) {
+                rgba.release();
+            }
+        }
+    }
+
+    private static int alphaAt(Mat rgba, Point[] corners, Point photoPoint) {
+        var transform = PerspectiveCropper.photoToBoard(corners, 600, 600, rgba.cols(), rgba.rows());
+        var mapped = transform.map(photoPoint.x, photoPoint.y);
+        return (int) rgba.get((int) mapped.y(), (int) mapped.x())[3];
+    }
+
+    @Test
     void identifiesColorOutlierWithoutBlamingTheOtherThreeCorners() {
         Mat source = new Mat(600, 600, CvType.CV_8UC3, new Scalar(80, 120, 160));
         Point[] corners = {
@@ -97,6 +159,7 @@ class BoardBackgroundRemoverTest {
             source.release();
         }
     }
+
     @Test
     void serviceExposesPreviewOutlinesAndOriginalPixelOffsets() throws Exception {
         Mat source = new Mat(600, 600, CvType.CV_8UC3, new Scalar(80, 120, 160));
@@ -110,6 +173,8 @@ class BoardBackgroundRemoverTest {
             assertEquals(4, warning.samples().size());
             assertTrue(warning.samples().get(0).offLeft() > 20);
             assertTrue(warning.samples().get(0).offTop() > 20);
+            assertFalse(warning.samples().get(0).checked());
+            assertFalse(warning.samples().get(0).failed());
             assertEquals(0, warning.samples().get(0).offRight());
             assertTrue(warning.samples().get(2).offRight() > 20);
             assertTrue(warning.samples().get(2).offBottom() > 20);

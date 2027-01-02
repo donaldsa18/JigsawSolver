@@ -119,6 +119,9 @@ algorithm.
 Annotation strategies return typed outcomes: produced candidates (including a successful empty
 list), unavailability that permits fallback, or a failure that stops the strategy chain.
 Candidate outcomes own native contours until closed or transferred to a caller.
+The selected method is a typed internal value carrying its splitting policy; report names are
+rendered only at output boundaries, not used as processing switches. Only region-seeded GrabCut
+enables size-assisted splitting of its loose outlines.
 
 #### Annotation stage contract
 
@@ -216,8 +219,10 @@ Readiness never substitutes ground-truth piece IDs or repairs missing grid data.
    then publish `matches.json`. A renderer is required for this workflow.
 
 The public service delegates saved annotation loading and artifact, artwork, and reference
-resolution to the package-private `internal.solve.SolveInputLoader`. This file-backed boundary
-returns the immutable `SolveInputs` contract; matching and run publication remain separate.
+resolution to `internal.solve.SolveInputLoader`, which returns `SolveInputs`. A separate
+`PreparedSolveAssets` file adapter loads images and candidates, prepares readiness and owns
+the native inputs borrowed by `PreparedPuzzle` until close, including cleanup on failed loading.
+Matching and run publication remain separate.
 
 `solveWithoutPublishing` stops after typed computation. `measureAlgorithms` warms each
 algorithm once and repeats 1-10 measurements without publication or rendering.
@@ -386,6 +391,11 @@ OpenPnP's temporary loader if caching fails. The cache roots are:
 Library clients may initialize OpenCV themselves or provide their own runtime. Desktop
 selection and native loading are adapters, not library dependencies.
 
+Annotation preview stages borrow their input images. Preview masks borrow their contours, and
+the caller releases those contours; successfully returned masks and images transfer to the caller.
+Partial outputs and intermediate channels are released if allocation or OpenCV processing fails.
+This keeps the existing pixels while covering failures before preview publication.
+
 ## 8. Build, test, and quality system
 
 The root POM uses Java 17 as the release target and a Maven reactor with `solver-lib` and
@@ -409,6 +419,24 @@ checks them without recompiling the test sources already verified by the precedi
 
 Tests are JUnit 5 tests in matching packages, with external-client contract tests in a separate
 package. Synthetic image tests are deterministic. File runs use temporary directories.
+
+### Local feedback loop
+
+The root `validate.ps1` provides Windows PowerShell 5.1-compatible quick and full modes.
+Quick mode requires explicit Surefire selectors, selects a module (plus prerequisites for the CLI),
+and runs `spotless:check test` in one Maven invocation. Error Prone and JaCoCo's agent remain enabled.
+Modules without matching tests may be skipped, but the launcher checks live Surefire summaries and
+fails when no non-skipped tests execute anywhere. Maven failures retain their exit code. Deferred
+quality/report/package checks are printed explicitly; partial validation is never described as full.
+Full mode rejects module/test filters and runs the existing headless `clean verify` command.
+CI coverage threshold enforcement remains separate. Node launcher regressions mock Maven in a child
+PowerShell process and run alongside the existing CI helper tests.
+
+PMD uses its built-in analysis cache under each module's `target/pmd/pmd.cache`; source/ruleset changes
+are handled by PMD, not a custom changed-file filter. `-Dpmd.analysisCache=false` permits diagnostic
+uncached comparisons. A clean build removes the cache and remains authoritative. CPD and SpotBugs
+retain their existing scope/settings; there is no parallel execution of native tests or suppression
+of analyzers to claim full verification. Measurements and limitations are in requirements.
 
 ### Container verification image
 
@@ -660,13 +688,14 @@ Every new `annotations.json` records `referenceAvailable` as `true` or `false`. 
 
 Interactive `annotate` asks for an approximate puzzle piece count before board analysis, or allows the user to indicate it is unknown. A supplied positive count is saved as `nominalPieceCount`, separately from an independently confirmed exact `confirmedPieceCount` and the inferred `boardTrace.progress`; it guides approximate grid estimation, not independent confirmation of the grid. Cancelling the prompt aborts publication, while non-interactive annotation does not prompt.
 
-Interactive board selection checks whether the 1.12x expanded context crosses the source photo and compares the four rectified corner seed samples in Lab space on the selection preview. Large inter-sample color differences or within-sample variation trigger a warning with continue, reselect and cancel choices; reselect preserves the previous corners. The color check is approximate because preview scaling can change the samples, and it cannot reliably distinguish patterned table, shadows, or similarly colored obstructions. It is not a segmentation guarantee. Saved-region and noninteractive processing do not prompt or alter coordinates.
+Interactive board selection compares the four rectified corner seed samples of the 1.12x expanded context in Lab space on the selection preview. `PhotoCoverage` marks which context pixels come from the photo: a corner patch less than half covered is skipped, and fewer than three usable patches triggers the off-photo warning. Background removal takes table seeds only from covered pixels and fills the rest with the mean seed color so GrabCut does not learn the black warp border; if no seed pixel is covered it falls back to the unfiltered seeds. Contexts fully inside the photo are processed as before. Large inter-sample color differences or within-sample variation trigger a warning with continue, reselect and cancel choices; reselect preserves the previous corners. The color check is approximate because preview scaling can change the samples, and it cannot reliably distinguish patterned table, shadows, or similarly colored obstructions. It is not a segmentation guarantee. Saved-region and noninteractive processing do not prompt or alter coordinates.
 
 The warning maps each rectified seed rectangle back to the preview using the inverse context homography.
 The photo is padded with shaded space, and the board, expanded context and numbered samples are drawn
 with distinct outlines. Per-corner reasons report excessive variation, largest pairwise color disagreement
 (ties remain ambiguous), and approximate overflow beyond each photo edge in original-image pixels.
-This only explains the existing heuristic; off-photo black fill can still affect its statistics.
+A patch skipped for being mostly off the photo is shown gray and labeled NOT CHECKED rather than failed.
+This only explains the existing heuristic.
 
 Box piece-count suggestions use RapidOCR-Java 0.0.7 with bundled PP-OCRv3 ONNX models in the desktop CLI.
 The library facade supplies only a masked bounding crop of the selected full reference-object footprint

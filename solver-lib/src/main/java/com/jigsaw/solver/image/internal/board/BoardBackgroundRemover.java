@@ -27,6 +27,7 @@ public final class BoardBackgroundRemover {
     private static final double TABLE_COLOR_SIGMA = 1.5;
     private static final double MINIMUM_TABLE_COLOR_RANGE = 10;
     private static final double MINIMUM_REMAINING_FOREGROUND_FRACTION = 0.01;
+    private static final int MINIMUM_USABLE_SAMPLES = 3;
     // A disconnected artwork fragment can be much smaller than a whole puzzle cell.
     private static final double MINIMUM_COMPONENT_PIECE_AREA_FRACTION = 1.0 / 16;
 
@@ -106,6 +107,9 @@ public final class BoardBackgroundRemover {
             foregroundModel = Mat.zeros(1, 65, CvType.CV_64FC1);
             backgroundSeeds = backgroundSeedMask(workImage.rows(), workImage.cols(),
                     Math.max(2, workImage.cols() / 40), Math.max(2, workImage.rows() / 40));
+            if (outsidePhoto(expandedCorners, source.cols(), source.rows())) {
+                excludeOutsidePhoto(source, expandedCorners, workImage, backgroundSeeds);
+            }
             seedLikelyTablePixels(workImage, mask, backgroundSeeds);
             Imgproc.grabCut(workImage, mask, new Rect(), backgroundModel, foregroundModel,
                     5, Imgproc.GC_INIT_WITH_MASK);
@@ -210,10 +214,10 @@ public final class BoardBackgroundRemover {
             throw new IllegalArgumentException("Sample inspection requires a color image and four board corners.");
         }
         Point[] expanded = expand(boardCorners);
-        boolean outside = outsidePhoto(expanded, source.cols(), source.rows());
         Mat context = PerspectiveCropper.rectify(source, expanded);
         Mat work = new Mat();
         Mat lab = new Mat();
+        Mat coverage = null;
         try {
             double scale = workScale(context);
             Imgproc.resize(context, work, new Size(
@@ -223,6 +227,9 @@ public final class BoardBackgroundRemover {
             Imgproc.cvtColor(work, lab, Imgproc.COLOR_BGR2Lab);
             int width = Math.max(2, work.cols() / 40);
             int height = Math.max(2, work.rows() / 40);
+            if (outsidePhoto(expanded, source.cols(), source.rows())) {
+                coverage = PhotoCoverage.mask(source, expanded, work.size());
+            }
             double[][] means = new double[4][];
             boolean[] varied = new boolean[4];
             int[] disagreements = new int[4];
@@ -231,23 +238,32 @@ public final class BoardBackgroundRemover {
             for (int i = 0; i < 4; i++) {
                 int x = (i == 0 || i == 3) ? 0 : work.cols() - width;
                 int y = (i < 2) ? 0 : work.rows() - height;
-                Mat sample = lab.submat(new Rect(x, y, width, height));
+                Rect patch = new Rect(x, y, width, height);
+                Mat sample = lab.submat(patch);
+                Mat covered = coverage == null ? new Mat() : coverage.submat(patch);
                 MatOfDouble mean = new MatOfDouble();
                 MatOfDouble deviation = new MatOfDouble();
                 try {
-                    Core.meanStdDev(sample, mean, deviation);
+                    if (coverage != null && Core.countNonZero(covered) * 2 < width * height) {
+                        continue;
+                    }
+                    Core.meanStdDev(sample, mean, deviation, covered);
                     means[i] = mean.toArray();
                     double[] spread = deviation.toArray();
                     varied[i] = spread[0] > 45 || spread[1] > 30 || spread[2] > 30;
                     inconsistent |= varied[i];
                 } finally {
                     sample.release();
+                    covered.release();
                     mean.release();
                     deviation.release();
                 }
             }
             for (int i = 0; i < means.length; i++) {
                 for (int j = 0; j < i; j++) {
+                    if (means[i] == null || means[j] == null) {
+                        continue;
+                    }
                     boolean different = Math.abs(means[i][0] - means[j][0]) > 55
                             || Math.hypot(means[i][1] - means[j][1], means[i][2] - means[j][2]) > 30;
                     if (different) {
@@ -259,24 +275,40 @@ public final class BoardBackgroundRemover {
             }
             int maximum = java.util.Arrays.stream(disagreements).max().orElse(0);
             List<Sample> samples = new ArrayList<>();
+            int usable = 0;
             for (int i = 0; i < 4; i++) {
-                samples.add(new Sample(outlines.get(i), varied[i],
+                boolean checked = means[i] != null;
+                usable += checked ? 1 : 0;
+                samples.add(new Sample(outlines.get(i), checked, varied[i],
                         maximum > 0 && disagreements[i] == maximum));
             }
-            return new SampleInspection(outside, inconsistent, points(expanded), samples);
+            return new SampleInspection(usable < MINIMUM_USABLE_SAMPLES, inconsistent, points(expanded), samples);
         } finally {
             context.release();
             work.release();
             lab.release();
+            if (coverage != null) {
+                coverage.release();
+            }
         }
     }
 
-    public record Sample(List<CoordinatePoint> outline, boolean tooVaried, boolean differentColor) {
+    /**
+     * One corner sample.
+     *
+     * @param checked false when too little of the patch lies inside the photo to judge it
+     */
+    public record Sample(List<CoordinatePoint> outline, boolean checked, boolean tooVaried, boolean differentColor) {
         public Sample {
             outline = List.copyOf(outline);
         }
     }
 
+    /**
+     * Result of checking the four corner samples.
+     *
+     * @param outsidePhoto too few corner samples lie inside the photo to judge the table
+     */
     public record SampleInspection(boolean outsidePhoto, boolean inconsistentSamples,
             List<CoordinatePoint> expandedOutline, List<Sample> samples) {
         public SampleInspection {
@@ -324,8 +356,23 @@ public final class BoardBackgroundRemover {
         }
     }
 
-    public static boolean expandedContextOutsidePhoto(Point[] corners, int width, int height) {
-        return outsidePhoto(expand(corners), width, height);
+    /** Keeps warp border fill out of the table seeds, and stops GrabCut learning it as table. */
+    private static void excludeOutsidePhoto(Mat source, Point[] expanded, Mat workImage, Mat seeds) {
+        Mat coverage = PhotoCoverage.mask(source, expanded, workImage.size());
+        Mat coveredSeeds = new Mat();
+        Mat outside = new Mat();
+        try {
+            Core.bitwise_and(seeds, coverage, coveredSeeds);
+            if (Core.countNonZero(coveredSeeds) > 0) {
+                Core.bitwise_not(coverage, outside);
+                workImage.setTo(Core.mean(workImage, coveredSeeds), outside);
+                coveredSeeds.copyTo(seeds);
+            }
+        } finally {
+            coverage.release();
+            coveredSeeds.release();
+            outside.release();
+        }
     }
 
     private static boolean outsidePhoto(Point[] corners, int width, int height) {

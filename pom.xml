@@ -19,6 +19,7 @@
         <project.build.sourceEncoding>UTF-8</project.build.sourceEncoding>
         <junit.version>5.11.4</junit.version>
         <pmd.version>7.31.0</pmd.version>
+        <pmd.analysisCache>true</pmd.analysisCache>
         <errorprone.version>2.42.0</errorprone.version>
         <spotless.config.file>${project.basedir}/config/spotless/eclipse-java.xml</spotless.config.file>
     </properties>
@@ -99,6 +100,7 @@
                     </dependency>
                 </dependencies>
                 <configuration>
+                    <analysisCache>${pmd.analysisCache}</analysisCache>
                     <rulesets>
                         <ruleset>${project.basedir}/../config/pmd/ruleset.xml</ruleset>
                     </rulesets>

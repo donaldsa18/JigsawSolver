@@ -11,6 +11,7 @@ import java.util.concurrent.atomic.AtomicBoolean;
 import org.junit.jupiter.api.BeforeAll;
 import org.junit.jupiter.api.Test;
 import org.junit.jupiter.api.io.TempDir;
+import org.opencv.core.CvException;
 import org.opencv.core.CvType;
 import org.opencv.core.Mat;
 import org.opencv.core.Point;
@@ -39,15 +40,20 @@ class BoardCutOwnershipTest {
 
     @Test
     void processingBorrowsWorkerImagesUntilClose(@TempDir Path output) throws Exception {
-        exerciseProcessing(output, false);
+        exerciseProcessing(output, false, false);
     }
 
     @Test
     void failedProcessingStillBorrowsWorkerImagesUntilClose(@TempDir Path output) throws Exception {
-        exerciseProcessing(output, true);
+        exerciseProcessing(output, true, false);
     }
 
-    private static void exerciseProcessing(Path output, boolean fail) throws Exception {
+    @Test
+    void failedPreviewStillBorrowsInputsAndWorkerImages(@TempDir Path output) throws Exception {
+        exerciseProcessing(output, false, true);
+    }
+
+    private static void exerciseProcessing(Path output, boolean fail, boolean failPreview) throws Exception {
         Mat photo = new Mat(100, 100, CvType.CV_8UC3, new Scalar(80, 90, 100));
         CountingMat board = new CountingMat(CvType.CV_8UC3);
         CountingMat foreground = new CountingMat(CvType.CV_8UC4);
@@ -63,7 +69,8 @@ class BoardCutOwnershipTest {
         worker.start();
         try (var rectified = PerspectiveCropper.rectifyRegion(photo, corners, corners);
                 var pending = new PendingBoardCut(worker, task)) {
-            Mat mask = new Mat(rectified.image().rows(), rectified.image().cols(), CvType.CV_8UC1, new Scalar(0));
+            Mat mask = new Mat(failPreview ? 1 : rectified.image().rows(), rectified.image().cols(),
+                    CvType.CV_8UC1, new Scalar(0));
             try {
                 var stages = new DatasetAnnotationImageStages(message -> {
                 }, stage -> {
@@ -76,9 +83,14 @@ class BoardCutOwnershipTest {
                 if (fail) {
                     assertEquals("test failure", assertThrows(IllegalStateException.class,
                             () -> stages.process(input)).getMessage());
+                } else if (failPreview) {
+                    assertThrows(CvException.class, () -> stages.process(input));
                 } else {
                     stages.process(input);
                 }
+                assertFalse(photo.empty());
+                assertFalse(rectified.image().empty());
+                assertFalse(mask.empty());
                 assertEquals(0, board.releases);
                 assertEquals(0, foreground.releases);
                 assertEquals(0, occlusion.releases);

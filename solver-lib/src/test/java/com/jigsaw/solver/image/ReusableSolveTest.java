@@ -60,6 +60,33 @@ class ReusableSolveTest {
     }
 
     @Test
+    void preparationReportsMissingWorkspaceAndRejectsEscapingCutout(@TempDir Path directory) throws Exception {
+        Path puzzle = directory.resolve("puzzle");
+        SyntheticPuzzle.generate(puzzle, new SyntheticPuzzle.Options(2, 2, 42, null, 0));
+        Path annotationPath = puzzle.resolve("annotations.json");
+        ObjectNode annotations = (ObjectNode) JSON.readTree(annotationPath.toFile());
+        Path artifacts = puzzle.resolve(annotations.path("artifactDirectory").asText());
+        Files.delete(artifacts.resolve("loose-pieces-rectified.jpg"));
+        var stages = new java.util.ArrayList<JigsawImageService.ProcessingStage>();
+        var service = new JigsawImageService(message -> {
+        }, stages::add);
+        var options = JigsawImageService.SolveOptions.defaults();
+        var readiness = service.inspectReadiness(puzzle, options);
+        assertTrue(readiness.issues().stream().anyMatch(i -> i.code() == PuzzleReadiness.IssueCode.MISSING_WORKSPACE));
+        assertEquals(List.of(JigsawImageService.ProcessingStage.SOLVE_INPUTS), stages);
+        assertEquals(readiness, assertThrows(PuzzleNotReadyException.class,
+                () -> service.solveWithoutPublishing(puzzle, options)).readiness());
+        assertEquals(List.of(JigsawImageService.ProcessingStage.SOLVE_INPUTS,
+                JigsawImageService.ProcessingStage.SOLVE_INPUTS, JigsawImageService.ProcessingStage.LOAD_SOLVE_DATA),
+                stages);
+
+        ((ObjectNode) annotations.withArray("pieceCandidates").get(1)).put("imageFile", "../outside.png");
+        JSON.writeValue(annotationPath.toFile(), annotations);
+        IOException error = assertThrows(IOException.class, () -> service.inspectReadiness(puzzle, options));
+        assertTrue(error.getMessage().contains("Piece image path escapes the annotation folder"));
+    }
+
+    @Test
     void solvesWithoutDesktopRendererOrPublishedFiles(@TempDir Path directory) throws Exception {
         Path puzzle = directory.resolve("puzzle");
         SyntheticPuzzle.generate(puzzle, new SyntheticPuzzle.Options(2, 2, 42, null, 50));

@@ -16,6 +16,7 @@ This specification is the version-controlled source of truth for product behavio
 - **Types and boundaries:** represent domain concepts with meaningful types rather than loosely structured strings or positional values. Keep image coordinates and transforms explicit; do not mix source-photo, rectified-board, and reference-image coordinate spaces.
 - **Errors:** reject invalid inputs with actionable errors. Do not swallow exceptions, silently substitute invalid data, or report success after an incomplete operation. CLI failures must retain a nonzero exit status and useful stderr output.
 - **OpenCV ownership:** every native `Mat` and related native resource must have one clear owner and be released on every path. Use `try/finally` or an established ownership helper; document any ownership transfer. Any SpotBugs exception for exposing a native object MUST be narrowly scoped to the exact constructor or accessor and explain the ownership contract.
+- **Annotation previews:** preview generation MUST preserve borrowed inputs, release partial native images and contours on failure, and retain existing preview pixels and output names.
 - **Annotation algorithm selection:** `annotate`, `generate scene`, `evaluate annotation`, `evaluate annotation-suite`, and `evaluate scene` MUST accept `-annotation-algorithm grabcut|auto|threshold` and `-board-annotation-algorithm table|threshold|shadow|reference|none`, independently of the solver's `-algorithm`. Default `grabcut` tries region-seeded GrabCut, refined forest, plain forest, warm-table, local-table and threshold, in that order, falling through only on reported unsuitability or forest model/inference failure. Report the reason and actual method; a successful empty result is not a failure. `auto` uses the warm-table/threshold fallback and `threshold` uses the threshold pipeline. The board detector MUST default to `table` for every outside algorithm (issue #2, data below). `table` MUST measure piece size from the image, MUST report when it cannot, and its detections MUST be removed from the assembled-puzzle mask. Explicit `threshold` combines threshold and suitable warm-table candidates without substantially overlapping duplicates. The experimental `shadow` and `reference` detectors require an image-derived piece size; `reference` also requires a selected and successfully registered artwork reference. Unavailable inputs and registration failures MUST be reported. Unknown, missing, or duplicate choices MUST fail. New photo annotations and scene evaluation JSON MUST record both selections and the outside method used; old JSON remains readable. Annotation cache fingerprints MUST include both selections.
 - **Build isolation:** Eclipse/m2e output uses `target-ide`, separate from command-line Maven's `target`. Packaging must reject Eclipse compilation-error stubs and smoke-test the shaded CLI and its desktop adapters.
 - **Determinism:** keep processing repeatable for the same inputs and settings. Make tie-breaking stable, and do not describe heuristic scores as probabilities unless they have been calibrated.
@@ -82,6 +83,66 @@ enabled. The gate lives in CI rather than `jacoco:check`, so focused local `-Dte
 New code is measured by line, with a higher bar so that coverage does not erode.
 
 Status: Spotless, PMD, CPD, Error Prone, and SpotBugs run during `mvn clean verify` and fail on violations. Checkstyle is not implemented. Coverage minimums are enforced by CI, not by `mvn verify`.
+
+#### Local validation speed (#130)
+
+Small-edit feedback SHOULD use the explicit, module-scoped `validate.ps1` quick path rather than
+repeated targeted `verify` runs. Quick mode MUST keep formatting, Error Prone compilation and selected
+tests, propagate Maven failure and reject selectors that execute no tests. It MUST explicitly report
+PMD/CPD, SpotBugs, coverage reporting/gates and packaging as deferred. It MUST NOT substitute for full
+headless `clean verify` before merge and CI coverage enforcement. Documentation-only edits need no
+Java build unless they affect tested documentation or build instructions.
+
+PMD MAY reuse its built-in per-module analysis cache, but source and ruleset changes MUST still expose
+violations. Full clean verification MUST remain uncached and retain existing thresholds, native/package
+checks and test intent. Do not introduce shared mutable fixture reuse or parallel native tests without
+independent safety evidence. More aggressive test/CI optimizations remain future work, not prerequisites
+for a usable quick loop.
+
+Local measurements on Windows, Corretto 21.0.5/Maven 3.6.3, offline with dependencies already present:
+
+| Workload | Observed time |
+| --- | --- |
+| Pre-change library targeted `verify`, one native image-service test, warm/no compilation | 109.1 s (one baseline run) |
+| Same selected test through quick mode, five warm runs | 19.1 s median; 17.4-21.4 s range |
+| Pure library `PuzzlePieceTest`, warm quick | 14.5 s |
+| CLI selector tests plus box-count parsing, warm quick (13 tests) | 14.7 s |
+| Same CLI selection after a test-source removal forced library test recompilation | 42.4 s |
+| Same CLI selection after merging main forced production/test recompilation in both modules | 104.6 s |
+| Library image-service quick after `solver-lib` output was cleaned | 80.9 s |
+| Standalone library PMD, cache disabled, three runs | 17.71 s median; 17.05-18.33 s range |
+| Same PMD with caching, three runs | 13.79 s median; 13.62-19.28 s range; first run rebuilt the cache |
+| Final targeted full-reactor `verify`, all existing quality/package checks, 15 tests | 171 s Maven time; all passed |
+
+The warm native quick median was about 82% lower than the single original targeted-verify observation.
+This is a deliberately smaller **feedback stage**, not an equally comprehensive verification run.
+PMD's unchanged rule/scope checks separately improved about 22% by the three-run medians. These small
+samples were collected on a shared machine, sometimes alongside independent measurement work; they
+are not stable p95 estimates or promises for every test. The initial baseline with test recompilation
+was 146.6 s and is not used as the warm comparator. "Clean" here means module build output, not cold
+dependencies, OS caches or OCR model caches. Full-suite runtime has not been optimized or benchmarked anew.
+An initial warm selected-feedback budget is 30 s for representative small library/CLI edits; recompilation
+and expensive image/integration tests can exceed it. Investigate outliers rather than dropping coverage.
+The post-main-merge run shows that full reactor recompilation can still dominate even without analyzers;
+the quick path is not a fix for every build bottleneck.
+
+Reproduce the quick/native workload and PMD-only comparison after compilation:
+
+```powershell
+.\validate.ps1 -Module solver-lib -Tests 'JigsawImageServiceTest#validatesConcaveLoosePieceRegionThroughPublicApi' -Offline
+mvn -o -B -ntp -pl solver-lib "-Dpmd.analysisCache=false" pmd:check@pmd-check
+mvn -o -B -ntp -pl solver-lib "-Dpmd.analysisCache=true" pmd:check@pmd-check
+```
+
+Retain the per-module cache between warm runs; `clean` removes it. Quick runs must never be used for
+coverage claims; clean full verification removes stale JaCoCo data.
+
+Validation included six launcher regressions, actual intentional compile/JUnit/formatting failures,
+and cached PMD detecting a changed production source and changed ruleset, followed by restoration.
+No intentional probes remain. Dependency/classpath invalidation relies on PMD's built-in mechanism
+and has not been separately fault-injected. No test bodies, analyzer effort, thresholds, native safety
+checks or CI verification jobs were weakened. Existing Bash formatting-automation tests could not run
+in the local Windows environment (the available `bash` was the WSL launcher); they remain in Linux CI.
 
 GitHub Actions MUST run headless verification of the full reactor with Java 21 and
 the library with Java 17 in a digest-pinned prebuilt Linux image, including the
@@ -591,17 +652,23 @@ worker calls took roughly 1.5-3.3 seconds including startup in this small test. 
 checks, not a representative accuracy estimate or evidence of automatic box localization; no private
 images were uploaded. Wider real-photo, language, layout, and resolution evaluation remains necessary.
 
-Interactive board selection MUST warn before processing when the expanded background context extends beyond
-the photo or its corner samples appear inconsistent, and allow continuing, reselecting with the previous
+Interactive board selection MUST warn before processing when the corner samples appear inconsistent, or when
+fewer than three of the four lie inside the photo, and allow continuing, reselecting with the previous
 corners, or cancelling. Selection guidance MUST keep corners on the actual board and request visible,
 unobstructed table around it. This preview-scale color heuristic can miss similarly colored or uniformly
 contaminated samples and can warn on strongly patterned surfaces or lighting; silent/saved-region workflows
 remain unchanged. In a limited eight-seed synthetic check, 0/8 natural scenes warned and 8/8 warned after
 injecting a contrasting patch into one corner; this is not a real-photo accuracy estimate.
 The warning MUST show the photo, board and expanded sampling outlines, numbered sample patches, shaded
-off-photo space, and per-corner pass/fail explanations including approximate original-pixel edge overflows.
+off-photo space, and per-corner pass/fail/not-checked explanations including approximate original-pixel edge
+overflows. A sample skipped for being mostly off-photo MUST NOT be reported as failed.
 Use labels and line styles as well as color. Color disagreement identifies the corners with the greatest
 number of inconsistent pairwise comparisons; ties are ambiguous rather than proof of obstruction.
+
+Pixels of the expanded context that lie outside the photo MUST NOT be sampled as table, either for the
+warning or for background removal (#127). Decision: a single off-photo corner no longer warns. The earlier
+rule warned whenever the context left the photo, and the black warp fill also triggered the inconsistency
+warning. In a synthetic case with one corner off-photo, that fill caused shaded artwork to be removed.
 
 For board-background removal, a rectified context whose shortest side is below 100 pixels MUST be
 upsampled by at most 3x, subject to the 1600-pixel longest-side bound, before GrabCut. Use linear
@@ -859,6 +926,7 @@ outlines. When its actual method is `grabcut` and the independent threshold dete
 estimate, annotation MUST pass each outline through the existing splitter before exporting cutouts. Use the
 `DISTANCE_PARTITION` algorithm for this integration; unavailable size keeps the original outline unchanged.
 Other detector methods and board-piece handling are unchanged.
+The selected method's internal splitting policy MUST be passed separately from its stable report identifier.
 
 The splitter integration was compared with baseline `4203d42` on 8 white 64-piece scenes at 50% completion
 and 1 MP. Seeds 61 and 62 were tuning cases; seeds 63 and 64 were held out for the initial candidate
@@ -1209,7 +1277,7 @@ change, not a new feature; validate existing behavior and use a clean build to d
 - `solver-lib` MUST expose processing through a stable library API rather than requiring callers to invoke CLI commands. Keep image paths, options, results, and progress reporting at this public boundary; keep OpenCV `Mat` values and implementation classes internal.
 - Keep public entry points in `com.jigsaw.solver.image` and implementation packages under `com.jigsaw.solver.image.internal`. Give each solver its own package, separate from the contour models and search they share; shared solve models MUST NOT belong to a particular algorithm, and solver packages MUST NOT depend on the pipeline that dispatches to them. Separate annotation, detection, board/reference processing, geometry, run storage and synthetic generation by responsibility. Keep desktop selection, native runtime loading and rendering in their respective CLI adapter packages. Java public visibility needed between internal packages does not make those types a supported client API.
 - Keep Zolver, PuzzleSolver, best-buddy, loop-constraints and genetic assembly implementations in their respective `solve.zolver`, `solve.puzzlesolver`, `solve.bestbuddy`, `solve.loop` and `solve.genetic` packages. Shared contour extraction and edge/assembly models belong in `solve.contour`; shared grid search belongs in `solve.search`. The shared contour-to-report adapter and dispatcher belong in `solve.pipeline`, since they coordinate multiple algorithms rather than implement one. The CLI MUST use public library APIs rather than importing library internals. Experiments used only by tests belong in test sources.
-- The internal `PreparedPuzzle` boundary MUST contain computational board, occupancy, cutout and scale inputs without artifact filenames or hidden native ownership transfers. File-backed adapters own and release borrowed native inputs after preparation, assembly and validation. Shared contour models/extraction and grid search MUST NOT live in a solver-specific namespace.
+- The internal `PreparedPuzzle` boundary MUST contain computational board, occupancy, cutout and scale inputs without artifact filenames or hidden native ownership transfers. The file-backed prepared-assets adapter owns and releases borrowed native inputs after preparation, assembly and validation, including failed preparation. Shared contour models/extraction and grid search MUST NOT live in a solver-specific namespace.
 - Image-only loose-piece detectors, including the board-shadow and board-reference detectors, belong in `detection`. Their annotation-coordinate adapters and orchestration belong in `annotation`; board segmentation, grid analysis and placed-piece tracing belong in `board`. Tests follow the subject's package. Namespace-only relocations MUST preserve algorithm behavior and the public library API.
 - Board tracing computation MUST remain callable independently of preview writing and JSON publication through a borrowed-image `BoardAnalysis` boundary. New photo annotations MUST persist a lossless grayscale `board-foreground-mask.png` after loose-piece exclusions; readiness and assembly MUST read it rather than decorated preview alpha. Existing supported annotations without it retain the legacy preview-alpha path; a present but invalid mask MUST fail explicitly. Existing artifact fingerprints MUST cover the mask.
 - `solver-cli` MUST remain an adapter: parse arguments, collect CLI-side file selections, call the image library, render results/errors to the console, and supply desktop animation and OpenCV runtime integrations.
