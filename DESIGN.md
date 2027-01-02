@@ -386,6 +386,11 @@ OpenPnP's temporary loader if caching fails. The cache roots are:
 Library clients may initialize OpenCV themselves or provide their own runtime. Desktop
 selection and native loading are adapters, not library dependencies.
 
+Annotation preview stages borrow their input images. Preview masks borrow their contours, and
+the caller releases those contours; successfully returned masks and images transfer to the caller.
+Partial outputs and intermediate channels are released if allocation or OpenCV processing fails.
+This keeps the existing pixels while covering failures before preview publication.
+
 ## 8. Build, test, and quality system
 
 The root POM uses Java 17 as the release target and a Maven reactor with `solver-lib` and

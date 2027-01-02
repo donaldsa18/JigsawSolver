@@ -54,20 +54,28 @@ public final class OpenCvImages {
     public static Mat createPreview(Mat source) {
         double scale = Math.min(1, 1400.0 / Math.max(source.cols(), source.rows()));
         Mat preview = new Mat();
-        Imgproc.resize(source, preview, new Size(source.cols() * scale, source.rows() * scale));
-        return preview;
+        try {
+            Imgproc.resize(source, preview, new Size(source.cols() * scale, source.rows() * scale));
+            return preview;
+        } catch (RuntimeException | Error exception) {
+            preview.release();
+            throw exception;
+        }
     }
 
     public static JigsawImageService.AnnotationPreview selectionPreview(Mat source) throws IOException {
         Mat preview = createPreview(source);
-        MatOfByte encoded = new MatOfByte();
         try {
-            if (!Imgcodecs.imencode(".png", preview, encoded)) {
-                throw new IOException("OpenCV could not encode the annotation preview.");
+            MatOfByte encoded = new MatOfByte();
+            try {
+                if (!Imgcodecs.imencode(".png", preview, encoded)) {
+                    throw new IOException("OpenCV could not encode the annotation preview.");
+                }
+                return new JigsawImageService.AnnotationPreview(encoded.toArray(), source.cols(), source.rows());
+            } finally {
+                encoded.release();
             }
-            return new JigsawImageService.AnnotationPreview(encoded.toArray(), source.cols(), source.rows());
         } finally {
-            encoded.release();
             preview.release();
         }
     }
