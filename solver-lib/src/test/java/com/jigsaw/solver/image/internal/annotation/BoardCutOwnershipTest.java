@@ -124,10 +124,13 @@ class BoardCutOwnershipTest {
         AtomicBoolean waited = new AtomicBoolean();
         Thread releaser = new Thread(() -> {
             long deadline = System.nanoTime() + TimeUnit.SECONDS.toNanos(5);
-            while (caller.getState() != Thread.State.WAITING && System.nanoTime() < deadline) {
+            while (System.nanoTime() < deadline) {
+                if (caller.getState() == Thread.State.WAITING) {
+                    waited.set(true);
+                    break;
+                }
                 Thread.onSpinWait();
             }
-            waited.set(caller.getState() == Thread.State.WAITING);
             release.countDown();
         });
         Thread.currentThread().interrupt();

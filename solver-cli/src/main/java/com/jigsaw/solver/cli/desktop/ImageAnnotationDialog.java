@@ -50,6 +50,11 @@ final class ImageAnnotationDialog {
     }
 
     static Integer selectPuzzlePieceCount(Integer previousCount) throws IOException {
+        return selectPuzzlePieceCount(previousCount, new BoxPieceCountReader.Suggestion(null, 0, ""));
+    }
+
+    static Integer selectPuzzlePieceCount(Integer previousCount, BoxPieceCountReader.Suggestion suggestion)
+            throws IOException {
         if (GraphicsEnvironment.isHeadless()) {
             throw new IOException("Puzzle piece count confirmation needs a desktop session.");
         }
@@ -57,9 +62,17 @@ final class ImageAnnotationDialog {
         AtomicReference<Boolean> completed = new AtomicReference<>(false);
         try {
             SwingUtilities.invokeAndWait(() -> {
-                String[] choices = {"Enter approximate count", "I don't know", "Cancel"};
+                String[] choices = {suggestion.count() == null ? "Enter approximate count" : "Review box suggestion",
+                        "I don't know", "Cancel"};
+                String message = suggestion.message();
+                if (suggestion.count() != null) {
+                    message += "\nSuggested count: " + suggestion.count()
+                            + ". OCR score: " + String.format(java.util.Locale.ROOT, "%.2f", suggestion.confidence())
+                            + " (not a probability of correctness)."
+                            + "\nThis is a nominal box count, not verified grid dimensions. Review or correct it.";
+                }
                 int choice = JOptionPane.showOptionDialog(null,
-                        "Do you know the approximate number of pieces (for example, the number on the box)?",
+                        message + "\nDo you know the approximate number of pieces (for example, the number on the box)?",
                         "Puzzle piece count", JOptionPane.DEFAULT_OPTION, JOptionPane.QUESTION_MESSAGE,
                         null, choices, choices[1]);
                 if (choice == 1) {
@@ -69,7 +82,8 @@ final class ImageAnnotationDialog {
                 if (choice != 0) {
                     return;
                 }
-                Object initialValue = previousCount == null ? "" : previousCount.toString();
+                Integer initialCount = previousCount == null ? suggestion.count() : previousCount;
+                Object initialValue = initialCount == null ? "" : initialCount.toString();
                 while (selected.get() == null) {
                     Object response = JOptionPane.showInputDialog(null, "Enter the approximate puzzle piece count.",
                             "Puzzle piece count",
