@@ -39,7 +39,8 @@ public final class AnnotationData {
             @JsonInclude(JsonInclude.Include.NON_NULL) String annotationMethod,
             @JsonInclude(JsonInclude.Include.NON_NULL) String boardAnnotationAlgorithm,
             @JsonInclude(JsonInclude.Include.NON_NULL) List<PixelPoint> referenceObjectCorners,
-            @JsonInclude(JsonInclude.Include.NON_NULL) Integer confirmedPieceCount) {
+            @JsonInclude(JsonInclude.Include.NON_NULL) Integer confirmedPieceCount,
+            @JsonInclude(JsonInclude.Include.NON_NULL) Integer nominalPieceCount) {
         public Annotations {
             board = board == null ? null : List.copyOf(board);
             loosePieceRegion = loosePieceRegion == null ? null : List.copyOf(loosePieceRegion);
@@ -48,6 +49,9 @@ public final class AnnotationData {
             pieceCandidates = pieceCandidates == null ? null : List.copyOf(pieceCandidates);
             if (confirmedPieceCount != null && confirmedPieceCount < 1) {
                 throw new IllegalArgumentException("Confirmed puzzle piece count must be positive.");
+            }
+            if (nominalPieceCount != null && (nominalPieceCount < 1 || confirmedPieceCount != null)) {
+                throw new IllegalArgumentException("Nominal puzzle piece count must be positive and not confirmed.");
             }
             if (coordinateMetadata != null) {
                 CoordinateTransform photoToWorkspace = coordinateMetadata.photoToWorkspace();
@@ -81,14 +85,38 @@ public final class AnnotationData {
                     referenceCorners, estimatedPieceSize, candidates, formatVersion, artifactDirectory, boardTrace,
                     referenceAlignment, artworkAvailable, referenceAvailable, cutStyle, coordinateMetadata,
                     annotationAlgorithm, annotationMethod, boardAnnotationAlgorithm, referenceObjectCorners,
-                    confirmedPieceCount);
+                    confirmedPieceCount, nominalPieceCount);
         }
 
         public Annotations withConfirmedPieceCount(Integer count) {
             return new Annotations(photo, imageWidth, imageHeight, board, loosePieceRegion, referenceImage,
                     referenceCorners, estimatedPieceSize, pieceCandidates, formatVersion, artifactDirectory, boardTrace,
                     referenceAlignment, artworkAvailable, referenceAvailable, cutStyle, coordinateMetadata,
-                    annotationAlgorithm, annotationMethod, boardAnnotationAlgorithm, referenceObjectCorners, count);
+                    annotationAlgorithm, annotationMethod, boardAnnotationAlgorithm, referenceObjectCorners, count,
+                    null);
+        }
+
+        public Annotations withNominalPieceCount(Integer count) {
+            return new Annotations(photo, imageWidth, imageHeight, board, loosePieceRegion, referenceImage,
+                    referenceCorners, estimatedPieceSize, pieceCandidates, formatVersion, artifactDirectory, boardTrace,
+                    referenceAlignment, artworkAvailable, referenceAvailable, cutStyle, coordinateMetadata,
+                    annotationAlgorithm, annotationMethod, boardAnnotationAlgorithm, referenceObjectCorners, null,
+                    count);
+        }
+
+        public Annotations(String photo, int imageWidth, int imageHeight, List<PixelPoint> board,
+                List<PixelPoint> loosePieceRegion, PixelBounds referenceImage, List<PixelPoint> referenceCorners,
+                EstimatedPieceSize estimatedPieceSize, List<PieceCandidateAnnotation> pieceCandidates,
+                int formatVersion, String artifactDirectory, BoardPieceTraceReport boardTrace,
+                ReferenceAlignment referenceAlignment, Boolean artworkAvailable, Boolean referenceAvailable,
+                CutStyle cutStyle, CoordinateMetadata coordinateMetadata, String annotationAlgorithm,
+                String annotationMethod, String boardAnnotationAlgorithm, List<PixelPoint> referenceObjectCorners,
+                Integer confirmedPieceCount) {
+            this(photo, imageWidth, imageHeight, board, loosePieceRegion, referenceImage, referenceCorners,
+                    estimatedPieceSize, pieceCandidates, formatVersion, artifactDirectory, boardTrace,
+                    referenceAlignment, artworkAvailable, referenceAvailable, cutStyle, coordinateMetadata,
+                    annotationAlgorithm, annotationMethod, boardAnnotationAlgorithm, referenceObjectCorners,
+                    confirmedPieceCount, null);
         }
 
         public Annotations(String photo, int imageWidth, int imageHeight, List<PixelPoint> board,
