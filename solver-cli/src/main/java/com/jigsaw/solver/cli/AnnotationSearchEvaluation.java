@@ -177,10 +177,9 @@ final class AnnotationSearchEvaluation {
         var options = new SyntheticPuzzle.Options(base.rows(), base.columns(), seed, base.image(),
                 base.completionPercentage(), true, base.cutStyle(), base.sceneMegapixels(),
                 base.sceneArrangement(), base.boardPieces(), base.referenceStyle(), base.manufacturer());
-        var generate = new JigsawSolverCli.GenerateArguments(options, arguments.generate().white(),
+        return new JigsawSolverCli.GenerateArguments(options, arguments.generate().white(),
                 arguments.settings().annotationAlgorithm(), arguments.settings().boardAlgorithm(),
                 arguments.generate().artworkProvider());
-        return generate;
     }
 
     static Metrics metrics(int expected, int detected, int matched, Double precision, Double recall,
