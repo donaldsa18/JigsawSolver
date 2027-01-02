@@ -428,7 +428,7 @@ public final class JigsawSolverCli {
             if (fileName == null) {
                 throw new IOException("Image path has no file name: " + input);
             }
-            Path project = input.resolveSibling(fileName.toString() + ".jigsaw");
+            Path project = input.resolveSibling(fileName + ".jigsaw");
             ProjectLayout.openOrCreate(project, "photo");
             System.out.println("Image project: " + project);
             Integer count = options.gridHint() == null ? null : options.gridHint().pieceCount();
