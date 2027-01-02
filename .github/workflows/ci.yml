@@ -70,7 +70,7 @@ jobs:
           - os: ubuntu-24.04
             java: '17'
             modules: -pl solver-lib -am
-          - os: windows-2022
+          - os: ubuntu-24.04
             java: '21'
             modules: ''
     steps:
@@ -100,13 +100,13 @@ jobs:
         id: build
         run: mvn --batch-mode --no-transfer-progress "-Djava.awt.headless=true" ${{ matrix.modules }} clean verify
 
-      # Windows is the only job that runs every test, so coverage is gated there.
+      # Java 21 runs the full reactor, so coverage is gated there.
       - name: Enforce overall coverage
-        if: runner.os == 'Windows'
+        if: matrix.java == '21'
         run: node .github/scripts/coverage-gate.cjs solver-lib solver-cli
 
       - name: Enforce coverage of changed lines
-        if: ${{ !cancelled() && steps.build.outcome == 'success' && runner.os == 'Windows' && github.event_name == 'pull_request' }}
+        if: ${{ !cancelled() && steps.build.outcome == 'success' && matrix.java == '21' && github.event_name == 'pull_request' }}
         shell: bash
         env:
           BASE_SHA: ${{ github.event.pull_request.base.sha }}
@@ -137,7 +137,7 @@ jobs:
           retention-days: 7
 
       - name: Upload packaged CLI
-        if: success() && runner.os == 'Windows'
+        if: success() && matrix.java == '21'
         uses: actions/upload-artifact@v4
         with:
           name: solver-cli-${{ matrix.os }}-java-${{ matrix.java }}
