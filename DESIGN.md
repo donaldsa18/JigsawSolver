@@ -136,6 +136,11 @@ checkpoints. The annotation data flow is:
 | `WRITE_PREVIEWS` | Photo, workspace, masks, and candidate annotations | Loose-piece and annotation previews |
 | `PUBLISH_ANNOTATION` | Processed annotations and temporary artifacts | Current `annotations.json` and the published run directory |
 
+`DatasetAnnotationTool` owns stage sequencing. `DatasetAnnotationCandidateExporter` owns candidate
+filtering, splitting, cutout export, and the native candidates used to build the board foreground
+mask. Its result is scoped through board processing and releases those candidates when closed;
+detector selection, coordinates, and stage order remain with the orchestrator.
+
 `REFINE_BOARD` is conditional; the other processing stages run in order. A failure is surfaced by
 the operation and prevents later stages and publication. Current reruns are whole-operation only:
 the cache key includes the photo, selected regions, algorithm choices, compiled library/dependency
