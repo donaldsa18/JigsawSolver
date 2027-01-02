@@ -388,10 +388,9 @@ final class SolveAnimation {
             JigsawImageService.SolveAlgorithm algorithm, AssemblySummary assembly, Consumer<String> progress)
             throws IOException {
         int panelWidth = Math.max(requestedWidth, 280);
-        int panelHeight = requestedHeight;
-        double fit = Math.min(1, Math.min(1920.0 / (2 * panelWidth), 1080.0 / panelHeight));
+        double fit = Math.min(1, Math.min(1920.0 / (2 * panelWidth), 1080.0 / requestedHeight));
         int width = pieces.isEmpty() ? panelWidth : Math.max(2, (int) Math.floor(2 * panelWidth * fit) & ~1);
-        int height = pieces.isEmpty() ? panelHeight : Math.max(2, (int) Math.floor(panelHeight * fit) & ~1);
+        int height = pieces.isEmpty() ? requestedHeight : Math.max(2, (int) Math.floor(requestedHeight * fit) & ~1);
         Path absoluteOutput = output.toAbsolutePath();
         Path outputDirectory = absoluteOutput.getParent();
         if (outputDirectory == null) {
@@ -404,10 +403,10 @@ final class SolveAnimation {
             // Frames render ahead while the encoder opens; all encoder calls stay on this thread.
             try (FramePipeline<VideoBuffers> rendered = new FramePipeline<>(pieces.size() + 1,
                     () -> new VideoBuffers(new BufferedImage(width, height, BufferedImage.TYPE_3BYTE_BGR),
-                            new BufferedImage(panelWidth, panelHeight, BufferedImage.TYPE_INT_RGB),
+                            new BufferedImage(panelWidth, requestedHeight, BufferedImage.TYPE_INT_RGB),
                             pieces.isEmpty()
                                     ? null
-                                    : new BufferedImage(panelWidth, panelHeight, BufferedImage.TYPE_INT_RGB)),
+                                    : new BufferedImage(panelWidth, requestedHeight, BufferedImage.TYPE_INT_RGB)),
                     (buffers, frame) -> renderVideoFrame(buffers.frame(), buffers.overview(), buffers.closeup(),
                             workspace.join(), original, pieces, Math.max(0, frame - 1), frame == 0 ? 0 : 1,
                             uiScale, algorithm, assembly))) {
