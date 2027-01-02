@@ -106,6 +106,34 @@ class DesktopRegionSelectorTest {
     }
 
     @Test
+    void savedConcaveLooseBoundaryIsRestoredAtPreviewScale() throws Exception {
+        List<AnnotationPoint> polygon = List.of(new AnnotationPoint(20, 20), new AnnotationPoint(160, 20),
+                new AnnotationPoint(160, 80), new AnnotationPoint(100, 80),
+                new AnnotationPoint(100, 160), new AnnotationPoint(20, 160));
+        AnnotationRegions saved = new AnnotationRegions(SOURCE_CORNERS, polygon, null);
+        DesktopRegionSelector selector = new DesktopRegionSelector(
+                (image, title, instruction, autoFix, initial, optional,
+                        savedWithoutReference) -> optional ? null : initial);
+        assertEquals(polygon, selector.select(preview(), Optional.of(saved)).loosePieceRegion());
+    }
+
+    @Test
+    void savedLooseBoundaryAtPhotoEdgeRemainsInsideThePreview() throws Exception {
+        List<AnnotationPoint> polygon = List.of(new AnnotationPoint(10, 10), new AnnotationPoint(199, 10),
+                new AnnotationPoint(199, 199), new AnnotationPoint(10, 199));
+        AnnotationRegions saved = new AnnotationRegions(SOURCE_CORNERS, polygon, null);
+        DesktopRegionSelector selector = new DesktopRegionSelector(
+                (image, title, instruction, autoFix, initial, optional, savedWithoutReference) -> {
+                    if (title.equals("Select loose-piece area")) {
+                        assertTrue(initial.stream().allMatch(point -> point.x < image.getWidth()
+                                && point.y < image.getHeight()));
+                    }
+                    return optional ? null : initial;
+                });
+        selector.select(preview(), Optional.of(saved));
+    }
+
+    @Test
     void savedReferenceCanBeReusedOrSkipped() throws Exception {
         AnnotationRegions saved = new AnnotationRegions(SOURCE_CORNERS, SOURCE_CORNERS, SOURCE_CORNERS);
         for (boolean skip : List.of(false, true)) {

@@ -619,7 +619,7 @@ public final class JigsawImageService {
     public record AnnotationPoint(int x, int y) {
     }
 
-    /** Corners are top-left, top-right, bottom-right, bottom-left; reference corners may be null. */
+    /** Board/reference corners are ordered clockwise; the loose-piece region is a simple polygon. */
     public record AnnotationRegions(
             List<AnnotationPoint> board,
             List<AnnotationPoint> loosePieceRegion,
@@ -856,8 +856,8 @@ public final class JigsawImageService {
             if (hasSuggestions) {
                 DatasetAnnotationTool.validateCorners(annotations.board(),
                         annotations.imageWidth(), annotations.imageHeight(), "board");
-                DatasetAnnotationTool.validateCorners(annotations.loosePieceRegion(),
-                        annotations.imageWidth(), annotations.imageHeight(), "loose-piece area");
+                DatasetAnnotationTool.validateLoosePieceRegion(annotations.loosePieceRegion(),
+                        annotations.imageWidth(), annotations.imageHeight());
                 AnnotationData.CoordinateMetadata coordinates = annotations.coordinateMetadata();
                 if (coordinates == null) {
                     var boardCorners = DatasetAnnotationTool.toOpenCvPoints(annotations.board());
