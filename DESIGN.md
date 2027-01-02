@@ -119,6 +119,9 @@ algorithm.
 Annotation strategies return typed outcomes: produced candidates (including a successful empty
 list), unavailability that permits fallback, or a failure that stops the strategy chain.
 Candidate outcomes own native contours until closed or transferred to a caller.
+The selected method is a typed internal value carrying its splitting policy; report names are
+rendered only at output boundaries, not used as processing switches. Only region-seeded GrabCut
+enables size-assisted splitting of its loose outlines.
 
 #### Annotation stage contract
 

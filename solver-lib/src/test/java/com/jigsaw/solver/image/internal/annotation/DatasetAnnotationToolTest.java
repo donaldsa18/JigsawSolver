@@ -208,6 +208,7 @@ class DatasetAnnotationToolTest {
             AnnotationData.Annotations fallback = tool.process(photo, selection, outputDirectory);
             assertTrue(messages.stream().anyMatch(message -> message.contains("Falling back")));
             assertEquals("forest-refined", fallback.annotationMethod());
+            assertEquals("forest-refined", new ObjectMapper().valueToTree(fallback).get("annotationMethod").asText());
             assertTrue(Files.exists(marker));
         } finally {
             photo.release();
@@ -236,6 +237,7 @@ class DatasetAnnotationToolTest {
                     photo, selection, outputDirectory, JigsawImageService.AnnotationAlgorithm.GRABCUT);
 
             assertEquals("grabcut", result.annotationMethod());
+            assertEquals("grabcut", new ObjectMapper().valueToTree(result).get("annotationMethod").asText());
             assertNotNull(result.estimatedPieceSize());
             assertEquals(6, result.pieceCandidates().size(),
                     "method=" + result.annotationMethod() + ", size=" + result.estimatedPieceSize());
@@ -257,37 +259,37 @@ class DatasetAnnotationToolTest {
     void rankedFallbackStopsOnSuccessfulEmptyResultAndPropagatesUnexpectedErrors() throws Exception {
         List<String> visited = new ArrayList<>();
         var result = AnnotationStrategy.ranked(List.of(
-                new AnnotationStrategy.NamedAttempt("grabcut", () -> {
+                new AnnotationStrategy.NamedAttempt(AnnotationStrategy.Method.GRABCUT, () -> {
                     visited.add("grabcut");
                     return new AnnotationStrategy.Unavailable("insufficient seeds");
                 }),
-                new AnnotationStrategy.NamedAttempt("forest-refined", () -> {
+                new AnnotationStrategy.NamedAttempt(AnnotationStrategy.Method.FOREST_REFINED, () -> {
                     visited.add("forest-refined");
                     return new AnnotationStrategy.Unavailable("model unavailable");
                 }),
-                new AnnotationStrategy.NamedAttempt("forest", () -> {
+                new AnnotationStrategy.NamedAttempt(AnnotationStrategy.Method.FOREST, () -> {
                     visited.add("forest");
                     return new AnnotationStrategy.Candidates(List.of());
                 }),
-                new AnnotationStrategy.NamedAttempt("warm-table", () -> {
+                new AnnotationStrategy.NamedAttempt(AnnotationStrategy.Method.WARM_TABLE, () -> {
                     visited.add("warm-table");
                     return new AnnotationStrategy.Unavailable("was unsuitable", true);
                 })));
         assertEquals(List.of("grabcut", "forest-refined", "forest"), visited);
-        assertEquals("forest", result.method());
+        assertEquals(AnnotationStrategy.Method.FOREST, result.method());
         assertTrue(((AnnotationStrategy.Candidates) result.outcome()).contours().isEmpty());
         assertTrue(result.fallbackReason().contains("insufficient seeds"));
         assertTrue(result.fallbackReason().contains("model unavailable"));
         var terminal = AnnotationStrategy.ranked(List.of(
-                new AnnotationStrategy.NamedAttempt("warm-table",
+                new AnnotationStrategy.NamedAttempt(AnnotationStrategy.Method.WARM_TABLE,
                         () -> new AnnotationStrategy.Unavailable("was unsuitable", true)),
-                new AnnotationStrategy.NamedAttempt("local-table",
+                new AnnotationStrategy.NamedAttempt(AnnotationStrategy.Method.LOCAL_TABLE,
                         () -> new AnnotationStrategy.Unavailable("was unsuitable", true))));
-        assertEquals("threshold", terminal.method());
+        assertEquals(AnnotationStrategy.Method.THRESHOLD, terminal.method());
         assertInstanceOf(AnnotationStrategy.Unavailable.class, terminal.outcome());
         assertTrue(terminal.fallbackReason().contains("local-table was unsuitable"));
         var failed = AnnotationStrategy.ranked(List.of(
-                new AnnotationStrategy.NamedAttempt("grabcut", () -> {
+                new AnnotationStrategy.NamedAttempt(AnnotationStrategy.Method.GRABCUT, () -> {
                     throw new IOException("invalid input");
                 })));
         IOException failure = ((AnnotationStrategy.Failed) failed.outcome()).failure();

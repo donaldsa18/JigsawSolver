@@ -222,7 +222,7 @@ public final class DatasetAnnotationTool {
                         boardOutlines = prepareBoardOutlines(photo, selection, rectified, size, boardAlgorithm);
                         if (detection.fallbackReason() != null) {
                             progressListener.accept(detection.fallbackReason() + " Falling back to "
-                                    + detection.method() + "; review the piece outlines.");
+                                    + detection.method().reportName() + "; review the piece outlines.");
                         } else {
                             progressListener.accept(algorithm == JigsawImageService.AnnotationAlgorithm.GRABCUT
                                     ? "Using region-seeded GrabCut. Review the piece outlines."
@@ -262,7 +262,8 @@ public final class DatasetAnnotationTool {
                                         processed.board(), processed.loosePieceRegion(), processed.referenceImage(),
                                         processed.referenceCorners(), processed.estimatedPieceSize(),
                                         processed.pieceCandidates(), 0, null, boardTrace, null, null, null,
-                                        null, processed.coordinateMetadata(), algorithm.cliName(), detection.method(),
+                                        null, processed.coordinateMetadata(), algorithm.cliName(),
+                                        detection.method().reportName(),
                                         boardAlgorithm.cliName(), processed.referenceObjectCorners(),
                                         processed.confirmedPieceCount(), processed.nominalPieceCount());
                             } finally {

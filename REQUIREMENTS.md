@@ -797,6 +797,7 @@ outlines. When its actual method is `grabcut` and the independent threshold dete
 estimate, annotation MUST pass each outline through the existing splitter before exporting cutouts. Use the
 `DISTANCE_PARTITION` algorithm for this integration; unavailable size keeps the original outline unchanged.
 Other detector methods and board-piece handling are unchanged.
+The selected method's internal splitting policy MUST be passed separately from its stable report identifier.
 
 The splitter integration was compared with baseline `4203d42` on 8 white 64-piece scenes at 50% completion
 and 1 MP. Seeds 61 and 62 were tuning cases; seeds 63 and 64 were held out for the initial candidate
