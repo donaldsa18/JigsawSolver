@@ -71,62 +71,57 @@ final class DatasetAnnotationImageStages {
         Point[] boardCorners = DatasetAnnotationTool.toOpenCvPoints(annotations.board());
         BoardCut cut = input.boardCut().await();
         Mat board = cut.board();
+        Mat boardWithoutBackground = cut.withoutBackground();
+        Mat occlusionMask = cut.occlusionMask();
         LoosePieceDetectionPipeline.PieceSizeEstimate boardPieceSize = cut.pieceSize();
         AnnotationData.BoardPieceTraceReport boardTrace;
+        Mat correctedReference = null;
         try {
-            Mat boardWithoutBackground = cut.withoutBackground();
-            Mat occlusionMask = cut.occlusionMask();
-            Mat correctedReference = null;
+            OpenCvImages.writeImage(outputDirectory.resolve("board-region.jpg"), board);
+            if (occlusionMask != null) {
+                OpenCvImages.writeImage(outputDirectory.resolve("board-occlusion-mask.png"), occlusionMask);
+            }
+            boolean refine = annotations.referenceCorners() != null || annotations.referenceImage() != null;
+            if (refine) {
+                writeReferenceImage(photo, annotations, outputDirectory);
+                correctedReference = refineBoardForeground(
+                        boardWithoutBackground, occlusionMask, boardPieceSize, outputDirectory);
+            }
+            if (occlusionMask != null) {
+                clearOcclusionAlpha(boardWithoutBackground, occlusionMask);
+            }
+            writeBoardCutout(boardWithoutBackground, refine, outputDirectory);
+            Mat boardForegroundMask = new Mat();
             try {
-                OpenCvImages.writeImage(outputDirectory.resolve("board-region.jpg"), board);
-                if (occlusionMask != null) {
-                    OpenCvImages.writeImage(outputDirectory.resolve("board-occlusion-mask.png"), occlusionMask);
-                }
-                boolean refine = annotations.referenceCorners() != null || annotations.referenceImage() != null;
-                if (refine) {
-                    writeReferenceImage(photo, annotations, outputDirectory);
-                    correctedReference = refineBoardForeground(
-                            boardWithoutBackground, occlusionMask, boardPieceSize, outputDirectory);
-                }
-                if (occlusionMask != null) {
-                    clearOcclusionAlpha(boardWithoutBackground, occlusionMask);
-                }
-                writeBoardCutout(boardWithoutBackground, refine, outputDirectory);
-                Mat boardForegroundMask = new Mat();
+                Core.extractChannel(boardWithoutBackground, boardForegroundMask, 3);
+                List<AnnotationData.PieceCandidateAnnotation> strays = LooseCandidateFilter.notMatchingArtwork(
+                        board, correctedReference, annotations.pieceCandidates(), boardCorners);
+                Mat puzzleForegroundMask = excludeLooseCandidatesFromBoardMask(
+                        boardForegroundMask,
+                        annotations.pieceCandidates().stream()
+                                .filter(piece -> input.confirmedLooseIds().contains(piece.id())
+                                        || strays.contains(piece))
+                                .toList(),
+                        input.confirmedLooseIds(),
+                        boardCorners);
                 try {
-                    Core.extractChannel(boardWithoutBackground, boardForegroundMask, 3);
-                    List<AnnotationData.PieceCandidateAnnotation> strays = LooseCandidateFilter.notMatchingArtwork(
-                            board, correctedReference, annotations.pieceCandidates(), boardCorners);
-                    Mat puzzleForegroundMask = excludeLooseCandidatesFromBoardMask(
-                            boardForegroundMask,
-                            annotations.pieceCandidates().stream()
-                                    .filter(piece -> input.confirmedLooseIds().contains(piece.id())
-                                            || strays.contains(piece))
-                                    .toList(),
-                            input.confirmedLooseIds(),
-                            boardCorners);
-                    try {
-                        if (occlusionMask != null) {
-                            puzzleForegroundMask.setTo(new Scalar(0), occlusionMask);
-                        }
-                        stages.accept(JigsawImageService.ProcessingStage.TRACE_BOARD);
-                        boardTrace = writeBoardPieceTraces(
-                                board, boardForegroundMask, puzzleForegroundMask, boardPieceSize, outputDirectory,
-                                input.outlineAlgorithm(), occlusionMask);
-                    } finally {
-                        puzzleForegroundMask.release();
+                    if (occlusionMask != null) {
+                        puzzleForegroundMask.setTo(new Scalar(0), occlusionMask);
                     }
+                    stages.accept(JigsawImageService.ProcessingStage.TRACE_BOARD);
+                    boardTrace = writeBoardPieceTraces(
+                            board, boardForegroundMask, puzzleForegroundMask, boardPieceSize, outputDirectory,
+                            input.outlineAlgorithm(), occlusionMask);
                 } finally {
-                    boardForegroundMask.release();
+                    puzzleForegroundMask.release();
                 }
             } finally {
-                boardWithoutBackground.release();
-                if (correctedReference != null) {
-                    correctedReference.release();
-                }
+                boardForegroundMask.release();
             }
         } finally {
-            board.release();
+            if (correctedReference != null) {
+                correctedReference.release();
+            }
         }
 
         stages.accept(JigsawImageService.ProcessingStage.WRITE_PREVIEWS);
@@ -707,6 +702,7 @@ final class DatasetAnnotationImageStages {
         return new PendingBoardCut(thread, task);
     }
 
+    /** The pending cut owns these images; accessors borrow them until it is closed. */
     record BoardCut(Mat board, LoosePieceDetectionPipeline.PieceSizeEstimate pieceSize, Mat withoutBackground,
             Mat occlusionMask) {
     }

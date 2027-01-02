@@ -39,12 +39,12 @@ public final class BoardForegroundRefiner {
      * reason it was unreliable. The mask can be null even when reference correction succeeds, if the piece
      * scale is unavailable. The caller owns all non-null result Mats, including a rejected proposal.
      */
-    @SuppressWarnings("PMD.CompareObjectsWithEquals") // Identity decides which native Mat to release.
     public static Result refine(Mat board, Mat foregroundRgba, Mat reference,
             LoosePieceDetectionPipeline.PieceSizeEstimate pieceSize) {
         return refine(board, foregroundRgba, reference, pieceSize, null);
     }
 
+    @SuppressWarnings("PMD.CompareObjectsWithEquals") // Identity decides which native Mat to release.
     public static Result refine(Mat board, Mat foregroundRgba, Mat reference,
             LoosePieceDetectionPipeline.PieceSizeEstimate pieceSize, Mat occlusionMask) {
         if (occlusionMask != null && (occlusionMask.empty() || occlusionMask.type() != CvType.CV_8UC1

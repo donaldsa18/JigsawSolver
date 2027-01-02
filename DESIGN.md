@@ -44,6 +44,10 @@ Public entry points are in `com.jigsaw.solver.image`:
 - `CoordinateTransform`, `CoordinatePoint`, `PieceGeometry`, and result records preserve
   coordinate-space boundaries.
 
+Desktop region selectors validate loose-piece polygons through `JigsawImageService` using public
+annotation points. The facade delegates to the same validator used by annotation, keeping the
+desktop adapter independent of internal model and annotation packages.
+
 Implementation packages are under `com.jigsaw.solver.image.internal`:
 
 | Package | Responsibility |
@@ -156,6 +160,12 @@ These screens are heuristics, not proof of safe table or seam classification. A 
 isolates GrabCut's random state from the caller. Reference refinement's existing flow,
 near-black uncertainty, partial-alpha, and 35% guards apply unchanged to the new initial
 mask.
+
+The pending board cut owns the worker's completed board, background-removed board and optional
+occlusion mask; board processing borrows these images until the pending cut is closed. On worker
+failure, the worker releases its partial results. Closing the pending cut waits for the worker
+before releasing completed results, including when interrupted, and restores the interrupt flag.
+The photo remains borrowed by the worker until that wait completes.
 
 The selected full-object polygon is photo-space geometry, independent of the artwork crop.
 It is projected through the board homography into a board-sized binary occlusion mask.
@@ -293,8 +303,13 @@ default, and does not establish real-photo correctness.
 - coordinate metadata and transform matrices;
 - reference availability and board/reference fingerprints;
 - board traces and progress estimates;
+- optional user-confirmed puzzle piece count;
 - outside and board annotation algorithms and actual outside-board method;
 - run identity and compact/per-run history.
+
+When loading synthetic annotations, solve normalizes legacy candidate rotations through an
+annotation copy that preserves all other metadata. In particular, the confirmed count remains
+available to flag a conflicting saved grid during readiness checks.
 
 Missing or malformed data must cause an explicit error or unavailable measurement. Previous
 annotation formats are not loaded.
@@ -550,11 +565,15 @@ GrabCut estimates table color from the selected region boundary; when reliable s
 Cutout export checks both the source bounding box and the expanded canonical rotation before
 allocating native-resolution cutouts or their supersampled/float intermediates. Workspace trace
 mask bounds are also checked before supersampling. Each is limited
-to 2,000,000 pixels and 32,766 pixels per side. An oversized candidate stops annotation with its
-ID and dimensions instead of silently dropping a potentially genuine group or publishing it as a
-single piece. This is a work limit, not a foreground classifier or guarantee that smaller groups
-are valid pieces; very large genuine candidates can also be rejected. The public annotation
-workflow publishes transactionally, so a failed run does not replace the previous report.
+to 2,000,000 pixels and 32,766 pixels per side. An over-limit candidate raises
+`OversizedCutoutException` before allocation. Annotation export catches only that type, drops the
+candidate before the trace mask is built, warns with its ID and dimensions, reports the total, and
+continues; other export errors still abort. Skipped IDs are consumed so a warning never names a
+later piece. Stopping the run (the earlier behavior) lost all work for one bad detection; the cost
+of skipping is that a genuine large group can be left out, which readiness reports as an inventory
+mismatch. The warnings are not saved, so a cached rerun does not repeat them. This is a work limit,
+not a foreground classifier or guarantee that smaller groups are valid pieces. The public
+annotation workflow publishes transactionally, so a failed run does not replace the previous report.
 
 Outside-piece distance splitting calibrates its working size from the detected outlines projected
 into the rectified workspace. With at least ten outlines, each estimated dimension is raised to

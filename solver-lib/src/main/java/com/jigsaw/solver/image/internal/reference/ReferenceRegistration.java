@@ -89,6 +89,7 @@ public final class ReferenceRegistration {
         }
     }
 
+    @SuppressWarnings("PMD.CompareObjectsWithEquals") // Shared emptyMask must be released only once.
     private static Registration registerReference(Mat board, Mat reference, Mat occlusionMask, boolean sift) {
         String method = sift ? "sift-mutual-homography" : "orb-homography";
         double boardScale = Math.min(1, 1600.0 / Math.max(board.cols(), board.rows()));

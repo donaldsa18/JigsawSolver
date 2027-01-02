@@ -377,7 +377,7 @@ class DatasetAnnotationToolTest {
     }
 
     @Test
-    void exportsBoardPiecesWhenLooseRegionIsSeparate(@TempDir Path outputDirectory) throws Exception {
+    void excludesBoardPiecesWhenLooseRegionIsSeparate(@TempDir Path outputDirectory) throws Exception {
         Mat photo = new Mat(600, 600, CvType.CV_8UC3, new Scalar(20, 30, 40));
         for (Point outside : new Point[]{new Point(80, 80), new Point(200, 80), new Point(80, 520),
                 new Point(200, 520), new Point(150, 300)}) {
@@ -393,10 +393,27 @@ class DatasetAnnotationToolTest {
         try {
             var result = new DatasetAnnotationTool().process(photo, selection, outputDirectory,
                     JigsawImageService.AnnotationAlgorithm.THRESHOLD);
-            assertEquals(1, result.pieceCandidates().stream()
+            assertEquals(5, result.pieceCandidates().size(), "All pieces inside the selected region are exported");
+            assertEquals(0, result.pieceCandidates().stream()
                     .filter(candidate -> candidate.bounds().x() > 370 && candidate.bounds().x() < 400
                             && candidate.bounds().y() > 270 && candidate.bounds().y() < 300)
-                    .count());
+                    .count(), "The on-board piece is outside the selected region");
+            var boardToWorkspace = result.coordinateMetadata().boardToWorkspace();
+            for (Point corner : new Point[]{new Point(0, 0), new Point(199, 0),
+                    new Point(199, 199), new Point(0, 199)}) {
+                var mapped = boardToWorkspace.map(corner.x, corner.y);
+                assertTrue(mapped.x() >= 0 && mapped.x() < boardToWorkspace.targetWidth()
+                        && mapped.y() >= 0 && mapped.y() < boardToWorkspace.targetHeight(),
+                        "The complete board must fit in the rectified workspace");
+            }
+            Mat board = OpenCvImages.readColor(outputDirectory.resolve("board-region.jpg"));
+            try {
+                assertEquals(200, board.cols());
+                assertEquals(200, board.rows());
+                assertTrue(board.get(100, 100)[0] > 200, "The separate board crop retains the on-board piece");
+            } finally {
+                board.release();
+            }
         } finally {
             photo.release();
         }

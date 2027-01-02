@@ -29,7 +29,6 @@ public final class BoardPieceTracer {
     private static final int CONTOUR_FRACTION_BITS = 2;
     private static final int GRID_GUIDE_ALPHA = 120;
 
-    @SuppressFBWarnings(value = "RV_RETURN_VALUE_IGNORED_INFERRED", justification = "OpenCV Mat.setTo mutates the receiver; its returned Mat is the same object.")
     public TraceResult trace(
             Mat board, Mat foregroundMask, LoosePieceDetectionPipeline.PieceSizeEstimate pieceSize) {
         return trace(board, foregroundMask, pieceSize, null);

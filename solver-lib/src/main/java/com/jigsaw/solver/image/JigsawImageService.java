@@ -619,6 +619,19 @@ public final class JigsawImageService {
     public record AnnotationPoint(int x, int y) {
     }
 
+    /**
+     * Validates a loose-piece region in original-photo pixel coordinates without processing an image.
+     * The region must be a nonzero-area simple polygon with at least three distinct points inside
+     * the image; concave polygons are allowed.
+     *
+     * @throws IOException if the polygon is invalid
+     */
+    public static void validateLoosePieceRegion(List<AnnotationPoint> points, int imageWidth, int imageHeight)
+            throws IOException {
+        DatasetAnnotationTool.validateLoosePieceRegion(
+                DatasetAnnotationTool.toPixelPoints(points), imageWidth, imageHeight);
+    }
+
     /** Board/reference corners are ordered clockwise; the loose-piece region is a simple polygon. */
     public record AnnotationRegions(
             List<AnnotationPoint> board,

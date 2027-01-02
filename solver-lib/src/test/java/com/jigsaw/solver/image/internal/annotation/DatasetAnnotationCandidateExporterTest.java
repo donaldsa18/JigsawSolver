@@ -27,6 +27,7 @@ import com.jigsaw.solver.image.internal.detection.LoosePieceDetectionPipeline;
 import com.jigsaw.solver.image.internal.detection.LoosePieceDetectionPipeline.PieceSizeEstimate;
 import com.jigsaw.solver.image.internal.detection.PieceCandidate;
 import com.jigsaw.solver.image.internal.detection.PieceCandidateSplitter;
+import com.jigsaw.solver.image.internal.detection.PieceImageExporter;
 import com.jigsaw.solver.image.internal.geometry.PerspectiveCropper;
 
 import nu.pattern.OpenCV;
@@ -106,6 +107,68 @@ class DatasetAnnotationCandidateExporterTest {
         } finally {
             outline.release();
             toNative.release();
+            photo.release();
+        }
+    }
+
+    @Test
+    void skipsOversizedSlicedOutlineAndKeepsTheRest(@TempDir Path outputDirectory) throws Exception {
+        Mat photo = new Mat(1500, 2800, CvType.CV_8UC3, new Scalar(0, 0, 0));
+        Point[] board = {new Point(100, 1300), new Point(400, 1300), new Point(400, 1450), new Point(100, 1450)};
+        Point[] region = {new Point(0, 0), new Point(2799, 0), new Point(2799, 1499), new Point(0, 1499)};
+        MatOfPoint oversized = rectangle(10, 10, 2323, 1164);
+        MatOfPoint valid = rectangle(2500, 100, 60, 60);
+        List<PieceCandidate> candidates = new ArrayList<>();
+        List<String> messages = new ArrayList<>();
+        var skipped = new DatasetAnnotationCandidateExporter.SkippedPieces(messages::add);
+        try (var rectified = PerspectiveCropper.rectifyRegion(photo, board, region)) {
+            var pieces = DatasetAnnotationCandidateExporter.exportSlicedPieces(
+                    photo, rectified, List.of(oversized, valid), null, candidates, outputDirectory, skipped);
+
+            assertEquals(List.of("piece-0002"), pieces.stream().map(piece -> piece.id()).toList());
+            assertEquals(1, candidates.size());
+            assertEquals(1, skipped.count());
+            assertTrue(messages.get(0).contains("piece-0001"));
+            assertTrue(messages.get(0).contains("source cutout (2316x1156)"), messages.get(0));
+            assertTrue(messages.get(0).contains("2000000"));
+            assertTrue(Files.exists(outputDirectory.resolve("pieces").resolve("piece-0002.png")));
+            assertFalse(Files.exists(outputDirectory.resolve("pieces").resolve("piece-0001.png")));
+            Mat traceMask = PieceImageExporter.tracePiecesMask(rectified.image(), candidates);
+            traceMask.release();
+        } finally {
+            candidates.forEach(PieceCandidate::close);
+            oversized.release();
+            valid.release();
+            photo.release();
+        }
+    }
+
+    @Test
+    void skipsOversizedWorkspaceCandidateAndDoesNotReuseItsId(@TempDir Path outputDirectory) throws Exception {
+        Mat photo = new Mat(1500, 2000, CvType.CV_8UC3, new Scalar(0, 0, 0));
+        Point[] board = {new Point(100, 1300), new Point(400, 1300), new Point(400, 1450), new Point(100, 1450)};
+        Point[] region = {new Point(0, 0), new Point(1999, 0), new Point(1999, 1499), new Point(0, 1499)};
+        List<PieceCandidate> candidates = new ArrayList<>();
+        var skipped = new DatasetAnnotationCandidateExporter.SkippedPieces(message -> {
+        });
+        try (var rectified = PerspectiveCropper.rectifyRegion(photo, board, region)) {
+            int width = rectified.image().cols();
+            int height = rectified.image().rows();
+            assertTrue((long) (width - 10) * (height - 10) > 2_000_000);
+            try (PieceCandidate oversized = candidate(rectangle(5, 5, width - 10, height - 10), width, height);
+                    PieceCandidate valid = candidate(rectangle(10, 10, 60, 60), width, height)) {
+                var pieces = DatasetAnnotationCandidateExporter.exportWorkspaceCandidates(photo, rectified,
+                        List.of(oversized, valid), null, candidates, outputDirectory, skipped);
+                var later = DatasetAnnotationCandidateExporter.exportWorkspaceCandidates(photo, rectified,
+                        List.of(valid), null, candidates, outputDirectory, skipped);
+
+                assertEquals(List.of("piece-0002"), pieces.stream().map(piece -> piece.id()).toList());
+                assertEquals(List.of("piece-0003"), later.stream().map(piece -> piece.id()).toList());
+                assertEquals(2, candidates.size());
+                assertEquals(1, skipped.count());
+            }
+        } finally {
+            candidates.forEach(PieceCandidate::close);
             photo.release();
         }
     }
@@ -254,5 +317,18 @@ class DatasetAnnotationCandidateExporterTest {
         assertEquals("cutout export failed", failure.getMessage());
         assertTrue(firstContour.empty());
         assertTrue(secondContour.empty());
+    }
+
+    private static MatOfPoint rectangle(int x, int y, int width, int height) {
+        return new MatOfPoint(new Point(x, y), new Point(x + width - 1, y),
+                new Point(x + width - 1, y + height - 1), new Point(x, y + height - 1));
+    }
+
+    private static PieceCandidate candidate(MatOfPoint contour, int imageWidth, int imageHeight) {
+        Rect bounds = Imgproc.boundingRect(contour);
+        return new PieceCandidate(new PuzzlePiece("detected",
+                new NormalizedBounds((double) bounds.x / imageWidth, (double) bounds.y / imageHeight,
+                        (double) bounds.width / imageWidth, (double) bounds.height / imageHeight),
+                4, 1), contour, bounds);
     }
 }
