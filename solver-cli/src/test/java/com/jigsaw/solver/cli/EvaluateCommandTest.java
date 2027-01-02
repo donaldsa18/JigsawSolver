@@ -6,6 +6,7 @@ import org.junit.jupiter.api.Test;
 
 import com.jigsaw.solver.image.JigsawImageService.AnnotationAlgorithm;
 import com.jigsaw.solver.image.JigsawImageService.BoardAnnotationAlgorithm;
+import com.jigsaw.solver.image.JigsawImageService.BoardOutlineAlgorithm;
 import com.jigsaw.solver.image.JigsawImageService.SolveAlgorithm;
 
 import static org.junit.jupiter.api.Assertions.assertEquals;
@@ -15,6 +16,19 @@ import static org.junit.jupiter.api.Assertions.assertThrows;
 import static org.junit.jupiter.api.Assertions.assertTrue;
 
 class EvaluateCommandTest {
+    @Test
+    void selectsBoardOutlineAlgorithmIndependentlyForGeneratedScenes() {
+        var standard = EvaluateCommand.parse(new String[]{"evaluate", "annotation", "-white"});
+        assertEquals(BoardOutlineAlgorithm.STANDARD, standard.generate().boardOutlineAlgorithm());
+        var experimental = EvaluateCommand.parse(new String[]{"evaluate", "annotation", "-white",
+                "-board-outline-algorithm", "interlock-photo"});
+        assertEquals(BoardOutlineAlgorithm.INTERLOCK_PHOTO, experimental.generate().boardOutlineAlgorithm());
+        expect("Unknown board outline algorithm: invalid (expected standard or interlock-photo)",
+                "annotation", "-board-outline-algorithm", "invalid");
+        expect("Unknown evaluate option: -board-outline-algorithm", "puzzle",
+                "-board-outline-algorithm", "interlock-photo");
+    }
+
     @Test
     void forwardsArtworkProviderForEveryGeneratedEvaluationMode() {
         for (String mode : new String[]{"puzzle", "scene", "annotation"}) {

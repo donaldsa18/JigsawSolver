@@ -68,7 +68,9 @@ final class AnnotationSuiteEvaluation {
                         ProjectLayout project = ProjectLayout.openOrCreate(directory, "scene");
                         JigsawSolverCli.generateDataset(project.generated(), generate, downloader, log);
                         report = AnnotationEvaluation.evaluate(project.generated(), project.detected(), true,
-                                arguments.settings().annotationAlgorithm(), arguments.settings().boardAlgorithm());
+                                arguments.settings().annotationAlgorithm(), arguments.settings().boardAlgorithm(),
+                                arguments.generate().boardOutlineAlgorithm(), phase -> {
+                                });
                     } catch (IOException exception) {
                         error = exception.toString();
                         log.println("Failed suite case " + directory.getFileName() + ": " + error);

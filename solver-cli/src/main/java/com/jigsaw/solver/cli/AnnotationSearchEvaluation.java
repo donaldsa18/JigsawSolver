@@ -19,7 +19,8 @@ final class AnnotationSearchEvaluation {
     private static final ObjectMapper JSON = new ObjectMapper();
     private static final int MAX_COUNT = 1000;
     private static final Set<String> VALUE_OPTIONS = Set.of("-image", "-pieces", "-seed", "-completion", "-cut",
-            "-megapixels", "-annotation-algorithm", "-board-annotation-algorithm", "-arrangement", "-reference",
+            "-megapixels", "-annotation-algorithm", "-board-annotation-algorithm", "-board-outline-algorithm",
+            "-arrangement", "-reference",
             "-manufacturer", "-artwork-source", "-repeat", "-algorithm");
 
     record Settings(long startSeed, int count, List<String> options) {
@@ -131,6 +132,7 @@ final class AnnotationSearchEvaluation {
                 JigsawSolverCli.generateDataset(project.generated(), generate, downloader, log);
                 var report = AnnotationEvaluation.evaluate(project.generated(), project.detected(), true,
                         arguments.settings().annotationAlgorithm(), arguments.settings().boardAlgorithm(),
+                        arguments.generate().boardOutlineAlgorithm(),
                         phase -> stage[0] = phase.name().toLowerCase(Locale.ROOT));
                 if (AnnotationEvaluation.failed(report)) {
                     String errors = report.pipeline().stages().stream()

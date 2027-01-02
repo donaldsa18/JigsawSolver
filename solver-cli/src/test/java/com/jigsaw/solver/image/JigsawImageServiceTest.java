@@ -151,9 +151,28 @@ class JigsawImageServiceTest {
         assertEquals(noBoard.previewPath(), service.annotateSaved(photo, output, false,
                 JigsawImageService.AnnotationAlgorithm.AUTO, JigsawImageService.BoardAnnotationAlgorithm.NONE)
                 .previewPath());
+        org.opencv.core.Core.setRNGSeed(0);
         var withBoard = service.annotateSaved(photo, output, false, JigsawImageService.AnnotationAlgorithm.AUTO,
                 JigsawImageService.BoardAnnotationAlgorithm.THRESHOLD);
         assertFalse(noBoard.previewPath().equals(withBoard.previewPath()));
+        var standard = JSON.readTree(output.resolve("annotations.json").toFile());
+        Path standardArtifacts = output.resolve(standard.path("artifactDirectory").asText());
+        byte[] standardGap = Files.readAllBytes(standardArtifacts.resolve("board-gap-outline.png"));
+        org.opencv.core.Core.setRNGSeed(0);
+        var experimental = service.annotateSaved(photo, output, false, JigsawImageService.AnnotationAlgorithm.AUTO,
+                JigsawImageService.BoardAnnotationAlgorithm.THRESHOLD,
+                JigsawImageService.BoardOutlineAlgorithm.INTERLOCK_PHOTO);
+        assertFalse(withBoard.previewPath().equals(experimental.previewPath()));
+        var actual = JSON.readTree(output.resolve("annotations.json").toFile());
+        Path experimentalArtifacts = output.resolve(actual.path("artifactDirectory").asText());
+        assertTrue(Files.isRegularFile(experimentalArtifacts.resolve("board-interlock-outlines.json")));
+        assertEquals(standard.path("boardTrace"), actual.path("boardTrace"));
+        org.junit.jupiter.api.Assertions.assertArrayEquals(standardGap,
+                Files.readAllBytes(experimentalArtifacts.resolve("board-gap-outline.png")));
+        assertEquals(experimental.previewPath(),
+                service.annotateSaved(photo, output, false, JigsawImageService.AnnotationAlgorithm.AUTO,
+                        JigsawImageService.BoardAnnotationAlgorithm.THRESHOLD,
+                        JigsawImageService.BoardOutlineAlgorithm.INTERLOCK_PHOTO).previewPath());
     }
 
     @Test

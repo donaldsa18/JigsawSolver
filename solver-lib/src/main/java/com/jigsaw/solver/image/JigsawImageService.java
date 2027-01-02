@@ -130,6 +130,31 @@ public final class JigsawImageService {
         }
     }
 
+    /** Selects a separate board-outline preview; the experimental option never changes solver inputs. */
+    public enum BoardOutlineAlgorithm {
+        STANDARD("standard"), INTERLOCK_PHOTO("interlock-photo");
+
+        private final String cliName;
+
+        BoardOutlineAlgorithm(String cliName) {
+            this.cliName = cliName;
+        }
+
+        public String cliName() {
+            return cliName;
+        }
+
+        public static BoardOutlineAlgorithm fromCliName(String name) {
+            for (BoardOutlineAlgorithm algorithm : values()) {
+                if (algorithm.cliName.equals(name)) {
+                    return algorithm;
+                }
+            }
+            throw new IllegalArgumentException("Unknown board outline algorithm: " + name
+                    + " (expected standard or interlock-photo)");
+        }
+    }
+
     public AnnotationResult annotate(Path photoPath, Path outputDirectory, RegionSelector selector)
             throws IOException {
         return annotate(photoPath, outputDirectory, selector, false);
@@ -148,15 +173,31 @@ public final class JigsawImageService {
 
     public AnnotationResult annotate(Path photoPath, Path outputDirectory, RegionSelector selector, boolean force,
             AnnotationAlgorithm algorithm, BoardAnnotationAlgorithm boardAlgorithm) throws IOException {
+        return annotate(photoPath, outputDirectory, selector, force, algorithm, boardAlgorithm,
+                BoardOutlineAlgorithm.STANDARD);
+    }
+
+    public AnnotationResult annotate(Path photoPath, Path outputDirectory, RegionSelector selector, boolean force,
+            AnnotationAlgorithm algorithm, BoardAnnotationAlgorithm boardAlgorithm,
+            BoardOutlineAlgorithm outlineAlgorithm) throws IOException {
         Objects.requireNonNull(selector, "selector");
-        return annotate(photoPath, outputDirectory, selector, false, true, force, algorithm, boardAlgorithm);
+        return annotate(photoPath, outputDirectory, selector, false, true, force, algorithm, boardAlgorithm,
+                outlineAlgorithm);
     }
 
     /** Annotates with new selections without loading regions saved for an earlier photo. */
     public AnnotationResult annotateFresh(Path photoPath, Path outputDirectory, RegionSelector selector, boolean force,
             AnnotationAlgorithm algorithm, BoardAnnotationAlgorithm boardAlgorithm) throws IOException {
+        return annotateFresh(photoPath, outputDirectory, selector, force, algorithm, boardAlgorithm,
+                BoardOutlineAlgorithm.STANDARD);
+    }
+
+    public AnnotationResult annotateFresh(Path photoPath, Path outputDirectory, RegionSelector selector, boolean force,
+            AnnotationAlgorithm algorithm, BoardAnnotationAlgorithm boardAlgorithm,
+            BoardOutlineAlgorithm outlineAlgorithm) throws IOException {
         Objects.requireNonNull(selector, "selector");
-        return annotate(photoPath, outputDirectory, selector, false, false, force, algorithm, boardAlgorithm);
+        return annotate(photoPath, outputDirectory, selector, false, false, force, algorithm, boardAlgorithm,
+                outlineAlgorithm);
     }
 
     public AnnotationResult annotateSaved(Path photoPath, Path outputDirectory) throws IOException {
@@ -174,17 +215,28 @@ public final class JigsawImageService {
 
     public AnnotationResult annotateSaved(Path photoPath, Path outputDirectory, boolean force,
             AnnotationAlgorithm algorithm, BoardAnnotationAlgorithm boardAlgorithm) throws IOException {
-        return annotate(photoPath, outputDirectory, null, true, true, force, algorithm, boardAlgorithm);
+        return annotateSaved(photoPath, outputDirectory, force, algorithm, boardAlgorithm,
+                BoardOutlineAlgorithm.STANDARD);
+    }
+
+    public AnnotationResult annotateSaved(Path photoPath, Path outputDirectory, boolean force,
+            AnnotationAlgorithm algorithm, BoardAnnotationAlgorithm boardAlgorithm,
+            BoardOutlineAlgorithm outlineAlgorithm)
+            throws IOException {
+        return annotate(photoPath, outputDirectory, null, true, true, force, algorithm, boardAlgorithm,
+                outlineAlgorithm);
     }
 
     private AnnotationResult annotate(
             Path photoPath, Path outputDirectory, RegionSelector selector, boolean reuseSavedRegions,
-            boolean loadPrevious, boolean force, AnnotationAlgorithm algorithm, BoardAnnotationAlgorithm boardAlgorithm)
+            boolean loadPrevious, boolean force, AnnotationAlgorithm algorithm, BoardAnnotationAlgorithm boardAlgorithm,
+            BoardOutlineAlgorithm outlineAlgorithm)
             throws IOException {
         Objects.requireNonNull(photoPath, "photoPath");
         Objects.requireNonNull(outputDirectory, "outputDirectory");
         Objects.requireNonNull(algorithm, "algorithm");
         Objects.requireNonNull(boardAlgorithm, "boardAlgorithm");
+        Objects.requireNonNull(outlineAlgorithm, "outlineAlgorithm");
         stages.accept(ProcessingStage.ANNOTATION_INPUT);
         outputDirectory = outputDirectory.toAbsolutePath().normalize();
         String photoFingerprint = RunCache.fileFingerprint(photoPath);
@@ -201,7 +253,7 @@ public final class JigsawImageService {
                     : "Selections submitted; checking for reusable results...");
             RunCache.verifyFileUnchanged(photoPath, photoFingerprint);
             String input = annotationInput(photoPath, outputDirectory, photoFingerprint, selection, algorithm,
-                    boardAlgorithm);
+                    boardAlgorithm, outlineAlgorithm);
             if (!force) {
                 var cached = RunCache.find(outputDirectory, "annotations.json", input, true);
                 if (cached.isPresent()) {
@@ -215,7 +267,7 @@ public final class JigsawImageService {
                         RunCache.verifyFileUnchanged(photoPath, photoFingerprint);
                         if (!input.equals(
                                 annotationInput(photoPath, outputDirectory, photoFingerprint, selection, algorithm,
-                                        boardAlgorithm))) {
+                                        boardAlgorithm, outlineAlgorithm))) {
                             throw new IOException("Annotation inputs changed while checking cached results.");
                         }
                         progress.accept("Reusing cached annotation results; inputs and outputs are unchanged.");
@@ -229,7 +281,7 @@ public final class JigsawImageService {
             progress.accept("Detecting pieces and preparing annotation images...");
             try (RunPublication run = new RunPublication(outputDirectory, "annotation")) {
                 AnnotationData.Annotations processed = tool.process(photo, selection, run.temporaryDirectory(),
-                        algorithm, boardAlgorithm);
+                        algorithm, boardAlgorithm, outlineAlgorithm);
                 Path correctedReference = run.temporaryDirectory().resolve("reference-image-board-corrected.jpg");
                 AnnotationData.ReferenceAlignment alignment = Files.isRegularFile(correctedReference)
                         ? new AnnotationData.ReferenceAlignment(
@@ -248,7 +300,7 @@ public final class JigsawImageService {
                 RunCache.verifyFileUnchanged(photoPath, photoFingerprint);
                 if (!input
                         .equals(annotationInput(photoPath, outputDirectory, photoFingerprint, selection, algorithm,
-                                boardAlgorithm))) {
+                                boardAlgorithm, outlineAlgorithm))) {
                     throw new IOException("Annotation inputs changed during processing.");
                 }
                 ObjectNode report = run.withHistory("annotations.json", annotations, JSON);
@@ -514,7 +566,7 @@ public final class JigsawImageService {
     private static String annotationInput(
             Path photoPath, Path outputDirectory, String photoFingerprint,
             AnnotationData.Annotations selection, AnnotationAlgorithm algorithm,
-            BoardAnnotationAlgorithm boardAlgorithm)
+            BoardAnnotationAlgorithm boardAlgorithm, BoardOutlineAlgorithm outlineAlgorithm)
             throws IOException {
         RunCache.Fingerprint input = RunCache.inputs("annotation");
         input.add(photoPath.toAbsolutePath().normalize().toString());
@@ -523,6 +575,7 @@ public final class JigsawImageService {
         input.addJson(selection);
         input.add(algorithm.cliName());
         input.add(boardAlgorithm.cliName());
+        input.add(outlineAlgorithm.cliName());
         return input.finish();
     }
 

@@ -10,6 +10,7 @@ import com.fasterxml.jackson.databind.ObjectMapper;
 import com.jigsaw.solver.image.AnnotationPipelineEvaluation;
 import com.jigsaw.solver.image.JigsawImageService.AnnotationAlgorithm;
 import com.jigsaw.solver.image.JigsawImageService.BoardAnnotationAlgorithm;
+import com.jigsaw.solver.image.JigsawImageService.BoardOutlineAlgorithm;
 import com.jigsaw.solver.image.SyntheticPuzzle;
 
 /** Evaluates photo annotation independently of the solvers. */
@@ -23,6 +24,7 @@ final class AnnotationEvaluation {
             String boardAnnotationAlgorithm,
             SceneSolveEvaluation.GridInference gridInference,
             SyntheticPuzzle.DetectionEvaluation detection, AnnotationPipelineEvaluation pipeline,
+            SyntheticPuzzle.BoardOutlineEvaluation boardOutlineEvaluation,
             double annotationSeconds, double evaluationSeconds,
             List<String> limitations) {
     }
@@ -37,7 +39,17 @@ final class AnnotationEvaluation {
     static int run(Path puzzleDirectory, Path annotationDirectory, boolean json, boolean retainArtifacts,
             AnnotationAlgorithm algorithm, BoardAnnotationAlgorithm boardAlgorithm)
             throws IOException {
-        Report report = evaluate(puzzleDirectory, annotationDirectory, retainArtifacts, algorithm, boardAlgorithm);
+        return run(puzzleDirectory, annotationDirectory, json, retainArtifacts, algorithm, boardAlgorithm,
+                BoardOutlineAlgorithm.STANDARD);
+    }
+
+    static int run(Path puzzleDirectory, Path annotationDirectory, boolean json, boolean retainArtifacts,
+            AnnotationAlgorithm algorithm, BoardAnnotationAlgorithm boardAlgorithm,
+            BoardOutlineAlgorithm outlineAlgorithm)
+            throws IOException {
+        Report report = evaluate(puzzleDirectory, annotationDirectory, retainArtifacts, algorithm, boardAlgorithm,
+                outlineAlgorithm, phase -> {
+                });
         if (json) {
             System.out.println(JSON.writeValueAsString(report));
         } else {
@@ -60,12 +72,20 @@ final class AnnotationEvaluation {
     static Report evaluate(Path puzzleDirectory, Path annotationDirectory, boolean retainArtifacts,
             AnnotationAlgorithm algorithm, BoardAnnotationAlgorithm boardAlgorithm, Consumer<Phase> phase)
             throws IOException {
+        return evaluate(puzzleDirectory, annotationDirectory, retainArtifacts, algorithm, boardAlgorithm,
+                BoardOutlineAlgorithm.STANDARD, phase);
+    }
+
+    static Report evaluate(Path puzzleDirectory, Path annotationDirectory, boolean retainArtifacts,
+            AnnotationAlgorithm algorithm, BoardAnnotationAlgorithm boardAlgorithm,
+            BoardOutlineAlgorithm outlineAlgorithm,
+            Consumer<Phase> phase) throws IOException {
         phase.accept(Phase.ANNOTATION);
         SyntheticPuzzle.Generated generated = SyntheticPuzzle.readGenerated(puzzleDirectory);
         Path artifacts = puzzleDirectory.resolve(generated.annotationArtifacts()).toAbsolutePath().normalize();
         Path truth = artifacts.resolve("scene-ground-truth.json");
         long start = System.nanoTime();
-        SyntheticPuzzle.annotateScene(truth, annotationDirectory, algorithm, boardAlgorithm);
+        SyntheticPuzzle.annotateScene(truth, annotationDirectory, algorithm, boardAlgorithm, outlineAlgorithm);
         double annotationSeconds = seconds(System.nanoTime() - start);
         phase.accept(Phase.SCORING);
         start = System.nanoTime();
@@ -75,6 +95,7 @@ final class AnnotationEvaluation {
         var grid = SceneSolveEvaluation.gridInference(annotation,
                 generated.dataset().rows(), generated.dataset().columns());
         var pipeline = SyntheticPuzzle.evaluateAnnotationStages(truth, annotations);
+        var boardOutlines = SyntheticPuzzle.evaluateBoardOutlines(truth, annotations);
         double evaluationSeconds = seconds(System.nanoTime() - start);
         var dataset = generated.dataset();
         Report report = new Report(dataset.seed(), dataset.mode(), dataset.cutStyle(),
@@ -84,6 +105,7 @@ final class AnnotationEvaluation {
                 retainArtifacts ? annotationDirectory.toAbsolutePath().normalize().toString() : null,
                 retainArtifacts ? truth.toString() : null, "known-scene-regions", algorithm.cliName(),
                 annotation.path("annotationMethod").asText(null), boardAlgorithm.cliName(), grid, detection, pipeline,
+                boardOutlines,
                 annotationSeconds, evaluationSeconds, List.of(
                         "Generated regions are supplied to the annotator; region selection is not evaluated.",
                         "Overlap and boundaries compare source-photo polygons, not exported PNG alpha masks.",
@@ -111,10 +133,13 @@ final class AnnotationEvaluation {
                 report.rows(), report.columns(), report.gridInference().correct());
         System.out.println("Missed expected pieces: " + detection.missedPieceIds());
         System.out.println("Extra detections: " + detection.extraDetectionIds());
+        printBoardOutlines(report.boardOutlineEvaluation().standard(), "Standard");
+        printBoardOutlines(report.boardOutlineEvaluation().experimental(), "Experimental");
         for (var match : detection.matches().stream().limit(10).toList()) {
             System.out.printf(Locale.ROOT, "  %s -> %s: IoU %.3f, boundary F1 %s%n",
                     match.detectedId(), match.expectedId(), match.intersectionOverUnion(), metric(match.boundaryF1()));
         }
+
         if (detection.matches().size() > 10) {
             System.out.println("  Showing the 10 lowest-IoU matches; JSON contains all matches.");
         }
@@ -125,6 +150,24 @@ final class AnnotationEvaluation {
         if (report.artifactsRetained()) {
             System.out.println("Detailed report: " + Path.of(report.annotationDirectory())
                     .resolve("annotation-evaluation.json"));
+        }
+    }
+
+    private static void printBoardOutlines(SyntheticPuzzle.BoardOutlineScore score, String label) {
+        if (score == null) {
+            System.out.println(label + " board outlines: unavailable");
+            return;
+        }
+        var pieces = score.pieces().metrics();
+        System.out.printf("%s board pieces: matched %d/%d, detected %d; seam precision %s, recall %s, F1 %s%n",
+                label, pieces.matchedPieces(), pieces.expectedPieces(), pieces.detectedPieces(),
+                metric(score.seams().get("precision")), metric(score.seams().get("recall")),
+                metric(score.seams().get("f1")));
+        System.out.println("  Missed: " + score.pieces().missedPieceIds()
+                + "; extra: " + score.pieces().extraDetectionIds());
+        if (score.incompleteCells() != null) {
+            System.out.printf("  Incomplete cells: %d; uncertain cells: %d%n",
+                    score.incompleteCells(), score.uncertainCells());
         }
     }
 
