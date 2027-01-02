@@ -101,6 +101,12 @@ and MUST fail if the MP4 backend cannot encode/decode. GitHub still supplies a
 Linux host runner. Compare successful equivalent hosted runs, including image-pull
 overhead, before claiming a speedup.
 
+Container migration also exposed a race in the worker-close interruption test:
+it observed the caller in WAITING, then sampled the state a second time after the
+interrupted caller could resume, falsely reporting that close never waited. Record
+the successful observation immediately. Preserve the wait, interruption-restoration
+and image-release assertions; no production worker behavior is changed.
+
 Container experiment (#115, #121): provide a reusable Linux x86-64 Java 21/Maven image
 that builds checksum-verified OpenCV 4.9.0 with FFmpeg, replaces only the Linux
 native entry in its private Maven dependency, and checks mp4v encoding and decoding
