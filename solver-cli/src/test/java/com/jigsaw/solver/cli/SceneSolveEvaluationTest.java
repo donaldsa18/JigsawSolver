@@ -199,13 +199,15 @@ class SceneSolveEvaluationTest {
                     "evaluate", "scene", directory.resolve("scene").toString(),
                     "-white", "-pieces", "16", "-seed", "42", "-completion", "50",
                     "-algorithm", "genetic", "-json", "-annotation-algorithm", "auto",
-                    "-no-board-pieces", "-board-annotation-algorithm", "none"
+                    "-no-board-pieces", "-board-annotation-algorithm", "none", "-grid", "4x4"
             });
         } finally {
             System.setOut(original);
         }
         var mapper = new ObjectMapper();
         JsonNode report = mapper.readTree(output.toByteArray());
+        assertEquals(4, report.path("gridHint").path("rows").asInt());
+        assertEquals(4, report.path("gridHint").path("columns").asInt());
         JsonNode solver = report.path("solvers").get(0);
         assertEquals("ok", solver.path("status").asText(), solver.path("error").asText());
         JsonNode segmentation = report.path("segmentation");
@@ -217,7 +219,7 @@ class SceneSolveEvaluationTest {
         var defaults = SolveOptions.defaults();
         var readiness = new JigsawImageService().inspectReadiness(directory.resolve("scene").resolve("detected"),
                 new SolveOptions(null, false, false, defaults.minimumScore(), defaults.minimumMargin(),
-                        SolveAlgorithm.GENETIC));
+                        SolveAlgorithm.GENETIC, false, new JigsawImageService.GridHint(null, 4, 4)));
         assertEquals(mapper.valueToTree(readiness), solver.path("readiness"));
         assertTrue(List.of("CONSISTENT", "INCONSISTENT", "UNVERIFIED")
                 .contains(solver.path("validation").path("status").asText()));
@@ -233,7 +235,7 @@ class SceneSolveEvaluationTest {
             JigsawSolverCli.run(new String[]{
                     "evaluate", "scene", directory.resolve("scene").toString(), "-white", "-pieces", "16",
                     "-seed", "42", "-completion", "80", "-algorithm", "genetic", "-json",
-                    "-annotation-algorithm", "auto", "-board-annotation-algorithm", "none"
+                    "-annotation-algorithm", "auto", "-board-annotation-algorithm", "none", "-grid", "4x4"
             });
         } finally {
             System.setOut(original);
@@ -267,7 +269,7 @@ class SceneSolveEvaluationTest {
         var errors = new java.util.ArrayList<SceneSolveEvaluation.StageError>();
         SceneSolveEvaluation.evaluateSolvers(truth, annotationsPath, annotationDirectory.resolve("detected"),
                 new SceneSolveEvaluation.SceneContext(generated, artifacts.resolve("scene.png")),
-                segmentation, null, 1, solvers, errors);
+                segmentation, null, 1, new JigsawImageService.GridHint(null, 4, 4), solvers, errors);
         assertTrue(errors.isEmpty(), errors.toString());
         for (var solver : solvers) {
             if (solver.algorithm().equals("zolver")) {

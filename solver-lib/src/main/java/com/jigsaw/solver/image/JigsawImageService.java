@@ -379,7 +379,8 @@ public final class JigsawImageService {
         List<AlgorithmMeasurement> results = new ArrayList<>();
         for (SolveAlgorithm algorithm : algorithms) {
             SolveOptions selected = new SolveOptions(options.referenceImage(), options.gif(), options.allowFlipped(),
-                    options.minimumScore(), options.minimumMargin(), algorithm, options.colorCheck());
+                    options.minimumScore(), options.minimumMargin(), algorithm, options.colorCheck(),
+                    options.gridHint());
             List<Long> samples = new ArrayList<>();
             SolveData first = null;
             boolean stable = true;
@@ -507,7 +508,7 @@ public final class JigsawImageService {
             assets.prepared = BoardMatchingStage.prepare(assets.input, assets.board, assets.foreground, assets.cutouts,
                     ids);
             assets.readiness = ReadinessView.from(assets.prepared.readiness(), inputs.annotations(),
-                    assets.board.empty(), foregroundProblem, assets.annotationIssues);
+                    assets.board.empty(), foregroundProblem, assets.annotationIssues, options.gridHint());
             return assets;
         } catch (IOException | RuntimeException | Error exception) {
             assets.close();
@@ -726,6 +727,25 @@ public final class JigsawImageService {
         }
     }
 
+    /** Independent puzzle-size information; dimensions are in board-image rows and columns. */
+    public record GridHint(Integer pieceCount, Integer rows, Integer columns) {
+        public GridHint {
+            if (pieceCount != null && pieceCount < 1) {
+                throw new IllegalArgumentException("Puzzle piece count must be positive.");
+            }
+            if ((rows == null) != (columns == null)) {
+                throw new IllegalArgumentException("Grid rows and columns must be supplied together.");
+            }
+            if (rows != null && (rows < 2 || columns < 2 || (long) rows * columns > Integer.MAX_VALUE)) {
+                throw new IllegalArgumentException(
+                        "Grid dimensions must be at least 2 and their product must fit an integer.");
+            }
+            if (pieceCount != null && rows != null && (long) rows * columns != pieceCount) {
+                throw new IllegalArgumentException("Puzzle piece count conflicts with the grid dimensions.");
+            }
+        }
+    }
+
     public record SolveOptions(
             Path referenceImage,
             boolean gif,
@@ -733,7 +753,8 @@ public final class JigsawImageService {
             double minimumScore,
             double minimumMargin,
             SolveAlgorithm algorithm,
-            boolean colorCheck) {
+            boolean colorCheck,
+            GridHint gridHint) {
         public static final double DEFAULT_MINIMUM_SCORE = 0.55;
         public static final double DEFAULT_MINIMUM_MARGIN = 0.01;
 
@@ -743,6 +764,11 @@ public final class JigsawImageService {
                     || !Double.isFinite(minimumMargin) || minimumMargin < 0 || minimumMargin > 1) {
                 throw new IllegalArgumentException("Minimum score and margin must be numbers between 0 and 1.");
             }
+        }
+
+        public SolveOptions(Path referenceImage, boolean gif, boolean allowFlipped,
+                double minimumScore, double minimumMargin, SolveAlgorithm algorithm, boolean colorCheck) {
+            this(referenceImage, gif, allowFlipped, minimumScore, minimumMargin, algorithm, colorCheck, null);
         }
 
         public SolveOptions(Path referenceImage, boolean gif, boolean allowFlipped,

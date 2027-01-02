@@ -676,6 +676,30 @@ class JigsawSolverCliTest {
     }
 
     @Test
+    void solveChecksPuzzleHintsEvenWhenAnEarlierResultWasCached(@TempDir Path directory) throws Exception {
+        Path puzzle = directory.resolve("hint");
+        assertEquals(0, JigsawSolverCli.run(new String[]{
+                "generate", "puzzle", puzzle.toString(), "-white", "-pieces", "4", "-seed", "42", "-completion", "0"
+        }));
+        assertEquals(0, JigsawSolverCli.run(new String[]{"solve", puzzle.toString(), "-gif"}));
+        var exception = assertThrows(PuzzleNotReadyException.class, () -> JigsawSolverCli.run(new String[]{
+                "solve", puzzle.toString(), "-gif", "-puzzle-pieces", "1000"
+        }));
+        assertEquals(-1, exception.readiness().expectedLoosePieces());
+        assertTrue(exception.readiness().issues().stream().anyMatch(i -> i.code() == IssueCode.UNRELIABLE_GRID));
+        assertThrows(IllegalArgumentException.class, () -> JigsawSolverCli.run(new String[]{
+                "solve", puzzle.toString(), "-puzzle-pieces", "16", "-grid", "3x4"
+        }));
+        for (String value : new String[]{"0x4", "4", "4x", "4x4x4", "100000x100000"}) {
+            assertThrows(IllegalArgumentException.class,
+                    () -> JigsawSolverCli.run(new String[]{"solve", puzzle.toString(), "-grid", value}));
+        }
+        assertThrows(IllegalArgumentException.class, () -> JigsawSolverCli.run(new String[]{
+                "solve", puzzle.toString(), "-puzzle-pieces", "4", "-puzzle-pieces", "4"
+        }));
+    }
+
+    @Test
     void puzzleSolverPublishesPartialAssemblyWhenGreedyMergesStall(@TempDir Path directory) throws Exception {
         Path puzzle = directory.resolve("greedy-failure");
         assertEquals(0, JigsawSolverCli.run(new String[]{

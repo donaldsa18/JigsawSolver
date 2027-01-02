@@ -56,6 +56,11 @@ Inspect the generated preview and piece cutouts before solving.
 If annotation reports an oversized cutout, review the selected area and try a
 smaller loose-piece region; unusually large genuine groups can also trigger this limit.
 
+Photo-inferred grids must be independently checked before solving. Pass their
+confirmed board-image dimensions as `-grid <rows>x<columns>`; optionally add
+`-puzzle-pieces <count>` to check the known total. These options check the saved
+grid, but do not repair an incorrect grid or determine hidden occupancy.
+
 ### Common options
 
 | Option | Use |
@@ -64,6 +69,7 @@ smaller loose-piece region; unusually large genuine groups can also trigger this
 | `annotate ... -force` or `solve ... -force` | Reprocess instead of reusing cached results. |
 | `solve ... -gif` | Write a GIF instead of the default MP4 animation. |
 | `solve ... -algorithm puzzlesolver` | Select another assembler; the default is `best-buddy`. |
+| `solve ... -grid 25x40 -puzzle-pieces 1000` | Check independently known board dimensions and total; use the actual puzzle's dimensions. |
 
 For all commands and options:
 
