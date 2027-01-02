@@ -891,7 +891,10 @@ Cutout-mask supersampling preserves pixel centers. Seam-grid counting rescales t
 to at most 2,000 pixels, enlarging by at most 3x so small piece pitches are considered. A candidate grid
 must have sufficiently prominent periodic seam evidence on both axes; otherwise the grid is unavailable.
 This rescaling is internal to counting: the input puzzle and its saved images are unchanged, and traced
-seams are returned in the original board-image coordinates.
+seams are returned in the original board-image coordinates. After counting, tracing separately enlarges
+small-pitch boards by at most 2x, targeting a 100-pixel working pitch and a maximum enlarged long side
+of 2,000 pixels. Boards already larger than that limit are not enlarged; larger pitches may still be
+downscaled. The foreground mask is resized with nearest-neighbor interpolation.
 Upsampling does not recover missing photographic detail, and the prominence screen is a heuristic rather
 than a guarantee against artwork texture or an incorrect grid.
 
