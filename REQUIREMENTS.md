@@ -107,6 +107,7 @@ Local measurements on Windows, Corretto 21.0.5/Maven 3.6.3, offline with depende
 | Pure library `PuzzlePieceTest`, warm quick | 14.5 s |
 | CLI selector tests plus box-count parsing, warm quick (13 tests) | 14.7 s |
 | Same CLI selection after a test-source removal forced library test recompilation | 42.4 s |
+| Same CLI selection after merging main forced production/test recompilation in both modules | 104.6 s |
 | Library image-service quick after `solver-lib` output was cleaned | 80.9 s |
 | Standalone library PMD, cache disabled, three runs | 17.71 s median; 17.05-18.33 s range |
 | Same PMD with caching, three runs | 13.79 s median; 13.62-19.28 s range; first run rebuilt the cache |
@@ -121,6 +122,8 @@ was 146.6 s and is not used as the warm comparator. "Clean" here means module bu
 dependencies, OS caches or OCR model caches. Full-suite runtime has not been optimized or benchmarked anew.
 An initial warm selected-feedback budget is 30 s for representative small library/CLI edits; recompilation
 and expensive image/integration tests can exceed it. Investigate outliers rather than dropping coverage.
+The post-main-merge run shows that full reactor recompilation can still dominate even without analyzers;
+the quick path is not a fix for every build bottleneck.
 
 Reproduce the quick/native workload and PMD-only comparison after compilation:
 
