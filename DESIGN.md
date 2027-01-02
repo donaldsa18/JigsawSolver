@@ -887,10 +887,13 @@ unavailable if a loose-piece truth bounding-box center falls inside the board, o
 the cumulative detection report still scores the saved annotations. Older stage reports that called the
 warm-table detector regardless of the selected strategy must not be used to compare strategies.
 
-The first evaluation-driven fixes preserve pixel centers during cutout-mask supersampling and allow
-small board crops to enter seam-grid counting. Counting may upsample by at most 3x when the shortest
-dimension cannot accommodate four minimum-pitch cells; larger-image behavior and seam-evidence gates
-are unchanged. Upsampling does not recover missing photographic detail or guarantee a correct grid.
+Cutout-mask supersampling preserves pixel centers. Seam-grid counting rescales the longest board dimension
+to at most 2,000 pixels, enlarging by at most 3x so small piece pitches are considered. A candidate grid
+must have sufficiently prominent periodic seam evidence on both axes; otherwise the grid is unavailable.
+This rescaling is internal to counting: the input puzzle and its saved images are unchanged, and traced
+seams are returned in the original board-image coordinates.
+Upsampling does not recover missing photographic detail, and the prominence screen is a heuristic rather
+than a guarantee against artwork texture or an incorrect grid.
 
 To rerun only selected stages on saved scene data, without regenerating or changing annotations:
 

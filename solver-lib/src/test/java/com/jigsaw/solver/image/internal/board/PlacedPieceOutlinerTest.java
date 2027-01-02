@@ -1,6 +1,7 @@
 package com.jigsaw.solver.image.internal.board;
 
 import java.util.Arrays;
+import java.util.Random;
 
 import org.junit.jupiter.api.BeforeAll;
 import org.junit.jupiter.api.Test;
@@ -106,6 +107,43 @@ class PlacedPieceOutlinerTest {
             assertEquals(4, result.rows());
         } finally {
             original.release();
+            board.release();
+            mask.release();
+        }
+    }
+
+    @Test
+    void countsEightByEightGridAtLowResolution() {
+        Mat original = puzzle(8, 8);
+        Mat board = new Mat();
+        Mat mask = new Mat(173, 204, CvType.CV_8UC1, new Scalar(255));
+        try {
+            Imgproc.resize(original, board, new org.opencv.core.Size(204, 173), 0, 0, Imgproc.INTER_AREA);
+            var result = PlacedPieceOutliner.outline(board, mask);
+            assertEquals(8, result.columns());
+            assertEquals(8, result.rows());
+            assertTrue(distanceToSeam(result, new Point(150.0 * 204 / 800, 112.0 * 173 / 720)) < 4);
+        } finally {
+            original.release();
+            board.release();
+            mask.release();
+        }
+    }
+
+    @Test
+    void doesNotInferGridFromTexturedArtworkWithoutSeams() {
+        Mat board = new Mat(173, 204, CvType.CV_8UC3);
+        Mat mask = new Mat(173, 204, CvType.CV_8UC1, new Scalar(255));
+        try {
+            byte[] pixels = new byte[173 * 204 * 3];
+            new Random(1).nextBytes(pixels);
+            board.put(0, 0, pixels);
+            Imgproc.GaussianBlur(board, board, new org.opencv.core.Size(0, 0), 2);
+            board.convertTo(board, CvType.CV_8UC3, 2, -128);
+            var result = PlacedPieceOutliner.outline(board, mask);
+            assertEquals(0, result.columns());
+            assertEquals(0, result.rows());
+        } finally {
             board.release();
             mask.release();
         }

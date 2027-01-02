@@ -78,6 +78,25 @@ class AnnotationPipelineEvaluationTest {
     }
 
     @Test
+    void detectsGridOnLowResolutionGeneratedScene(@TempDir Path directory) throws Exception {
+        Path puzzle = directory.resolve("puzzle");
+        SyntheticPuzzle.generate(puzzle, new SyntheticPuzzle.Options(
+                8, 8, 11414, null, 60, true, SyntheticPuzzle.CutStyle.ROUNDED, 0.8,
+                SyntheticPuzzle.SceneArrangement.SPACED, false, SyntheticPuzzle.ReferenceStyle.BOX,
+                SyntheticPuzzle.Manufacturer.WHITE_MOUNTAIN));
+        Path truth = puzzle.resolve(SyntheticPuzzle.readGenerated(puzzle).annotationArtifacts())
+                .resolve("scene-ground-truth.json");
+        Path annotation = directory.resolve("annotation");
+        Core.setRNGSeed(0);
+        SyntheticPuzzle.annotateScene(truth, annotation);
+        var saved = new com.fasterxml.jackson.databind.ObjectMapper()
+                .readTree(annotation.resolve("annotations.json").toFile());
+        var progress = saved.path("boardTrace").path("progress");
+        assertEquals(8, progress.path("columns").asInt(), progress.toString());
+        assertEquals(8, progress.path("rows").asInt(), progress.toString());
+    }
+
+    @Test
     void scoresStagesWithOracleInputsWithoutReplacingProductionAnnotations(@TempDir Path directory) throws Exception {
         Path puzzle = directory.resolve("puzzle");
         SyntheticPuzzle.generate(puzzle,
