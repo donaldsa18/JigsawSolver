@@ -32,7 +32,7 @@ class DesktopRegionSelectorTest {
         DesktopRegionSelector selector = new DesktopRegionSelector(
                 (image, title, instruction, autoFix, initial, optional, savedWithoutReference) -> PREVIEW_CORNERS,
                 (photo, board) -> new BoardSampleWarning(false, false),
-                warning -> DesktopRegionSelector.WarningAction.CONTINUE,
+                (image, warning) -> DesktopRegionSelector.WarningAction.CONTINUE,
                 png -> {
                     reads[0]++;
                     return new BoxPieceCountReader.Suggestion(1000, 0.9, "Unverified box count");
@@ -51,7 +51,7 @@ class DesktopRegionSelectorTest {
         DesktopRegionSelector selector = new DesktopRegionSelector(
                 (image, title, instruction, autoFix, initial, optional, savedWithoutReference) -> PREVIEW_CORNERS,
                 (photo, board) -> new BoardSampleWarning(false, false),
-                warning -> DesktopRegionSelector.WarningAction.CONTINUE,
+                (image, warning) -> DesktopRegionSelector.WarningAction.CONTINUE,
                 png -> {
                     throw new IOException("OCR runtime unavailable");
                 },
@@ -64,7 +64,7 @@ class DesktopRegionSelectorTest {
         DesktopRegionSelector cancelled = new DesktopRegionSelector(
                 (image, title, instruction, autoFix, initial, optional, savedWithoutReference) -> PREVIEW_CORNERS,
                 (photo, board) -> new BoardSampleWarning(false, false),
-                warning -> DesktopRegionSelector.WarningAction.CONTINUE,
+                (image, warning) -> DesktopRegionSelector.WarningAction.CONTINUE,
                 png -> {
                     fail("No selected box must not invoke OCR");
                     return null;
