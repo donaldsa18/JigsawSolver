@@ -108,7 +108,8 @@ final class ZolverAssembly {
     }
 
     static List<Placement> solve(List<Piece> pieces, int rows, int columns) throws IOException {
-        return solve(pieces, rows, columns, pieces != null && pieces.size() > MAX_BEAM_PIECES
+        Objects.requireNonNull(pieces, "pieces");
+        return solve(pieces, rows, columns, pieces.size() > MAX_BEAM_PIECES
                 ? new EdgeDistanceCache(1 << 16)
                 : ZolverAssembly::edgeDistance);
     }

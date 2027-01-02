@@ -106,6 +106,8 @@ class ZolverAssemblyTest {
 
     @Test
     void rejectsIncompletePuzzleAndIncompatibleEdges() {
+        var exception = assertThrows(NullPointerException.class, () -> ZolverAssembly.solve(null, 2, 2));
+        assertEquals("pieces", exception.getMessage());
         var flat = new ZolverAssembly.Edge(ZolverAssembly.EdgeType.FLAT, 10, new double[]{0, 0}, null);
         var piece = new ZolverAssembly.Piece("one", List.of(flat, flat, flat, flat));
         assertThrows(java.io.IOException.class, () -> ZolverAssembly.solve(List.of(piece), 2, 2));
