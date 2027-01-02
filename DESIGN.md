@@ -1141,6 +1141,15 @@ java -cp $jar org.openjdk.jmh.Main LoosePieceDetectionBenchmark -wi 3 -i 5 -f 2
 `BoardRefinementBenchmark`, `BoardSlotMatcherBenchmark`, and `FillHolesBenchmark` cover image-library operations and run the same way.
 `FillHolesBenchmark` compares the original and optimized contour drawing on synthetic masks with 100 and 900 holes.
 
+`PlacedForegroundBenchmark` compares the previous per-piece mask union with a row-wise label lookup;
+its setup verifies equal masks. Run it with `java -cp $jar org.openjdk.jmh.Main PlacedForegroundBenchmark`.
+In exploratory serialized CLI runs on Windows with Zulu JDK 17, a white 506-piece puzzle at 100%
+completion took a median 6.78 seconds before and 5.28 seconds after (six runs each, including JVM
+startup). At 50% completion the medians were 9.19 and 8.93 seconds (three runs each); a white
+81-piece, 50%-complete case took 2.58 and 2.66 seconds. These limited measurements were noisy and
+do not establish a general speedup. Generated artifact manifests matched for the measured pairs,
+and one generated puzzle also produced identical normalized solve output and decoded last video frame.
+
 `EndToEndBenchmark` times `annotate -silent` and `solve` on a photo with saved selections, and records a hash of every output file and each console line. Use `-` instead of the photo path for solve-only trials on a saved generated puzzle; the harness copies the referenced annotation-history reports and artifact run into its disposable output, leaving the input puzzle untouched. For MP4 output it hashes only the decoded last frame. It normalizes only run paths and cache fingerprints in JSON; report fields and non-JSON artifacts remain part of the comparison. Pass an earlier manifest as the last argument to fail if the output changed:
 
 The saved annotations must use the current format. The consolidated JSON and run folders intentionally differ from the old output format, so create a new baseline after upgrading.

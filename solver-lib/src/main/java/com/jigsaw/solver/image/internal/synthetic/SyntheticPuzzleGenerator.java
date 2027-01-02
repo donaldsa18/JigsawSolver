@@ -405,20 +405,11 @@ public final class SyntheticPuzzleGenerator {
         OpenCvImages.writeImage(artifacts.resolve("reference-image.jpg"), reference);
         OpenCvImages.writeImage(alignedReferencePath, reference);
 
-        Mat foreground = Mat.zeros(board.rows(), board.cols(), CvType.CV_8UC1);
-        Mat pieceMask = new Mat();
+        Mat foreground = placedForeground(labels, missing, rows * columns);
         Mat outline = new Mat();
         List<SolveTrace> gaps = new ArrayList<>();
         List<SolveCandidate> candidates = new ArrayList<>();
         try {
-            int totalPieces = rows * columns;
-            for (int index = 0; index < totalPieces; index++) {
-                int id = index + 1;
-                if (!missing.contains(id)) {
-                    Core.compare(labels, new Scalar(id), pieceMask, Core.CMP_EQ);
-                    Core.bitwise_or(foreground, pieceMask, foreground);
-                }
-            }
             Imgproc.cvtColor(board, outline, Imgproc.COLOR_BGR2BGRA);
             Core.insertChannel(foreground, outline, 3);
             OpenCvImages.writeImage(artifacts.resolve("board-region-background-removed.png"), outline);
@@ -442,7 +433,6 @@ public final class SyntheticPuzzleGenerator {
             }
         } finally {
             foreground.release();
-            pieceMask.release();
             outline.release();
         }
 
@@ -468,6 +458,42 @@ public final class SyntheticPuzzleGenerator {
                         RunCache.fileFingerprint(alignedReferencePath)),
                 artworkAvailable, true, cutStyle,
                 new CoordinateMetadata(photoToWorkspace, photoToBoard, boardToWorkspace, workspaceScale));
+    }
+
+    static Mat placedForeground(Mat labels, java.util.Collection<Integer> missing, int totalPieces) {
+        boolean[] placed = new boolean[totalPieces + 1];
+        java.util.Arrays.fill(placed, true);
+        placed[0] = false;
+        int remaining = totalPieces;
+        for (int id : missing) {
+            if (id > 0 && id <= totalPieces && placed[id]) {
+                placed[id] = false;
+                remaining--;
+            }
+        }
+        if (remaining == 0) {
+            return Mat.zeros(labels.size(), CvType.CV_8UC1);
+        }
+        Mat foreground = new Mat(labels.rows(), labels.cols(), CvType.CV_8UC1);
+        boolean complete = false;
+        try {
+            int[] input = new int[labels.cols()];
+            byte[] output = new byte[labels.cols()];
+            for (int row = 0; row < labels.rows(); row++) {
+                labels.get(row, 0, input);
+                for (int column = 0; column < input.length; column++) {
+                    int id = input[column];
+                    output[column] = (byte) (id > 0 && id <= totalPieces && placed[id] ? 255 : 0);
+                }
+                foreground.put(row, 0, output);
+            }
+            complete = true;
+            return foreground;
+        } finally {
+            if (!complete) {
+                foreground.release();
+            }
+        }
     }
 
     private static int solveRegionMaxCoordinate(int workspaceExtent, int boardExtent) {
