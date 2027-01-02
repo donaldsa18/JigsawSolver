@@ -1143,6 +1143,22 @@ java -cp $jar org.openjdk.jmh.Main LoosePieceDetectionBenchmark -wi 3 -i 5 -f 2
 
 `EndToEndBenchmark` times `annotate -silent` and `solve` on a photo with saved selections, and records a hash of every output file and each console line. Use `-` instead of the photo path for solve-only trials on a saved generated puzzle; the harness copies the referenced annotation-history reports and artifact run into its disposable output, leaving the input puzzle untouched. For MP4 output it hashes only the decoded last frame. It normalizes only run paths and cache fingerprints in JSON; report fields and non-JSON artifacts remain part of the comparison. Pass an earlier manifest as the last argument to fail if the output changed:
 
+Set `-Dbenchmark.solve.algorithm=zolver` to benchmark Zolver instead of the default solver. Compare
+the same input and benchmark harness against the baseline library first on the classpath, then the
+candidate; stop on a failed solve or output difference. Use fresh generated datasets over 64 pieces
+and multiple seeds, and also a representative local photo dataset when available. Run all measurements
+serially and do not infer whole-solve equivalence from an edge-level or assembly-only test.
+
+The Zolver greedy path uses a bounded, per-solve, directed identity cache for edge costs above 64
+pieces. Eviction only causes recomputation, retaining the original arithmetic and ordering. The
+historical `solve-zolver500.jfr` (profiled revision `e08e0051`, 10 ms settings) sampled 1,241 Java
+execution stacks; most leaf samples were in `hypot` under edge scoring. That 506-piece solve failed
+at the backtracking limit, and the newer greedy path has changed since that recording. The profile
+therefore motivates a hypothesis, not a current performance result. One synthetic 81-piece solve
+matched the baseline output, including the decoded last video frame; its single end-to-end timings
+were 12.4 seconds baseline and 10.5 seconds cached. A subsequent candidate run failed to open the
+MP4 encoder, so broader output comparison and repeated performance measurements remain required.
+
 The saved annotations must use the current format. The consolidated JSON and run folders intentionally differ from the old output format, so create a new baseline after upgrading.
 
 ```powershell

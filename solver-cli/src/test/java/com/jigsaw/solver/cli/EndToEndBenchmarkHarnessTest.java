@@ -28,6 +28,17 @@ import static org.junit.jupiter.api.Assumptions.assumeTrue;
 
 class EndToEndBenchmarkHarnessTest {
     @Test
+    void selectsSolveAlgorithmOnlyWhenRequested() throws Exception {
+        Class<?> benchmark = benchmarkClass();
+        Class<?>[] signature = {Path.class, String.class};
+        Path output = Path.of("work");
+        assertArrayEquals(new String[]{"solve", "work"},
+                (String[]) invoke(benchmark, "solveArguments", signature, output, null));
+        assertArrayEquals(new String[]{"solve", "work", "-algorithm", "zolver"},
+                (String[]) invoke(benchmark, "solveArguments", signature, output, "zolver"));
+    }
+
+    @Test
     void solveOnlyBenchmarkUsesGeneratedProjectDataset(@TempDir Path directory) throws Exception {
         Class<?> benchmark = benchmarkClass();
         OpenCV.loadLocally();
