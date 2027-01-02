@@ -423,6 +423,7 @@ public final class JigsawSolverCli {
                 parsed.gridHint());
         Path input = Path.of(args[1]).toAbsolutePath().normalize();
         boolean image = Files.isRegularFile(input);
+        Path photo = image ? input : null;
         if (image) {
             Path fileName = input.getFileName();
             if (fileName == null) {
@@ -441,7 +442,27 @@ public final class JigsawSolverCli {
         Path dataset = ProjectLayout.solveDirectory(input);
         CliProgress progress = new CliProgress(System.out);
         JigsawImageService service = new JigsawImageService(System.out::println, progress::start);
-        if (image && (options.gridHint() == null || options.gridHint().rows() == null)) {
+        if (image) {
+            options = prepareImageGrid(service, photo, dataset, options, force, gridPrompt);
+        }
+        SolveResult result;
+        boolean success = false;
+        try {
+            result = service.solve(dataset, options, force);
+            success = true;
+        } finally {
+            progress.finish(success);
+        }
+        System.out.printf("Board-slot suggestions: %d. Report: %s%nSuggestion animation: %s%n",
+                result.suggestionCount(), result.matchReport(), result.animation());
+        return 0;
+    }
+
+    private static SolveOptions prepareImageGrid(JigsawImageService service, Path photo, Path dataset,
+            SolveOptions options, boolean force, GridPrompt gridPrompt) throws IOException {
+        if (options.gridHint() != null && options.gridHint().rows() != null) {
+            reannotateWithGridIfNeeded(service, photo, dataset, options, force);
+        } else {
             var readiness = new JigsawImageService().inspectReadiness(dataset, options);
             var grid = readiness.grid();
             Integer count = options.gridHint() == null ? null : options.gridHint().pieceCount();
@@ -468,21 +489,25 @@ public final class JigsawSolverCli {
                 GridHint hint = dimensions.useEstimate()
                         ? dimensions
                         : new GridHint(count, dimensions.rows(), dimensions.columns());
-                options = new SolveOptions(referencePath, gif, allowFlipped, minimumScore, minimumMargin,
-                        algorithm, parsed.colorCheck(), hint);
+                options = new SolveOptions(options.referenceImage(), options.gif(), options.allowFlipped(),
+                        options.minimumScore(), options.minimumMargin(), options.algorithm(), options.colorCheck(),
+                        hint);
+                if (!hint.useEstimate()) {
+                    reannotateWithGridIfNeeded(service, photo, dataset, options, force);
+                }
             }
         }
-        SolveResult result;
-        boolean success = false;
-        try {
-            result = service.solve(dataset, options, force);
-            success = true;
-        } finally {
-            progress.finish(success);
+        return options;
+    }
+
+    private static void reannotateWithGridIfNeeded(JigsawImageService service, Path photo, Path dataset,
+            SolveOptions options, boolean force) throws IOException {
+        GridHint hint = options.gridHint();
+        var savedGrid = service.inspectReadiness(dataset, options).grid();
+        if (savedGrid == null || savedGrid.rows() != hint.rows() || savedGrid.columns() != hint.columns()) {
+            System.out.printf("Reprocessing annotation with the supplied %dx%d grid.%n", hint.rows(), hint.columns());
+            service.annotateSavedWithGrid(photo, dataset, force, hint.rows(), hint.columns());
         }
-        System.out.printf("Board-slot suggestions: %d. Report: %s%nSuggestion animation: %s%n",
-                result.suggestionCount(), result.matchReport(), result.animation());
-        return 0;
     }
 
     private static RegionSelector withKnownCount(RegionSelector selector, int count) {

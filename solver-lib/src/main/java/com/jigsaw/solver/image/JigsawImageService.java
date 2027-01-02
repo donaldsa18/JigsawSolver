@@ -233,10 +233,27 @@ public final class JigsawImageService {
                 outlineAlgorithm);
     }
 
+    /** Reprocess saved regions using independently supplied board-image grid dimensions. */
+    public AnnotationResult annotateSavedWithGrid(Path photoPath, Path outputDirectory, boolean force,
+            int rows, int columns) throws IOException {
+        return annotate(photoPath, outputDirectory, null, true, true, force, AnnotationAlgorithm.GRABCUT,
+                BoardAnnotationAlgorithm.DEFAULT, BoardOutlineAlgorithm.STANDARD,
+                new GridHint(null, rows, columns));
+    }
+
     private AnnotationResult annotate(
             Path photoPath, Path outputDirectory, RegionSelector selector, boolean reuseSavedRegions,
             boolean loadPrevious, boolean force, AnnotationAlgorithm algorithm, BoardAnnotationAlgorithm boardAlgorithm,
             BoardOutlineAlgorithm outlineAlgorithm)
+            throws IOException {
+        return annotate(photoPath, outputDirectory, selector, reuseSavedRegions, loadPrevious, force,
+                algorithm, boardAlgorithm, outlineAlgorithm, null);
+    }
+
+    private AnnotationResult annotate(
+            Path photoPath, Path outputDirectory, RegionSelector selector, boolean reuseSavedRegions,
+            boolean loadPrevious, boolean force, AnnotationAlgorithm algorithm, BoardAnnotationAlgorithm boardAlgorithm,
+            BoardOutlineAlgorithm outlineAlgorithm, GridHint correctedGrid)
             throws IOException {
         Objects.requireNonNull(photoPath, "photoPath");
         Objects.requireNonNull(outputDirectory, "outputDirectory");
@@ -253,22 +270,28 @@ public final class JigsawImageService {
             AnnotationData.Annotations selection = reuseSavedRegions
                     ? tool.annotateSavedRegions(photo, photoPath, outputDirectory)
                     : tool.annotate(photo, photoPath, outputDirectory, selector, loadPrevious);
+            if (correctedGrid != null && selection.confirmedPieceCount() != null
+                    && (long) correctedGrid.rows() * correctedGrid.columns() != selection.confirmedPieceCount()) {
+                throw new IllegalArgumentException("Grid dimensions conflict with the confirmed puzzle piece count.");
+            }
             if (selector != null && selector.requiresPuzzlePieceCountConfirmation()) {
-                AnnotationPreview box = selection.confirmedPieceCount() == null
+                boolean nominal = selector.puzzlePieceCountIsNominal();
+                Integer previousCount = nominal ? selection.nominalPieceCount() : selection.confirmedPieceCount();
+                AnnotationPreview box = previousCount == null
                         && selector.requiresBoxPieceCountPreview()
                                 ? boxPreview(photo, selection.referenceObjectCorners() == null
                                         ? null
                                         : selection.referenceObjectCorners().stream()
                                                 .map(point -> new AnnotationPoint(point.x(), point.y())).toList())
                                 : null;
-                Integer count = selector.confirmPuzzlePieceCount(selection.confirmedPieceCount(), box);
+                Integer count = selector.confirmPuzzlePieceCount(previousCount, box);
                 if (count != null && count < 1) {
                     throw new IOException("Puzzle piece count must be a positive integer when supplied.");
                 }
-                selection = selection.withConfirmedPieceCount(count);
+                selection = nominal ? selection.withNominalPieceCount(count) : selection.withConfirmedPieceCount(count);
                 progress.accept(count == null
                         ? "Puzzle piece count is unknown."
-                        : "Known puzzle piece count: " + count + ".");
+                        : (nominal ? "Approximate" : "Known") + " puzzle piece count: " + count + ".");
             }
             stages.accept(ProcessingStage.ANNOTATION_CACHE);
             progress.accept(reuseSavedRegions
@@ -276,7 +299,7 @@ public final class JigsawImageService {
                     : "Selections submitted; checking for reusable results...");
             RunCache.verifyFileUnchanged(photoPath, photoFingerprint);
             String input = annotationInput(photoPath, outputDirectory, photoFingerprint, selection, algorithm,
-                    boardAlgorithm, outlineAlgorithm);
+                    boardAlgorithm, outlineAlgorithm, correctedGrid);
             if (!force) {
                 var cached = RunCache.find(outputDirectory, "annotations.json", input, true);
                 if (cached.isPresent()) {
@@ -290,7 +313,7 @@ public final class JigsawImageService {
                         RunCache.verifyFileUnchanged(photoPath, photoFingerprint);
                         if (!input.equals(
                                 annotationInput(photoPath, outputDirectory, photoFingerprint, selection, algorithm,
-                                        boardAlgorithm, outlineAlgorithm))) {
+                                        boardAlgorithm, outlineAlgorithm, correctedGrid))) {
                             throw new IOException("Annotation inputs changed while checking cached results.");
                         }
                         progress.accept("Reusing cached annotation results; inputs and outputs are unchanged.");
@@ -304,7 +327,7 @@ public final class JigsawImageService {
             progress.accept("Detecting pieces and preparing annotation images...");
             try (RunPublication run = new RunPublication(outputDirectory, "annotation")) {
                 AnnotationData.Annotations processed = tool.process(photo, selection, run.temporaryDirectory(),
-                        algorithm, boardAlgorithm, outlineAlgorithm);
+                        algorithm, boardAlgorithm, outlineAlgorithm, correctedGrid);
                 Path correctedReference = run.temporaryDirectory().resolve("reference-image-board-corrected.jpg");
                 AnnotationData.ReferenceAlignment alignment = Files.isRegularFile(correctedReference)
                         ? new AnnotationData.ReferenceAlignment(
@@ -318,12 +341,13 @@ public final class JigsawImageService {
                         1, run.relativeDirectory(), processed.boardTrace(), alignment, null,
                         processed.referenceImage() != null || processed.referenceCorners() != null,
                         null, processed.coordinateMetadata(), algorithm.cliName(), processed.annotationMethod(),
-                        boardAlgorithm.cliName(), processed.referenceObjectCorners(), processed.confirmedPieceCount());
+                        boardAlgorithm.cliName(), processed.referenceObjectCorners(), processed.confirmedPieceCount(),
+                        processed.nominalPieceCount());
                 stages.accept(ProcessingStage.PUBLISH_ANNOTATION);
                 RunCache.verifyFileUnchanged(photoPath, photoFingerprint);
                 if (!input
                         .equals(annotationInput(photoPath, outputDirectory, photoFingerprint, selection, algorithm,
-                                boardAlgorithm, outlineAlgorithm))) {
+                                boardAlgorithm, outlineAlgorithm, correctedGrid))) {
                     throw new IOException("Annotation inputs changed during processing.");
                 }
                 ObjectNode report = run.withHistory("annotations.json", annotations, JSON);
@@ -611,7 +635,7 @@ public final class JigsawImageService {
     private static String annotationInput(
             Path photoPath, Path outputDirectory, String photoFingerprint,
             AnnotationData.Annotations selection, AnnotationAlgorithm algorithm,
-            BoardAnnotationAlgorithm boardAlgorithm, BoardOutlineAlgorithm outlineAlgorithm)
+            BoardAnnotationAlgorithm boardAlgorithm, BoardOutlineAlgorithm outlineAlgorithm, GridHint correctedGrid)
             throws IOException {
         RunCache.Fingerprint input = RunCache.inputs("annotation");
         input.add(photoPath.toAbsolutePath().normalize().toString());
@@ -622,6 +646,10 @@ public final class JigsawImageService {
         input.add(algorithm.cliName());
         input.add(boardAlgorithm.cliName());
         input.add(outlineAlgorithm.cliName());
+        if (correctedGrid != null) {
+            input.add("corrected-grid");
+            input.addJson(JSON.valueToTree(correctedGrid));
+        }
         return input.finish();
     }
 
@@ -763,7 +791,12 @@ public final class JigsawImageService {
             return false;
         }
 
-        /** Return the known total or null if unknown; cancellation must throw an IOException. */
+        /** Whether the selected count is a nominal estimate rather than an independently confirmed total. */
+        default boolean puzzlePieceCountIsNominal() {
+            return false;
+        }
+
+        /** Return the count or null if unknown; cancellation must throw an IOException. */
         default Integer confirmPuzzlePieceCount(Integer previousCount) throws IOException {
             return null;
         }

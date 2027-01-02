@@ -139,6 +139,11 @@ public final class DesktopRegionSelector implements RegionSelector {
     }
 
     @Override
+    public boolean puzzlePieceCountIsNominal() {
+        return true;
+    }
+
+    @Override
     public Integer confirmPuzzlePieceCount(Integer previousCount) throws IOException {
         return confirmPuzzlePieceCount(previousCount, null);
     }

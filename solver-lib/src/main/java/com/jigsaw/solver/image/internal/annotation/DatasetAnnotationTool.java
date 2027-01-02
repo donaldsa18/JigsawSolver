@@ -113,7 +113,8 @@ public final class DatasetAnnotationTool {
                 List.of(),
                 0, null, null, null, null, null, null, null, null, null, null,
                 referenceObjectCorners == null ? null : List.copyOf(referenceObjectCorners),
-                initial == null ? null : initial.confirmedPieceCount());
+                initial == null ? null : initial.confirmedPieceCount(),
+                initial == null ? null : initial.nominalPieceCount());
     }
 
     public Annotations annotateSavedRegions(Mat photo, Path photoPath, Path outputDirectory) throws IOException {
@@ -141,7 +142,7 @@ public final class DatasetAnnotationTool {
                 null,
                 List.of(),
                 0, null, null, null, null, null, null, null, null, null, null,
-                initial.referenceObjectCorners(), initial.confirmedPieceCount());
+                initial.referenceObjectCorners(), initial.confirmedPieceCount(), initial.nominalPieceCount());
     }
 
     public Annotations process(Mat photo, Annotations selection, Path outputDirectory) throws IOException {
@@ -167,6 +168,14 @@ public final class DatasetAnnotationTool {
             JigsawImageService.BoardAnnotationAlgorithm boardAlgorithm,
             JigsawImageService.BoardOutlineAlgorithm outlineAlgorithm)
             throws IOException {
+        return process(photo, selection, outputDirectory, algorithm, boardAlgorithm, outlineAlgorithm, null);
+    }
+
+    public Annotations process(Mat photo, Annotations selection, Path outputDirectory,
+            JigsawImageService.AnnotationAlgorithm algorithm,
+            JigsawImageService.BoardAnnotationAlgorithm boardAlgorithm,
+            JigsawImageService.BoardOutlineAlgorithm outlineAlgorithm,
+            JigsawImageService.GridHint correctedGrid) throws IOException {
         AnnotationStrategy strategy = AnnotationStrategy.forAlgorithm(Objects.requireNonNull(algorithm, "algorithm"));
         Objects.requireNonNull(boardAlgorithm, "boardAlgorithm");
         Objects.requireNonNull(outlineAlgorithm, "outlineAlgorithm");
@@ -240,13 +249,14 @@ public final class DatasetAnnotationTool {
                                     exported.annotations(), 0, null, null, null, null, null, null,
                                     coordinateMetadata,
                                     null, null, null, selection.referenceObjectCorners(),
-                                    selection.confirmedPieceCount());
+                                    selection.confirmedPieceCount(), selection.nominalPieceCount());
                             Mat foregroundMask = exported.tracePiecesMask(rectified.image());
                             try {
                                 BoardPieceTraceReport boardTrace = imageStages.process(
                                         new DatasetAnnotationImageStages.BoardStageInput(
                                                 photo, processed, rectified, foregroundMask, outputDirectory,
-                                                boardCut, exported.confirmedLooseIds(), outlineAlgorithm));
+                                                boardCut, exported.confirmedLooseIds(), outlineAlgorithm),
+                                        correctedGrid);
                                 processed = new Annotations(
                                         processed.photo(), processed.imageWidth(), processed.imageHeight(),
                                         processed.board(), processed.loosePieceRegion(), processed.referenceImage(),
@@ -254,7 +264,7 @@ public final class DatasetAnnotationTool {
                                         processed.pieceCandidates(), 0, null, boardTrace, null, null, null,
                                         null, processed.coordinateMetadata(), algorithm.cliName(), detection.method(),
                                         boardAlgorithm.cliName(), processed.referenceObjectCorners(),
-                                        processed.confirmedPieceCount());
+                                        processed.confirmedPieceCount(), processed.nominalPieceCount());
                             } finally {
                                 foregroundMask.release();
                             }
@@ -431,7 +441,8 @@ public final class DatasetAnnotationTool {
         }
         return new InitialRegions(
                 saved.board(), saved.loosePieceRegion(), saved.referenceImage(), saved.referenceCorners(),
-                saved.referenceAvailable(), saved.referenceObjectCorners(), saved.confirmedPieceCount());
+                saved.referenceAvailable(), saved.referenceObjectCorners(), saved.confirmedPieceCount(),
+                saved.nominalPieceCount());
     }
 
     public static Annotations readAnnotations(Path path) throws IOException {
@@ -540,12 +551,12 @@ public final class DatasetAnnotationTool {
             List<PixelPoint> referenceCorners,
             Boolean referenceAvailable,
             List<PixelPoint> referenceObjectCorners,
-            Integer confirmedPieceCount) {
+            Integer confirmedPieceCount, Integer nominalPieceCount) {
         InitialRegions(List<PixelPoint> board, List<PixelPoint> loosePieceRegion,
                 PixelBounds referenceImage, List<PixelPoint> referenceCorners, Boolean referenceAvailable,
                 List<PixelPoint> referenceObjectCorners) {
             this(board, loosePieceRegion, referenceImage, referenceCorners, referenceAvailable,
-                    referenceObjectCorners, null);
+                    referenceObjectCorners, null, null);
         }
 
         InitialRegions(List<PixelPoint> board, List<PixelPoint> loosePieceRegion,

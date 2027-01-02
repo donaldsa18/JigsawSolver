@@ -277,6 +277,23 @@ class ReusableSolveTest {
     }
 
     @Test
+    void nominalCountDoesNotConflictWithAnExplicitlyAcceptedInferredGrid(@TempDir Path directory)
+            throws Exception {
+        Path puzzle = directory.resolve("nominal-grid");
+        SyntheticPuzzle.generate(puzzle, new SyntheticPuzzle.Options(4, 4, 42, null, 0));
+        Path path = puzzle.resolve("annotations.json");
+        ObjectNode annotations = (ObjectNode) JSON.readTree(path.toFile());
+        ((ObjectNode) annotations.path("boardTrace")).put("gridProvenance", "INFERRED");
+        annotations.put("nominalPieceCount", 15);
+        JSON.writeValue(path.toFile(), annotations);
+        var service = new JigsawImageService();
+        assertFalse(service.inspectReadiness(puzzle, JigsawImageService.SolveOptions.defaults()).ready());
+        var accepted = hinted(new JigsawImageService.GridHint(null, null, null, true));
+        assertTrue(service.inspectReadiness(puzzle, accepted).ready());
+        assertTrue(service.solveWithoutPublishing(puzzle, accepted).note().contains("unverified"));
+    }
+
+    @Test
     void overlappingReferenceMakesOccupancyAndInventoryUnknown(@TempDir Path directory) throws Exception {
         Path puzzle = directory.resolve("occluded");
         SyntheticPuzzle.generate(puzzle, new SyntheticPuzzle.Options(4, 4, 42, null, 0));

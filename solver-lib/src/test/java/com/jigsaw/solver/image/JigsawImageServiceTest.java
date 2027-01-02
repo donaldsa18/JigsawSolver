@@ -245,12 +245,94 @@ class JigsawImageServiceTest {
         var known = service.annotate(photo, output, selector);
         JsonNode saved = JSON.readTree(output.resolve("annotations.json").toFile());
         assertEquals(16, saved.path("boardTrace").path("progress").path("totalPieces").asInt());
+        assertThrows(IllegalArgumentException.class,
+                () -> service.annotateSavedWithGrid(photo, output, false, 3, 5));
+        assertEquals(16, JSON.readTree(output.resolve("annotations.json").toFile())
+                .path("confirmedPieceCount").asInt());
         count.set(null);
         var unknown = service.annotate(photo, output, selector);
         assertNotEquals(known.previewPath(), unknown.previewPath());
         saved = JSON.readTree(output.resolve("annotations.json").toFile());
         assertFalse(saved.has("confirmedPieceCount"));
         assertEquals(unknown.previewPath(), service.annotate(photo, output, selector).previewPath());
+    }
+
+    @Test
+    void nominalCountIsSavedSeparatelyAndInvalidatesCacheWhenChanged(@TempDir Path directory) throws Exception {
+        Path photo = directory.resolve("photo.png");
+        Path output = directory.resolve("annotations");
+        writeAnnotationPhoto(photo);
+        var box = List.of(
+                new JigsawImageService.AnnotationPoint(10, 20),
+                new JigsawImageService.AnnotationPoint(30, 20),
+                new JigsawImageService.AnnotationPoint(30, 45),
+                new JigsawImageService.AnnotationPoint(10, 45));
+        var regions = new JigsawImageService.AnnotationRegions(boardRegion(), looseRegion(), null, box);
+        AtomicReference<Integer> count = new AtomicReference<>(15);
+        AtomicReference<Integer> previousCount = new AtomicReference<>();
+        JigsawImageService.RegionSelector selector = new JigsawImageService.RegionSelector() {
+            @Override
+            public JigsawImageService.AnnotationRegions select(JigsawImageService.AnnotationPreview preview,
+                    java.util.Optional<JigsawImageService.AnnotationRegions> previous) {
+                return regions;
+            }
+
+            @Override
+            public boolean requiresPuzzlePieceCountConfirmation() {
+                return true;
+            }
+
+            @Override
+            public boolean puzzlePieceCountIsNominal() {
+                return true;
+            }
+
+            @Override
+            public boolean requiresBoxPieceCountPreview() {
+                return true;
+            }
+
+            @Override
+            public Integer confirmPuzzlePieceCount(Integer previous, JigsawImageService.AnnotationPreview preview) {
+                if (previous == null) {
+                    assertTrue(preview.png().length > 0);
+                    assertEquals(21, preview.sourceWidth());
+                } else {
+                    assertNull(preview);
+                }
+                previousCount.set(previous);
+                return count.get();
+            }
+        };
+        var service = new JigsawImageService();
+        var first = service.annotate(photo, output, selector);
+        JsonNode saved = JSON.readTree(output.resolve("annotations.json").toFile());
+        assertEquals(15, saved.path("nominalPieceCount").asInt());
+        assertFalse(saved.has("confirmedPieceCount"));
+        assertEquals(first.previewPath(), service.annotate(photo, output, selector).previewPath());
+        assertEquals(15, previousCount.get());
+        var corrected = service.annotateSavedWithGrid(photo, output, false, 3, 5);
+        assertNotEquals(first.previewPath(), corrected.previewPath());
+        saved = JSON.readTree(output.resolve("annotations.json").toFile());
+        assertEquals(3, saved.path("boardTrace").path("progress").path("rows").asInt());
+        assertEquals(5, saved.path("boardTrace").path("progress").path("columns").asInt());
+        assertEquals(15, saved.path("nominalPieceCount").asInt());
+        var options = new JigsawImageService.SolveOptions(null, false, true, 0.55, 0.01,
+                JigsawImageService.SolveAlgorithm.BEST_BUDDY, false, new JigsawImageService.GridHint(null, 3, 5));
+        var readiness = service.inspectReadiness(output, options);
+        assertEquals(15, readiness.cells().size());
+        assertTrue(readiness.cells().stream().allMatch(cell -> cell.row() < 3 && cell.column() < 5));
+        assertEquals(corrected.previewPath(), service.annotateSavedWithGrid(photo, output, false, 3, 5).previewPath());
+        byte[] published = Files.readAllBytes(output.resolve("annotations.json"));
+        assertThrows(IllegalArgumentException.class, () -> service.annotateSavedWithGrid(photo, output, false, 58, 2));
+        assertTrue(java.util.Arrays.equals(published, Files.readAllBytes(output.resolve("annotations.json"))));
+        count.set(16);
+        var changed = service.annotate(photo, output, selector);
+        assertNotEquals(first.previewPath(), changed.previewPath());
+        assertEquals(16, JSON.readTree(output.resolve("annotations.json").toFile()).path("nominalPieceCount").asInt());
+        count.set(null);
+        service.annotate(photo, output, selector);
+        assertFalse(JSON.readTree(output.resolve("annotations.json").toFile()).has("nominalPieceCount"));
     }
 
     @Test

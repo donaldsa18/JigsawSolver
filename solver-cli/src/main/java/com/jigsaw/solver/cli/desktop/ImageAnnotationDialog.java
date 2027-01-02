@@ -58,7 +58,7 @@ final class ImageAnnotationDialog {
         AtomicReference<Boolean> completed = new AtomicReference<>(false);
         try {
             SwingUtilities.invokeAndWait(() -> {
-                String[] choices = {suggestion.count() == null ? "Enter known count" : "Review box suggestion",
+                String[] choices = {suggestion.count() == null ? "Enter approximate count" : "Review box suggestion",
                         "I don't know", "Cancel"};
                 String message = suggestion.message();
                 if (suggestion.count() != null) {
@@ -68,7 +68,7 @@ final class ImageAnnotationDialog {
                             + "\nThis is a nominal box count, not verified grid dimensions. Review or correct it.";
                 }
                 int choice = JOptionPane.showOptionDialog(null,
-                        message + "\nDo you know the total number of pieces in the puzzle?",
+                        message + "\nDo you know the approximate number of pieces (for example, the number on the box)?",
                         "Puzzle piece count", JOptionPane.DEFAULT_OPTION, JOptionPane.QUESTION_MESSAGE,
                         null, choices, choices[1]);
                 if (choice == 1) {
@@ -81,7 +81,7 @@ final class ImageAnnotationDialog {
                 Integer initialCount = previousCount == null ? suggestion.count() : previousCount;
                 Object initialValue = initialCount == null ? "" : initialCount.toString();
                 while (selected.get() == null) {
-                    Object response = JOptionPane.showInputDialog(null, "Enter the known total puzzle piece count.",
+                    Object response = JOptionPane.showInputDialog(null, "Enter the approximate puzzle piece count.",
                             "Puzzle piece count",
                             JOptionPane.QUESTION_MESSAGE, null, null, initialValue);
                     if (response == null) {
