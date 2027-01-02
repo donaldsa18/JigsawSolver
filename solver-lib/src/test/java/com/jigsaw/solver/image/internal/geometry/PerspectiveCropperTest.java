@@ -16,6 +16,7 @@ import nu.pattern.OpenCV;
 
 import static org.junit.jupiter.api.Assertions.assertEquals;
 import static org.junit.jupiter.api.Assertions.assertThrows;
+import static org.junit.jupiter.api.Assertions.assertTrue;
 
 class PerspectiveCropperTest {
     @BeforeAll
@@ -89,6 +90,47 @@ class PerspectiveCropperTest {
             boardImage.release();
             photo.release();
         }
+    }
+
+    @Test
+    void includesBoardWhenLooseRegionIsSeparate() {
+        Mat photo = new Mat(240, 500, CvType.CV_8UC3, new Scalar(20, 30, 40));
+        Point[] board = {new Point(300, 30), new Point(480, 30),
+                new Point(480, 210), new Point(300, 210)};
+        Point[] loose = {new Point(20, 40), new Point(220, 40),
+                new Point(220, 200), new Point(20, 200)};
+        try (PerspectiveCropper.RectifiedRegion region = PerspectiveCropper.rectifyRegion(photo, board, loose)) {
+            for (Point point : region.excludedPolygon()) {
+                assertTrue(point.x >= 0 && point.x < region.image().cols(), "board x " + point.x);
+                assertTrue(point.y >= 0 && point.y < region.image().rows(), "board y " + point.y);
+            }
+            for (Point point : region.includedPolygon()) {
+                assertTrue(point.x >= 0 && point.x < region.image().cols(), "loose x " + point.x);
+                assertTrue(point.y >= 0 && point.y < region.image().rows(), "loose y " + point.y);
+            }
+            var mapping = PerspectiveCropper.boardToWorkspace(board, loose,
+                    PerspectiveCropper.rectifiedWidth(board), PerspectiveCropper.rectifiedHeight(board),
+                    region.image().cols(), region.image().rows());
+            assertEquals(region.excludedPolygon()[0].x, mapping.x(), 0.01);
+            assertEquals(region.excludedPolygon()[0].y, mapping.y(), 0.01);
+            var legacy = PerspectiveCropper.legacyBoardToWorkspaceTransform(board, loose, 180, 180, 204, 165);
+            assertEquals(281, legacy.map(0, 0).x(), 0.01);
+            assertEquals(-7, legacy.map(0, 0).y(), 0.01);
+        } finally {
+            photo.release();
+        }
+    }
+
+    @Test
+    void distinguishesLegacyAndCurrentDownscaledWorkspaceGeometry() {
+        Point[] board = {new Point(4000, 4000), new Point(8000, 4000),
+                new Point(8000, 8000), new Point(4000, 8000)};
+        Point[] loose = {new Point(0, 0), new Point(4000, 0),
+                new Point(4000, 4000), new Point(0, 4000)};
+        var current = PerspectiveCropper.boardToWorkspace(board, loose, 4000, 4000, 3200, 3200);
+        var legacy = PerspectiveCropper.legacyBoardToWorkspaceTransform(board, loose, 4000, 4000, 3200, 3200);
+        assertTrue(legacy.scaleAt(0, 0) > current.scale() * 1.9);
+        assertTrue(legacy.map(0, 0).x() > current.x() * 1.9);
     }
 
     @Test

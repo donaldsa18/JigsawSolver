@@ -398,6 +398,32 @@ class DatasetAnnotationToolTest {
     }
 
     @Test
+    void exportsBoardPiecesWhenLooseRegionIsSeparate(@TempDir Path outputDirectory) throws Exception {
+        Mat photo = new Mat(600, 600, CvType.CV_8UC3, new Scalar(20, 30, 40));
+        for (Point outside : new Point[]{new Point(80, 80), new Point(200, 80), new Point(80, 520),
+                new Point(200, 520), new Point(150, 300)}) {
+            Imgproc.circle(photo, outside, 15, new Scalar(255, 255, 255), Imgproc.FILLED);
+        }
+        Imgproc.circle(photo, new Point(400, 300), 15, new Scalar(255, 255, 255), Imgproc.FILLED);
+        AnnotationData.Annotations selection = new AnnotationData.Annotations("photo.jpg", 600, 600,
+                List.of(new AnnotationData.PixelPoint(300, 200), new AnnotationData.PixelPoint(500, 200),
+                        new AnnotationData.PixelPoint(500, 400), new AnnotationData.PixelPoint(300, 400)),
+                List.of(new AnnotationData.PixelPoint(20, 20), new AnnotationData.PixelPoint(295, 20),
+                        new AnnotationData.PixelPoint(295, 580), new AnnotationData.PixelPoint(20, 580)),
+                null, null, null, List.of());
+        try {
+            var result = new DatasetAnnotationTool().process(photo, selection, outputDirectory,
+                    JigsawImageService.AnnotationAlgorithm.THRESHOLD);
+            assertEquals(1, result.pieceCandidates().stream()
+                    .filter(candidate -> candidate.bounds().x() > 370 && candidate.bounds().x() < 400
+                            && candidate.bounds().y() > 270 && candidate.bounds().y() < 300)
+                    .count());
+        } finally {
+            photo.release();
+        }
+    }
+
+    @Test
     void experimentalBoardMethodsReportSelectionAndUnavailableReference(@TempDir Path outputDirectory)
             throws Exception {
         Mat photo = new Mat(300, 400, CvType.CV_8UC3, new Scalar(20, 30, 40));

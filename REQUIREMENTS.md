@@ -172,6 +172,9 @@ An optional live-camera mode highlights a detected loose piece and draws a guide
 - Provide confidence and an editable correction for each detection class.
 - Support an explicit separate reference-image input when no reference is found in the scene.
 - Surface missing/ambiguous inputs instead of silently choosing a poor region.
+- The rectified workspace MUST include both the board and selected loose-piece region, even when
+  they are separate. Outside-board detection remains limited to the selected region; old annotations
+  without coordinate metadata retain their original loose-region-only mapping.
 - Current CLI prototype: `annotate` asks the user to select board and loose-piece quadrilaterals and either select or skip the reference; automatic scene detection remains a target. `-silent` reuses saved regions and the saved reference choice without opening selection windows and requires annotations for the same photo and dimensions.
 - The desktop selector offers an optional **Auto-fix corners** action after the user draws a rough board or reference quadrilateral. It locally snaps edges toward nearby image evidence and presents the result for review, adjustment, or undo; it does not detect or choose a region automatically and is not a correctness guarantee.
 - **Reference-corner correction (issue #62):** Try a bounded translation only when every edge retains at least 50% of its strongest sampled gradient score, at least three retain 75%, and the total score improves substantially; otherwise retain the existing independent-edge correction. This preserves the selection's shape when a translation is accepted, but can still leave or worsen an inaccurate selection, so review remains necessary. The 48 MP, four-piece artwork scale assertion was already corrected to 6 by #55.
