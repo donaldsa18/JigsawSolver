@@ -25,6 +25,7 @@ import com.jigsaw.solver.image.JigsawImageService.RegionSelector;
 import com.jigsaw.solver.image.JigsawImageService.SolveAlgorithm;
 import com.jigsaw.solver.image.JigsawImageService.SolveOptions;
 import com.jigsaw.solver.image.JigsawImageService.SolveResult;
+import com.jigsaw.solver.image.PuzzleReadiness.Grid;
 import com.jigsaw.solver.image.PuzzleReadiness.GridProvenance;
 import com.jigsaw.solver.image.PuzzleReadiness.IssueCode;
 import com.jigsaw.solver.image.SyntheticPuzzle;
@@ -388,7 +389,7 @@ public final class JigsawSolverCli {
 
     @FunctionalInterface
     interface GridPrompt {
-        String choose(String error) throws IOException;
+        String choose(String error, Grid grid) throws IOException;
     }
 
     private static int solve(String[] args, RegionSelector selector, GridPrompt gridPrompt) throws IOException {
@@ -430,9 +431,11 @@ public final class JigsawSolverCli {
             Path project = input.resolveSibling(fileName.toString() + ".jigsaw");
             ProjectLayout.openOrCreate(project, "photo");
             System.out.println("Image project: " + project);
+            Integer count = options.gridHint() == null ? null : options.gridHint().pieceCount();
+            RegionSelector imageSelector = count == null ? selector : withKnownCount(selector, count);
             annotate(force
                     ? new String[]{"annotate", input.toString(), project.toString(), "-force"}
-                    : new String[]{"annotate", input.toString(), project.toString()}, selector);
+                    : new String[]{"annotate", input.toString(), project.toString()}, imageSelector);
             input = project;
         }
         Path dataset = ProjectLayout.solveDirectory(input);
@@ -448,7 +451,13 @@ public final class JigsawSolverCli {
                 String error = null;
                 GridHint dimensions;
                 while (true) {
-                    String entered = gridPrompt.choose(error);
+                    String entered = gridPrompt.choose(error, grid);
+                    if (entered.equals("estimate")) {
+                        dimensions = new GridHint(count, null, null, true);
+                        System.out.printf("Warning: using unverified grid estimate %dx%d; results may be incorrect.%n",
+                                grid.rows(), grid.columns());
+                        break;
+                    }
                     try {
                         dimensions = parseGridDimensions(entered);
                         break;
@@ -456,7 +465,9 @@ public final class JigsawSolverCli {
                         error = exception.getMessage();
                     }
                 }
-                GridHint hint = new GridHint(count, dimensions.rows(), dimensions.columns());
+                GridHint hint = dimensions.useEstimate()
+                        ? dimensions
+                        : new GridHint(count, dimensions.rows(), dimensions.columns());
                 options = new SolveOptions(referencePath, gif, allowFlipped, minimumScore, minimumMargin,
                         algorithm, parsed.colorCheck(), hint);
             }
@@ -472,6 +483,26 @@ public final class JigsawSolverCli {
         System.out.printf("Board-slot suggestions: %d. Report: %s%nSuggestion animation: %s%n",
                 result.suggestionCount(), result.matchReport(), result.animation());
         return 0;
+    }
+
+    private static RegionSelector withKnownCount(RegionSelector selector, int count) {
+        return new RegionSelector() {
+            @Override
+            public JigsawImageService.AnnotationRegions select(JigsawImageService.AnnotationPreview preview,
+                    java.util.Optional<JigsawImageService.AnnotationRegions> previous) throws IOException {
+                return selector.select(preview, previous);
+            }
+
+            @Override
+            public boolean requiresPuzzlePieceCountConfirmation() {
+                return true;
+            }
+
+            @Override
+            public Integer confirmPuzzlePieceCount(Integer previousCount) {
+                return count;
+            }
+        };
     }
 
     private record SolveArguments(String referenceArgument, boolean gif, boolean allowFlipped, boolean force,
@@ -663,7 +694,7 @@ public final class JigsawSolverCli {
                             [-puzzle-pieces <count>] [-grid <rows>x<columns>]
                             Assemble pieces and create an MP4 of unconfirmed suggestions.
                             Image input opens annotation selections, saves a project beside the image, then solves.
-                            An inferred grid prompts for independently known dimensions unless -grid is supplied.
+                            An inferred grid prompts for known dimensions or explicit use of the unverified estimate.
                             -force reprocesses both annotation and solve for image input.
                             -gif creates a GIF instead of an MP4.
                             -no-flip, -min-score, and -min-margin are accepted for compatibility but ignored.

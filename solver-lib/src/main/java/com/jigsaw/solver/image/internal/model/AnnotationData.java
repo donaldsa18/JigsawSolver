@@ -84,6 +84,13 @@ public final class AnnotationData {
                     confirmedPieceCount);
         }
 
+        public Annotations withConfirmedPieceCount(Integer count) {
+            return new Annotations(photo, imageWidth, imageHeight, board, loosePieceRegion, referenceImage,
+                    referenceCorners, estimatedPieceSize, pieceCandidates, formatVersion, artifactDirectory, boardTrace,
+                    referenceAlignment, artworkAvailable, referenceAvailable, cutStyle, coordinateMetadata,
+                    annotationAlgorithm, annotationMethod, boardAnnotationAlgorithm, referenceObjectCorners, count);
+        }
+
         public Annotations(String photo, int imageWidth, int imageHeight, List<PixelPoint> board,
                 List<PixelPoint> loosePieceRegion, PixelBounds referenceImage, List<PixelPoint> referenceCorners,
                 EstimatedPieceSize estimatedPieceSize, List<PieceCandidateAnnotation> pieceCandidates,

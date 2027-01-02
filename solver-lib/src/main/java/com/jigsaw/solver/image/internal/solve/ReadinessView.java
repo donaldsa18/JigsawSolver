@@ -97,7 +97,8 @@ public final class ReadinessView {
             return "Saved grid is " + grid.rows() + " x " + grid.columns() + ", conflicting with supplied dimensions "
                     + hint.rows() + " x " + hint.columns() + ".";
         }
-        if (grid.provenance() != PuzzleReadiness.GridProvenance.EXACT && (hint == null || hint.rows() == null)) {
+        if (grid.provenance() != PuzzleReadiness.GridProvenance.EXACT
+                && (hint == null || (hint.rows() == null && !hint.useEstimate()))) {
             return "The saved grid is inferred or has unknown provenance; its dimensions are not independently confirmed.";
         }
         return null;

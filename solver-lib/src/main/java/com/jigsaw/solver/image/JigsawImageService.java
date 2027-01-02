@@ -248,6 +248,16 @@ public final class JigsawImageService {
             AnnotationData.Annotations selection = reuseSavedRegions
                     ? tool.annotateSavedRegions(photo, photoPath, outputDirectory)
                     : tool.annotate(photo, photoPath, outputDirectory, selector, loadPrevious);
+            if (selector != null && selector.requiresPuzzlePieceCountConfirmation()) {
+                Integer count = selector.confirmPuzzlePieceCount(selection.confirmedPieceCount());
+                if (count != null && count < 1) {
+                    throw new IOException("Puzzle piece count must be a positive integer when supplied.");
+                }
+                selection = selection.withConfirmedPieceCount(count);
+                progress.accept(count == null
+                        ? "Puzzle piece count is unknown."
+                        : "Known puzzle piece count: " + count + ".");
+            }
             stages.accept(ProcessingStage.ANNOTATION_CACHE);
             progress.accept(reuseSavedRegions
                     ? "Using saved selections; checking for reusable results..."
@@ -255,8 +265,7 @@ public final class JigsawImageService {
             RunCache.verifyFileUnchanged(photoPath, photoFingerprint);
             String input = annotationInput(photoPath, outputDirectory, photoFingerprint, selection, algorithm,
                     boardAlgorithm, outlineAlgorithm);
-            boolean confirmPieceCount = selector != null && selector.requiresPuzzlePieceCountConfirmation();
-            if (!force && !confirmPieceCount) {
+            if (!force) {
                 var cached = RunCache.find(outputDirectory, "annotations.json", input, true);
                 if (cached.isPresent()) {
                     AnnotationData.Annotations existing = JSON.treeToValue(cached.get(),
@@ -284,19 +293,6 @@ public final class JigsawImageService {
             try (RunPublication run = new RunPublication(outputDirectory, "annotation")) {
                 AnnotationData.Annotations processed = tool.process(photo, selection, run.temporaryDirectory(),
                         algorithm, boardAlgorithm, outlineAlgorithm);
-                Integer confirmedPieceCount = selection.confirmedPieceCount();
-                if (confirmPieceCount) {
-                    AnnotationData.PuzzleProgress estimate = processed.boardTrace() == null
-                            ? null
-                            : processed.boardTrace().progress();
-                    Integer guessedCount = estimate == null ? null : estimate.totalPieces();
-                    progress.accept("Confirming the puzzle piece count...");
-                    confirmedPieceCount = selector.confirmPuzzlePieceCount(guessedCount);
-                    if (confirmedPieceCount == null || confirmedPieceCount < 1) {
-                        throw new IOException("Puzzle piece count confirmation must be a positive integer.");
-                    }
-                    progress.accept("Confirmed puzzle piece count: " + confirmedPieceCount + ".");
-                }
                 Path correctedReference = run.temporaryDirectory().resolve("reference-image-board-corrected.jpg");
                 AnnotationData.ReferenceAlignment alignment = Files.isRegularFile(correctedReference)
                         ? new AnnotationData.ReferenceAlignment(
@@ -310,7 +306,7 @@ public final class JigsawImageService {
                         1, run.relativeDirectory(), processed.boardTrace(), alignment, null,
                         processed.referenceImage() != null || processed.referenceCorners() != null,
                         null, processed.coordinateMetadata(), algorithm.cliName(), processed.annotationMethod(),
-                        boardAlgorithm.cliName(), processed.referenceObjectCorners(), confirmedPieceCount);
+                        boardAlgorithm.cliName(), processed.referenceObjectCorners(), processed.confirmedPieceCount());
                 stages.accept(ProcessingStage.PUBLISH_ANNOTATION);
                 RunCache.verifyFileUnchanged(photoPath, photoFingerprint);
                 if (!input
@@ -451,11 +447,17 @@ public final class JigsawImageService {
             BoardMatchingStage.Result boardSlots = SolverDispatcher.process(assets.input, assets.prepared, progress);
             BoardSlotReport boardSlotReport = boardSlots.report();
             List<BoardSlotMatch> boardSlotSuggestions = boardSlots.suggestions();
+            String note = boardSlotReport.note();
+            if (options.gridHint() != null && options.gridHint().useEstimate()
+                    && assets.readiness.grid() != null
+                    && assets.readiness.grid().provenance() != PuzzleReadiness.GridProvenance.EXACT) {
+                note += " Warning: puzzle grid dimensions are an unverified estimate; results may be incorrect.";
+            }
             SolveData data = new SolveData(inputs.annotationDirectory(), workspacePath,
                     inputs.referencePath(), workspace.cols(), workspace.rows(),
                     reference == null ? 0 : reference.cols(), reference == null ? 0 : reference.rows(),
                     pieces.stream().map(PieceCandidate::piece).toList(), boardSlotReport.slotCount(),
-                    boardSlotReport.colorAvailable(), boardSlotReport.note(),
+                    boardSlotReport.colorAvailable(), note,
                     boardSlotReport.matches().stream().map(SlotMatch::from).toList(),
                     boardSlotSuggestions.stream().map(SlotMatch::from).toList(),
                     boardSlotReport.assembly(), boardSlotReport.validation(),
@@ -604,7 +606,6 @@ public final class JigsawImageService {
         input.add(outputDirectory.toAbsolutePath().normalize().toString());
         input.add(photoFingerprint);
         ObjectNode selectionInputs = JSON.valueToTree(selection);
-        selectionInputs.remove("confirmedPieceCount");
         input.addJson(selectionInputs);
         input.add(algorithm.cliName());
         input.add(boardAlgorithm.cliName());
@@ -659,7 +660,8 @@ public final class JigsawImageService {
             return false;
         }
 
-        default Integer confirmPuzzlePieceCount(Integer estimate) throws IOException {
+        /** Return the known total or null if unknown; cancellation must throw an IOException. */
+        default Integer confirmPuzzlePieceCount(Integer previousCount) throws IOException {
             return null;
         }
     }
@@ -774,8 +776,8 @@ public final class JigsawImageService {
         }
     }
 
-    /** Independent puzzle-size information; dimensions are in board-image rows and columns. */
-    public record GridHint(Integer pieceCount, Integer rows, Integer columns) {
+    /** Independent puzzle-size information or explicit permission to use an unverified inferred grid. */
+    public record GridHint(Integer pieceCount, Integer rows, Integer columns, boolean useEstimate) {
         public GridHint {
             if (pieceCount != null && pieceCount < 1) {
                 throw new IllegalArgumentException("Puzzle piece count must be positive.");
@@ -790,6 +792,14 @@ public final class JigsawImageService {
             if (pieceCount != null && rows != null && (long) rows * columns != pieceCount) {
                 throw new IllegalArgumentException("Puzzle piece count conflicts with the grid dimensions.");
             }
+            if (useEstimate && rows != null) {
+                throw new IllegalArgumentException(
+                        "An estimated grid cannot also have independently supplied dimensions.");
+            }
+        }
+
+        public GridHint(Integer pieceCount, Integer rows, Integer columns) {
+            this(pieceCount, rows, columns, false);
         }
     }
 

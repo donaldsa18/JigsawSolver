@@ -104,8 +104,8 @@ public final class DesktopRegionSelector implements RegionSelector {
     }
 
     @Override
-    public Integer confirmPuzzlePieceCount(Integer estimate) throws IOException {
-        return ImageAnnotationDialog.selectPuzzlePieceCount(estimate);
+    public Integer confirmPuzzlePieceCount(Integer previousCount) throws IOException {
+        return ImageAnnotationDialog.selectPuzzlePieceCount(previousCount);
     }
 
     @FunctionalInterface
