@@ -31,6 +31,7 @@ import com.jigsaw.solver.image.internal.board.BoardAnalysis;
 import com.jigsaw.solver.image.internal.board.BoardBackgroundRemover;
 import com.jigsaw.solver.image.internal.board.BoardForegroundRefiner;
 import com.jigsaw.solver.image.internal.board.BoardPieceTracer;
+import com.jigsaw.solver.image.internal.board.ExperimentalPlacedOutliner;
 import com.jigsaw.solver.image.internal.board.PlacedPieceOutliner;
 import com.jigsaw.solver.image.internal.detection.LooseCandidateFilter;
 import com.jigsaw.solver.image.internal.detection.LoosePieceDetectionPipeline;
@@ -98,7 +99,8 @@ final class DatasetAnnotationImageStages {
                     try {
                         stages.accept(JigsawImageService.ProcessingStage.TRACE_BOARD);
                         boardTrace = writeBoardPieceTraces(
-                                board, boardForegroundMask, puzzleForegroundMask, boardPieceSize, outputDirectory);
+                                board, boardForegroundMask, puzzleForegroundMask, boardPieceSize, outputDirectory,
+                                input.outlineAlgorithm());
                     } finally {
                         puzzleForegroundMask.release();
                     }
@@ -428,7 +430,7 @@ final class DatasetAnnotationImageStages {
             Mat foregroundMask,
             Mat outlineForegroundMask,
             LoosePieceDetectionPipeline.PieceSizeEstimate pieceSize,
-            Path outputDirectory) throws IOException {
+            Path outputDirectory, JigsawImageService.BoardOutlineAlgorithm outlineAlgorithm) throws IOException {
         BoardAnalysis.Result analysis = BoardAnalysis.analyze(board, foregroundMask, outlineForegroundMask,
                 pieceSize, progressListener);
         PlacedPieceOutliner.Result outlines = analysis.grid();
@@ -477,6 +479,10 @@ final class DatasetAnnotationImageStages {
             Files.createDirectories(outputDirectory);
             OpenCvImages.writeImage(outputDirectory.resolve("board-foreground-mask.png"), outlineForegroundMask);
             OpenCvImages.writeImage(outputDirectory.resolve("board-gap-outline.png"), gapOutline);
+            writeSeams(outputDirectory.resolve("board-seams.png"), board, outlines.seams());
+            if (outlineAlgorithm == JigsawImageService.BoardOutlineAlgorithm.INTERLOCK_PHOTO) {
+                writeExperimentalOutlines(board, outlineForegroundMask, outlines, outputDirectory);
+            }
             return new AnnotationData.BoardPieceTraceReport(
                     board.cols(),
                     board.rows(),
@@ -495,6 +501,46 @@ final class DatasetAnnotationImageStages {
                     puzzleProgress == null ? null : com.jigsaw.solver.image.PuzzleReadiness.GridProvenance.INFERRED);
         } finally {
             gapOutline.release();
+        }
+    }
+
+    private void writeExperimentalOutlines(Mat board, Mat foreground, PlacedPieceOutliner.Result initial,
+            Path output) throws IOException {
+        progressListener.accept("Generating experimental interlock preview; solver inputs are unchanged.");
+        var result = ExperimentalPlacedOutliner.trace(board, foreground, initial);
+        com.fasterxml.jackson.databind.node.ObjectNode json = REFINEMENT_JSON.valueToTree(result);
+        json.put("algorithm", "interlock-photo");
+        json.put("warning",
+                "Experimental candidates may be missing or incorrect; they are not solver inputs.");
+        REFINEMENT_JSON.writeValue(output.resolve("board-interlock-outlines.json").toFile(), json);
+        Mat preview = board.clone();
+        try {
+            for (var outline : result.outlines()) {
+                var polygon = outline.polygon();
+                for (int i = 0; i < polygon.size(); i++) {
+                    var first = polygon.get(i);
+                    var second = polygon.get((i + 1) % polygon.size());
+                    Imgproc.line(preview, new Point(first.x(), first.y()), new Point(second.x(), second.y()),
+                            new Scalar(255, 255, 0), 1);
+                }
+            }
+            OpenCvImages.writeImage(output.resolve("board-interlock-preview.png"), preview);
+        } finally {
+            preview.release();
+        }
+    }
+
+    private static void writeSeams(Path path, Mat board, List<Point[]> seams) throws IOException {
+        Mat image = Mat.zeros(board.rows(), board.cols(), CvType.CV_8UC1);
+        try {
+            for (Point[] seam : seams) {
+                for (int i = 1; i < seam.length; i++) {
+                    Imgproc.line(image, seam[i - 1], seam[i], new Scalar(255), 1);
+                }
+            }
+            OpenCvImages.writeImage(path, image);
+        } finally {
+            image.release();
         }
     }
 
@@ -668,13 +714,15 @@ final class DatasetAnnotationImageStages {
             Mat foregroundMask,
             Path outputDirectory,
             PendingBoardCut boardCut,
-            Set<String> confirmedLooseIds) {
+            Set<String> confirmedLooseIds,
+            JigsawImageService.BoardOutlineAlgorithm outlineAlgorithm) {
         BoardStageInput {
             Objects.requireNonNull(photo, "photo");
             Objects.requireNonNull(annotations, "annotations");
             Objects.requireNonNull(rectified, "rectified");
             Objects.requireNonNull(foregroundMask, "foregroundMask");
             Objects.requireNonNull(outputDirectory, "outputDirectory");
+            Objects.requireNonNull(outlineAlgorithm, "outlineAlgorithm");
         }
     }
 }

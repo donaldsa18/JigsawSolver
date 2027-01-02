@@ -32,6 +32,8 @@ import com.jigsaw.solver.image.AnnotationPipelineEvaluation.StageResult;
 import com.jigsaw.solver.image.AnnotationPipelineEvaluation.Status;
 import com.jigsaw.solver.image.CoordinateTransform;
 import com.jigsaw.solver.image.JigsawImageService.AnnotationAlgorithm;
+import com.jigsaw.solver.image.SyntheticPuzzle.BoardOutlineEvaluation;
+import com.jigsaw.solver.image.SyntheticPuzzle.BoardOutlineScore;
 import com.jigsaw.solver.image.SyntheticPuzzle.DetectionEvaluation;
 import com.jigsaw.solver.image.SyntheticPuzzle.TouchingSplitterEvaluation;
 import com.jigsaw.solver.image.internal.annotation.AnnotationStrategy;
@@ -61,6 +63,165 @@ public final class ScenePipelineEvaluation {
 
     public static AnnotationPipelineEvaluation evaluate(Path groundTruth, Path annotations) throws IOException {
         return evaluate(groundTruth, annotations, List.of(Stage.values()));
+    }
+
+    public static BoardOutlineEvaluation evaluateBoardOutlines(Path groundTruth, Path annotations) throws IOException {
+        SceneAnnotationEvaluation.detailedEvaluate(groundTruth, annotations);
+        JsonNode truth = JSON.readTree(groundTruth.toFile());
+        AnnotationData.Annotations actual = JSON.readValue(annotations.toFile(), AnnotationData.Annotations.class);
+        Path artifacts = RunPublication.resolveArtifactDirectory(parentDirectory(annotations),
+                actual.artifactDirectory());
+        try (InputsScope input = new InputsScope(truth, actual, groundTruth)) {
+            if (actual.coordinateMetadata() == null || actual.boardTrace() == null) {
+                return new BoardOutlineEvaluation(input.rows, input.columns, null, null,
+                        List.of("Saved board coordinate metadata or traces are unavailable."));
+            }
+            CoordinateTransform transform = actual.coordinateMetadata().photoToBoard();
+            int width = transform.targetWidth();
+            int height = transform.targetHeight();
+            List<Shape> expected = input.placed.stream().map(piece -> shape(piece.id(),
+                    mapped(piece.points().toArray(Point[]::new), transform))).toList();
+            Mat truthSeams = truthSeams(expected, width, height);
+            try {
+                var traces = actual.boardTrace().traces();
+                BoardOutlineScore standard = null;
+                Path seamPath = artifacts.resolve("board-seams.png");
+                if (traces != null && Files.isRegularFile(seamPath)) {
+                    List<Shape> predicted = SceneAnnotationEvaluation.shapes(JSON.valueToTree(traces), width, height);
+                    Mat seams = Imgcodecs.imread(seamPath.toString(), Imgcodecs.IMREAD_GRAYSCALE);
+                    try {
+                        standard = new BoardOutlineScore("standard", SceneAnnotationEvaluation.compare(expected,
+                                predicted, 0), seamScores(truthSeams, seams), null, null);
+                    } finally {
+                        seams.release();
+                    }
+                }
+                BoardOutlineScore experimental = null;
+                Path experimentalPath = artifacts.resolve("board-interlock-outlines.json");
+                if (Files.isRegularFile(experimentalPath)) {
+                    JsonNode result = JSON.readTree(experimentalPath.toFile());
+                    if (!"interlock-photo".equals(result.path("algorithm").asText())
+                            || !result.path("outlines").isArray() || !result.path("seams").isArray()) {
+                        throw new IOException("Invalid experimental board-outline artifact.");
+                    }
+                    List<Shape> predicted = new ArrayList<>();
+                    for (JsonNode outline : result.path("outlines")) {
+                        List<Point> polygon = SceneAnnotationEvaluation.polygon(outline.path("polygon"), width, height);
+                        predicted.add(shape("cell-" + outline.path("row").asInt() + "-"
+                                + outline.path("column").asInt(), polygon.toArray(Point[]::new)));
+                    }
+                    Mat seams = Mat.zeros(height, width, CvType.CV_8UC1);
+                    try {
+                        for (JsonNode line : result.path("seams")) {
+                            if (!line.isArray() || line.size() < 2) {
+                                throw new IOException("Invalid experimental board seam.");
+                            }
+                            Point previous = null;
+                            for (JsonNode point : line) {
+                                if (!point.path("x").isIntegralNumber() || !point.path("y").isIntegralNumber()
+                                        || !point.path("x").canConvertToInt() || !point.path("y").canConvertToInt()) {
+                                    throw new IOException("Invalid experimental seam coordinate.");
+                                }
+                                Point current = new Point(point.path("x").asInt(), point.path("y").asInt());
+                                if (current.x < 0 || current.x >= width || current.y < 0 || current.y >= height) {
+                                    throw new IOException("Experimental seam coordinate is outside the board.");
+                                }
+                                if (previous != null) {
+                                    Imgproc.line(seams, previous, current, new Scalar(255), 1);
+                                }
+                                previous = current;
+                            }
+                        }
+                        experimental = new BoardOutlineScore("interlock-photo",
+                                SceneAnnotationEvaluation.compare(expected, predicted, 0),
+                                seamScores(truthSeams, seams),
+                                result.path("incompleteCells").asInt(), result.path("uncertainCells").asInt());
+                    } finally {
+                        seams.release();
+                    }
+                }
+                return new BoardOutlineEvaluation(input.rows, input.columns, standard, experimental, List.of(
+                        "Cumulative saved predictions use generated truth only for scoring.",
+                        "Standard pieces are board traces; standard seams are the separately saved grid seams.",
+                        "Internal truth seams are placed-piece boundaries inside the eroded union of placed masks.",
+                        "Seam precision and recall use a two-pixel tolerance; missing denominators are omitted.",
+                        "Piece boundary scores cover matched pairs only; missed and extra pieces are listed separately.",
+                        "Synthetic scene accuracy does not establish real-photo accuracy."));
+            } finally {
+                truthSeams.release();
+            }
+        }
+    }
+
+    static Mat truthSeams(List<Shape> pieces, int width, int height) {
+        Mat union = Mat.zeros(height, width, CvType.CV_8UC1);
+        Mat boundaries = Mat.zeros(height, width, CvType.CV_8UC1);
+        Mat interior = new Mat();
+        Mat kernel = Imgproc.getStructuringElement(Imgproc.MORPH_ELLIPSE, new Size(7, 7));
+        try {
+            for (Shape piece : pieces) {
+                MatOfPoint contour = new MatOfPoint(piece.points().toArray(Point[]::new));
+                try {
+                    Imgproc.fillPoly(union, List.of(contour), new Scalar(255));
+                    Imgproc.drawContours(boundaries, List.of(contour), -1, new Scalar(255), 1);
+                } finally {
+                    contour.release();
+                }
+            }
+            Imgproc.erode(union, interior, kernel);
+            Core.bitwise_and(boundaries, interior, boundaries);
+            return boundaries;
+        } catch (RuntimeException | Error failure) {
+            boundaries.release();
+            throw failure;
+        } finally {
+            union.release();
+            interior.release();
+            kernel.release();
+        }
+    }
+
+    static Map<String, Double> seamScores(Mat expected, Mat actual) throws IOException {
+        if (actual.empty() || actual.rows() != expected.rows() || actual.cols() != expected.cols()) {
+            throw new IOException("Saved board seam dimensions do not match rectified board.");
+        }
+        Mat nearExpected = new Mat();
+        Mat nearActual = new Mat();
+        Mat overlap = new Mat();
+        Mat kernel = Imgproc.getStructuringElement(Imgproc.MORPH_ELLIPSE, new Size(5, 5));
+        try {
+            Imgproc.dilate(expected, nearExpected, kernel);
+            Imgproc.dilate(actual, nearActual, kernel);
+            double expectedPixels = Core.countNonZero(expected);
+            double actualPixels = Core.countNonZero(actual);
+            Core.bitwise_and(actual, nearExpected, overlap);
+            double matchedActual = Core.countNonZero(overlap);
+            Core.bitwise_and(expected, nearActual, overlap);
+            double matchedExpected = Core.countNonZero(overlap);
+            Map<String, Double> result = new LinkedHashMap<>();
+            result.put("expectedPixels", expectedPixels);
+            result.put("detectedPixels", actualPixels);
+            result.put("unmatchedDetectedPixels", actualPixels - matchedActual);
+            result.put("unmatchedExpectedPixels", expectedPixels - matchedExpected);
+            if (actualPixels > 0) {
+                result.put("precision", matchedActual / actualPixels);
+            }
+            if (expectedPixels > 0) {
+                result.put("recall", matchedExpected / expectedPixels);
+            }
+            if (actualPixels > 0 && expectedPixels > 0) {
+                double precision = matchedActual / actualPixels;
+                double recall = matchedExpected / expectedPixels;
+                result.put("f1", precision + recall == 0 ? 0 : 2 * precision * recall / (precision + recall));
+            }
+            result.put("tolerancePixels", 2.0);
+            return Map.copyOf(result);
+        } finally {
+            nearExpected.release();
+            nearActual.release();
+            overlap.release();
+            kernel.release();
+        }
     }
 
     public static List<TouchingSplitterEvaluation> evaluateSplitters(Path groundTruth, Path annotations)

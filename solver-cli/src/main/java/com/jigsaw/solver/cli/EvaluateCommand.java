@@ -40,6 +40,9 @@ final class EvaluateCommand {
         if (args.length >= 2 && "annotation-search".equals(args[1])) {
             return AnnotationSearchEvaluation.run(args, downloader);
         }
+        if (args.length >= 2 && "outline-search".equals(args[1])) {
+            return OutlineSearchEvaluation.run(args, downloader);
+        }
         Arguments arguments = parse(args);
         boolean keep = arguments.folder() != null;
         Path temporary = keep ? null : Files.createTempDirectory("jigsaw-evaluate");
@@ -60,7 +63,8 @@ final class EvaluateCommand {
             if (arguments.annotation()) {
                 return AnnotationEvaluation.run(project.generated(), project.detected(), arguments.settings().json(),
                         keep,
-                        arguments.settings().annotationAlgorithm(), arguments.settings().boardAlgorithm());
+                        arguments.settings().annotationAlgorithm(), arguments.settings().boardAlgorithm(),
+                        arguments.generate().boardOutlineAlgorithm());
             }
             return SceneSolveEvaluation.run(project.generated(), project.detected(), arguments.settings());
         } finally {
@@ -117,6 +121,9 @@ final class EvaluateCommand {
         }
         var generate = JigsawSolverCli.parseGenerateOptions("evaluate",
                 generateOptions.toArray(String[]::new), DEFAULT_PIECES, DEFAULT_COMPLETION, scene);
+        if (!annotation && generateOptions.contains("-board-outline-algorithm")) {
+            throw new IllegalArgumentException("-board-outline-algorithm applies only to annotation evaluation");
+        }
         if (generate.options().completionPercentage() == 100) {
             throw new IllegalArgumentException("evaluate needs loose pieces; use a -completion below 100");
         }

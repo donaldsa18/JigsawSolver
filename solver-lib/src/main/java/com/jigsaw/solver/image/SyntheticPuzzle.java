@@ -401,6 +401,21 @@ public final class SyntheticPuzzle {
         }
     }
 
+    /** Cumulative saved board predictions, scored in rectified-board pixels. */
+    public record BoardOutlineEvaluation(int expectedRows, int expectedColumns, BoardOutlineScore standard,
+            BoardOutlineScore experimental, List<String> limitations) {
+        public BoardOutlineEvaluation {
+            limitations = List.copyOf(limitations);
+        }
+    }
+
+    public record BoardOutlineScore(String algorithm, DetectionEvaluation pieces, Map<String, Double> seams,
+            Integer incompleteCells, Integer uncertainCells) {
+        public BoardOutlineScore {
+            seams = Map.copyOf(seams);
+        }
+    }
+
     /** Provenance for an externally sourced artwork copied into a generated run. */
     public record ArtworkSource(String provider, int objectId, String title, String artist,
             String creditLine, String objectUrl, String imageUrl, ArtworkProvenance provenance) {
@@ -458,6 +473,10 @@ public final class SyntheticPuzzle {
         return SceneAnnotationEvaluation.detailedEvaluate(groundTruth, annotations);
     }
 
+    public static BoardOutlineEvaluation evaluateBoardOutlines(Path groundTruth, Path annotations) throws IOException {
+        return ScenePipelineEvaluation.evaluateBoardOutlines(groundTruth, annotations);
+    }
+
     /** Scores individual production annotation operations using independent scene-derived inputs. */
     public static AnnotationPipelineEvaluation evaluateAnnotationStages(Path groundTruth, Path annotations)
             throws IOException {
@@ -484,5 +503,12 @@ public final class SyntheticPuzzle {
             JigsawImageService.AnnotationAlgorithm algorithm,
             JigsawImageService.BoardAnnotationAlgorithm boardAlgorithm) throws IOException {
         return SceneAnnotationEvaluation.annotate(groundTruth, output, algorithm, boardAlgorithm);
+    }
+
+    public static JigsawImageService.AnnotationResult annotateScene(Path groundTruth, Path output,
+            JigsawImageService.AnnotationAlgorithm algorithm,
+            JigsawImageService.BoardAnnotationAlgorithm boardAlgorithm,
+            JigsawImageService.BoardOutlineAlgorithm outlineAlgorithm) throws IOException {
+        return SceneAnnotationEvaluation.annotate(groundTruth, output, algorithm, boardAlgorithm, outlineAlgorithm);
     }
 }

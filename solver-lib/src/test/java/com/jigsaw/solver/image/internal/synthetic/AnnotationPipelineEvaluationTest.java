@@ -28,6 +28,36 @@ class AnnotationPipelineEvaluationTest {
     }
 
     @Test
+    void scoresInternalSeamsAndKeepsEmptyDenominatorsUnavailable() throws Exception {
+        var left = new SceneAnnotationEvaluation.Shape("left", List.of(
+                new org.opencv.core.Point(2, 2), new org.opencv.core.Point(20, 2),
+                new org.opencv.core.Point(20, 37), new org.opencv.core.Point(2, 37)),
+                new org.opencv.core.Rect(2, 2, 19, 36));
+        var right = new SceneAnnotationEvaluation.Shape("right", List.of(
+                new org.opencv.core.Point(20, 2), new org.opencv.core.Point(37, 2),
+                new org.opencv.core.Point(37, 37), new org.opencv.core.Point(20, 37)),
+                new org.opencv.core.Rect(20, 2, 18, 36));
+        var truth = ScenePipelineEvaluation.truthSeams(List.of(left, right), 40, 40);
+        var empty = org.opencv.core.Mat.zeros(40, 40, org.opencv.core.CvType.CV_8UC1);
+        try {
+            assertTrue(Core.countNonZero(truth) > 20);
+            assertEquals(0, truth.get(20, 2)[0]);
+            assertEquals(255, truth.get(20, 20)[0]);
+            var perfect = ScenePipelineEvaluation.seamScores(truth, truth);
+            assertEquals(1.0, perfect.get("precision"));
+            assertEquals(1.0, perfect.get("recall"));
+            assertEquals(1.0, perfect.get("f1"));
+            var missed = ScenePipelineEvaluation.seamScores(truth, empty);
+            assertEquals(0.0, missed.get("recall"));
+            assertFalse(missed.containsKey("precision"));
+            assertFalse(ScenePipelineEvaluation.seamScores(empty, empty).containsKey("f1"));
+        } finally {
+            truth.release();
+            empty.release();
+        }
+    }
+
+    @Test
     void maintainsSeededBoardMaskAccuracy(@TempDir Path directory) throws Exception {
         Path artwork = directory.resolve("artwork.png");
         BufferedImage image = new BufferedImage(512, 512, BufferedImage.TYPE_INT_RGB);

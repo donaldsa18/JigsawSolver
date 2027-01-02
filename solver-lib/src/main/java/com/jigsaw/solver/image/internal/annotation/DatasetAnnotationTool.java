@@ -159,8 +159,18 @@ public final class DatasetAnnotationTool {
             JigsawImageService.AnnotationAlgorithm algorithm,
             JigsawImageService.BoardAnnotationAlgorithm boardAlgorithm)
             throws IOException {
+        return process(photo, selection, outputDirectory, algorithm, boardAlgorithm,
+                JigsawImageService.BoardOutlineAlgorithm.STANDARD);
+    }
+
+    public Annotations process(Mat photo, Annotations selection, Path outputDirectory,
+            JigsawImageService.AnnotationAlgorithm algorithm,
+            JigsawImageService.BoardAnnotationAlgorithm boardAlgorithm,
+            JigsawImageService.BoardOutlineAlgorithm outlineAlgorithm)
+            throws IOException {
         AnnotationStrategy strategy = AnnotationStrategy.forAlgorithm(Objects.requireNonNull(algorithm, "algorithm"));
         Objects.requireNonNull(boardAlgorithm, "boardAlgorithm");
+        Objects.requireNonNull(outlineAlgorithm, "outlineAlgorithm");
         stages.accept(JigsawImageService.ProcessingStage.RECTIFY_WORKSPACE);
         Point[] boardCorners = toOpenCvPoints(selection.board());
         Point[] looseCorners = toOpenCvPoints(selection.loosePieceRegion());
@@ -254,7 +264,7 @@ public final class DatasetAnnotationTool {
                             BoardPieceTraceReport boardTrace = imageStages.process(
                                     new DatasetAnnotationImageStages.BoardStageInput(
                                             photo, processed, rectified, foregroundMask, outputDirectory,
-                                            boardCut, confirmedLooseIds));
+                                            boardCut, confirmedLooseIds, outlineAlgorithm));
                             processed = new Annotations(
                                     processed.photo(), processed.imageWidth(), processed.imageHeight(),
                                     processed.board(), processed.loosePieceRegion(), processed.referenceImage(),

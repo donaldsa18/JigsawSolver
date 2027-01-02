@@ -17,6 +17,7 @@ import com.jigsaw.solver.image.JigsawImageService;
 import com.jigsaw.solver.image.JigsawImageService.AnnotationAlgorithm;
 import com.jigsaw.solver.image.JigsawImageService.AnnotationResult;
 import com.jigsaw.solver.image.JigsawImageService.BoardAnnotationAlgorithm;
+import com.jigsaw.solver.image.JigsawImageService.BoardOutlineAlgorithm;
 import com.jigsaw.solver.image.JigsawImageService.PieceSize;
 import com.jigsaw.solver.image.JigsawImageService.SolveAlgorithm;
 import com.jigsaw.solver.image.JigsawImageService.SolveOptions;
@@ -97,7 +98,12 @@ public final class JigsawSolverCli {
     }
 
     record GenerateArguments(SyntheticPuzzle.Options options, boolean white, AnnotationAlgorithm annotationAlgorithm,
-            BoardAnnotationAlgorithm boardAlgorithm, ArtworkProvider artworkProvider) {
+            BoardAnnotationAlgorithm boardAlgorithm, BoardOutlineAlgorithm boardOutlineAlgorithm,
+            ArtworkProvider artworkProvider) {
+        GenerateArguments(SyntheticPuzzle.Options options, boolean white, AnnotationAlgorithm annotationAlgorithm,
+                BoardAnnotationAlgorithm boardAlgorithm, ArtworkProvider artworkProvider) {
+            this(options, white, annotationAlgorithm, boardAlgorithm, BoardOutlineAlgorithm.STANDARD, artworkProvider);
+        }
     }
 
     static GenerateArguments parseGenerateOptions(String command, String[] args, int defaultPieces,
@@ -117,15 +123,17 @@ public final class JigsawSolverCli {
         ArtworkProvider artworkProvider = ArtworkProvider.RIJKSMUSEUM;
         AnnotationAlgorithm annotationAlgorithm = AnnotationAlgorithm.GRABCUT;
         BoardAnnotationAlgorithm boardAlgorithm = BoardAnnotationAlgorithm.DEFAULT;
+        BoardOutlineAlgorithm boardOutlineAlgorithm = BoardOutlineAlgorithm.STANDARD;
         Set<String> seen = new HashSet<>();
         for (int index = 0; index < args.length; index++) {
             String option = args[index];
             if (!Set.of("-white", "-image", "-pieces", "-seed", "-completion", "-cut", "-megapixels",
-                    "-annotation-algorithm", "-board-annotation-algorithm", "-arrangement", "-board-pieces",
+                    "-annotation-algorithm", "-board-annotation-algorithm", "-board-outline-algorithm",
+                    "-arrangement", "-board-pieces",
                     "-no-board-pieces", "-reference-sheet", "-reference", "-manufacturer", "-artwork-source")
                     .contains(option)
                     || ((option.equals("-megapixels") || option.equals("-annotation-algorithm")
-                            || option.equals("-board-annotation-algorithm")
+                            || option.equals("-board-annotation-algorithm") || option.equals("-board-outline-algorithm")
                             || option.equals("-arrangement") || option.equals("-board-pieces")
                             || option.equals("-no-board-pieces")
                             || option.equals("-reference-sheet") || option.equals("-reference")
@@ -165,6 +173,7 @@ public final class JigsawSolverCli {
                     case "-megapixels" -> megapixels = Double.parseDouble(value);
                     case "-annotation-algorithm" -> annotationAlgorithm = AnnotationAlgorithm.fromCliName(value);
                     case "-board-annotation-algorithm" -> boardAlgorithm = BoardAnnotationAlgorithm.fromCliName(value);
+                    case "-board-outline-algorithm" -> boardOutlineAlgorithm = BoardOutlineAlgorithm.fromCliName(value);
                     case "-arrangement" -> arrangement = SyntheticPuzzle.SceneArrangement.fromCliName(value);
                     case "-reference" -> referenceStyle = SyntheticPuzzle.ReferenceStyle.fromCliName(value);
                     case "-manufacturer" -> manufacturer = SyntheticPuzzle.Manufacturer.fromCliName(value);
@@ -192,7 +201,8 @@ public final class JigsawSolverCli {
         options = new SyntheticPuzzle.Options(
                 options.rows(), options.columns(), seed, image, completion, scene, cutStyle, megapixels, arrangement,
                 boardPieces, referenceStyle, manufacturer);
-        return new GenerateArguments(options, white, annotationAlgorithm, boardAlgorithm, artworkProvider);
+        return new GenerateArguments(options, white, annotationAlgorithm, boardAlgorithm, boardOutlineAlgorithm,
+                artworkProvider);
     }
 
     static void generateDataset(Path output, GenerateArguments generate, ArtworkDownloader downloader,
@@ -248,7 +258,7 @@ public final class JigsawSolverCli {
             Path truth = synthetic.resolve(SyntheticPuzzle.readGenerated(synthetic).annotationArtifacts())
                     .resolve("scene-ground-truth.json");
             var result = SyntheticPuzzle.annotateScene(truth, project.detected(), generate.annotationAlgorithm(),
-                    generate.boardAlgorithm());
+                    generate.boardAlgorithm(), generate.boardOutlineAlgorithm());
             System.out.printf(
                     "Annotated the scene using known regions; detected %d loose-piece candidates. Review %s%n",
                     result.pieceCandidateCount(), result.previewPath());
@@ -293,6 +303,8 @@ public final class JigsawSolverCli {
         boolean algorithmSpecified = false;
         BoardAnnotationAlgorithm boardAlgorithm = BoardAnnotationAlgorithm.DEFAULT;
         boolean boardAlgorithmSpecified = false;
+        BoardOutlineAlgorithm outlineAlgorithm = BoardOutlineAlgorithm.STANDARD;
+        boolean outlineAlgorithmSpecified = false;
         for (int index = 2; index < args.length; index++) {
             if (args[index].equals("-silent")) {
                 if (silent) {
@@ -316,6 +328,12 @@ public final class JigsawSolverCli {
                 }
                 boardAlgorithm = BoardAnnotationAlgorithm.fromCliName(args[index]);
                 boardAlgorithmSpecified = true;
+            } else if (args[index].equals("-board-outline-algorithm")) {
+                if (outlineAlgorithmSpecified || ++index >= args.length) {
+                    throw new IllegalArgumentException("annotate accepts one -board-outline-algorithm name");
+                }
+                outlineAlgorithm = BoardOutlineAlgorithm.fromCliName(args[index]);
+                outlineAlgorithmSpecified = true;
             } else if (args[index].startsWith("-")) {
                 throw new IllegalArgumentException("Unknown annotate option: " + args[index]);
             } else if (outputDirectorySpecified) {
@@ -333,9 +351,10 @@ public final class JigsawSolverCli {
         boolean success = false;
         try {
             result = silent
-                    ? service.annotateSaved(photoPath, outputDirectory, force, algorithm, boardAlgorithm)
+                    ? service.annotateSaved(photoPath, outputDirectory, force, algorithm, boardAlgorithm,
+                            outlineAlgorithm)
                     : service.annotate(photoPath, outputDirectory, new DesktopRegionSelector(), force, algorithm,
-                            boardAlgorithm);
+                            boardAlgorithm, outlineAlgorithm);
             success = true;
         } finally {
             progress.finish(success);
@@ -510,11 +529,13 @@ public final class JigsawSolverCli {
                           java -jar jigsaw-solver.jar annotate <photo> [output-folder] [-silent] [-force]
                             [-annotation-algorithm grabcut|auto|threshold]
                             [-board-annotation-algorithm table|threshold|shadow|reference|none]
+                            [-board-outline-algorithm standard|interlock-photo]
                             Select image regions, detect pieces, and save polygons, cutouts, and rectified images.
                             The reference artwork selection can be skipped.
                             -silent reuses saved regions from annotations.json without opening selection windows.
                             -annotation-algorithm selects the detector (default: grabcut).
                             -board-annotation-algorithm finds loose pieces inside the puzzle (default: table).
+                            -board-outline-algorithm interlock-photo writes an experimental preview only.
                           java -jar jigsaw-solver.jar solve <project-or-dataset> [reference-image|choose] [-gif] [-no-flip]
                             [-min-score 0..1] [-min-margin 0..1] [-algorithm <name>] [-color-check] [-force]
                             Assemble pieces and create an MP4 of unconfirmed suggestions.
@@ -530,6 +551,7 @@ public final class JigsawSolverCli {
                             [-megapixels <0.1..48>] (scene or annotation)
                             [-annotation-algorithm grabcut|auto|threshold] (scene or annotation)
                             [-board-annotation-algorithm table|threshold|shadow|reference|none] (scene or annotation)
+                            [-board-outline-algorithm standard|interlock-photo] (annotation only)
                             [-arrangement spaced|touching|clustered] (scene or annotation)
                             [-board-pieces|-no-board-pieces] (scene or annotation; default: board pieces)
                             [-reference-sheet] (scene or annotation; same as -reference poster)
@@ -552,16 +574,23 @@ public final class JigsawSolverCli {
                             [-white | -image <path>] [-pieces <count>] [-seed <integer>] [-completion 0..99]
                             [-megapixels <0.1..48>] [-annotation-algorithm grabcut|auto|threshold]
                             [-board-annotation-algorithm table|threshold|shadow|reference|none]
+                            [-board-outline-algorithm standard|interlock-photo]
                             [-board-pieces|-no-board-pieces] [-json]
                             Run 18 scenes: three seeds, three cut styles, spaced/touching; third seed is held out.
                           java -jar jigsaw-solver.jar evaluate annotation-search <new-output-directory>
                             -seed <integer> -count <1..1000> [annotation options] [-json]
                             Rank consecutive synthetic scenes by detection quality and retain every case.
+                          java -jar jigsaw-solver.jar evaluate outline-search <new-output-directory>
+                            (-seeds <n,n,...> | -seed <n> [-count <1..1000>] | -count <1..1000>)
+                            [scene and annotation options] [-json]
+                            Compare standard and experimental outlines on the same scenes. With -count alone,
+                            generate random seeds; with -seed and -count, use a consecutive range.
                           java -jar jigsaw-solver.jar generate puzzle|scene <output-directory> [-white | -image <path>]
                             [-pieces <count>] [-seed <integer>] [-completion 0..100] [-cut <style>]
                             [-megapixels <0.1..48>]
                             [-annotation-algorithm grabcut|auto|threshold] (scene only)
                             [-board-annotation-algorithm table|threshold|shadow|reference|none] (scene only)
+                            [-board-outline-algorithm standard|interlock-photo] (scene only)
                             [-arrangement spaced|touching|clustered] (scene only)
                             [-board-pieces|-no-board-pieces] (scene only; by default some loose pieces lie
                               inside the unfinished puzzle)
