@@ -57,7 +57,8 @@ class ContourSolveStageTest {
     }
 
     @ParameterizedTest
-    @CsvSource({"BEST_BUDDY,0", "BEST_BUDDY,50", "LOOP_CONSTRAINTS,0", "LOOP_CONSTRAINTS,50",
+    @CsvSource({"BEST_BUDDY,0", "BEST_BUDDY,50", "BEST_BUDDY_ELASTIC,0", "BEST_BUDDY_ELASTIC,50", "LOOP_CONSTRAINTS,0",
+            "LOOP_CONSTRAINTS,50",
             "GENETIC,0", "GENETIC,50"})
     void experimentalAssemblersUseSavedInputsAndKeepFixedCells(
             JigsawImageService.SolveAlgorithm algorithm, int completion, @TempDir Path directory) throws Exception {
@@ -91,6 +92,43 @@ class ContourSolveStageTest {
                 assertTrue(looseSlots.contains(suggestion.slotId()), "A fixed board cell must not be overwritten.");
             }
         }
+    }
+
+    @Test
+    void elasticBestBuddyUsesArtworkWithFixedPieces(@TempDir Path directory) throws Exception {
+        Mat artwork = new Mat(128, 128, CvType.CV_8UC3, new Scalar(20, 40, 200));
+        Path image = directory.resolve("art.png");
+        try {
+            Imgproc.rectangle(artwork, new Rect(64, 0, 64, 128),
+                    new Scalar(200, 30, 20), -1);
+            assertTrue(Imgcodecs.imwrite(image.toString(), artwork));
+        } finally {
+            artwork.release();
+        }
+        Path root = directory.resolve("partial");
+        var puzzle = SyntheticPuzzle.generate(root, new SyntheticPuzzle.Options(2, 2, 42, image, 50));
+        var options = new JigsawImageService.SolveOptions(null, false, false, 0.55, 0.01,
+                JigsawImageService.SolveAlgorithm.BEST_BUDDY_ELASTIC);
+        var result = new JigsawImageService().solveWithoutPublishing(root, options);
+        assertTrue(result.colorAvailable());
+        assertEquals(4, result.assembly().totalPieces());
+        assertEquals(puzzle.placements().size(),
+                result.suggestions().size() + result.assembly().unresolvedPieceIds().size());
+        assertTrue(result.note().contains("best-buddy-elastic"));
+    }
+
+    @Test
+    void elasticBestBuddyWithoutArtworkMatchesShapeOnlyPartialBoard(@TempDir Path directory) throws Exception {
+        Path root = directory.resolve("partial");
+        SyntheticPuzzle.generate(root, new SyntheticPuzzle.Options(3, 3, 42, null, 50));
+        var service = new JigsawImageService();
+        var baseline = service.solveWithoutPublishing(root, new JigsawImageService.SolveOptions(
+                null, false, false, 0.55, 0.01, JigsawImageService.SolveAlgorithm.BEST_BUDDY));
+        var elastic = service.solveWithoutPublishing(root, new JigsawImageService.SolveOptions(
+                null, false, false, 0.55, 0.01, JigsawImageService.SolveAlgorithm.BEST_BUDDY_ELASTIC));
+        assertFalse(elastic.colorAvailable());
+        assertEquals(baseline.assembly(), elastic.assembly());
+        assertEquals(baseline.suggestions(), elastic.suggestions());
     }
 
     @ParameterizedTest

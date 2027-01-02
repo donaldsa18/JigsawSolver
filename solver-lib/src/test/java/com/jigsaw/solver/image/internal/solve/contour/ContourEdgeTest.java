@@ -48,6 +48,24 @@ public class ContourEdgeTest {
                 new ContourEdge.Sample(0, 0), new ContourEdge.Sample(0, 0))));
     }
 
+    @Test
+    void colorAwareEdgesPreferMatchingArtworkWithoutChangingShapeOnlyEdges() {
+        var tab = profile(40, true);
+        var hole = profile(40, false);
+        double[][] red = new double[6][3];
+        double[][] blue = new double[6][3];
+        for (int i = 0; i < red.length; i++) {
+            red[i][1] = 180;
+            blue[i][1] = 40;
+        }
+        var coloredTab = new ContourEdge(tab, red);
+        var matching = new ContourEdge(hole, red);
+        var different = new ContourEdge(hole, blue);
+        assertTrue(coloredTab.distance(matching) < coloredTab.distance(different));
+        assertEquals(new ContourEdge(tab).distance(new ContourEdge(hole)),
+                coloredTab.distance(new ContourEdge(hole)), 1e-12);
+    }
+
     public static List<ContourEdge.Sample> profile(double amplitude, boolean tab) {
         double x = tab ? -amplitude : amplitude;
         return List.of(new ContourEdge.Sample(0, 0), new ContourEdge.Sample(0, 30),

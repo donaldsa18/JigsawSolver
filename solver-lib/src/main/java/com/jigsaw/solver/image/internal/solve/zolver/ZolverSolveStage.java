@@ -39,7 +39,8 @@ public final class ZolverSolveStage {
         int columns = grid.columns();
         var slots = assembly.slots();
         var matches = assembly.matches();
-        String note = "Algorithm: zolver. Experimental border-first edge assembly; scores are relative edge "
+        String note = "Algorithm: " + prepared.algorithm().cliName()
+                + ". Experimental border-first edge assembly; scores are relative edge "
                 + "similarities, not probabilities; the initial anchor has no score. Only the selected candidate is "
                 + "reported. Shape overlap and "
                 + "outside-slot fraction were not measured. Flip and slot score/margin options do not apply. "
@@ -71,7 +72,7 @@ public final class ZolverSolveStage {
     /** Assembles validated computational inputs without reading annotation data or artifacts. */
     public static Assembly assemble(PreparedPuzzle prepared) throws IOException {
         prepared.readiness().requireReady();
-        if (prepared.algorithm() != SolveAlgorithm.ZOLVER) {
+        if (!prepared.algorithm().isZolver()) {
             throw new IOException("Prepared puzzle algorithm does not match Zolver.");
         }
         Mat board = prepared.board();
@@ -91,7 +92,8 @@ public final class ZolverSolveStage {
                         extracted.centerX() * piece.boardScale(), extracted.centerY() * piece.boardScale()));
             }
         }
-        List<ZolverAssembly.Placement> placements = ZolverAssembly.solve(pieces, rows, columns);
+        List<ZolverAssembly.Placement> placements = ZolverAssembly.solve(pieces, rows, columns,
+                prepared.algorithm() == SolveAlgorithm.ZOLVER_ELASTIC);
         var slots = BoardGridSlots.fullGrid(board.cols(), board.rows(), columns, rows);
         List<BoardSlotMatch> matches = new ArrayList<>();
         for (var placement : placements) {

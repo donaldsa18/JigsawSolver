@@ -122,7 +122,7 @@ final class GeneratedSolveEvaluation {
     }
 
     static String unsupportedReason(SolveAlgorithm algorithm, int placed) {
-        if (algorithm == SolveAlgorithm.ZOLVER && placed > 0) {
+        if (algorithm.isZolver() && placed > 0) {
             return "Zolver requires an unstarted puzzle.";
         }
         return null;

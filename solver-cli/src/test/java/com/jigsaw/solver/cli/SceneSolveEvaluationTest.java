@@ -268,7 +268,7 @@ class SceneSolveEvaluationTest {
                 segmentation, null, 1, new JigsawImageService.GridHint(null, 4, 4), solvers, errors);
         assertTrue(errors.isEmpty(), errors.toString());
         for (var solver : solvers) {
-            if (solver.algorithm().equals("zolver")) {
+            if (SolveAlgorithm.fromCliName(solver.algorithm()).isZolver()) {
                 assertEquals("unsupported", solver.status());
             } else {
                 assertEquals("ok", solver.status(), solver.toString());
@@ -278,7 +278,7 @@ class SceneSolveEvaluationTest {
                 assertTrue(solver.note().contains("Inventory mismatch"));
             }
         }
-        assertEquals(5, solvers.size());
+        assertEquals(SolveAlgorithm.values().length, solvers.size());
     }
 
     @Test

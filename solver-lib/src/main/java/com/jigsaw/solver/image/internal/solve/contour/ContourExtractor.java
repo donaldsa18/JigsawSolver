@@ -35,10 +35,18 @@ public final class ContourExtractor {
     }
 
     public static Extracted extract(String id, Mat alpha, boolean validatePiece) throws IOException {
+        return extract(id, alpha, validatePiece, null);
+    }
+
+    public static Extracted extract(String id, Mat alpha, boolean validatePiece, Mat bgr) throws IOException {
         if (alpha == null || alpha.empty() || alpha.type() != CvType.CV_8UC1) {
             throw new IOException("PuzzleSolver requires a single-channel piece mask: " + id);
         }
+        if (bgr != null && (bgr.type() != CvType.CV_8UC3 || bgr.rows() != alpha.rows() || bgr.cols() != alpha.cols())) {
+            throw new IOException("Piece artwork dimensions do not match its mask: " + id);
+        }
         Mat binary = new Mat();
+        Mat lab = new Mat();
         Mat padded = new Mat();
         Mat hierarchy = new Mat();
         Mat emptyMask = new Mat();
@@ -47,6 +55,9 @@ public final class ContourExtractor {
         List<MatOfPoint> contours = new ArrayList<>();
         try {
             Imgproc.threshold(alpha, binary, 127, 255, Imgproc.THRESH_BINARY);
+            if (bgr != null) {
+                Imgproc.cvtColor(bgr, lab, Imgproc.COLOR_BGR2Lab);
+            }
             int area = Core.countNonZero(binary);
             if (area < 100) {
                 throw new IOException("PuzzleSolver piece mask is too small: " + id);
@@ -118,7 +129,16 @@ public final class ContourExtractor {
                     Point point = contour.get((start + offset) % contour.size());
                     points.add(new ContourEdge.Sample(point.x, point.y));
                 }
-                edges.add(new ContourEdge(points));
+                double[][] colors = bgr == null ? null : new double[32][3];
+                if (colors != null) {
+                    for (int sample = 0; sample < colors.length; sample++) {
+                        Point p = contour.get((start + (int) Math.round((double) count * sample
+                                / (colors.length - 1))) % contour.size());
+                        colors[sample] = EdgeArtwork.sample(lab, binary,
+                                new Point(p.x - padding, p.y - padding));
+                    }
+                }
+                edges.add(new ContourEdge(points, colors));
             }
             long outer = edges.stream().filter(edge -> edge.type() == ContourEdge.Type.FLAT).count();
             if (validatePiece && outer > 2) {
@@ -136,6 +156,7 @@ public final class ContourExtractor {
             return new Extracted(List.copyOf(edges), alignment, centerX / 4, centerY / 4);
         } finally {
             binary.release();
+            lab.release();
             padded.release();
             hierarchy.release();
             emptyMask.release();

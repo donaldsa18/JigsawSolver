@@ -170,7 +170,7 @@ public final class ColorChecker {
         try {
             double centerX;
             double centerY;
-            if (algorithm == SolveAlgorithm.ZOLVER) {
+            if (algorithm.isZolver()) {
                 double[] center = ZolverColorCenter.extract(piece.id(), piece.cutout(), true);
                 centerX = center[0] * piece.boardScale();
                 centerY = center[1] * piece.boardScale();
