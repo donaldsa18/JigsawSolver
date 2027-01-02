@@ -239,28 +239,34 @@ public final class DatasetAnnotationTool {
                                                             + "threshold detector instead. Review the piece outlines.");
                         }
                         deletePieceImages(outputDirectory.resolve("pieces"));
+                        SkippedPieces skipped = new SkippedPieces(progressListener);
                         List<PieceCandidateAnnotation> pieces = outlines.isPresent()
                                 ? exportSlicedPieces(
                                         photo, rectified, outlines.get(),
                                         "grabcut".equals(detection.method()) ? size : null,
-                                        candidates, outputDirectory)
+                                        candidates, outputDirectory, skipped)
                                 : exportDetectedPieces(
-                                        photo, rectified, looseDetection, candidates, outputDirectory);
+                                        photo, rectified, looseDetection, candidates, outputDirectory, skipped);
                         Set<String> confirmedLooseIds = new HashSet<>();
                         if (boardAlgorithm == JigsawImageService.BoardAnnotationAlgorithm.THRESHOLD) {
                             pieces.addAll(exportBoardPieces(photo, rectified, looseDetection.pieceSize(), candidates,
-                                    outputDirectory, workspaceReference));
+                                    outputDirectory, workspaceReference, skipped));
                             pieces.addAll(exportSlicedPieces(photo, rectified,
                                     withoutDuplicateBoardOutlines(boardOutlines, rectified, candidates),
-                                    null, candidates, outputDirectory));
+                                    null, candidates, outputDirectory, skipped));
                         } else if (boardAlgorithm != JigsawImageService.BoardAnnotationAlgorithm.NONE) {
                             List<PieceCandidateAnnotation> onBoard = exportSlicedPieces(photo, rectified,
-                                    boardOutlines, null, candidates, outputDirectory);
+                                    boardOutlines, null, candidates, outputDirectory, skipped);
                             pieces.addAll(onBoard);
                             // Table surrounds these, so they are loose even if they match the artwork below.
                             if (boardAlgorithm == JigsawImageService.BoardAnnotationAlgorithm.TABLE) {
                                 onBoard.forEach(piece -> confirmedLooseIds.add(piece.id()));
                             }
+                        }
+                        if (skipped.count() > 0) {
+                            progressListener.accept("Warning: skipped " + skipped.count()
+                                    + " oversized piece candidate(s). Any real piece among them is missing from "
+                                    + "the results; review the preview.");
                         }
                         Annotations processed = new Annotations(
                                 selection.photo(),
@@ -465,42 +471,48 @@ public final class DatasetAnnotationTool {
             PerspectiveCropper.RectifiedRegion rectified,
             LoosePieceDetectionPipeline.DetectionResult looseDetection,
             List<PieceCandidate> candidates,
-            Path outputDirectory) throws IOException {
+            Path outputDirectory,
+            SkippedPieces skipped) throws IOException {
         reportDiscardedCandidates("outside the board", looseDetection);
         return exportWorkspaceCandidates(photo, rectified, looseDetection.candidates(), looseDetection.pieceSize(),
-                candidates, outputDirectory);
+                candidates, outputDirectory, skipped);
     }
 
     private List<PieceCandidateAnnotation> exportBoardPieces(Mat photo,
             PerspectiveCropper.RectifiedRegion rectified, LoosePieceDetectionPipeline.PieceSizeEstimate size,
-            List<PieceCandidate> candidates, Path outputDirectory, Point[] workspaceReference) throws IOException {
+            List<PieceCandidate> candidates, Path outputDirectory, Point[] workspaceReference, SkippedPieces skipped)
+            throws IOException {
         progressListener.accept("Checking the board area for loose pieces...");
         try (LoosePieceDetectionPipeline.DetectionResult boardDetection = new LoosePieceDetectionPipeline()
                 .detect(rectified.image(), null, rectified.excludedPolygon(), size, workspaceReference)) {
             reportDiscardedCandidates("on the board", boardDetection);
             return exportWorkspaceCandidates(photo, rectified, boardDetection.candidates(), size, candidates,
-                    outputDirectory);
+                    outputDirectory, skipped);
         }
     }
 
-    private static List<PieceCandidateAnnotation> exportWorkspaceCandidates(Mat photo,
+    static List<PieceCandidateAnnotation> exportWorkspaceCandidates(Mat photo,
             PerspectiveCropper.RectifiedRegion rectified, List<PieceCandidate> detected,
-            LoosePieceDetectionPipeline.PieceSizeEstimate size, List<PieceCandidate> candidates, Path outputDirectory)
-            throws IOException {
+            LoosePieceDetectionPipeline.PieceSizeEstimate size, List<PieceCandidate> candidates, Path outputDirectory,
+            SkippedPieces skipped) throws IOException {
         PieceCandidateSplitter splitter = new PieceCandidateSplitter();
         int first = candidates.size();
         for (PieceCandidate candidate : detected) {
             if (PolygonContainment.contains(rectified.includedPolygon(), candidate.contour())) {
-                candidates.addAll(splitter.split(rectified.image(), candidate, size,
-                        String.format("piece-%04d", candidates.size() + 1)));
+                candidates.addAll(splitter.split(rectified.image(), candidate, size, skipped.nextId(candidates)));
             }
         }
         List<PieceCandidateAnnotation> pieces = new ArrayList<>();
-        for (int i = first; i < candidates.size(); i++) {
-            PieceCandidate candidate = candidates.get(i);
+        for (PieceCandidate candidate : List.copyOf(candidates.subList(first, candidates.size()))) {
             String id = candidate.piece().id();
-            PieceImageExporter.Metadata image = PieceImageExporter.write(
-                    rectified.image(), candidate, id, outputDirectory.resolve("pieces"));
+            PieceImageExporter.Metadata image;
+            try {
+                image = PieceImageExporter.write(
+                        rectified.image(), candidate, id, outputDirectory.resolve("pieces"));
+            } catch (PieceImageExporter.OversizedCutoutException oversized) {
+                skipped.discard(candidates, candidate, oversized);
+                continue;
+            }
             pieces.add(toAnnotation(candidate, id, rectified.inverseTransform(), photo.cols(), photo.rows(), image,
                     image.canonicalToSource() == null
                             ? null
@@ -508,6 +520,32 @@ public final class DatasetAnnotationTool {
                                     "canonical-cutout", "rectified-workspace")));
         }
         return pieces;
+    }
+
+    /** Reports candidates left out for exceeding the cutout limit; their IDs are not reused. */
+    static final class SkippedPieces {
+        private final Consumer<String> listener;
+        private int count;
+
+        SkippedPieces(Consumer<String> listener) {
+            this.listener = listener;
+        }
+
+        int count() {
+            return count;
+        }
+
+        private String nextId(List<PieceCandidate> candidates) {
+            return String.format("piece-%04d", candidates.size() + count + 1);
+        }
+
+        private void discard(List<PieceCandidate> candidates, PieceCandidate candidate,
+                PieceImageExporter.OversizedCutoutException reason) {
+            candidates.remove(candidate);
+            candidate.close();
+            count++;
+            listener.accept("Warning: skipping piece candidate. " + reason.getMessage());
+        }
     }
 
     private void reportDiscardedCandidates(
@@ -523,13 +561,14 @@ public final class DatasetAnnotationTool {
      * Turns outlines found on the photo into workspace candidates, saving each cutout perspective-corrected at
      * the board's native resolution rather than the workspace's.
      */
-    private static List<PieceCandidateAnnotation> exportSlicedPieces(
+    static List<PieceCandidateAnnotation> exportSlicedPieces(
             Mat photo,
             PerspectiveCropper.RectifiedRegion rectified,
             List<MatOfPoint> outlines,
             LoosePieceDetectionPipeline.PieceSizeEstimate pieceSize,
             List<PieceCandidate> candidates,
-            Path outputDirectory) throws IOException {
+            Path outputDirectory,
+            SkippedPieces skipped) throws IOException {
         Mat toWorkspace = new Mat();
         Mat enlarge = Mat.eye(3, 3, CvType.CV_64F);
         Mat toNative = new Mat();
@@ -567,7 +606,7 @@ public final class DatasetAnnotationTool {
             LoosePieceDetectionPipeline.PieceSizeEstimate splitSize = outsideSplitSize(pieceSize, bounds);
             List<PieceCandidateAnnotation> pieces = new ArrayList<>();
             for (MatOfPoint outline : ordered) {
-                String id = String.format("piece-%04d", candidates.size() + 1);
+                String id = skipped.nextId(candidates);
                 PieceCandidate source = workspaceCandidate(
                         rectified.image(), transform(outline, toWorkspace), id);
                 List<PieceCandidate> split;
@@ -594,6 +633,8 @@ public final class DatasetAnnotationTool {
                         pieces.add(toAnnotation(
                                 candidate, candidateId, rectified.inverseTransform(), photo.cols(), photo.rows(), image,
                                 image.canonicalToSource()));
+                    } catch (PieceImageExporter.OversizedCutoutException oversized) {
+                        skipped.discard(candidates, candidate, oversized);
                     } finally {
                         if (transformedOutline) {
                             sourceOutline.release();

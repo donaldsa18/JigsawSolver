@@ -545,11 +545,15 @@ GrabCut estimates table color from the selected region boundary; when reliable s
 Cutout export checks both the source bounding box and the expanded canonical rotation before
 allocating native-resolution cutouts or their supersampled/float intermediates. Workspace trace
 mask bounds are also checked before supersampling. Each is limited
-to 2,000,000 pixels and 32,766 pixels per side. An oversized candidate stops annotation with its
-ID and dimensions instead of silently dropping a potentially genuine group or publishing it as a
-single piece. This is a work limit, not a foreground classifier or guarantee that smaller groups
-are valid pieces; very large genuine candidates can also be rejected. The public annotation
-workflow publishes transactionally, so a failed run does not replace the previous report.
+to 2,000,000 pixels and 32,766 pixels per side. An over-limit candidate raises
+`OversizedCutoutException` before allocation. Annotation export catches only that type, drops the
+candidate before the trace mask is built, warns with its ID and dimensions, reports the total, and
+continues; other export errors still abort. Skipped IDs are consumed so a warning never names a
+later piece. Stopping the run (the earlier behavior) lost all work for one bad detection; the cost
+of skipping is that a genuine large group can be left out, which readiness reports as an inventory
+mismatch. The warnings are not saved, so a cached rerun does not repeat them. This is a work limit,
+not a foreground classifier or guarantee that smaller groups are valid pieces. The public
+annotation workflow publishes transactionally, so a failed run does not replace the previous report.
 
 Outside-piece distance splitting calibrates its working size from the detected outlines projected
 into the rectified workspace. With at least ten outlines, each estimated dimension is raised to

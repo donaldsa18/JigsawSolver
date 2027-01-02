@@ -210,10 +210,14 @@ An optional live-camera mode highlights a detected loose piece and draws a guide
 - Smooth small segmentation noise without erasing real jigsaw features.
 - Detect touching or merged pieces and propose splits; expose uncertain splits for correction.
 - Before allocating a piece cutout or its mask/rotation intermediates, reject source or expanded
-  canonical bounds above 2,000,000 pixels or 32,766 pixels per side, reporting the candidate ID
-  and dimensions. Apply the same limit to workspace bounds before supersampling a trace mask.
-  Do not silently drop oversized contours or treat them as confirmed individual pieces; genuine
-  large groups can also hit this conservative work limit.
+  canonical bounds above 2,000,000 pixels or 32,766 pixels per side. Apply the same limit to
+  workspace bounds before supersampling a trace mask.
+- Skip an over-limit loose-piece candidate and continue with the rest (issue #97); one bad
+  detection must not abort the run. Never skip silently: report its ID, dimensions and limit plus
+  the total skipped. Leave it out of cutouts, trace mask, annotations and inventory, and do not
+  reuse its ID. A genuine large group can also hit this conservative work limit, in which case
+  readiness reports the inventory mismatch (solvers without partial assembly still refuse it). If
+  every candidate is skipped, the result is the same as detecting no pieces.
 - **Oversized-cutout safeguard (partial issue #85):** One saved 100-candidate real-photo run had
   14 rectified boxes exceeding 2.2 times the estimated width or height. Its largest canonical
   cutout was 7,130 x 6,347 (45,254,110 pixels); only one of the 100 saved canonical cutouts

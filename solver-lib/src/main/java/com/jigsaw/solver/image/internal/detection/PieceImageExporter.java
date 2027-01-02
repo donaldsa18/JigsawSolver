@@ -95,9 +95,18 @@ public final class PieceImageExporter {
     private static void checkCutoutDimensions(int width, int height, String id, String stage) throws IOException {
         if (width <= 0 || height <= 0 || width > MAX_CUTOUT_SIDE || height > MAX_CUTOUT_SIDE
                 || (long) width * height > MAX_CUTOUT_PIXELS) {
-            throw new IOException("Detected piece " + id + " has an oversized " + stage + " cutout ("
+            throw new OversizedCutoutException("Detected piece " + id + " has an oversized " + stage + " cutout ("
                     + width + "x" + height + "); review the outline or use a smaller loose-piece region. "
                     + "Cutout limit: " + MAX_CUTOUT_PIXELS + " pixels and " + MAX_CUTOUT_SIDE + " pixels per side.");
+        }
+    }
+
+    /** A candidate rejected by the cutout work limit, before anything was allocated or written for it. */
+    public static final class OversizedCutoutException extends IOException {
+        private static final long serialVersionUID = 1L;
+
+        private OversizedCutoutException(String message) {
+            super(message);
         }
     }
 
