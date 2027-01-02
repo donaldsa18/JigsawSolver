@@ -45,6 +45,50 @@ class DatasetAnnotationCandidateExporterTest {
     }
 
     @Test
+    void selectedMethodControlsSizeAssistedSplittingAfterFallback(@TempDir Path outputDirectory) throws Exception {
+        Mat photo = new Mat(360, 500, CvType.CV_8UC3, new Scalar(80, 90, 100));
+        Scalar color = new Scalar(240, 240, 240);
+        for (Point center : List.of(new Point(60, 70), new Point(420, 70), new Point(60, 290),
+                new Point(420, 290))) {
+            Imgproc.rectangle(photo, new Rect((int) center.x - 20, (int) center.y - 20, 40, 40),
+                    color, Imgproc.FILLED);
+        }
+        MatOfPoint touching = rectangle(300, 160, 80, 40);
+        Point[] board = {new Point(180, 130), new Point(280, 130), new Point(280, 230), new Point(180, 230)};
+        Point[] region = {new Point(10, 10), new Point(490, 10), new Point(490, 350), new Point(10, 350)};
+        try (var rectified = PerspectiveCropper.rectifyRegion(photo, board, region);
+                var loose = new LoosePieceDetectionPipeline().detect(
+                        rectified.image(), rectified.excludedPolygon(), rectified.includedPolygon(), null, null)) {
+            assertTrue(loose.pieceSize() != null);
+            var exporter = new DatasetAnnotationCandidateExporter(message -> {
+            });
+            for (var method : AnnotationStrategy.Method.values()) {
+                var attempts = new ArrayList<AnnotationStrategy.NamedAttempt>();
+                if (method != AnnotationStrategy.Method.GRABCUT) {
+                    attempts.add(new AnnotationStrategy.NamedAttempt(AnnotationStrategy.Method.GRABCUT,
+                            () -> new AnnotationStrategy.Unavailable("no seeds")));
+                }
+                attempts.add(new AnnotationStrategy.NamedAttempt(method,
+                        () -> new AnnotationStrategy.Candidates(List.of())));
+                try (var selected = AnnotationStrategy.ranked(attempts);
+                        var exported = exporter.export(photo, rectified, loose, Optional.of(List.of(touching)),
+                                selected.method(), JigsawImageService.BoardAnnotationAlgorithm.NONE, List.of(),
+                                null, outputDirectory)) {
+                    if (method == AnnotationStrategy.Method.GRABCUT) {
+                        assertTrue(exported.annotations().size() > 1);
+                    } else {
+                        assertEquals("grabcut: no seeds", selected.fallbackReason());
+                        assertEquals(1, exported.annotations().size());
+                    }
+                }
+            }
+        } finally {
+            touching.release();
+            photo.release();
+        }
+    }
+
+    @Test
     void correctsUndersizedSplitterEstimateFromTypicalOutlines() {
         List<Rect> outlines = new ArrayList<>();
         for (int i = 0; i < 10; i++) {
@@ -195,7 +239,7 @@ class DatasetAnnotationCandidateExporterTest {
                     rectified,
                     looseDetection,
                     Optional.empty(),
-                    "threshold",
+                    AnnotationStrategy.Method.THRESHOLD,
                     JigsawImageService.BoardAnnotationAlgorithm.NONE,
                     List.of(),
                     null,
@@ -251,7 +295,7 @@ class DatasetAnnotationCandidateExporterTest {
                     rectified,
                     looseDetection,
                     Optional.of(List.of(outsideOutline)),
-                    "threshold",
+                    AnnotationStrategy.Method.THRESHOLD,
                     JigsawImageService.BoardAnnotationAlgorithm.TABLE,
                     List.of(boardOutline),
                     null,

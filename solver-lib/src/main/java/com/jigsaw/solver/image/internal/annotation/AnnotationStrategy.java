@@ -24,6 +24,27 @@ public interface AnnotationStrategy {
     Result detect(Mat photo, Point[] loose, Point[] board,
             LoosePieceDetectionPipeline.PieceSizeEstimate size, Point[] reference) throws IOException;
 
+    enum Method {
+        GRABCUT("grabcut", true), FOREST_REFINED("forest-refined", false), FOREST("forest", false), WARM_TABLE(
+                "warm-table", false), LOCAL_TABLE("local-table", false), THRESHOLD("threshold", false);
+
+        private final String reportName;
+        private final boolean sizeAssistedSplitting;
+
+        Method(String reportName, boolean sizeAssistedSplitting) {
+            this.reportName = reportName;
+            this.sizeAssistedSplitting = sizeAssistedSplitting;
+        }
+
+        public String reportName() {
+            return reportName;
+        }
+
+        boolean sizeAssistedSplitting() {
+            return sizeAssistedSplitting;
+        }
+    }
+
     sealed interface Outcome permits Candidates, Unavailable, Failed {
     }
 
@@ -91,11 +112,9 @@ public interface AnnotationStrategy {
     }
 
     /** Owns any candidate contours until closed or transferred. */
-    record Result(String method, Outcome outcome, String fallbackReason) implements AutoCloseable {
+    record Result(Method method, Outcome outcome, String fallbackReason) implements AutoCloseable {
         public Result {
-            if (method == null || method.isBlank()) {
-                throw new IllegalArgumentException("Annotation method must be named.");
-            }
+            Objects.requireNonNull(method, "method");
             Objects.requireNonNull(outcome, "outcome");
         }
 
@@ -112,33 +131,33 @@ public interface AnnotationStrategy {
         Outcome detect() throws IOException;
     }
 
-    record NamedAttempt(String method, Attempt attempt) {
+    record NamedAttempt(Method method, Attempt attempt) {
     }
 
     static AnnotationStrategy forAlgorithm(AnnotationAlgorithm algorithm) {
         return switch (algorithm) {
             case GRABCUT -> (photo, loose, board, size, reference) -> ranked(List.of(
-                    new NamedAttempt("grabcut", () -> {
+                    new NamedAttempt(Method.GRABCUT, () -> {
                         try {
                             return new Candidates(RegionSeededGrabCut.slice(photo, loose, board, reference));
                         } catch (RegionSeededGrabCut.UnsuitableException failure) {
                             return new Unavailable(String.valueOf(failure.getMessage()));
                         }
                     }),
-                    new NamedAttempt("forest-refined", () -> forest(photo, loose, board, reference, true)),
-                    new NamedAttempt("forest", () -> forest(photo, loose, board, reference, false)),
-                    new NamedAttempt("warm-table",
+                    new NamedAttempt(Method.FOREST_REFINED, () -> forest(photo, loose, board, reference, true)),
+                    new NamedAttempt(Method.FOREST, () -> forest(photo, loose, board, reference, false)),
+                    new NamedAttempt(Method.WARM_TABLE,
                             () -> fromOptional(
                                     GrabCutPieceSlicer.sliceOutsideBoard(photo, loose, board, size, reference))),
-                    new NamedAttempt("local-table",
+                    new NamedAttempt(Method.LOCAL_TABLE,
                             () -> fromOptional(
                                     LocalTablePieceDetector.detectOutside(photo, loose, board, size, reference)))));
             case AUTO -> (photo, loose, board, size, reference) -> {
                 Outcome outcome = fromOptional(
                         GrabCutPieceSlicer.sliceOutsideBoard(photo, loose, board, size, reference));
-                return new Result(outcome instanceof Candidates ? "warm-table" : "threshold", outcome, null);
+                return new Result(outcome instanceof Candidates ? Method.WARM_TABLE : Method.THRESHOLD, outcome, null);
             };
-            case THRESHOLD -> (photo, loose, board, size, reference) -> new Result("threshold",
+            case THRESHOLD -> (photo, loose, board, size, reference) -> new Result(Method.THRESHOLD,
                     new Unavailable("threshold selected"), null);
         };
     }
@@ -167,13 +186,13 @@ public interface AnnotationStrategy {
                 outcome = new Failed(failure);
             }
             if (outcome instanceof Unavailable unavailable) {
-                reasons.add(named.method() + (unavailable.genericUnsuitable() ? " " : ": ")
+                reasons.add(named.method().reportName() + (unavailable.genericUnsuitable() ? " " : ": ")
                         + unavailable.reason());
             } else {
                 return new Result(named.method(), outcome, reasons.isEmpty() ? null : String.join("; ", reasons));
             }
         }
         String reason = String.join("; ", reasons);
-        return new Result("threshold", new Unavailable(reason), reason);
+        return new Result(Method.THRESHOLD, new Unavailable(reason), reason);
     }
 }

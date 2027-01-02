@@ -356,7 +356,8 @@ public final class ScenePipelineEvaluation {
             if (result.outcome() instanceof AnnotationStrategy.Failed failed) {
                 throw failed.failure();
             }
-            note = "Selected algorithm: " + algorithm.cliName() + ". Actual method: " + result.method()
+            note = "Selected algorithm: " + algorithm.cliName() + ". Actual method: "
+                    + result.method().reportName()
                     + ". Oracle piece scale; outside-board detection only; source-photo pixels."
                     + (result.fallbackReason() == null ? "" : " Fallback: " + result.fallbackReason());
             if (result.outcome() instanceof AnnotationStrategy.Candidates candidates) {
