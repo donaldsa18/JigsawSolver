@@ -288,8 +288,13 @@ default, and does not establish real-photo correctness.
 - coordinate metadata and transform matrices;
 - reference availability and board/reference fingerprints;
 - board traces and progress estimates;
+- optional user-confirmed puzzle piece count;
 - outside and board annotation algorithms and actual outside-board method;
 - run identity and compact/per-run history.
+
+When loading synthetic annotations, solve normalizes legacy candidate rotations through an
+annotation copy that preserves all other metadata. In particular, the confirmed count remains
+available to flag a conflicting saved grid during readiness checks.
 
 Missing or malformed data must cause an explicit error or unavailable measurement. Previous
 annotation formats are not loaded.
