@@ -446,7 +446,9 @@ keeps ordinary project changes from rebuilding OpenCV.
 The verification jobs pull that digest with package-read credentials. Java 21
 comes from the image; the library job installs Java 17 without replacing the
 private native dependency. No Maven cache is restored over the image's private
-repository. The full job checks the MP4 backend before building, retains all quality
+repository. Each job trusts only its checked-out workspace in Git's global
+configuration, because the runner mount and container user can have different
+owners. The full job checks the MP4 backend before building, retains all quality
 and coverage gates, compiles benchmarks, and uploads the container-built CLI.
 Changed-line coverage installs its Python tool in a virtual environment rather than
 modifying the image's externally managed Python. Formatting and status-report jobs

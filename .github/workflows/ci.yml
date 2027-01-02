@@ -89,6 +89,9 @@ jobs:
           ref: ${{ needs.format.outputs.sha || github.sha }}
           fetch-depth: 0
 
+      - name: Trust the checked-out container workspace
+        run: git config --global --add safe.directory "$GITHUB_WORKSPACE"
+
       - name: Merge PR base into formatted head for verification
         if: github.event_name == 'pull_request' && needs.format.outputs.sha != ''
         shell: bash
