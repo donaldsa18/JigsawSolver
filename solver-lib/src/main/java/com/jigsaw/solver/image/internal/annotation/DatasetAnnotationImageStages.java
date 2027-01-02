@@ -131,37 +131,45 @@ final class DatasetAnnotationImageStages {
         }
 
         stages.accept(JigsawImageService.ProcessingStage.WRITE_PREVIEWS);
-        Mat rectifiedLooseMask = polygonMask(
-                rectified.image().rows(),
-                rectified.image().cols(),
-                new MatOfPoint(rectified.includedPolygon()),
-                null);
-        Mat rectifiedLoose = new Mat(
-                rectified.image().rows(), rectified.image().cols(), rectified.image().type(),
-                new Scalar(127, 127, 127));
-        Mat backgroundRemoved = transparentImage(rectified.image(), foregroundMask);
+        MatOfPoint rectifiedContour = new MatOfPoint(rectified.includedPolygon());
+        Mat rectifiedLooseMask = null;
+        Mat rectifiedLoose = null;
+        Mat backgroundRemoved = null;
         try {
+            rectifiedLooseMask = polygonMask(
+                    rectified.image().rows(), rectified.image().cols(), rectifiedContour, null);
+            rectifiedLoose = new Mat(
+                    rectified.image().rows(), rectified.image().cols(), rectified.image().type(),
+                    new Scalar(127, 127, 127));
+            backgroundRemoved = transparentImage(rectified.image(), foregroundMask);
             rectified.image().copyTo(rectifiedLoose, rectifiedLooseMask);
             OpenCvImages.writeImage(outputDirectory.resolve("loose-pieces-rectified.jpg"), rectifiedLoose);
             OpenCvImages.writeImage(outputDirectory.resolve("loose-pieces-background-removed.png"), backgroundRemoved);
         } finally {
-            rectifiedLooseMask.release();
-            rectifiedLoose.release();
-            backgroundRemoved.release();
+            rectifiedContour.release();
+            if (rectifiedLooseMask != null) {
+                rectifiedLooseMask.release();
+            }
+            if (rectifiedLoose != null) {
+                rectifiedLoose.release();
+            }
+            if (backgroundRemoved != null) {
+                backgroundRemoved.release();
+            }
         }
 
         Mat preview = OpenCvImages.createPreview(photo);
-        double scaleX = (double) preview.cols() / photo.cols();
-        double scaleY = (double) preview.rows() / photo.rows();
-        MatOfPoint boardContour = scaledContour(annotations.board(), scaleX, scaleY);
-        MatOfPoint looseContour = scaledContour(annotations.loosePieceRegion(), scaleX, scaleY);
-        Mat looseMask = polygonMask(
-                preview.rows(),
-                preview.cols(),
-                new MatOfPoint(looseContour.toArray()),
-                new MatOfPoint(boardContour.toArray()));
-        Mat loosePhoto = new Mat(preview.rows(), preview.cols(), preview.type(), new Scalar(127, 127, 127));
+        MatOfPoint boardContour = null;
+        MatOfPoint looseContour = null;
+        Mat looseMask = null;
+        Mat loosePhoto = null;
         try {
+            double scaleX = (double) preview.cols() / photo.cols();
+            double scaleY = (double) preview.rows() / photo.rows();
+            boardContour = scaledContour(annotations.board(), scaleX, scaleY);
+            looseContour = scaledContour(annotations.loosePieceRegion(), scaleX, scaleY);
+            looseMask = polygonMask(preview.rows(), preview.cols(), looseContour, boardContour);
+            loosePhoto = new Mat(preview.rows(), preview.cols(), preview.type(), new Scalar(127, 127, 127));
             preview.copyTo(loosePhoto, looseMask);
             Imgproc.polylines(preview, List.of(boardContour), true, new Scalar(0, 140, 255), 3);
             Imgproc.polylines(preview, List.of(looseContour), true, new Scalar(255, 180, 0), 3);
@@ -198,10 +206,18 @@ final class DatasetAnnotationImageStages {
             OpenCvImages.writeImage(outputDirectory.resolve("loose-pieces-excluding-board.jpg"), loosePhoto);
             OpenCvImages.writeImage(outputDirectory.resolve("annotations-preview.jpg"), preview);
         } finally {
-            boardContour.release();
-            looseContour.release();
-            looseMask.release();
-            loosePhoto.release();
+            if (boardContour != null) {
+                boardContour.release();
+            }
+            if (looseContour != null) {
+                looseContour.release();
+            }
+            if (looseMask != null) {
+                looseMask.release();
+            }
+            if (loosePhoto != null) {
+                loosePhoto.release();
+            }
             preview.release();
         }
         return boardTrace;
@@ -619,23 +635,33 @@ final class DatasetAnnotationImageStages {
                 Imgproc.fillPoly(mask, List.of(excludedContour), new Scalar(0));
             }
             return mask;
-        } finally {
-            includedContour.release();
-            if (excludedContour != null) {
-                excludedContour.release();
-            }
+        } catch (RuntimeException | Error exception) {
+            mask.release();
+            throw exception;
         }
     }
 
     private static Mat transparentImage(Mat image, Mat alpha) {
         List<Mat> channels = new ArrayList<>();
-        Core.split(image, channels);
-        channels.add(alpha.clone());
-        Mat rgba = new Mat();
+        Mat alphaChannel = null;
+        Mat rgba = null;
         try {
+            Core.split(image, channels);
+            alphaChannel = alpha.clone();
+            channels.add(alphaChannel);
+            rgba = new Mat();
             Core.merge(channels, rgba);
-            return rgba;
+            Mat result = rgba;
+            rgba = null;
+            return result;
         } finally {
+            if (rgba != null) {
+                rgba.release();
+            }
+            if (alphaChannel != null) {
+                channels.remove(alphaChannel);
+                alphaChannel.release();
+            }
             channels.forEach(Mat::release);
         }
     }

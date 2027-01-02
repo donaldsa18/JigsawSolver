@@ -52,13 +52,14 @@ final class DatasetAnnotationCandidateExporter {
             PerspectiveCropper.RectifiedRegion rectified,
             LoosePieceDetectionPipeline.DetectionResult looseDetection,
             Optional<List<MatOfPoint>> looseOutlines,
-            String detectionMethod,
+            AnnotationStrategy.Method detectionMethod,
             JigsawImageService.BoardAnnotationAlgorithm boardAlgorithm,
             List<MatOfPoint> boardOutlines,
             Point[] workspaceReference,
             Path outputDirectory) throws IOException {
         Objects.requireNonNull(looseDetection, "looseDetection");
         Objects.requireNonNull(looseOutlines, "looseOutlines");
+        Objects.requireNonNull(detectionMethod, "detectionMethod");
         Objects.requireNonNull(boardAlgorithm, "boardAlgorithm");
         deletePieceImages(outputDirectory.resolve("pieces"));
         try (CandidateOwner owner = new CandidateOwner()) {
@@ -67,7 +68,7 @@ final class DatasetAnnotationCandidateExporter {
             List<PieceCandidateAnnotation> annotations = looseOutlines.isPresent()
                     ? exportSlicedPieces(
                             photo, rectified, looseOutlines.get(),
-                            "grabcut".equals(detectionMethod) ? looseDetection.pieceSize() : null,
+                            detectionMethod.sizeAssistedSplitting() ? looseDetection.pieceSize() : null,
                             candidates, outputDirectory, skipped)
                     : exportDetectedPieces(photo, rectified, looseDetection, candidates, outputDirectory, skipped);
             Set<String> confirmedLooseIds = new HashSet<>();
