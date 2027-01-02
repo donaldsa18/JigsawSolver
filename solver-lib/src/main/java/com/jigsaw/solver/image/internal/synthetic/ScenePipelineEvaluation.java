@@ -515,7 +515,7 @@ public final class ScenePipelineEvaluation {
             Mat baseline = alpha.clone();
             try {
                 if (input.occlusion != null) {
-                    baseline.setTo(new org.opencv.core.Scalar(255), input.occlusion);
+                    baseline.setTo(new Scalar(255), input.occlusion);
                 }
                 MaskScores.compare(input.foreground, baseline)
                         .forEach((name, value) -> metrics.put("before." + name, value));
@@ -619,7 +619,7 @@ public final class ScenePipelineEvaluation {
         List<GridOccupancy.Cell> baselineCells;
         try {
             if (input.occlusion != null) {
-                baselineForeground.setTo(new org.opencv.core.Scalar(255), input.occlusion);
+                baselineForeground.setTo(new Scalar(255), input.occlusion);
             }
             baselineCells = GridOccupancy.classify(baselineForeground, input.columns, input.rows);
         } finally {
@@ -744,7 +744,7 @@ public final class ScenePipelineEvaluation {
     private static Mat withoutOcclusion(Mat mask, Mat occlusion) {
         Mat visible = mask.clone();
         if (occlusion != null) {
-            visible.setTo(new org.opencv.core.Scalar(0), occlusion);
+            visible.setTo(new Scalar(0), occlusion);
         }
         return visible;
     }
