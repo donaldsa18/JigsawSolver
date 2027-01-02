@@ -11,3 +11,4 @@
 - Use TDD
 - Update progress in the GitHub issue, add comments, change the status, etc.
 - When optimizing against a sample scene or dataset, be sure to validate the changes against a wider dataset at the end to ensure general applicability. We don't want to optimize for a specific case at the expense of overall correctness.
+- Avoid updating GitHub issues with comments about how you started working on something. Only comment when you've have results to share.
