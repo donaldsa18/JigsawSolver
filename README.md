@@ -29,6 +29,29 @@ Pull requests must keep each module at 80% line and 70% branch coverage, and cov
 The executable is `solver-cli\target\solver-cli.jar`.
 To format Java sources, run `mvn spotless:apply`.
 
+### Container verification
+
+Build the experimental Linux x86-64 CI image, then run verification with the
+repository mounted as its workspace:
+
+```powershell
+docker build -t jigsaw-ci .
+docker run --rm --mount "type=bind,source=$($PWD.Path),target=/workspace" jigsaw-ci
+```
+
+The image builds OpenCV 4.9.0 with FFmpeg and checks MP4 encoding and decoding.
+Its private Maven repository contains a replacement Linux native binary; do not
+mount another Maven repository over `/opt/maven-repository`. Container-built CLI
+JARs include that binary and require compatible Linux FFmpeg runtime libraries.
+This is a headless verification image, not a portable desktop distribution.
+Use a normal clone: a Windows Git worktree's `.git` pointer is not valid inside
+the Linux container unless its referenced Git directories are also mounted.
+Shell scripts must use LF line endings; use a fresh checkout if an existing
+Windows checkout still has CRLF shell scripts.
+Windows bind mounts can be slow; use a Linux-local checkout or Docker volume
+for performance comparisons.
+See [DESIGN.md](DESIGN.md#container-verification-image) for details.
+
 ## Quick start
 
 ```powershell

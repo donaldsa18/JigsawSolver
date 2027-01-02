@@ -85,6 +85,33 @@ Status: Spotless, PMD, CPD, Error Prone, and SpotBugs run during `mvn clean veri
 
 GitHub Actions runs headless verification of the full reactor on Windows with Java 21 and the library on Linux with Java 17, and compiles the corresponding benchmark sources. Linux CLI tests are excluded because the bundled OpenCV runtime lacks the MP4 video backend; Windows runs those tests. CI publishes test and analysis reports and the Windows CLI JAR.
 
+Container experiment (#115, #121): provide a reusable Linux x86-64 Java 21/Maven image
+that builds checksum-verified OpenCV 4.9.0 with FFmpeg, replaces only the Linux
+native entry in its private Maven dependency, and checks mp4v encoding and decoding
+through the Java binding during image creation. Preserve the Java API, other
+platform binaries and all existing video tests. Container artifacts MUST be
+identified as requiring compatible FFmpeg runtime libraries; do not present them
+as portable upstream builds. This avoids production loader changes, but native
+build equivalence and full-suite success require validation. Image construction
+time and cached verification time MUST be reported separately; Docker alone does
+not remove the need for a Linux host or establish a CI speedup.
+
+Local Docker Desktop validation (2027-01-02): the image's three-frame mp4v
+encode/decode check passed. On a Linux-local copy of revision `aa353e8`, full
+headless verification reported 678 tests with no failures or errors (19 skipped);
+all eight CI-script tests passed. Packaging/native-loader verification, Spotless,
+PMD/CPD, Error Prone and SpotBugs passed. Overall coverage passed at 93.30% lines /
+77.51% branches for the library and 80.88% / 71.11% for the CLI; benchmark sources
+compiled. Changed-line coverage and hosted container CI were not exercised.
+One successful image build took 20m 45s with some earlier layers cached; its final
+uncompressed size was about 1.32 GB. Reusing that image with largely cold Maven
+dependencies took 20m 02s for `clean verify` and 1m 26s for benchmark compilation.
+The complete validation command, including copying the checkout and script tests,
+took 21m 52s. A Windows bind-mount trial was stopped after unusually slow
+compilation; LF shell-script checkout was also required. These local measurements
+are not comparable to hosted Windows CI and do not establish a speedup. Native
+image construction must be amortized across builds.
+
 CI MUST apply and check Spotless formatting on every push to `main` and on same-repository PRs,
 and push a Java-only bot commit when fixes are needed. Fork PRs MUST remain check-only with no write
 credentials. Formatter errors, rejected pushes and analyzer findings MUST fail explicitly; no force

@@ -408,6 +408,33 @@ compiles benchmark sources and uploads test/static-analysis reports.
 Tests are JUnit 5 tests in matching packages, with external-client contract tests in a separate
 package. Synthetic image tests are deterministic. File runs use temporary directories.
 
+### Container verification image
+
+The root Dockerfile builds an experimental Linux x86-64 Java 21/Maven image.
+OpenCV 4.9.0 is built from a checksum-verified source archive with static OpenCV
+modules and a dynamically linked FFmpeg backend. A separate final stage contains
+FFmpeg runtime libraries, Node 24 and Python for the existing CI scripts.
+Native compilation uses two workers to bound memory usage; build the image once
+and reuse it rather than rebuilding native code for every verification run.
+
+Only `nu/pattern/opencv/linux/x86_64/libopencv_java490.so` in the image's private
+`org.openpnp:opencv:4.9.0-0` Maven dependency is replaced. The Java classes and other
+platform binaries remain unchanged. This deliberately produces a container-specific
+dependency and shaded CLI, without changing the application loader or skipping video
+tests. The same-version replacement must pass the existing suite; it is not assumed
+equivalent to the upstream native build. The image build also runs a three-frame
+mp4v encode/decode check through the actual Java dependency.
+
+The private repository is `/opt/maven-repository`, selected by `MAVEN_ARGS`.
+Do not override that path or mount a different dependency cache over it.
+Bind-mount the checkout at `/workspace`; the default command runs headless
+`mvn clean verify`. Coverage scripts and benchmark compilation remain separate
+commands, as in CI. The Dockerfile does not change the workflow or publish an image.
+Container-built artifacts require the compatible FFmpeg shared libraries included
+in the image and are not standalone Linux distributions. Licensing review is
+required before redistributing the native binary and its codec dependencies.
+GitHub Actions container jobs still need a Linux host runner.
+
 For release verification from the repository root:
 
 ```powershell
