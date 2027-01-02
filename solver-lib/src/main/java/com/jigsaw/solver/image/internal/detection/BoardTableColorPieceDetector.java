@@ -131,8 +131,9 @@ public final class BoardTableColorPieceDetector {
             int samples = 0;
             Point point = new Point();
             for (int i = 0; i < pixels; i++) {
+                int row = i / columns;
                 point.x = i % columns;
-                point.y = i / columns;
+                point.y = row;
                 if (valid[i] != 0 && outer.contains(point) && !board.contains(point)) {
                     ring[i] = true;
                     samples++;
