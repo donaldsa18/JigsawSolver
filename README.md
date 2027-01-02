@@ -60,8 +60,9 @@ submitting; this does not automatically detect or choose the reference region.
 
 Review the generated preview, piece cutouts, and any suggestions. Use the
 separate annotation command if you want to inspect them before solving.
-If annotation reports an oversized cutout, review the selected area and try a
-smaller loose-piece region; unusually large genuine groups can also trigger this limit.
+Annotation skips a piece candidate that is too large to cut out and warns about
+it. If it was a real piece, it is missing from the results; review the selected
+area and try a smaller loose-piece region.
 
 Photo-inferred grids must be independently checked before solving. Pass their
 confirmed board-image dimensions as `-grid <rows>x<columns>`; optionally add
