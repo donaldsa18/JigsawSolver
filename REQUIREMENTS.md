@@ -1654,8 +1654,8 @@ seam-free noise controls still yielded no grid. In a separate local timing check
 four measured repetitions per case, median full-trace times were 0.126 to 0.176 s for seed 26006 and
 0.155 to 0.195 s for the 20x20 seed 26012. These small, sequential samples are not a controlled
 performance benchmark. Real-photo seam accuracy and reliable uncertainty reporting remain unverified.
-The [before/after seam comparison](docs/experiments/issue80/seam-tracing-before-after.jpg) shows
-the same input in each pair, including the unresolved weak-mask case.
+The [before/after seam comparison in PR #81](https://github.com/donaldsa18/JigsawSolver/pull/81)
+shows the same input in each pair, including the unresolved weak-mask case.
 
 An evaluation against the seeded-table renderer used 16 pieces and 50% completion, with loose pieces
 on the board enabled (now `-board-pieces`). It predates the selectable annotation detectors, so
