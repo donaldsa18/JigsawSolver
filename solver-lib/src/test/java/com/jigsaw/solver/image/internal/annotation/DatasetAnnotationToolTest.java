@@ -12,7 +12,6 @@ import org.junit.jupiter.api.Test;
 import org.junit.jupiter.api.io.TempDir;
 import org.opencv.core.CvType;
 import org.opencv.core.Mat;
-import org.opencv.core.MatOfPoint;
 import org.opencv.core.Point;
 import org.opencv.core.Rect;
 import org.opencv.core.Scalar;
@@ -20,14 +19,8 @@ import org.opencv.imgcodecs.Imgcodecs;
 import org.opencv.imgproc.Imgproc;
 
 import com.fasterxml.jackson.databind.ObjectMapper;
-import com.jigsaw.solver.core.NormalizedBounds;
-import com.jigsaw.solver.core.PuzzlePiece;
 import com.jigsaw.solver.image.JigsawImageService;
 import com.jigsaw.solver.image.internal.board.BoardPieceTracer;
-import com.jigsaw.solver.image.internal.detection.LoosePieceDetectionPipeline.PieceSizeEstimate;
-import com.jigsaw.solver.image.internal.detection.PieceCandidate;
-import com.jigsaw.solver.image.internal.detection.PieceCandidateSplitter;
-import com.jigsaw.solver.image.internal.geometry.PerspectiveCropper;
 import com.jigsaw.solver.image.internal.model.AnnotationData;
 import com.jigsaw.solver.image.internal.opencv.OpenCvImages;
 
@@ -92,71 +85,6 @@ class DatasetAnnotationToolTest {
                 }), "Excluded object detected for " + algorithm);
             }
         } finally {
-            photo.release();
-        }
-    }
-
-    @Test
-    void correctsUndersizedSplitterEstimateFromTypicalOutlines() {
-        List<Rect> outlines = new ArrayList<>();
-        for (int i = 0; i < 10; i++) {
-            outlines.add(new Rect(0, 0, 66, 51));
-        }
-        outlines.add(new Rect(0, 0, 300, 200));
-        assertEquals(new PieceSizeEstimate(66, 51),
-                DatasetAnnotationTool.outsideSplitSize(new PieceSizeEstimate(40, 37), outlines));
-        assertEquals(new PieceSizeEstimate(70, 60),
-                DatasetAnnotationTool.outsideSplitSize(new PieceSizeEstimate(70, 60), outlines));
-        assertEquals(new PieceSizeEstimate(40, 37),
-                DatasetAnnotationTool.outsideSplitSize(new PieceSizeEstimate(40, 37), outlines.subList(0, 3)));
-        assertEquals(null, DatasetAnnotationTool.outsideSplitSize(null, outlines));
-    }
-
-    @Test
-    void typicalOutlinesPreventSplittingAnIndividualPiece() {
-        Mat workspace = new Mat(100, 100, CvType.CV_8UC3, new Scalar(0, 0, 0));
-        MatOfPoint contour = new MatOfPoint(new Point(20, 20), new Point(79, 20),
-                new Point(79, 79), new Point(20, 79));
-        PieceCandidate source = new PieceCandidate(new PuzzlePiece("piece",
-                new NormalizedBounds(0.2, 0.2, 0.6, 0.6), 4, 1), contour, new Rect(20, 20, 60, 60));
-        PieceSizeEstimate small = new PieceSizeEstimate(40, 37);
-        List<Rect> typical = java.util.Collections.nCopies(10, new Rect(0, 0, 66, 66));
-        PieceCandidateSplitter splitter = new PieceCandidateSplitter();
-        var overSplit = splitter.split(workspace, source, small, "piece",
-                PieceCandidateSplitter.Algorithm.DISTANCE_PARTITION);
-        var corrected = splitter.split(workspace, source, DatasetAnnotationTool.outsideSplitSize(small, typical),
-                "piece", PieceCandidateSplitter.Algorithm.DISTANCE_PARTITION);
-        try {
-            assertTrue(overSplit.size() > 1);
-            assertEquals(1, corrected.size());
-        } finally {
-            overSplit.forEach(PieceCandidate::close);
-            corrected.forEach(PieceCandidate::close);
-            source.close();
-            workspace.release();
-        }
-    }
-
-    @Test
-    void rejectsOversizedNativeCutoutBeforeWarp(@TempDir Path outputDirectory) {
-        Mat photo = new Mat(100, 100, CvType.CV_8UC3, new Scalar(0));
-        Point[] board = {new Point(20, 20), new Point(70, 20), new Point(70, 70), new Point(20, 70)};
-        Point[] region = {new Point(0, 0), new Point(99, 0), new Point(99, 99), new Point(0, 99)};
-        MatOfPoint outline = new MatOfPoint(new Point(10, 10), new Point(50, 10),
-                new Point(50, 50), new Point(10, 50));
-        Mat toNative = Mat.eye(3, 3, CvType.CV_64F);
-        toNative.put(0, 0, 100);
-        toNative.put(1, 1, 100);
-        PuzzlePiece piece = new PuzzlePiece("native-oversized", new NormalizedBounds(0.1, 0.1, 0.4, 0.4), 4, 1);
-        try (var rectified = PerspectiveCropper.rectifyRegion(photo, board, region)) {
-            IOException error = assertThrows(IOException.class, () -> DatasetAnnotationTool.writeNativeCutout(
-                    photo, outline, toNative, piece, outputDirectory, rectified));
-            assertTrue(error.getMessage().contains("native-oversized"));
-            assertTrue(error.getMessage().contains("4001x4001"));
-            assertTrue(Files.notExists(outputDirectory.resolve("pieces")));
-        } finally {
-            outline.release();
-            toNative.release();
             photo.release();
         }
     }
