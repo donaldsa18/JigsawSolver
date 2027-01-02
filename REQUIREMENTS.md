@@ -83,6 +83,63 @@ New code is measured by line, with a higher bar so that coverage does not erode.
 
 Status: Spotless, PMD, CPD, Error Prone, and SpotBugs run during `mvn clean verify` and fail on violations. Checkstyle is not implemented. Coverage minimums are enforced by CI, not by `mvn verify`.
 
+#### Local validation speed (#130)
+
+Small-edit feedback SHOULD use the explicit, module-scoped `validate.ps1` quick path rather than
+repeated targeted `verify` runs. Quick mode MUST keep formatting, Error Prone compilation and selected
+tests, propagate Maven failure and reject selectors that execute no tests. It MUST explicitly report
+PMD/CPD, SpotBugs, coverage reporting/gates and packaging as deferred. It MUST NOT substitute for full
+headless `clean verify` before merge and CI coverage enforcement. Documentation-only edits need no
+Java build unless they affect tested documentation or build instructions.
+
+PMD MAY reuse its built-in per-module analysis cache, but source and ruleset changes MUST still expose
+violations. Full clean verification MUST remain uncached and retain existing thresholds, native/package
+checks and test intent. Do not introduce shared mutable fixture reuse or parallel native tests without
+independent safety evidence. More aggressive test/CI optimizations remain future work, not prerequisites
+for a usable quick loop.
+
+Local measurements on Windows, Corretto 21.0.5/Maven 3.6.3, offline with dependencies already present:
+
+| Workload | Observed time |
+| --- | --- |
+| Pre-change library targeted `verify`, one native image-service test, warm/no compilation | 109.1 s (one baseline run) |
+| Same selected test through quick mode, five warm runs | 19.1 s median; 17.4-21.4 s range |
+| Pure library `PuzzlePieceTest`, warm quick | 14.5 s |
+| CLI selector tests plus box-count parsing, warm quick (13 tests) | 14.7 s |
+| Same CLI selection after a test-source removal forced library test recompilation | 42.4 s |
+| Library image-service quick after `solver-lib` output was cleaned | 80.9 s |
+| Standalone library PMD, cache disabled, three runs | 17.71 s median; 17.05-18.33 s range |
+| Same PMD with caching, three runs | 13.79 s median; 13.62-19.28 s range; first run rebuilt the cache |
+| Final targeted full-reactor `verify`, all existing quality/package checks, 15 tests | 171 s Maven time; all passed |
+
+The warm native quick median was about 82% lower than the single original targeted-verify observation.
+This is a deliberately smaller **feedback stage**, not an equally comprehensive verification run.
+PMD's unchanged rule/scope checks separately improved about 22% by the three-run medians. These small
+samples were collected on a shared machine, sometimes alongside independent measurement work; they
+are not stable p95 estimates or promises for every test. The initial baseline with test recompilation
+was 146.6 s and is not used as the warm comparator. "Clean" here means module build output, not cold
+dependencies, OS caches or OCR model caches. Full-suite runtime has not been optimized or benchmarked anew.
+An initial warm selected-feedback budget is 30 s for representative small library/CLI edits; recompilation
+and expensive image/integration tests can exceed it. Investigate outliers rather than dropping coverage.
+
+Reproduce the quick/native workload and PMD-only comparison after compilation:
+
+```powershell
+.\validate.ps1 -Module solver-lib -Tests 'JigsawImageServiceTest#validatesConcaveLoosePieceRegionThroughPublicApi' -Offline
+mvn -o -B -ntp -pl solver-lib "-Dpmd.analysisCache=false" pmd:check@pmd-check
+mvn -o -B -ntp -pl solver-lib "-Dpmd.analysisCache=true" pmd:check@pmd-check
+```
+
+Retain the per-module cache between warm runs; `clean` removes it. Quick runs must never be used for
+coverage claims; clean full verification removes stale JaCoCo data.
+
+Validation included six launcher regressions, actual intentional compile/JUnit/formatting failures,
+and cached PMD detecting a changed production source and changed ruleset, followed by restoration.
+No intentional probes remain. Dependency/classpath invalidation relies on PMD's built-in mechanism
+and has not been separately fault-injected. No test bodies, analyzer effort, thresholds, native safety
+checks or CI verification jobs were weakened. Existing Bash formatting-automation tests could not run
+in the local Windows environment (the available `bash` was the WSL launcher); they remain in Linux CI.
+
 GitHub Actions MUST run headless verification of the full reactor with Java 21 and
 the library with Java 17 in a digest-pinned prebuilt Linux image, including the
 full CLI/MP4 tests and corresponding benchmark sources. Preserve overall and
