@@ -13,6 +13,7 @@ import java.util.Set;
 import com.fasterxml.jackson.databind.ObjectMapper;
 import com.jigsaw.solver.image.AnnotationPipelineEvaluation;
 import com.jigsaw.solver.image.SyntheticPuzzle;
+
 import edu.umd.cs.findbugs.annotations.NonNull;
 
 /** Reproducible, bounded search for low-quality synthetic annotations. */
@@ -171,7 +172,8 @@ final class AnnotationSearchEvaluation {
     }
 
     @NonNull
-    private static JigsawSolverCli.GenerateArguments getGenerate(SyntheticPuzzle.Options base, long seed, EvaluateCommand.Arguments arguments) {
+    private static JigsawSolverCli.GenerateArguments getGenerate(SyntheticPuzzle.Options base, long seed,
+            EvaluateCommand.Arguments arguments) {
         var options = new SyntheticPuzzle.Options(base.rows(), base.columns(), seed, base.image(),
                 base.completionPercentage(), true, base.cutStyle(), base.sceneMegapixels(),
                 base.sceneArrangement(), base.boardPieces(), base.referenceStyle(), base.manufacturer());

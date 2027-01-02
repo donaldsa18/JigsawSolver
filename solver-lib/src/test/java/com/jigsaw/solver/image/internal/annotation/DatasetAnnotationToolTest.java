@@ -473,7 +473,8 @@ class DatasetAnnotationToolTest {
         legacyJson.remove("referenceImage");
         legacyJson.remove("referenceCorners");
         json.writeValue(annotationsPath.toFile(), legacyJson);
-        assertNull(DatasetAnnotationTool.readAnnotations(annotationsPath).coordinateMetadata(), "Old annotation JSON without transform fields must remain readable.");
+        assertNull(DatasetAnnotationTool.readAnnotations(annotationsPath).coordinateMetadata(),
+                "Old annotation JSON without transform fields must remain readable.");
 
         DatasetAnnotationTool.InitialRegions legacy = DatasetAnnotationTool.loadExistingRegions(annotationsPath, photo,
                 100, 100);
