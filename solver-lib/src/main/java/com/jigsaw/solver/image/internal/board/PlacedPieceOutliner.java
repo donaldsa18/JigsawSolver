@@ -35,6 +35,8 @@ public final class PlacedPieceOutliner {
     private static final double SMALLEST_COUNTING_PITCH = 35;
     private static final int SMALLEST_COUNT = 4;
     private static final double MINIMUM_GRID_EVIDENCE = 0.02;
+    /** Minimum prominence over neighboring counts on each axis. */
+    private static final double MINIMUM_GRID_PROMINENCE = 0.02;
     private static final int STRIPS = 12;
 
     private PlacedPieceOutliner() {
@@ -120,11 +122,7 @@ public final class PlacedPieceOutliner {
         Mat work = new Mat();
         Mat mask = new Mat();
         try {
-            double scale = Math.min(1, COUNTING_SIZE / Math.max(board.cols(), board.rows()));
-            double shortest = Math.min(board.cols(), board.rows());
-            if (shortest < SMALLEST_COUNT * SMALLEST_COUNTING_PITCH) {
-                scale = Math.min(3, 2 * SMALLEST_COUNT * SMALLEST_COUNTING_PITCH / shortest);
-            }
+            double scale = Math.min(3, COUNTING_SIZE / Math.max(board.cols(), board.rows()));
             resize(board, foregroundMask, scale, work, mask);
             Grooves grooves = Grooves.measure(work, mask);
             double[] across = grooves.prominence(true);
@@ -134,7 +132,9 @@ public final class PlacedPieceOutliner {
             for (int columns = SMALLEST_COUNT; columns < across.length; columns++) {
                 for (int rows = SMALLEST_COUNT; rows < down.length; rows++) {
                     double shape = ((double) work.cols() / columns) / ((double) work.rows() / rows);
-                    if (shape > 0.75 && shape < 1.33 && across[columns] > 0 && down[rows] > 0
+                    if (shape > 0.75 && shape < 1.33
+                            && across[columns] > MINIMUM_GRID_PROMINENCE
+                            && down[rows] > MINIMUM_GRID_PROMINENCE
                             && across[columns] + down[rows] > bestScore) {
                         bestScore = across[columns] + down[rows];
                         best = new Grid(columns, rows);

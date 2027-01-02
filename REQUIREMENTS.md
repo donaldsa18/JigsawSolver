@@ -218,6 +218,9 @@ An optional live-camera mode highlights a detected loose piece and draws a guide
 ### FR-4: Completed-board and gap tracing
 
 - Trace likely seams between placed pieces, including seams surrounding completed regions.
+- Consider small piece pitches by enlarging low-resolution boards for grid counting, bounded to 3x and
+  2,000 pixels on the longest side. Require distinct periodic seam evidence on both axes; report no grid
+  when the evidence is insufficient rather than inventing one from weak texture.
 - Distinguish true piece seams from printed artwork edges, glare, shadows, and background-removal holes.
 - Identify candidate missing slots from interior gaps and/or neighboring seam evidence.
 - Any estimated grid guides over gaps must be identified as approximate guides, not detected piece boundaries; they must not count as occupied pixels during matching.
@@ -1588,6 +1591,32 @@ seeds 100–102 produced 18 correct oracle grids; these are a generalization che
 before/after comparison. In that run, low-resolution white-board segmentation was weak, and reference refinement
 was unavailable throughout the 36 compared scenes. This is an initial tuning pass, not an optimum
 for every stage or evidence of real-photo accuracy.
+
+For the grid-counting follow-up, both versions used the same saved board photographs and actual pipeline
+foreground masks. Exact grid counts improved from 9/25 to 25/25 on earlier complete-border development
+scenes and from 3/12 to 12/12 on a subsequent set of seeds 26001–26012 spanning 4x4 to 20x20 grids.
+The enlargement was chosen before generating the latter set; the separate prominence threshold was
+chosen afterward using synthetic seam-free controls. On those 12 scenes, the per-scene mean internal-seam
+F1 improved from 0.533 to 0.864. This diagnostic projects the generated individual piece polygons into
+board coordinates and compares seams between neighboring placed-piece labels with a two-pixel tolerance;
+missing predictions score zero. It is not the existing board-mask boundary F1. Correct grid counts do not
+guarantee accurate seams: seed 26011 reaches only 0.399 seam F1, with foreground-mask recall 0.321.
+
+On a further 12 complete-border scenes (seeds 37001–37012) generated after fixing both the enlargement
+and the screen, exact counts improved from 3/12 to 11/12 and mean seam F1 from 0.447 to 0.837 using
+the same two-pixel diagnostic. The remaining case, seed 37012, was incorrectly counted as 5x4 rather
+than 20x20 by both versions and had zero seam F1; its foreground-mask recall was only 0.010 against
+the projected piece union. This set repeats the same scene specifications with new seeds and reversed
+artwork choices, and is not independent real-photo evidence.
+
+Enlargement without a prominence screen invented grids in all 20 smooth-noise controls used to select
+the screen; the previous detector and the screened version both abstained on all 20. Both also abstained
+on 20 further noise seeds generated after the screen was fixed. These controls are synthetic and do not
+establish that arbitrary artwork will be rejected. On three existing incomplete-border controls, grid
+results are unchanged: two are correct and seed 17 remains incorrect (6x4 versus 4x4). Single-shot
+tracing times on the 12 new scenes had medians of 0.073 s before and 0.182 s after; they include seam
+tracing and unequal detected seam counts and are not a controlled benchmark. The scene tests use
+truth-derived region selections, one renderer and limited artwork; real-photo accuracy is unverified.
 
 An evaluation against the seeded-table renderer used 16 pieces and 50% completion, with loose pieces
 on the board enabled (now `-board-pieces`). It predates the selectable annotation detectors, so
