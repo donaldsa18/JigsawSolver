@@ -24,8 +24,10 @@ import javax.swing.SwingUtilities;
 import org.junit.jupiter.api.Test;
 
 import static org.junit.jupiter.api.Assertions.assertEquals;
+import static org.junit.jupiter.api.Assertions.assertFalse;
 import static org.junit.jupiter.api.Assertions.assertNull;
 import static org.junit.jupiter.api.Assertions.assertThrows;
+import static org.junit.jupiter.api.Assertions.assertTrue;
 import static org.junit.jupiter.api.Assumptions.assumeTrue;
 
 class ImageAnnotationDialogTest {
@@ -107,6 +109,43 @@ class ImageAnnotationDialogTest {
                 new java.awt.Point(90, 10),
                 new java.awt.Point(80, 85),
                 new java.awt.Point(10, 90)), result.get());
+    }
+
+    @Test
+    void loosePolygonPanelCanInsertMoveAndRemoveVertices() throws Exception {
+        SwingUtilities.invokeAndWait(() -> {
+            var panel = new ImageAnnotationDialog.QuadrilateralSelectionPanel(
+                    new BufferedImage(100, 100, BufferedImage.TYPE_INT_RGB), square(10, 10, 90, 90), true);
+            panel.setSize(100, 100);
+            panel.dispatchEvent(mouseEvent(panel, MouseEvent.MOUSE_PRESSED, 50, 10,
+                    InputEvent.SHIFT_DOWN_MASK, MouseEvent.BUTTON1));
+            panel.dispatchEvent(mouseEvent(panel, MouseEvent.MOUSE_DRAGGED, 50, 30,
+                    InputEvent.BUTTON1_DOWN_MASK, MouseEvent.NOBUTTON));
+            panel.dispatchEvent(mouseEvent(panel, MouseEvent.MOUSE_RELEASED, 50, 30, 0, MouseEvent.BUTTON1));
+            assertEquals(List.of(new java.awt.Point(10, 10), new java.awt.Point(50, 30),
+                    new java.awt.Point(90, 10), new java.awt.Point(90, 90), new java.awt.Point(10, 90)),
+                    panel.value());
+            assertTrue(ImageAnnotationDialog.validLoosePolygon(panel.value(), 100, 100));
+            panel.dispatchEvent(mouseEvent(panel, MouseEvent.MOUSE_PRESSED, 50, 30, 0, MouseEvent.BUTTON3));
+            assertEquals(square(10, 10, 90, 90), panel.value());
+        });
+        assertFalse(ImageAnnotationDialog.validLoosePolygon(
+                List.of(new java.awt.Point(10, 10), new java.awt.Point(90, 90),
+                        new java.awt.Point(10, 90), new java.awt.Point(90, 10)),
+                100, 100));
+    }
+
+    @Test
+    void loosePolygonCancellationAndInvalidSubmissionFail() throws Exception {
+        var polygon = square(10, 10, 90, 90);
+        assertEquals(polygon, ImageAnnotationDialog.loosePolygonResult(
+                new ImageAnnotationDialog.DialogResult<>(ImageAnnotationDialog.DialogAction.SUBMIT, polygon),
+                100, 100));
+        assertThrows(IOException.class, () -> ImageAnnotationDialog.loosePolygonResult(
+                new ImageAnnotationDialog.DialogResult<>(ImageAnnotationDialog.DialogAction.CANCEL, null), 100, 100));
+        assertThrows(IOException.class, () -> ImageAnnotationDialog.loosePolygonResult(
+                new ImageAnnotationDialog.DialogResult<>(ImageAnnotationDialog.DialogAction.SUBMIT, List.of()), 100,
+                100));
     }
 
     @Test

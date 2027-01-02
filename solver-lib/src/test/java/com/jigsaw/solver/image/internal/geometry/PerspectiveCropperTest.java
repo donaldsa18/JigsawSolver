@@ -5,6 +5,7 @@ import org.junit.jupiter.api.Test;
 import org.opencv.core.Core;
 import org.opencv.core.CvType;
 import org.opencv.core.Mat;
+import org.opencv.core.MatOfPoint;
 import org.opencv.core.MatOfPoint2f;
 import org.opencv.core.Point;
 import org.opencv.core.Scalar;
@@ -15,6 +16,7 @@ import com.jigsaw.solver.image.internal.model.AnnotationData.CoordinateMetadata;
 import nu.pattern.OpenCV;
 
 import static org.junit.jupiter.api.Assertions.assertEquals;
+import static org.junit.jupiter.api.Assertions.assertFalse;
 import static org.junit.jupiter.api.Assertions.assertThrows;
 import static org.junit.jupiter.api.Assertions.assertTrue;
 
@@ -22,6 +24,39 @@ class PerspectiveCropperTest {
     @BeforeAll
     static void loadOpenCv() {
         OpenCV.loadLocally();
+    }
+
+    @Test
+    void transformsAllConcaveRegionVerticesAndRejectsContoursCrossingANotch() {
+        Mat photo = new Mat(200, 200, CvType.CV_8UC3, new Scalar(20, 30, 40));
+        Point[] board = {new Point(50, 50), new Point(150, 50),
+                new Point(150, 150), new Point(50, 150)};
+        Point[] loose = {new Point(20, 20), new Point(180, 20), new Point(180, 80),
+                new Point(100, 80), new Point(100, 180), new Point(20, 180)};
+        MatOfPoint inside = new MatOfPoint(new Point(30, 30), new Point(60, 30),
+                new Point(60, 60), new Point(30, 60));
+        MatOfPoint outside = new MatOfPoint(new Point(80, 60), new Point(120, 60),
+                new Point(120, 120), new Point(80, 120));
+        Point[] uShape = {new Point(0, 0), new Point(180, 0), new Point(180, 180), new Point(140, 180),
+                new Point(140, 60), new Point(60, 60), new Point(60, 180), new Point(0, 180)};
+        MatOfPoint bridging = new MatOfPoint(new Point(40, 120), new Point(160, 120),
+                new Point(160, 150), new Point(40, 150));
+        try (PerspectiveCropper.RectifiedRegion region = PerspectiveCropper.rectifyRegion(photo, board, loose)) {
+            assertEquals(loose.length, region.includedPolygon().length);
+            assertTrue(PolygonContainment.contains(loose, inside));
+            assertFalse(PolygonContainment.contains(loose, outside));
+            assertFalse(PolygonContainment.contains(uShape, bridging));
+            for (int i = 0; i < loose.length; i++) {
+                var mapped = region.photoToWorkspace().map(loose[i].x, loose[i].y);
+                assertEquals(mapped.x(), region.includedPolygon()[i].x, 0.01);
+                assertEquals(mapped.y(), region.includedPolygon()[i].y, 0.01);
+            }
+        } finally {
+            inside.release();
+            outside.release();
+            bridging.release();
+            photo.release();
+        }
     }
 
     @Test

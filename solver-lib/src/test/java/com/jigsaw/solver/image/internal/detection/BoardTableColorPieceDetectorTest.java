@@ -31,6 +31,26 @@ class BoardTableColorPieceDetectorTest {
     }
 
     @Test
+    void acceptsConcaveLooseRegionAndExcludesBoardPiecesOutsideIt() {
+        Mat photo = scene();
+        Point[] region = {new Point(0, 0), new Point(999, 0), new Point(999, 420),
+                new Point(430, 420), new Point(430, 999), new Point(0, 999)};
+        try {
+            piece(photo, 340, 300);
+            piece(photo, 450, 450);
+            List<MatOfPoint> found = BoardTableColorPieceDetector.detect(photo, BOARD, region, null).orElseThrow();
+            try {
+                assertEquals(1, found.size());
+                assertTrue(near(found.get(0), 370, 330));
+            } finally {
+                found.forEach(MatOfPoint::release);
+            }
+        } finally {
+            photo.release();
+        }
+    }
+
+    @Test
     void findsPiecesInsideTheAssembledFrameOnly() {
         Mat photo = scene();
         try {
