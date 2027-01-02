@@ -73,7 +73,10 @@ public final class SceneAnnotationEvaluation {
         var regions = new JigsawImageService.AnnotationRegions(
                 annotationPoints(polygon(truth.path("board"), width, height)),
                 annotationPoints(polygon(truth.path("loosePieceRegion"), width, height)),
-                annotationPoints(polygon(truth.path("reference"), width, height)));
+                annotationPoints(polygon(truth.path("reference"), width, height)),
+                truth.path("referenceObject").isArray()
+                        ? annotationPoints(polygon(truth.path("referenceObject"), width, height))
+                        : null);
         return new JigsawImageService().annotateFresh(photo, output, (preview, previous) -> regions, false, algorithm,
                 boardAlgorithm, outlineAlgorithm);
     }

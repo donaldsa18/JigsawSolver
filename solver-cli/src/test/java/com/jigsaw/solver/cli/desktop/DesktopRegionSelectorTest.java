@@ -35,7 +35,9 @@ class DesktopRegionSelectorTest {
         DesktopRegionSelector selector = new DesktopRegionSelector(
                 (image, title, instruction, autoFix, initial, optional, savedWithoutReference) -> {
                     visited.add(title);
-                    assertEquals(visited.size() == 1, optional);
+                    boolean regionIsOptional = title.equals("Select reference artwork")
+                            || title.equals("Select reference-object footprint");
+                    assertEquals(regionIsOptional, optional);
                     assertFalse(savedWithoutReference);
                     assertNull(initial);
                     return optional ? null : PREVIEW_CORNERS;
@@ -45,18 +47,26 @@ class DesktopRegionSelectorTest {
         assertNull(result.referenceCorners());
         assertEquals(SOURCE_CORNERS, result.board());
         assertEquals(SOURCE_CORNERS, result.loosePieceRegion());
-        assertEquals(List.of("Select reference artwork", "Select puzzle board", "Select loose-piece area"), visited);
+        assertEquals(List.of("Select reference artwork", "Select reference-object footprint",
+                "Select puzzle board", "Select loose-piece area"), visited);
     }
 
     @Test
     void referenceAutoFixIsAvailableForReviewOnFirstSelection() throws Exception {
         DesktopRegionSelector selector = new DesktopRegionSelector(
                 (image, title, instruction, autoFix, initial, optional, savedWithoutReference) -> {
-                    if (optional) {
+                    if (title.equals("Select reference artwork")) {
+                        assertTrue(optional);
                         assertFalse(savedWithoutReference);
                         assertNull(initial);
                         assertTrue(instruction.contains("Auto-fix corners"));
                         assertTrue(autoFix != null);
+                        return null;
+                    }
+                    if (title.equals("Select reference-object footprint")) {
+                        assertTrue(optional);
+                        assertNull(initial);
+                        assertNull(autoFix);
                         return null;
                     }
                     return PREVIEW_CORNERS;
@@ -73,10 +83,17 @@ class DesktopRegionSelectorTest {
         for (boolean addReference : List.of(false, true)) {
             DesktopRegionSelector selector = new DesktopRegionSelector(
                     (image, title, instruction, autoFix, initial, optional, savedWithoutReference) -> {
-                        if (optional) {
+                        if (title.equals("Select reference artwork")) {
+                            assertTrue(optional);
                             assertTrue(savedWithoutReference);
                             assertNull(initial);
                             return addReference ? PREVIEW_CORNERS : null;
+                        }
+                        if (title.equals("Select reference-object footprint")) {
+                            assertTrue(optional);
+                            assertTrue(savedWithoutReference);
+                            assertNull(initial);
+                            return null;
                         }
                         assertEquals(PREVIEW_CORNERS, initial);
                         return initial;
@@ -94,18 +111,27 @@ class DesktopRegionSelectorTest {
         for (boolean skip : List.of(false, true)) {
             DesktopRegionSelector selector = new DesktopRegionSelector(
                     (image, title, instruction, autoFix, initial, optional, savedWithoutReference) -> {
-                        assertFalse(savedWithoutReference);
+                        if (title.equals("Select reference artwork")) {
+                            assertFalse(savedWithoutReference);
+                            assertEquals(PREVIEW_CORNERS, initial);
+                            return skip ? null : initial;
+                        }
+                        if (title.equals("Select reference-object footprint")) {
+                            assertNull(initial);
+                            return null;
+                        }
                         assertEquals(PREVIEW_CORNERS, initial);
-                        return optional && skip ? null : initial;
+                        return initial;
                     });
             AnnotationRegions result = selector.select(preview(), Optional.of(saved));
             assertEquals(skip ? null : SOURCE_CORNERS, result.referenceCorners());
+            assertNull(result.referenceObjectCorners());
         }
     }
 
     @Test
     void cancellationStopsSelectionAtAnyStage() throws Exception {
-        for (int cancelAt = 1; cancelAt <= 3; cancelAt++) {
+        for (int cancelAt = 1; cancelAt <= 4; cancelAt++) {
             int stage = cancelAt;
             List<String> visited = new ArrayList<>();
             DesktopRegionSelector selector = new DesktopRegionSelector(

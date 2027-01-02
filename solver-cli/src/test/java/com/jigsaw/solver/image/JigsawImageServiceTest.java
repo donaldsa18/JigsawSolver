@@ -73,7 +73,12 @@ class JigsawImageServiceTest {
                 new JigsawImageService.AnnotationPoint(120, 50),
                 new JigsawImageService.AnnotationPoint(120, 90),
                 new JigsawImageService.AnnotationPoint(60, 90));
-        var selection = new JigsawImageService.AnnotationRegions(board, loose, reference);
+        var referenceObject = List.of(
+                new JigsawImageService.AnnotationPoint(10, 20),
+                new JigsawImageService.AnnotationPoint(30, 20),
+                new JigsawImageService.AnnotationPoint(30, 45),
+                new JigsawImageService.AnnotationPoint(10, 45));
+        var selection = new JigsawImageService.AnnotationRegions(board, loose, reference, referenceObject);
         var service = new JigsawImageService();
         var result = service.annotate(photoPath, outputDirectory, (image, previous) -> {
             assertTrue(previous.isEmpty());
@@ -88,6 +93,9 @@ class JigsawImageServiceTest {
         assertEquals(JSON.valueToTree(board), annotations.get("board"));
         assertEquals(JSON.valueToTree(loose), annotations.get("loosePieceRegion"));
         assertEquals(JSON.valueToTree(reference), annotations.get("referenceCorners"));
+        assertEquals(JSON.valueToTree(referenceObject), annotations.get("referenceObjectCorners"));
+        assertTrue(Files.isRegularFile(outputDirectory.resolve(annotations.path("artifactDirectory").asText())
+                .resolve("board-occlusion-mask.png")));
         assertTrue(annotations.path("referenceAvailable").asBoolean());
         AnnotationData.CoordinateMetadata coordinateMetadata = JSON.treeToValue(
                 annotations.path("coordinateMetadata"), AnnotationData.CoordinateMetadata.class);

@@ -38,6 +38,7 @@ import com.jigsaw.solver.image.SyntheticPuzzle.DetectionEvaluation;
 import com.jigsaw.solver.image.SyntheticPuzzle.TouchingSplitterEvaluation;
 import com.jigsaw.solver.image.internal.annotation.AnnotationStrategy;
 import com.jigsaw.solver.image.internal.annotation.DatasetAnnotationTool;
+import com.jigsaw.solver.image.internal.board.BoardOcclusionMask;
 import com.jigsaw.solver.image.internal.board.BoardBackgroundRemover;
 import com.jigsaw.solver.image.internal.board.BoardForegroundRefiner;
 import com.jigsaw.solver.image.internal.board.BoardPieceTracer;
@@ -506,12 +507,33 @@ public final class ScenePipelineEvaluation {
 
     private static Measurement segmentation(InputsScope input) {
         Mat rgba = new BoardBackgroundRemover().remove(input.board, input.photo, input.boardCorners,
-                input.boardPieceSize);
+                input.boardPieceSize, input.referenceObjectCorners);
         Mat alpha = new Mat();
         try {
             Core.extractChannel(rgba, alpha, 3);
-            return measured(MaskScores.compare(input.foreground, alpha),
-                    "Raw GrabCut board segmentation with true scale and corners; rectified-board pixels.");
+            Map<String, Double> metrics = new LinkedHashMap<>();
+            Mat baseline = alpha.clone();
+            try {
+                if (input.occlusion != null) {
+                    baseline.setTo(new org.opencv.core.Scalar(255), input.occlusion);
+                }
+                MaskScores.compare(input.foreground, baseline)
+                        .forEach((name, value) -> metrics.put("before." + name, value));
+                compareVisible(input.foreground, alpha, input.occlusion).forEach(metrics::put);
+                metrics.put("falseForegroundPixelsBefore",
+                        (double) falseForegroundPixels(input.foreground, baseline));
+                metrics.put("falseForegroundPixelsAfter",
+                        (double) falseForegroundPixels(withoutOcclusion(input.foreground, input.occlusion),
+                                withoutOcclusion(alpha, input.occlusion)));
+                metrics.put("occludedPixels", input.occlusion == null
+                        ? 0.0
+                        : (double) Core.countNonZero(input.occlusion));
+            } finally {
+                baseline.release();
+            }
+            return measured(metrics,
+                    "Before simulates an unmasked reference object; after excludes the selected footprint and "
+                            + "scores only visible board pixels. Rectified-board pixels.");
         } finally {
             rgba.release();
             alpha.release();
@@ -558,11 +580,12 @@ public final class ScenePipelineEvaluation {
         try {
             Imgproc.cvtColor(input.board, rgba, Imgproc.COLOR_BGR2BGRA);
             Core.insertChannel(mask, rgba, 3);
-            var result = BoardForegroundRefiner.refine(input.board, rgba, input.reference, input.boardPieceSize);
+            var result = BoardForegroundRefiner.refine(
+                    input.board, rgba, input.reference, input.boardPieceSize, input.occlusion);
             try {
                 return result.mask() == null
                         ? unavailable(result.note())
-                        : measured(MaskScores.compare(input.foreground, result.mask()), result.note());
+                        : measured(compareVisible(input.foreground, result.mask(), input.occlusion), result.note());
             } finally {
                 if (result.mask() != null) {
                     result.mask().release();
@@ -580,7 +603,7 @@ public final class ScenePipelineEvaluation {
     }
 
     private static Measurement grid(InputsScope input) {
-        var result = PlacedPieceOutliner.outline(input.board, input.foreground);
+        var result = PlacedPieceOutliner.outline(input.board, input.foreground, input.occlusion);
         return measured(Map.of("expectedRows", (double) input.rows, "expectedColumns", (double) input.columns,
                 "inferredRows", (double) result.rows(), "inferredColumns", (double) result.columns(),
                 "correct", result.rows() == input.rows && result.columns() == input.columns ? 1.0 : 0.0),
@@ -588,7 +611,20 @@ public final class ScenePipelineEvaluation {
     }
 
     private static Measurement occupancy(InputsScope input) {
-        var cells = GridOccupancy.classify(input.foreground, input.columns, input.rows);
+        var cells = GridOccupancy.classify(input.foreground, input.occlusion, input.columns, input.rows);
+        var occlusionCells = input.occlusion == null
+                ? List.<GridOccupancy.Cell>of()
+                : GridOccupancy.classify(input.occlusion, input.columns, input.rows);
+        Mat baselineForeground = input.foreground.clone();
+        List<GridOccupancy.Cell> baselineCells;
+        try {
+            if (input.occlusion != null) {
+                baselineForeground.setTo(new org.opencv.core.Scalar(255), input.occlusion);
+            }
+            baselineCells = GridOccupancy.classify(baselineForeground, input.columns, input.rows);
+        } finally {
+            baselineForeground.release();
+        }
         var placed = input.placed.stream().map(shape -> {
             var bounds = shape(shape.id(), mapped(shape.points().toArray(Point[]::new), input.photoToBoard)).bounds();
             int column = Math.min(input.columns - 1,
@@ -599,22 +635,37 @@ public final class ScenePipelineEvaluation {
         }).collect(java.util.stream.Collectors.toSet());
         int correct = 0;
         int uncertain = 0;
+        int falseOccupiedBefore = 0;
+        int falseOccupiedAfter = 0;
         for (int index = 0; index < cells.size(); index++) {
-            boolean expected = placed.contains(index);
             var state = cells.get(index).state();
             if (state == GridOccupancy.State.UNCERTAIN) {
                 uncertain++;
-            } else if (expected == (state == GridOccupancy.State.OCCUPIED)) {
+            }
+            boolean unknown = !occlusionCells.isEmpty() && occlusionCells.get(index).coverage() > 0.5;
+            GridOccupancy.State expected = unknown ? GridOccupancy.State.UNCERTAIN
+                    : placed.contains(index) ? GridOccupancy.State.OCCUPIED : GridOccupancy.State.EMPTY;
+            if (state == expected) {
                 correct++;
+            }
+            if (unknown
+                    && baselineCells.get(index).state() == GridOccupancy.State.OCCUPIED) {
+                falseOccupiedBefore++;
+            }
+            if (unknown && state == GridOccupancy.State.OCCUPIED) {
+                falseOccupiedAfter++;
             }
         }
         return measured(Map.of("accuracy", (double) correct / cells.size(), "uncertainCells", (double) uncertain,
-                "expectedPlacedPieces", (double) placed.size()),
-                "Occupancy with exact mask and true grid; uncertain cells count against accuracy.");
+                "expectedPlacedPieces", (double) placed.size(), "falseOccupiedCellsBefore",
+                (double) falseOccupiedBefore, "falseOccupiedCellsAfter", (double) falseOccupiedAfter,
+                "unknownCellsAfter", (double) uncertain),
+                "Occupancy with exact mask and true grid; occluded cells remain unknown, not empty.");
     }
 
     private static Measurement tracing(InputsScope input) {
-        var result = new BoardPieceTracer().trace(input.board, input.foreground, input.boardPieceSize);
+        var result = new BoardPieceTracer().trace(
+                input.board, input.foreground, input.boardPieceSize, input.occlusion);
         List<Shape> expected = input.placed.stream().map(shape -> shape(shape.id(),
                 mapped(shape.points().toArray(Point[]::new), input.photoToBoard))).toList();
         List<Shape> predicted = result.traces().stream()
@@ -633,7 +684,8 @@ public final class ScenePipelineEvaluation {
             if (alpha.cols() != input.board.cols() || alpha.rows() != input.board.rows()) {
                 throw new IOException("Cumulative board mask dimensions differ from scene rectification.");
             }
-            MaskScores.compare(input.foreground, alpha).forEach((name, value) -> metrics.put("board." + name, value));
+            compareVisible(input.foreground, alpha, input.occlusion)
+                    .forEach((name, value) -> metrics.put("board." + name, value));
         } finally {
             rgba.release();
             alpha.release();
@@ -643,32 +695,74 @@ public final class ScenePipelineEvaluation {
         var exports = cutouts(input, shapes, artifacts);
         exports.metrics().forEach((name, value) -> metrics.put("cutouts." + name, value));
         Mat foreground = BoardTraceStage.readForeground(artifacts, input.board);
+        Mat occlusion = BoardTraceStage.readOcclusion(artifacts, input.board);
         if (foreground == null) {
+            if (occlusion != null) {
+                occlusion.release();
+            }
             throw new IOException("Cumulative scoring requires the saved computational board foreground.");
         }
         try {
-            MaskScores.compare(input.foreground, foreground)
+            compareVisible(input.foreground, foreground, occlusion)
                     .forEach((name, value) -> metrics.put("solverMask." + name, value));
-            metrics.put("occupancyAccuracy", occupancyAccuracy(input, foreground));
+            metrics.put("occupancyAccuracy", occupancyAccuracy(input, foreground, occlusion));
         } finally {
             foreground.release();
+            if (occlusion != null) {
+                occlusion.release();
+            }
         }
         return measured(metrics,
                 "Actual detections, board mask and exported alpha; cutout fidelity is relative to detected outlines, "
                         + "not truth identity. " + String.join(" ", exports.notes()));
     }
 
-    private static double occupancyAccuracy(InputsScope input, Mat foreground) {
-        var expected = GridOccupancy.classify(input.foreground, input.columns, input.rows);
-        var actual = GridOccupancy.classify(foreground, input.columns, input.rows);
+    private static double occupancyAccuracy(InputsScope input, Mat foreground, Mat occlusion) {
+        var expected = GridOccupancy.classify(input.foreground, input.occlusion, input.columns, input.rows);
+        var actual = GridOccupancy.classify(foreground, occlusion, input.columns, input.rows);
         int correct = 0;
         for (int index = 0; index < expected.size(); index++) {
-            if (actual.get(index).state() != GridOccupancy.State.UNCERTAIN
-                    && actual.get(index).state() == expected.get(index).state()) {
+            if (actual.get(index).state() == expected.get(index).state()) {
                 correct++;
             }
         }
         return (double) correct / expected.size();
+    }
+
+    private static Map<String, Double> compareVisible(Mat expected, Mat actual, Mat occlusion) {
+        Mat visibleExpected = withoutOcclusion(expected, occlusion);
+        Mat visibleActual = withoutOcclusion(actual, occlusion);
+        try {
+            return MaskScores.compare(visibleExpected, visibleActual);
+        } finally {
+            visibleExpected.release();
+            visibleActual.release();
+        }
+    }
+
+    private static Mat withoutOcclusion(Mat mask, Mat occlusion) {
+        Mat visible = mask.clone();
+        if (occlusion != null) {
+            visible.setTo(new org.opencv.core.Scalar(0), occlusion);
+        }
+        return visible;
+    }
+
+    private static int falseForegroundPixels(Mat expected, Mat actual) {
+        Mat expectedBinary = new Mat();
+        Mat actualBinary = new Mat();
+        Mat falsePositive = new Mat();
+        try {
+            Imgproc.threshold(expected, expectedBinary, 127, 255, Imgproc.THRESH_BINARY);
+            Imgproc.threshold(actual, actualBinary, 127, 255, Imgproc.THRESH_BINARY);
+            Core.bitwise_not(expectedBinary, expectedBinary);
+            Core.bitwise_and(actualBinary, expectedBinary, falsePositive);
+            return Core.countNonZero(falsePositive);
+        } finally {
+            expectedBinary.release();
+            actualBinary.release();
+            falsePositive.release();
+        }
     }
 
     private static Measurement detected(List<Shape> expected, List<Shape> predicted, String note) {
@@ -781,6 +875,8 @@ public final class ScenePipelineEvaluation {
         private final Point[] boardCorners;
         private final Point[] workspaceCorners;
         private final Point[] referenceCorners;
+        private final Point[] referenceObjectCorners;
+        private final Mat occlusion;
         private final CoordinateTransform photoToBoard;
         private final CoordinateTransform photoToPlane;
         private final List<Point> planeBoard;
@@ -804,6 +900,10 @@ public final class ScenePipelineEvaluation {
                         .toArray(Point[]::new);
                 referenceCorners = SceneAnnotationEvaluation.polygon(truth.path("reference"), width, height)
                         .toArray(Point[]::new);
+                referenceObjectCorners = truth.path("referenceObject").isArray()
+                        ? SceneAnnotationEvaluation.polygon(truth.path("referenceObject"), width, height)
+                                .toArray(Point[]::new)
+                        : null;
                 loose = SceneAnnotationEvaluation.shapes(truth.path("loosePieces"), width, height);
                 placed = SceneAnnotationEvaluation.shapes(truth.path("placedPieces"), width, height);
                 contactIds = new java.util.HashSet<>();
@@ -814,6 +914,9 @@ public final class ScenePipelineEvaluation {
                 truth.path("clusters").forEach(cluster -> cluster.forEach(id -> contactIds.add(id.asText())));
                 board = own(PerspectiveCropper.rectify(photo, boardCorners));
                 photoToBoard = PerspectiveCropper.photoToBoard(boardCorners, width, height, board.cols(), board.rows());
+                occlusion = referenceObjectCorners == null ? null
+                        : own(BoardOcclusionMask.project(boardCorners, referenceObjectCorners,
+                                board.cols(), board.rows()));
                 foreground = own(mask(placed, board.cols(), board.rows(), photoToBoard));
                 Path truthDirectory = parentDirectory(truthPath);
                 reference = own(OpenCvImages.readColor(truthDirectory.resolve("reference.png")));

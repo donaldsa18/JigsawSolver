@@ -212,7 +212,7 @@ final class ImageAnnotationDialog {
                 cancel.addActionListener(event -> window.dispose());
                 buttons.add(submit);
                 if (optional) {
-                    JButton skip = new JButton("Skip reference");
+                    JButton skip = new JButton("Skip region");
                     skip.addActionListener(event -> {
                         result.set(new DialogResult<>(DialogAction.SKIP, null));
                         window.dispose();

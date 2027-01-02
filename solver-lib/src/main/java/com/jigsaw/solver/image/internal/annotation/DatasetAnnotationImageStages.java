@@ -30,6 +30,7 @@ import com.jigsaw.solver.image.JigsawImageService;
 import com.jigsaw.solver.image.internal.board.BoardAnalysis;
 import com.jigsaw.solver.image.internal.board.BoardBackgroundRemover;
 import com.jigsaw.solver.image.internal.board.BoardForegroundRefiner;
+import com.jigsaw.solver.image.internal.board.BoardOcclusionMask;
 import com.jigsaw.solver.image.internal.board.BoardPieceTracer;
 import com.jigsaw.solver.image.internal.board.ExperimentalPlacedOutliner;
 import com.jigsaw.solver.image.internal.board.PlacedPieceOutliner;
@@ -74,13 +75,21 @@ final class DatasetAnnotationImageStages {
         AnnotationData.BoardPieceTraceReport boardTrace;
         try {
             Mat boardWithoutBackground = cut.withoutBackground();
+            Mat occlusionMask = cut.occlusionMask();
             Mat correctedReference = null;
             try {
                 OpenCvImages.writeImage(outputDirectory.resolve("board-region.jpg"), board);
+                if (occlusionMask != null) {
+                    OpenCvImages.writeImage(outputDirectory.resolve("board-occlusion-mask.png"), occlusionMask);
+                }
                 boolean refine = annotations.referenceCorners() != null || annotations.referenceImage() != null;
                 if (refine) {
                     writeReferenceImage(photo, annotations, outputDirectory);
-                    correctedReference = refineBoardForeground(boardWithoutBackground, boardPieceSize, outputDirectory);
+                    correctedReference = refineBoardForeground(
+                            boardWithoutBackground, occlusionMask, boardPieceSize, outputDirectory);
+                }
+                if (occlusionMask != null) {
+                    clearOcclusionAlpha(boardWithoutBackground, occlusionMask);
                 }
                 writeBoardCutout(boardWithoutBackground, refine, outputDirectory);
                 Mat boardForegroundMask = new Mat();
@@ -97,10 +106,13 @@ final class DatasetAnnotationImageStages {
                             input.confirmedLooseIds(),
                             boardCorners);
                     try {
+                        if (occlusionMask != null) {
+                            puzzleForegroundMask.setTo(new Scalar(0), occlusionMask);
+                        }
                         stages.accept(JigsawImageService.ProcessingStage.TRACE_BOARD);
                         boardTrace = writeBoardPieceTraces(
                                 board, boardForegroundMask, puzzleForegroundMask, boardPieceSize, outputDirectory,
-                                input.outlineAlgorithm());
+                                input.outlineAlgorithm(), occlusionMask);
                     } finally {
                         puzzleForegroundMask.release();
                     }
@@ -171,6 +183,15 @@ final class DatasetAnnotationImageStages {
                 } else {
                     Imgproc.rectangle(preview, scaledBounds(annotations.referenceImage(), scaleX, scaleY),
                             new Scalar(0, 220, 0), 3);
+                }
+            }
+            if (annotations.referenceObjectCorners() != null) {
+                MatOfPoint objectContour = scaledContour(
+                        annotations.referenceObjectCorners(), scaleX, scaleY);
+                try {
+                    Imgproc.polylines(preview, List.of(objectContour), true, new Scalar(0, 80, 255), 3);
+                } finally {
+                    objectContour.release();
                 }
             }
             OpenCvImages.writeImage(outputDirectory.resolve("loose-pieces-excluding-board.jpg"), loosePhoto);
@@ -286,7 +307,7 @@ final class DatasetAnnotationImageStages {
         }
     }
 
-    private Mat refineBoardForeground(Mat boardWithoutBackground,
+    private Mat refineBoardForeground(Mat boardWithoutBackground, Mat occlusionMask,
             LoosePieceDetectionPipeline.PieceSizeEstimate pieceSize, Path outputDirectory)
             throws IOException {
         stages.accept(JigsawImageService.ProcessingStage.REFINE_BOARD);
@@ -296,8 +317,8 @@ final class DatasetAnnotationImageStages {
         Mat reference = null;
         try {
             reference = OpenCvImages.readColor(outputDirectory.resolve("reference-image.jpg"));
-            BoardForegroundRefiner.Result result = BoardForegroundRefiner.refine(board, boardWithoutBackground,
-                    reference, pieceSize);
+            BoardForegroundRefiner.Result result = BoardForegroundRefiner.refine(
+                    board, boardWithoutBackground, reference, pieceSize, occlusionMask);
             Path correctedPath = outputDirectory.resolve("reference-image-board-corrected.jpg");
             try {
                 writeRefinementEvidence(boardWithoutBackground, result, outputDirectory);
@@ -430,9 +451,10 @@ final class DatasetAnnotationImageStages {
             Mat foregroundMask,
             Mat outlineForegroundMask,
             LoosePieceDetectionPipeline.PieceSizeEstimate pieceSize,
-            Path outputDirectory, JigsawImageService.BoardOutlineAlgorithm outlineAlgorithm) throws IOException {
-        BoardAnalysis.Result analysis = BoardAnalysis.analyze(board, foregroundMask, outlineForegroundMask,
-                pieceSize, progressListener);
+            Path outputDirectory, JigsawImageService.BoardOutlineAlgorithm outlineAlgorithm,
+            Mat occlusionMask) throws IOException {
+        BoardAnalysis.Result analysis = BoardAnalysis.analyze(
+                board, foregroundMask, outlineForegroundMask, occlusionMask, pieceSize, progressListener);
         PlacedPieceOutliner.Result outlines = analysis.grid();
         BoardPieceTracer.TraceResult result = analysis.traces();
         AnnotationData.PuzzleProgress puzzleProgress = outlines.columns() == 0
@@ -450,6 +472,10 @@ final class DatasetAnnotationImageStages {
         if (outlines.uncertainPieces() > 0) {
             progressListener.accept("Occupancy is uncertain for " + outlines.uncertainPieces()
                     + " grid cells; the saved placed count includes only confidently occupied cells.");
+        }
+        if (occlusionMask != null && Core.countNonZero(occlusionMask) > 0) {
+            progressListener.accept("The selected reference object occludes board pixels; affected cells remain "
+                    + "unknown. Move the box outside the assembled border and reannotate for a complete assessment.");
         }
         Mat gapOutline = BoardPieceTracer.createObservedGapOutline(
                 board, outlineForegroundMask, outlines.seams(), outlines.columns(), outlines.rows());
@@ -478,6 +504,9 @@ final class DatasetAnnotationImageStages {
             }
             Files.createDirectories(outputDirectory);
             OpenCvImages.writeImage(outputDirectory.resolve("board-foreground-mask.png"), outlineForegroundMask);
+            if (occlusionMask != null) {
+                OpenCvImages.writeImage(outputDirectory.resolve("board-occlusion-mask.png"), occlusionMask);
+            }
             OpenCvImages.writeImage(outputDirectory.resolve("board-gap-outline.png"), gapOutline);
             writeSeams(outputDirectory.resolve("board-seams.png"), board, outlines.seams());
             if (outlineAlgorithm == JigsawImageService.BoardOutlineAlgorithm.INTERLOCK_PHOTO) {
@@ -595,6 +624,17 @@ final class DatasetAnnotationImageStages {
         }
     }
 
+    private static void clearOcclusionAlpha(Mat rgba, Mat occlusionMask) {
+        Mat alpha = new Mat();
+        try {
+            Core.extractChannel(rgba, alpha, 3);
+            alpha.setTo(new Scalar(0), occlusionMask);
+            Core.insertChannel(alpha, rgba, 3);
+        } finally {
+            alpha.release();
+        }
+    }
+
     private static List<AnnotationData.PixelPoint> toPixelPoints(Point[] points) {
         return java.util.Arrays.stream(points)
                 .map(point -> new AnnotationData.PixelPoint(
@@ -630,18 +670,35 @@ final class DatasetAnnotationImageStages {
             Mat photo,
             List<AnnotationData.PixelPoint> board,
             PerspectiveCropper.RectifiedRegion rectified,
-            AnnotationData.EstimatedPieceSize estimatedPieceSize) {
+            AnnotationData.EstimatedPieceSize estimatedPieceSize,
+            Point[] objectCorners) {
         Point[] boardCorners = DatasetAnnotationTool.toOpenCvPoints(board);
         Point[] boardInWorkspace = rectified.excludedPolygon();
         FutureTask<BoardCut> task = new FutureTask<>(() -> {
             Mat cropped = PerspectiveCropper.rectify(photo, boardCorners);
+            Mat occlusionMask = null;
+            Mat withoutBackground = null;
             try {
                 LoosePieceDetectionPipeline.PieceSizeEstimate pieceSize = boardPieceSize(cropped, boardInWorkspace,
                         estimatedPieceSize);
-                return new BoardCut(cropped, pieceSize,
-                        new BoardBackgroundRemover().remove(cropped, photo, boardCorners, pieceSize));
+                if (objectCorners != null) {
+                    occlusionMask = BoardOcclusionMask.project(
+                            boardCorners, objectCorners, cropped.cols(), cropped.rows());
+                }
+                withoutBackground = new BoardBackgroundRemover()
+                        .remove(cropped, photo, boardCorners, pieceSize, objectCorners);
+                BoardCut result = new BoardCut(cropped, pieceSize, withoutBackground, occlusionMask);
+                withoutBackground = null;
+                occlusionMask = null;
+                return result;
             } catch (RuntimeException | Error exception) {
                 cropped.release();
+                if (withoutBackground != null) {
+                    withoutBackground.release();
+                }
+                if (occlusionMask != null) {
+                    occlusionMask.release();
+                }
                 throw exception;
             }
         });
@@ -650,7 +707,8 @@ final class DatasetAnnotationImageStages {
         return new PendingBoardCut(thread, task);
     }
 
-    record BoardCut(Mat board, LoosePieceDetectionPipeline.PieceSizeEstimate pieceSize, Mat withoutBackground) {
+    record BoardCut(Mat board, LoosePieceDetectionPipeline.PieceSizeEstimate pieceSize, Mat withoutBackground,
+            Mat occlusionMask) {
     }
 
     /** Closing waits for the thread, which reads the photo, and releases the result. */
@@ -701,6 +759,9 @@ final class DatasetAnnotationImageStages {
                 BoardCut cut = await();
                 cut.board().release();
                 cut.withoutBackground().release();
+                if (cut.occlusionMask() != null) {
+                    cut.occlusionMask().release();
+                }
             } catch (RuntimeException | Error ignored) {
                 // Already reported by await(), or superseded by the failure that skipped it.
             }

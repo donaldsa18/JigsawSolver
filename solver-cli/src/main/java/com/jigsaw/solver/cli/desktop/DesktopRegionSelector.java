@@ -40,6 +40,9 @@ public final class DesktopRegionSelector implements RegionSelector {
         List<Point> initialReference = saved != null && saved.referenceCorners() != null
                 ? toPreview(saved.referenceCorners(), preview, selectionPreview)
                 : null;
+        List<Point> initialReferenceObject = saved != null && saved.referenceObjectCorners() != null
+                ? toPreview(saved.referenceObjectCorners(), preview, selectionPreview)
+                : null;
         List<Point> initialBoard = saved == null ? null : toPreview(saved.board(), preview, selectionPreview);
         List<Point> initialLoose = saved == null
                 ? null
@@ -58,6 +61,16 @@ public final class DesktopRegionSelector implements RegionSelector {
                                         + "suggest nearby image edges. Review the result before submitting.",
                 corners -> new BoardCornerRefiner().refineReference(preview, corners),
                 initialReference, true, savedWithoutReference);
+        List<Point> referenceObject = selector.select(
+                preview, "Select reference-object footprint",
+                initialReferenceObject == null
+                        ? "If a physical reference box or sheet is present, outline its entire visible footprint, "
+                                + "including lid borders and side surfaces. Skip if absent. This is separate from "
+                                + "the printed-artwork crop."
+                        : "Adjust the saved full reference-object footprint, including lid borders and visible "
+                                + "sides, or skip if the object is no longer present.",
+                        null, initialReferenceObject, true,
+                        saved != null && saved.referenceObjectCorners() == null);
         List<Point> board = selector.select(
                 preview, "Select puzzle board",
                 initialBoard == null
@@ -75,7 +88,8 @@ public final class DesktopRegionSelector implements RegionSelector {
                 null, initialLoose, false, false);
         return new AnnotationRegions(
                 toSource(board, preview, selectionPreview), toSource(loose, preview, selectionPreview),
-                reference == null ? null : toSource(reference, preview, selectionPreview));
+                reference == null ? null : toSource(reference, preview, selectionPreview),
+                referenceObject == null ? null : toSource(referenceObject, preview, selectionPreview));
     }
 
     @FunctionalInterface

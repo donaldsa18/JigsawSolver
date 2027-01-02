@@ -18,12 +18,17 @@ public final class BoardAnalysis {
 
     public static Result analyze(Mat board, Mat foreground, Mat placedForeground,
             LoosePieceDetectionPipeline.PieceSizeEstimate pieceSize, Consumer<String> progress) {
+        return analyze(board, foreground, placedForeground, null, pieceSize, progress);
+    }
+
+    public static Result analyze(Mat board, Mat foreground, Mat placedForeground, Mat occlusionMask,
+            LoosePieceDetectionPipeline.PieceSizeEstimate pieceSize, Consumer<String> progress) {
         ForkJoinTask<BoardPieceTracer.TraceResult> tracing = ForkJoinPool.commonPool().submit(
-                () -> new BoardPieceTracer().trace(board, foreground, pieceSize));
+                () -> new BoardPieceTracer().trace(board, foreground, pieceSize, occlusionMask));
         PlacedPieceOutliner.Result outlines;
         try {
             progress.accept("Outlining the placed pieces...");
-            outlines = PlacedPieceOutliner.outline(board, placedForeground);
+            outlines = PlacedPieceOutliner.outline(board, placedForeground, occlusionMask);
         } finally {
             tracing.quietlyJoin();
         }

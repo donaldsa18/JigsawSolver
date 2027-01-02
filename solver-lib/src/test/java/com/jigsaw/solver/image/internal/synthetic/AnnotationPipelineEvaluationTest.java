@@ -203,7 +203,8 @@ class AnnotationPipelineEvaluationTest {
         Path puzzle = directory.resolve("puzzle");
         SyntheticPuzzle.generate(puzzle,
                 new SyntheticPuzzle.Options(4, 4, 42, null, 50, true, SyntheticPuzzle.CutStyle.CLASSIC, 0.3,
-                        SyntheticPuzzle.SceneArrangement.SPACED, true));
+                        SyntheticPuzzle.SceneArrangement.SPACED, true, SyntheticPuzzle.ReferenceStyle.BOX,
+                        SyntheticPuzzle.Manufacturer.WHITE_MOUNTAIN));
         Path truth = puzzle.resolve(SyntheticPuzzle.readGenerated(puzzle).annotationArtifacts())
                 .resolve("scene-ground-truth.json");
         Path annotation = directory.resolve("annotation");
@@ -211,13 +212,23 @@ class AnnotationPipelineEvaluationTest {
         Core.setRNGSeed(0);
         var report = SyntheticPuzzle.evaluateAnnotationStages(truth, annotation.resolve("annotations.json"),
                 java.util.List.of(AnnotationPipelineEvaluation.Stage.BOARD_SEGMENTATION,
-                        AnnotationPipelineEvaluation.Stage.LOOSE_DETECTION));
+                        AnnotationPipelineEvaluation.Stage.LOOSE_DETECTION,
+                        AnnotationPipelineEvaluation.Stage.OCCUPANCY));
         var stage = report.stages().get(0);
         assertEquals(AnnotationPipelineEvaluation.Status.MEASURED, stage.status());
         assertTrue(stage.metrics().get("iou") > 0.75, report.toString());
+        assertTrue(stage.metrics().containsKey("before.iou"), report.toString());
+        assertTrue(stage.metrics().containsKey("falseForegroundPixelsBefore"), report.toString());
+        assertTrue(stage.metrics().containsKey("falseForegroundPixelsAfter"), report.toString());
+        assertTrue(stage.metrics().containsKey("occludedPixels"), report.toString());
         var looseStage = report.stages().get(1);
         assertEquals(AnnotationPipelineEvaluation.Status.UNAVAILABLE, looseStage.status());
         assertTrue(looseStage.notes().stream().anyMatch(note -> note.contains("pieces on the board")));
+        var occupancy = report.stages().get(2);
+        assertEquals(AnnotationPipelineEvaluation.Status.MEASURED, occupancy.status());
+        assertTrue(occupancy.metrics().containsKey("falseOccupiedCellsBefore"), report.toString());
+        assertTrue(occupancy.metrics().containsKey("falseOccupiedCellsAfter"), report.toString());
+        assertTrue(occupancy.metrics().containsKey("unknownCellsAfter"), report.toString());
     }
 
     @Test

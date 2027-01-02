@@ -42,6 +42,15 @@ public final class BoardForegroundRefiner {
     @SuppressWarnings("PMD.CompareObjectsWithEquals") // Identity decides which native Mat to release.
     public static Result refine(Mat board, Mat foregroundRgba, Mat reference,
             LoosePieceDetectionPipeline.PieceSizeEstimate pieceSize) {
+        return refine(board, foregroundRgba, reference, pieceSize, null);
+    }
+
+    public static Result refine(Mat board, Mat foregroundRgba, Mat reference,
+            LoosePieceDetectionPipeline.PieceSizeEstimate pieceSize, Mat occlusionMask) {
+        if (occlusionMask != null && (occlusionMask.empty() || occlusionMask.type() != CvType.CV_8UC1
+                || occlusionMask.rows() != board.rows() || occlusionMask.cols() != board.cols())) {
+            throw new IllegalArgumentException("Reference refinement requires a board-sized 8-bit occlusion mask.");
+        }
         int pieceCount = estimatedPieceCount(board, pieceSize);
         Map<String, Object> report = new LinkedHashMap<>();
         report.put("estimatedPieceCount", pieceCount);
@@ -53,7 +62,7 @@ public final class BoardForegroundRefiner {
         report.put("calibrationAttempts", attempts);
         if (pieceCount == 0) {
             BoardReferenceCalibration.Result calibration = BoardReferenceCalibration.correct(
-                    board, foregroundRgba, reference);
+                    board, foregroundRgba, reference, occlusionMask);
             attempts.add(calibrationReport(calibration));
             report.put("outcome", "original-mask-no-piece-scale");
             return new Result(null, calibration.correctedReference(),
@@ -77,7 +86,7 @@ public final class BoardForegroundRefiner {
                     Mat rgba = iterationScope.add(new Mat());
                     Imgproc.cvtColor(board, rgba, Imgproc.COLOR_BGR2BGRA);
                     Core.insertChannel(resize(iterationScope, mask, board.size(), Imgproc.INTER_NEAREST), rgba, 3);
-                    next = BoardReferenceCalibration.correct(board, rgba, reference);
+                    next = BoardReferenceCalibration.correct(board, rgba, reference, occlusionMask);
                 }
                 attempts.add(calibrationReport(next));
                 if (!next.reliable()) {
