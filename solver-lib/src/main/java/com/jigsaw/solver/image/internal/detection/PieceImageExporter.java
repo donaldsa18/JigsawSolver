@@ -21,6 +21,8 @@ import com.jigsaw.solver.image.internal.opencv.OpenCvImages;
 
 public final class PieceImageExporter {
     private static final int MASK_SCALE = 3;
+    private static final long MAX_CUTOUT_PIXELS = 2_000_000;
+    private static final int MAX_CUTOUT_SIDE = 32_766;
 
     private PieceImageExporter() {
     }
@@ -33,6 +35,7 @@ public final class PieceImageExporter {
                 || bounds.y + bounds.height > workspace.rows()) {
             throw new IOException("Detected piece has invalid bounds: " + id);
         }
+        validateCutoutSize(candidate.contour(), bounds, id);
 
         Mat alpha = smoothMask(candidate.contour(), bounds);
         Mat piece = new Mat();
@@ -78,6 +81,26 @@ public final class PieceImageExporter {
         }
     }
 
+    /** Checks native and canonical output sizes before allocating the cutout or its intermediate images. */
+    public static void validateCutoutSize(MatOfPoint contour, Rect bounds, String id) throws IOException {
+        checkCutoutDimensions(bounds.width, bounds.height, id, "source");
+        Rotation rotation = expandedRotation(bounds.width, bounds.height, canonicalRotation(contour));
+        try {
+            checkCutoutDimensions(rotation.width(), rotation.height(), id, "rotated");
+        } finally {
+            rotation.transform().release();
+        }
+    }
+
+    private static void checkCutoutDimensions(int width, int height, String id, String stage) throws IOException {
+        if (width <= 0 || height <= 0 || width > MAX_CUTOUT_SIDE || height > MAX_CUTOUT_SIDE
+                || (long) width * height > MAX_CUTOUT_PIXELS) {
+            throw new IOException("Detected piece " + id + " has an oversized " + stage + " cutout ("
+                    + width + "x" + height + "); review the outline or use a smaller loose-piece region. "
+                    + "Cutout limit: " + MAX_CUTOUT_PIXELS + " pixels and " + MAX_CUTOUT_SIDE + " pixels per side.");
+        }
+    }
+
     static void mergeChannels(Mat crop, Mat alpha, Mat piece) {
         List<Mat> channels = new ArrayList<>(3);
         Core.split(crop, channels);
@@ -89,7 +112,11 @@ public final class PieceImageExporter {
         }
     }
 
-    public static Mat tracePiecesMask(Mat workspace, List<PieceCandidate> candidates) {
+    public static Mat tracePiecesMask(Mat workspace, List<PieceCandidate> candidates) throws IOException {
+        for (PieceCandidate candidate : candidates) {
+            Rect bounds = candidate.pixelBounds();
+            checkCutoutDimensions(bounds.width, bounds.height, candidate.piece().id(), "workspace mask");
+        }
         Mat traced = Mat.zeros(workspace.rows(), workspace.cols(), CvType.CV_8UC1);
         try {
             for (PieceCandidate candidate : candidates) {

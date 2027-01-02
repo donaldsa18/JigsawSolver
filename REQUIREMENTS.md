@@ -206,6 +206,36 @@ An optional live-camera mode highlights a detected loose piece and draws a guide
 - In the warm-table slicer, remove shadowed table from piece outlines only where the removed patch differs in colour from the adjacent piece and the new cut follows a visible edge. Otherwise keep the patch.
 - Smooth small segmentation noise without erasing real jigsaw features.
 - Detect touching or merged pieces and propose splits; expose uncertain splits for correction.
+- Before allocating a piece cutout or its mask/rotation intermediates, reject source or expanded
+  canonical bounds above 2,000,000 pixels or 32,766 pixels per side, reporting the candidate ID
+  and dimensions. Apply the same limit to workspace bounds before supersampling a trace mask.
+  Do not silently drop oversized contours or treat them as confirmed individual pieces; genuine
+  large groups can also hit this conservative work limit.
+- **Oversized-cutout safeguard (partial issue #85):** One saved 100-candidate real-photo run had
+  14 rectified boxes exceeding 2.2 times the estimated width or height. Its largest canonical
+  cutout was 7,130 x 6,347 (45,254,110 pixels); only one of the 100 saved canonical cutouts
+  exceeded 2,000,000 pixels, while the next largest was 1,791,582. This comparison checks saved
+  canonical sizes only. A local replay of the saved rectified polygons, approximately projected
+  back to native cutout scale, accepted 99 and rejected the same oversized contour at 6,234 x 3,496;
+  it did not rerun detection or measure accuracy. Against the same main revision, seven paired
+  generated scenes (300/600/1000-piece requests, colored/white artwork, plus one touching layout)
+  retained identical detection counts, matched IoU and boundary scores; all 871 exported cutout
+  PNGs were byte-identical. These limited cases establish no real-photo accuracy. The limit prevents
+  this class of excessive per-piece allocation by failing explicitly; it can also stop on genuine
+  large pieces and does not resolve forest fallback quality, smaller tabletop contours, or merged
+  groups. The 2-million-pixel threshold is a conservative work budget, not a validated accuracy
+  threshold. No improvement in detection or solver results is claimed.
+- **Photo fallback diagnostic (issue #85):** On one additional local capture of the same puzzle
+  and table, a quarter-resolution detector comparison used approximate region polygons and
+  23 manually selected piece-interior points plus 22 table points selected before detection.
+  The estimated piece size was 67 x 59 pixels. The default refined forest matched 4 of 23
+  piece points one-to-one, and local warm-table matched 4 of 23, with no table points covered
+  by either. Exploratory local warm-table runs at 48 x 40 and 40 x 40 matched 21 and 20
+  piece points respectively, with no table points covered. These alternative sizes were tried
+  after inspecting the initial results and are not held-out validation. Point matches do not
+  measure instance precision, full recall, split/merge rates or boundary quality, and the same
+  puzzle and table cannot establish generality. This suggests size-estimation sensitivity worth
+  investigating, but does not justify changing the fallback policy or hard-coding a scale factor.
 - Include loose pieces on the board in the unplaced-piece inventory.
 - When estimated pieces are under 40 px on their short side, the warm-table slicer MUST segment an enlarged crop (at most 3× and 24 megapixels) and map outlines back to photo coordinates.
 - The warm-table slicer MUST exclude the reference-artwork region from loose-piece detection.

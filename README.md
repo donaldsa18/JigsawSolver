@@ -53,6 +53,8 @@ quadrilateral toward nearby image edges. Review or adjust the suggestion before
 submitting; this does not automatically detect or choose the reference region.
 
 Inspect the generated preview and piece cutouts before solving.
+If annotation reports an oversized cutout, review the selected area and try a
+smaller loose-piece region; unusually large genuine groups can also trigger this limit.
 
 ### Common options
 

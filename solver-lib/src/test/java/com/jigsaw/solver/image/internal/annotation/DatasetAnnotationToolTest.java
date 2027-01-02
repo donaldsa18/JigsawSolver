@@ -27,6 +27,7 @@ import com.jigsaw.solver.image.internal.board.BoardPieceTracer;
 import com.jigsaw.solver.image.internal.detection.LoosePieceDetectionPipeline.PieceSizeEstimate;
 import com.jigsaw.solver.image.internal.detection.PieceCandidate;
 import com.jigsaw.solver.image.internal.detection.PieceCandidateSplitter;
+import com.jigsaw.solver.image.internal.geometry.PerspectiveCropper;
 import com.jigsaw.solver.image.internal.model.AnnotationData;
 import com.jigsaw.solver.image.internal.opencv.OpenCvImages;
 
@@ -82,6 +83,30 @@ class DatasetAnnotationToolTest {
             corrected.forEach(PieceCandidate::close);
             source.close();
             workspace.release();
+        }
+    }
+
+    @Test
+    void rejectsOversizedNativeCutoutBeforeWarp(@TempDir Path outputDirectory) {
+        Mat photo = new Mat(100, 100, CvType.CV_8UC3, new Scalar(0));
+        Point[] board = {new Point(20, 20), new Point(70, 20), new Point(70, 70), new Point(20, 70)};
+        Point[] region = {new Point(0, 0), new Point(99, 0), new Point(99, 99), new Point(0, 99)};
+        MatOfPoint outline = new MatOfPoint(new Point(10, 10), new Point(50, 10),
+                new Point(50, 50), new Point(10, 50));
+        Mat toNative = Mat.eye(3, 3, CvType.CV_64F);
+        toNative.put(0, 0, 100);
+        toNative.put(1, 1, 100);
+        PuzzlePiece piece = new PuzzlePiece("native-oversized", new NormalizedBounds(0.1, 0.1, 0.4, 0.4), 4, 1);
+        try (var rectified = PerspectiveCropper.rectifyRegion(photo, board, region)) {
+            IOException error = assertThrows(IOException.class, () -> DatasetAnnotationTool.writeNativeCutout(
+                    photo, outline, toNative, piece, outputDirectory, rectified));
+            assertTrue(error.getMessage().contains("native-oversized"));
+            assertTrue(error.getMessage().contains("4001x4001"));
+            assertTrue(Files.notExists(outputDirectory.resolve("pieces")));
+        } finally {
+            outline.release();
+            toNative.release();
+            photo.release();
         }
     }
 

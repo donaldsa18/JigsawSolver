@@ -518,6 +518,15 @@ For repeatable algorithm comparisons, `evaluate outline-search <new-folder>` gen
 
 GrabCut estimates table color from the selected region boundary; when reliable seeds are unavailable, annotation reports the reason and falls back to another detector. Segmentation is limited to one million pixels. Similar-colored pieces, shadows, textured backgrounds, touching pieces and pieces near exclusions can still be missed or merged; review the output.
 
+Cutout export checks both the source bounding box and the expanded canonical rotation before
+allocating native-resolution cutouts or their supersampled/float intermediates. Workspace trace
+mask bounds are also checked before supersampling. Each is limited
+to 2,000,000 pixels and 32,766 pixels per side. An oversized candidate stops annotation with its
+ID and dimensions instead of silently dropping a potentially genuine group or publishing it as a
+single piece. This is a work limit, not a foreground classifier or guarantee that smaller groups
+are valid pieces; very large genuine candidates can also be rejected. The public annotation
+workflow publishes transactionally, so a failed run does not replace the previous report.
+
 Outside-piece distance splitting calibrates its working size from the detected outlines projected
 into the rectified workspace. With at least ten outlines, each estimated dimension is raised to
 the corresponding median bounding-box dimension when smaller; with fewer outlines or no initial
