@@ -97,6 +97,37 @@ class PreparedPuzzleTest {
     }
 
     @Test
+    void keepsOccludedCellsUnknownAndBlocksSolveReadiness() {
+        Mat board = Mat.zeros(80, 80, CvType.CV_8UC3);
+        Mat foreground = new Mat(80, 80, CvType.CV_8UC1, new Scalar(255));
+        Mat occlusion = Mat.zeros(80, 80, CvType.CV_8UC1);
+        Mat cutout = new Mat(10, 10, CvType.CV_8UC4, new Scalar(0, 0, 0, 255));
+        Mat object = occlusion.submat(new Rect(15, 15, 10, 10));
+        try {
+            object.setTo(new Scalar(255));
+            foreground.setTo(new Scalar(0), occlusion);
+            var grid = new PreparedPuzzle.Grid(2, 2, 4, 3);
+            var report = PreparedPuzzle.prepare(board, foreground, occlusion, grid,
+                    List.of(new PreparedPuzzle.Piece("loose", cutout, 1)),
+                    SolveAlgorithm.BEST_BUDDY, false).readiness();
+
+            assertEquals(GridOccupancy.State.UNCERTAIN, report.cells().get(0).state());
+            assertEquals(3, report.occupied());
+            assertEquals(1, report.uncertain());
+            assertFalse(report.ready());
+            assertTrue(report.issues().stream()
+                    .anyMatch(issue -> issue.code() == PreparedPuzzle.IssueCode.UNCERTAIN_OCCUPANCY));
+            assertThrows(java.io.IOException.class, report::requireReady);
+        } finally {
+            object.release();
+            cutout.release();
+            occlusion.release();
+            foreground.release();
+            board.release();
+        }
+    }
+
+    @Test
     void computationalAssemblyNeedsNoAnnotationsOrFiles() throws Exception {
         Mat board = Mat.zeros(80, 80, CvType.CV_8UC3);
         Mat foreground = new Mat(80, 80, CvType.CV_8UC1, new Scalar(255));

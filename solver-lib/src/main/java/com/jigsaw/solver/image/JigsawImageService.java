@@ -11,6 +11,7 @@ import java.util.Objects;
 import java.util.Optional;
 import java.util.function.Consumer;
 
+import org.opencv.core.Core;
 import org.opencv.core.Mat;
 import org.opencv.core.MatOfPoint;
 import org.opencv.core.Point;
@@ -295,7 +296,7 @@ public final class JigsawImageService {
                         1, run.relativeDirectory(), processed.boardTrace(), alignment, null,
                         processed.referenceImage() != null || processed.referenceCorners() != null,
                         null, processed.coordinateMetadata(), algorithm.cliName(), processed.annotationMethod(),
-                        boardAlgorithm.cliName());
+                        boardAlgorithm.cliName(), processed.referenceObjectCorners());
                 stages.accept(ProcessingStage.PUBLISH_ANNOTATION);
                 RunCache.verifyFileUnchanged(photoPath, photoFingerprint);
                 if (!input
@@ -495,8 +496,17 @@ public final class JigsawImageService {
             if (!assets.board.empty()) {
                 try {
                     assets.foreground = BoardTraceStage.readForeground(inputs.artifactDirectory(), assets.board);
+                    assets.occlusion = BoardTraceStage.readOcclusion(inputs.artifactDirectory(), assets.board);
                 } catch (IOException exception) {
                     foregroundProblem = exception.getMessage();
+                    if (assets.foreground != null) {
+                        assets.foreground.release();
+                        assets.foreground = null;
+                    }
+                    if (assets.occlusion != null) {
+                        assets.occlusion.release();
+                        assets.occlusion = null;
+                    }
                 }
             }
             assets.input = new BoardMatchingStage.Input(inputs.artifactDirectory(), inputs.annotations().boardTrace(),
@@ -505,10 +515,12 @@ public final class JigsawImageService {
                     coordinates, inputs.annotations().pieceCandidates());
             var ids = inputs.annotations().pieceCandidates().stream()
                     .map(candidate -> candidate == null ? null : candidate.id()).toList();
-            assets.prepared = BoardMatchingStage.prepare(assets.input, assets.board, assets.foreground, assets.cutouts,
-                    ids);
+            assets.prepared = BoardMatchingStage.prepare(
+                    assets.input, assets.board, assets.foreground, assets.cutouts, ids, assets.occlusion);
+            boolean boardOccluded = assets.occlusion != null && Core.countNonZero(assets.occlusion) > 0;
             assets.readiness = ReadinessView.from(assets.prepared.readiness(), inputs.annotations(),
-                    assets.board.empty(), foregroundProblem, assets.annotationIssues, options.gridHint());
+                    boardOccluded, assets.board.empty(), foregroundProblem, assets.annotationIssues,
+                    options.gridHint());
             return assets;
         } catch (IOException | RuntimeException | Error exception) {
             assets.close();
@@ -520,6 +532,7 @@ public final class JigsawImageService {
         Mat workspace;
         Mat board;
         Mat foreground;
+        Mat occlusion;
         final List<PieceCandidate> pieces = new ArrayList<>();
         final List<PuzzleReadiness.Issue> annotationIssues = new ArrayList<>();
         final List<Mat> cutouts = new ArrayList<>();
@@ -538,6 +551,9 @@ public final class JigsawImageService {
             }
             if (foreground != null) {
                 foreground.release();
+            }
+            if (occlusion != null) {
+                occlusion.release();
             }
             pieces.forEach(piece -> {
                 if (piece != null) {
@@ -591,11 +607,18 @@ public final class JigsawImageService {
     public record AnnotationRegions(
             List<AnnotationPoint> board,
             List<AnnotationPoint> loosePieceRegion,
-            List<AnnotationPoint> referenceCorners) {
+            List<AnnotationPoint> referenceCorners,
+            List<AnnotationPoint> referenceObjectCorners) {
+        public AnnotationRegions(List<AnnotationPoint> board, List<AnnotationPoint> loosePieceRegion,
+                List<AnnotationPoint> referenceCorners) {
+            this(board, loosePieceRegion, referenceCorners, null);
+        }
+
         public AnnotationRegions {
             board = List.copyOf(board);
             loosePieceRegion = List.copyOf(loosePieceRegion);
             referenceCorners = referenceCorners == null ? null : List.copyOf(referenceCorners);
+            referenceObjectCorners = referenceObjectCorners == null ? null : List.copyOf(referenceObjectCorners);
         }
     }
 

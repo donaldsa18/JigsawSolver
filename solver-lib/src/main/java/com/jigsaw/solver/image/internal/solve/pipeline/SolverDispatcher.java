@@ -54,11 +54,17 @@ public final class SolverDispatcher {
     public static BoardMatchingStage.Result process(BoardMatchingStage.Input input, Mat board,
             Consumer<String> progress) throws IOException {
         Mat foreground = BoardTraceStage.readForeground(input.artifacts(), board);
+        Mat occlusion = null;
         try {
-            return process(input, BoardMatchingStage.prepare(input, board, foreground), progress);
+            occlusion = BoardTraceStage.readOcclusion(input.artifacts(), board);
+            return process(input, BoardMatchingStage.prepare(input, board, foreground,
+                    null, null, occlusion), progress);
         } finally {
             if (foreground != null) {
                 foreground.release();
+            }
+            if (occlusion != null) {
+                occlusion.release();
             }
         }
     }

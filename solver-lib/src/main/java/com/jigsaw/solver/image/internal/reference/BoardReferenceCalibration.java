@@ -35,8 +35,17 @@ public final class BoardReferenceCalibration {
     }
 
     public static Result correct(Mat board, Mat foregroundRgba, Mat reference) {
+        return correct(board, foregroundRgba, reference, null);
+    }
+
+    public static Result correct(Mat board, Mat foregroundRgba, Mat reference, Mat occlusionMask) {
         validate(board, foregroundRgba, reference);
-        ReferenceRegistration.Registration registration = ReferenceRegistration.registerReference(board, reference);
+        if (occlusionMask != null && (occlusionMask.empty() || occlusionMask.type() != CvType.CV_8UC1
+                || occlusionMask.rows() != board.rows() || occlusionMask.cols() != board.cols())) {
+            throw new IllegalArgumentException("Reference calibration requires a board-sized 8-bit occlusion mask.");
+        }
+        ReferenceRegistration.Registration registration = ReferenceRegistration.registerReference(
+                board, reference, occlusionMask);
         Map<String, Object> metrics = new LinkedHashMap<>();
         metrics.put("registration", registration.metrics());
         metrics.put("validationProtocol", "8x8 spatial tiles; one quarter held out from color and lightness fitting; "

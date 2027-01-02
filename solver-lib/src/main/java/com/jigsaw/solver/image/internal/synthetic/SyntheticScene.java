@@ -179,7 +179,9 @@ final class SyntheticScene {
             OpenCvImages.writeImage(photoPath, photo);
             SceneTruth truth = new SceneTruth(2, photoWidth, photoHeight, RunCache.fileFingerprint(photoPath),
                     project(rectangle(board), transform),
-                    project(rectangle(image), topTransform), project(rectangle(workspace), transform),
+                    project(rectangle(image), topTransform),
+                    referenceSheet ? null : project(rectangle(paper), topTransform),
+                    project(rectangle(workspace), transform),
                     projectOutlines(loose, transform), projectOutlines(placed, transform),
                     rectangle(board), rectangle(image), rectangle(workspace), matrix(transform),
                     project(rectangle(paper), topTransform), rectangle(paper),
@@ -2078,7 +2080,8 @@ final class SyntheticScene {
     }
 
     private record SceneTruth(int formatVersion, int width, int height, String photoFingerprint, List<Pixel> board,
-            List<Pixel> reference, List<Pixel> loosePieceRegion,
+            List<Pixel> reference, @JsonInclude(JsonInclude.Include.NON_NULL) List<Pixel> referenceObject,
+            List<Pixel> loosePieceRegion,
             List<PieceOutline> loosePieces, List<PieceOutline> placedPieces,
             List<Pixel> boardPlane, List<Pixel> referencePlane, List<Pixel> loosePieceRegionPlane,
             List<List<Double>> planeToPhoto, List<Pixel> paper, List<Pixel> paperPlane,

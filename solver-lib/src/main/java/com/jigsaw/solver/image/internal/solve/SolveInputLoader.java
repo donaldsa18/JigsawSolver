@@ -79,6 +79,7 @@ public final class SolveInputLoader {
                 annotations.estimatedPieceSize(), candidates, annotations.formatVersion(),
                 annotations.artifactDirectory(), annotations.boardTrace(), annotations.referenceAlignment(),
                 annotations.artworkAvailable(), annotations.referenceAvailable(), annotations.cutStyle(),
-                annotations.coordinateMetadata());
+                annotations.coordinateMetadata(), annotations.annotationAlgorithm(), annotations.annotationMethod(),
+                annotations.boardAnnotationAlgorithm(), annotations.referenceObjectCorners());
     }
 }

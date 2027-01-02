@@ -8,6 +8,7 @@ import java.util.Map;
 
 import org.opencv.calib3d.Calib3d;
 import org.opencv.core.Core;
+import org.opencv.core.CvType;
 import org.opencv.core.DMatch;
 import org.opencv.core.KeyPoint;
 import org.opencv.core.Mat;
@@ -37,6 +38,14 @@ public final class ReferenceRegistration {
     }
 
     public static Registration registerReference(Mat board, Mat reference) {
+        return registerReference(board, reference, null);
+    }
+
+    public static Registration registerReference(Mat board, Mat reference, Mat occlusionMask) {
+        if (occlusionMask != null && (occlusionMask.empty() || occlusionMask.type() != CvType.CV_8UC1
+                || occlusionMask.rows() != board.rows() || occlusionMask.cols() != board.cols())) {
+            throw new IllegalArgumentException("Reference registration requires a board-sized 8-bit occlusion mask.");
+        }
         if (board.cols() == reference.cols() && board.rows() == reference.rows()
                 && Core.norm(board, reference, Core.NORM_L1) == 0) {
             List<Double> identity = List.of(1.0, 0.0, 0.0, 0.0, 1.0, 0.0, 0.0, 0.0, 1.0);
@@ -47,7 +56,7 @@ public final class ReferenceRegistration {
                             "referenceWidth", reference.cols(), "referenceHeight", reference.rows()));
         }
 
-        Registration primary = registerReference(board, reference, false);
+        Registration primary = registerReference(board, reference, occlusionMask, false);
         if (primary.colorAvailable()) {
             return primary;
         }
@@ -55,7 +64,7 @@ public final class ReferenceRegistration {
         boolean transferredPrimary = false;
         boolean transferredFallback = false;
         try {
-            fallback = registerReference(board, reference, true);
+            fallback = registerReference(board, reference, occlusionMask, true);
             Map<String, Object> metrics = new LinkedHashMap<>(
                     fallback.colorAvailable() ? fallback.metrics() : primary.metrics());
             metrics.put("orbAttempt", Map.of("note", primary.note(), "metrics", primary.metrics()));
@@ -80,7 +89,7 @@ public final class ReferenceRegistration {
         }
     }
 
-    private static Registration registerReference(Mat board, Mat reference, boolean sift) {
+    private static Registration registerReference(Mat board, Mat reference, Mat occlusionMask, boolean sift) {
         String method = sift ? "sift-mutual-homography" : "orb-homography";
         double boardScale = Math.min(1, 1600.0 / Math.max(board.cols(), board.rows()));
         double referenceScale = Math.min(1, 1600.0 / Math.max(reference.cols(), reference.rows()));
@@ -88,6 +97,8 @@ public final class ReferenceRegistration {
         Mat referenceSmall = new Mat();
         Mat boardGray = new Mat();
         Mat referenceGray = new Mat();
+        Mat boardMaskSmall = new Mat();
+        Mat boardFeatureMask = null;
         MatOfKeyPoint boardKeypoints = new MatOfKeyPoint();
         MatOfKeyPoint referenceKeypoints = new MatOfKeyPoint();
         Mat boardDescriptors = new Mat();
@@ -113,7 +124,14 @@ public final class ReferenceRegistration {
                     Math.max(1, Math.round(reference.rows() * referenceScale))), 0, 0, Imgproc.INTER_AREA);
             Imgproc.cvtColor(boardSmall, boardGray, Imgproc.COLOR_BGR2GRAY);
             Imgproc.cvtColor(referenceSmall, referenceGray, Imgproc.COLOR_BGR2GRAY);
-            features.detectAndCompute(boardGray, emptyMask, boardKeypoints, boardDescriptors);
+            if (occlusionMask == null) {
+                boardFeatureMask = emptyMask;
+            } else {
+                Imgproc.resize(occlusionMask, boardMaskSmall, boardSmall.size(), 0, 0, Imgproc.INTER_NEAREST);
+                boardFeatureMask = new Mat();
+                Core.bitwise_not(boardMaskSmall, boardFeatureMask);
+            }
+            features.detectAndCompute(boardGray, boardFeatureMask, boardKeypoints, boardDescriptors);
             features.detectAndCompute(referenceGray, emptyMask, referenceKeypoints, referenceDescriptors);
             if (boardDescriptors.empty() || referenceDescriptors.empty()) {
                 transferredReference = true;
@@ -233,6 +251,10 @@ public final class ReferenceRegistration {
             referenceSmall.release();
             boardGray.release();
             referenceGray.release();
+            boardMaskSmall.release();
+            if (boardFeatureMask != null && boardFeatureMask != emptyMask) {
+                boardFeatureMask.release();
+            }
             boardKeypoints.release();
             referenceKeypoints.release();
             boardDescriptors.release();

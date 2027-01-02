@@ -16,6 +16,7 @@ import com.jigsaw.solver.image.internal.geometry.PerspectiveCropper;
 import nu.pattern.OpenCV;
 
 import static org.junit.jupiter.api.Assertions.assertEquals;
+import static org.junit.jupiter.api.Assertions.assertTrue;
 
 class BoardBackgroundRemoverTest {
     @BeforeAll
@@ -96,6 +97,7 @@ class BoardBackgroundRemoverTest {
                 Imgproc.circle(source, new Point(155 + i * 50, 200 + (i % 2) * 60),
                         12, new Scalar(210, 40, 155), Imgproc.FILLED);
             }
+
             for (int y : new int[]{70, 504}) {
                 for (int x : new int[]{70, 504}) {
                     Imgproc.rectangle(source, new Rect(x, y, 26, 26), artwork, Imgproc.FILLED);
@@ -114,6 +116,61 @@ class BoardBackgroundRemoverTest {
             }
             if (rgba != null) {
                 rgba.release();
+            }
+        }
+    }
+
+    @Test
+    void removesSelectedReferenceObjectWithoutMarkingItsCellEmpty() {
+        Mat source = new Mat(600, 600, CvType.CV_8UC3, new Scalar(20, 70, 150));
+        Point[] boardCorners = {
+                new Point(100, 100), new Point(499, 100),
+                new Point(499, 499), new Point(100, 499)
+        };
+        Point[] objectCorners = {
+                new Point(230, 230), new Point(270, 230),
+                new Point(270, 270), new Point(230, 270)
+        };
+        Imgproc.rectangle(source, new Rect(100, 100, 400, 400), new Scalar(220, 80, 30), Imgproc.FILLED);
+        Imgproc.rectangle(source, new Rect(230, 230, 41, 41), new Scalar(20, 220, 30), Imgproc.FILLED);
+        Mat board = null;
+        Mat before = null;
+        Mat rgba = null;
+        Mat beforeForeground = new Mat();
+        Mat foreground = new Mat();
+        Mat occlusion = null;
+        try {
+            board = PerspectiveCropper.rectify(source, boardCorners);
+            before = new BoardBackgroundRemover().remove(board, source, boardCorners,
+                    new LoosePieceDetectionPipeline.PieceSizeEstimate(100, 100));
+            Core.extractChannel(before, beforeForeground, 3);
+            rgba = new BoardBackgroundRemover().remove(board, source, boardCorners,
+                    new LoosePieceDetectionPipeline.PieceSizeEstimate(100, 100), objectCorners);
+            Core.extractChannel(rgba, foreground, 3);
+            occlusion = BoardOcclusionMask.project(boardCorners, objectCorners, board.cols(), board.rows());
+
+            assertTrue(beforeForeground.get(150, 150)[0] > 0);
+            assertEquals(0, (int) foreground.get(150, 150)[0]);
+            assertEquals(GridOccupancy.State.OCCUPIED,
+                    GridOccupancy.classify(beforeForeground, 4, 4).get(5).state());
+            var cells = GridOccupancy.classify(foreground, occlusion, 4, 4);
+            assertEquals(GridOccupancy.State.UNCERTAIN, cells.get(5).state());
+            assertEquals(GridOccupancy.State.OCCUPIED, cells.get(6).state());
+        } finally {
+            source.release();
+            beforeForeground.release();
+            foreground.release();
+            if (board != null) {
+                board.release();
+            }
+            if (before != null) {
+                before.release();
+            }
+            if (rgba != null) {
+                rgba.release();
+            }
+            if (occlusion != null) {
+                occlusion.release();
             }
         }
     }

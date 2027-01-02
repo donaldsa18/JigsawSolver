@@ -38,6 +38,15 @@ public final class BoardBackgroundRemover {
             Mat source,
             Point[] boardCorners,
             LoosePieceDetectionPipeline.PieceSizeEstimate pieceSize) {
+        return remove(image, source, boardCorners, pieceSize, null);
+    }
+
+    public Mat remove(
+            Mat image,
+            Mat source,
+            Point[] boardCorners,
+            LoosePieceDetectionPipeline.PieceSizeEstimate pieceSize,
+            Point[] objectCorners) {
         if (image.empty() || image.channels() != 3 || image.cols() < 20 || image.rows() < 20) {
             throw new IllegalArgumentException("Board background removal requires a color image at least 20x20.");
         }
@@ -54,6 +63,7 @@ public final class BoardBackgroundRemover {
         Mat foregroundModel = null;
         Mat foreground = new Mat();
         Mat probableForeground = new Mat();
+        Mat boardOcclusion = null;
         Mat alpha = new Mat();
         Mat outputAlpha = new Mat();
         Mat backgroundSeeds = null;
@@ -68,6 +78,10 @@ public final class BoardBackgroundRemover {
         MatOfPoint2f outputCorners = null;
         Mat contextToOutput = null;
         try {
+            if (objectCorners != null) {
+                boardOcclusion = BoardOcclusionMask.project(
+                        boardCorners, objectCorners, image.cols(), image.rows());
+            }
             context = PerspectiveCropper.rectify(source, expandedCorners);
             sourceCorners = new MatOfPoint2f(expandedCorners);
             contextCorners = new MatOfPoint2f(
@@ -129,6 +143,9 @@ public final class BoardBackgroundRemover {
             Imgproc.warpPerspective(alpha, outputAlpha, contextToOutput, image.size(),
                     Imgproc.INTER_NEAREST, Core.BORDER_CONSTANT, new Scalar(0));
             BoardBorderRetention.recover(source, boardCorners, outputAlpha, pieceSize);
+            if (boardOcclusion != null) {
+                outputAlpha.setTo(new Scalar(0), boardOcclusion);
+            }
 
             Core.split(image, channels);
             channels.add(outputAlpha);
@@ -153,6 +170,9 @@ public final class BoardBackgroundRemover {
             }
             foreground.release();
             probableForeground.release();
+            if (boardOcclusion != null) {
+                boardOcclusion.release();
+            }
             alpha.release();
             outputAlpha.release();
             if (backgroundSeeds != null) {

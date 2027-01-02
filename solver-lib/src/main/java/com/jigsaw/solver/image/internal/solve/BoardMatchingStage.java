@@ -37,6 +37,11 @@ public final class BoardMatchingStage {
 
     public static PreparedPuzzle prepare(Input input, Mat board, Mat foreground, List<Mat> cutouts,
             List<String> candidateIds) throws IOException {
+        return prepare(input, board, foreground, cutouts, candidateIds, null);
+    }
+
+    public static PreparedPuzzle prepare(Input input, Mat board, Mat foreground, List<Mat> cutouts,
+            List<String> candidateIds, Mat occlusionMask) throws IOException {
         if (cutouts != null && cutouts.size() != input.pieces().size()) {
             throw new IllegalArgumentException("Cutout inventory must match the candidate list.");
         }
@@ -70,7 +75,8 @@ public final class BoardMatchingStage {
             }
             pieces.add(preparePiece(input, index, candidate, id, cutout, size, workspace));
         }
-        return PreparedPuzzle.prepare(board, foreground, grid, pieces, input.algorithm(), input.artworkAvailable());
+        return PreparedPuzzle.prepare(
+                board, foreground, occlusionMask, grid, pieces, input.algorithm(), input.artworkAvailable());
     }
 
     private static PreparedPuzzle.Piece preparePiece(Input input, int index, PieceCandidate candidate,

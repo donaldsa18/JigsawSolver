@@ -32,7 +32,7 @@ class ImageAnnotationDialogTest {
     @Test
     void optionalReferenceDialogButtonsPreserveSkipSubmitAndCancelSemantics() throws Exception {
         assumeTrue(!GraphicsEnvironment.isHeadless());
-        assertNull(runOptionalDialog("Skip reference", false));
+        assertNull(runOptionalDialog("Skip region", false));
         assertNull(runOptionalDialog("Submit", true));
         assertThrows(IOException.class, () -> runOptionalDialog("Submit", false));
         assertThrows(IOException.class, () -> runOptionalDialog("Cancel", true));

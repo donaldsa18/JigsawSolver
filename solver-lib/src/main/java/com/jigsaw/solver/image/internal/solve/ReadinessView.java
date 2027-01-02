@@ -19,8 +19,8 @@ public final class ReadinessView {
     }
 
     public static PuzzleReadiness from(PreparedPuzzle.Readiness source, AnnotationData.Annotations annotations,
-            boolean missingBoard, String foregroundProblem, List<PuzzleReadiness.Issue> annotationIssues,
-            GridHint hint) {
+            boolean boardOccluded, boolean missingBoard, String foregroundProblem,
+            List<PuzzleReadiness.Issue> annotationIssues, GridHint hint) {
         var savedGrid = source.grid();
         var grid = savedGrid == null
                 ? null
@@ -66,6 +66,11 @@ public final class ReadinessView {
             String message = issue.message();
             if (code == PuzzleReadiness.IssueCode.MISSING_FOREGROUND && foregroundProblem != null) {
                 message += ": " + foregroundProblem;
+            }
+            if (code == PuzzleReadiness.IssueCode.UNCERTAIN_OCCUPANCY
+                    && boardOccluded) {
+                message += ". The selected reference object hides cells; move it outside the assembled border "
+                        + "and reannotate before solving.";
             }
             issues.add(new PuzzleReadiness.Issue(code, message, action(code)));
         }
