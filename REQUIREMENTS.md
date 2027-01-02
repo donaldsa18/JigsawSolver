@@ -152,6 +152,39 @@ status behavior. There is no Windows CI job; Windows-specific regressions are
 outside this verification coverage. Container CLI artifacts require compatible
 FFmpeg shared libraries and MUST NOT be described as standalone distributions.
 
+CI optimization (issue #137): retain normal `clean verify` before the separate
+benchmark-profile compilation. Benchmark sources are added as main sources, so
+`-Pbenchmarks compile` checks them without recompiling the already-verified tests.
+The benchmark profile must not be used for the normal quality-gate lifecycle:
+generated/framework benchmark code has existing SpotBugs findings.
+
+On Docker Desktop with the local Java 21/Maven 3.9.9 CI image, two CPUs, 6 GiB
+and a Linux-local checkout of `26b6312`, full-reactor benchmark compilation was
+measured in baseline/candidate/candidate/baseline order. Before each run the
+normal-profile `test-compile` restored the non-benchmark build state; Maven
+dependencies were warm. The existing `test-compile -DskipTests` took 113 and
+109 seconds; `compile` took 58.6 and 59.3 seconds. Both compiled the same
+production/benchmark source counts in each module; the former also recompiled
+118 test sources. The two-run means were approximately 111 and 59 seconds.
+This shared-machine experiment does not establish a hosted CI speedup. The
+separate clean, serial full-reactor verification ran 706 tests without failures,
+including 20 skipped (30m21s). The library benchmark profile also compiled
+separately on Windows/Java 17; that run is not part of the timing comparison.
+Intentional broken benchmark, failing test and formatting violations each failed
+their respective checks in the local Java 21 container.
+
+For a preliminary parallel-test check in the same container, selected library and
+CLI tests ran in one and then two Surefire JVMs: all 10 test cases passed in both
+runs, with total Maven times of 5m39s and 4m44s. The two CLI test classes were
+observed running together in separate JVMs. This is not a controlled speedup or
+full-suite validation: the second run reused a warmer native cache, and CLI
+coverage had a net ten fewer lines and one fewer branch, with differences confined
+to the native cache code.
+Some CLI tests replace process-wide output streams, so parallel JUnit threads
+cannot be enabled generally without isolating those streams and other shared
+state. Keep the existing serial test configuration pending repeated full-suite,
+coverage, memory and hosted-run validation.
+
 The image MUST be published separately to GitHub Container Registry on image-input
 changes or manual dispatch, using repository-scoped package-write credentials.
 Ordinary project builds MUST pull the prebuilt digest rather than compile native

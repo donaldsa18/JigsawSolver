@@ -413,7 +413,9 @@ The root POM uses Java 17 as the release target and a Maven reactor with `solver
 
 CI runs Node tests for formatting automation, applies formatting only for main/same-repository
 PR pushes, and verifies Java 17 library builds and Java 21 full builds in the prebuilt Linux image. It also
-compiles benchmark sources and uploads test/static-analysis reports.
+compiles benchmark sources and uploads test/static-analysis reports. The separate benchmark-profile
+`compile` follows normal `clean verify`: benchmark sources are main sources in that profile, so this
+checks them without recompiling the test sources already verified by the preceding command.
 
 Tests are JUnit 5 tests in matching packages, with external-client contract tests in a separate
 package. Synthetic image tests are deterministic. File runs use temporary directories.
