@@ -73,13 +73,6 @@ public final class SolveInputLoader {
                         candidate.rectifiedPolygon(), candidate.confidence(), candidate.contourPointCount(),
                         candidate.imageFile(), 0, candidate.canonicalToWorkspace()))
                 .toList();
-        return new AnnotationData.Annotations(
-                annotations.photo(), annotations.imageWidth(), annotations.imageHeight(), annotations.board(),
-                annotations.loosePieceRegion(), annotations.referenceImage(), annotations.referenceCorners(),
-                annotations.estimatedPieceSize(), candidates, annotations.formatVersion(),
-                annotations.artifactDirectory(), annotations.boardTrace(), annotations.referenceAlignment(),
-                annotations.artworkAvailable(), annotations.referenceAvailable(), annotations.cutStyle(),
-                annotations.coordinateMetadata(), annotations.annotationAlgorithm(), annotations.annotationMethod(),
-                annotations.boardAnnotationAlgorithm(), annotations.referenceObjectCorners());
+        return annotations.withPieceCandidates(candidates);
     }
 }
