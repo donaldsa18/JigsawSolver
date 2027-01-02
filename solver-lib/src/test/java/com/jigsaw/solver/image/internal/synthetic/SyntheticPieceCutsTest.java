@@ -2,13 +2,16 @@ package com.jigsaw.solver.image.internal.synthetic;
 
 import java.util.ArrayList;
 import java.util.HashSet;
+import java.util.List;
 import java.util.Random;
 
 import org.junit.jupiter.api.BeforeAll;
 import org.junit.jupiter.api.Test;
 import org.opencv.core.Core;
+import org.opencv.core.CvType;
 import org.opencv.core.Mat;
 import org.opencv.core.Point;
+import org.opencv.core.Rect;
 import org.opencv.core.Scalar;
 import org.opencv.imgproc.Imgproc;
 
@@ -96,6 +99,67 @@ class SyntheticPieceCutsTest {
             classic.release();
             repeat.release();
             jittered.release();
+        }
+    }
+
+    @Test
+    void foregroundMaskMatchesUnionOfAllPlacedLabels() {
+        for (CutStyle style : new CutStyle[]{CutStyle.CLASSIC, CutStyle.JITTERED_GRID, CutStyle.ROUNDED}) {
+            Mat labels = SyntheticPieceCuts.labels(4, 5, style, new Random(42));
+            Mat original = labels.clone();
+            try {
+                for (List<Integer> missing : List.of(List.<Integer>of(), List.of(1, 5, 6, 12, 20),
+                        java.util.stream.IntStream.rangeClosed(1, 20).boxed().toList())) {
+                    Mat expected = Mat.zeros(labels.size(), org.opencv.core.CvType.CV_8UC1);
+                    Mat piece = new Mat();
+                    Mat actual = null;
+                    try {
+                        for (int id = 1; id <= 20; id++) {
+                            if (!missing.contains(id)) {
+                                Core.compare(labels, new Scalar(id), piece, Core.CMP_EQ);
+                                Core.bitwise_or(expected, piece, expected);
+                            }
+                        }
+                        actual = SyntheticPuzzleGenerator.placedForeground(labels, missing, 20);
+                        assertEquals(0, Core.norm(expected, actual, Core.NORM_INF), style + " " + missing);
+                        assertEquals(0, Core.norm(labels, original, Core.NORM_INF));
+                    } finally {
+                        expected.release();
+                        piece.release();
+                        if (actual != null) {
+                            actual.release();
+                        }
+                    }
+                }
+            } finally {
+                original.release();
+                labels.release();
+            }
+        }
+    }
+
+    @Test
+    void foregroundMaskIgnoresUnassignedLabelsInNoncontiguousViews() {
+        Mat parent = new Mat(2, 7, CvType.CV_32SC1);
+        Mat labels = parent.submat(new Rect(1, 0, 5, 2));
+        Mat expected = Mat.zeros(2, 5, CvType.CV_8UC1);
+        Mat piece = new Mat();
+        Mat actual = null;
+        try {
+            labels.put(0, 0, new int[]{-1, 0, 1, 2, 21});
+            labels.put(1, 0, new int[]{1, 2, 0, 21, -1});
+            Core.compare(labels, new Scalar(1), piece, Core.CMP_EQ);
+            Core.bitwise_or(expected, piece, expected);
+            actual = SyntheticPuzzleGenerator.placedForeground(labels, List.of(2), 20);
+            assertEquals(0, Core.norm(expected, actual, Core.NORM_INF));
+        } finally {
+            if (actual != null) {
+                actual.release();
+            }
+            piece.release();
+            expected.release();
+            labels.release();
+            parent.release();
         }
     }
 
