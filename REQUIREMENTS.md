@@ -255,9 +255,25 @@ An optional live-camera mode highlights a detected loose piece and draws a guide
 ### FR-4: Completed-board and gap tracing
 
 - Trace likely seams between placed pieces, including seams surrounding completed regions.
-- Consider small piece pitches by enlarging low-resolution boards for grid counting, bounded to 3x and
+- Consider small piece pitches by enlarging low-resolution boards for grid counting, bounded to 6x and
   2,000 pixels on the longest side. Require distinct periodic seam evidence on both axes; report no grid
   when the evidence is insufficient rather than inventing one from weak texture.
+- **Grid counting evidence and limits:** The former 3x limit excluded eight rows on an 81-pixel-high
+  board before scoring. On 15 previously saved distinct white boards, exact grid counts improved from
+  12/15 to 15/15 using the same images and masks; nine pairs of spaced/touching runs share board
+  configurations and are not independent. On 14 additional generated white and procedural-color scenes,
+  exact counts improved from 12/14 to 14/14; four use rectangular grids. On 12 prior varied-size
+  generated boards (4x4 to 20x20), exact counts improved from 11/12 to 12/12. On 20 fresh seam-free
+  synthetic textures, false grids decreased from two to zero; two of those seeds became regression tests
+  after evaluation. Full annotation reruns on five selected previously failing scenes reproduced the
+  corresponding count improvements. The 12-board mean seam F1 at two board pixels changed from 0.8782
+  to 0.8786, but the corrected 20x20 case remained at 0.005.
+  Five-sample median full-outliner times on three saved boards rose from 0.032, 0.029 and 0.314 seconds
+  to 0.059, 0.072 and 0.562 seconds respectively, after two warmups; these local timings are not a
+  throughput benchmark. Generated scenes share a renderer and truth-derived region selections, and
+  seam truth is approximate. No independently checked real-photo accuracy is established. Upsampling
+  cannot restore missing photographic detail, and readiness must still require independently confirmed
+  dimensions for inferred grids.
 - Trace small-pitch seams at increased internal resolution, enlarging by at most 2x and never enlarging
   past a 2,000-pixel longest side; preserve the saved image and return seams in original coordinates.
 - Distinguish true piece seams from printed artwork edges, glare, shadows, and background-removal holes.

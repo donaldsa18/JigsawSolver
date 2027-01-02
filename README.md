@@ -71,6 +71,7 @@ Photo-inferred grids must be independently checked before solving. Pass their
 confirmed board-image dimensions as `-grid <rows>x<columns>`; optionally add
 `-puzzle-pieces <count>` to check the known total. These options check the saved
 grid, but do not repair an incorrect grid or determine hidden occupancy.
+Reannotate to apply improvements to grid counting to an existing photo.
 
 ### Common options
 

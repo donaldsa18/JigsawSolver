@@ -5,6 +5,9 @@ import java.util.Random;
 
 import org.junit.jupiter.api.BeforeAll;
 import org.junit.jupiter.api.Test;
+import org.junit.jupiter.params.ParameterizedTest;
+import org.junit.jupiter.params.provider.CsvSource;
+import org.junit.jupiter.params.provider.ValueSource;
 import org.opencv.core.CvType;
 import org.opencv.core.Mat;
 import org.opencv.core.Point;
@@ -152,13 +155,32 @@ class PlacedPieceOutlinerTest {
         }
     }
 
-    @Test
-    void doesNotInferGridFromTexturedArtworkWithoutSeams() {
+    @ParameterizedTest
+    @CsvSource({"8,104,81", "12,127,100"})
+    void countsSmallPiecePitchOnLowResolutionBoard(int count, int width, int height) {
+        Mat original = puzzle(count, count);
+        Mat board = new Mat();
+        Mat mask = new Mat(height, width, CvType.CV_8UC1, new Scalar(255));
+        try {
+            Imgproc.resize(original, board, new org.opencv.core.Size(width, height), 0, 0, Imgproc.INTER_AREA);
+            var result = PlacedPieceOutliner.outline(board, mask);
+            assertEquals(count, result.columns());
+            assertEquals(count, result.rows());
+        } finally {
+            original.release();
+            board.release();
+            mask.release();
+        }
+    }
+
+    @ParameterizedTest
+    @ValueSource(ints = {1, 30008, 30019})
+    void doesNotInferGridFromTexturedArtworkWithoutSeams(int seed) {
         Mat board = new Mat(173, 204, CvType.CV_8UC3);
         Mat mask = new Mat(173, 204, CvType.CV_8UC1, new Scalar(255));
         try {
             byte[] pixels = new byte[173 * 204 * 3];
-            new Random(1).nextBytes(pixels);
+            new Random(seed).nextBytes(pixels);
             board.put(0, 0, pixels);
             Imgproc.GaussianBlur(board, board, new org.opencv.core.Size(0, 0), 2);
             board.convertTo(board, CvType.CV_8UC3, 2, -128);
