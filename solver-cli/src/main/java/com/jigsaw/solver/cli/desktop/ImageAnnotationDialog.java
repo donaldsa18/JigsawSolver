@@ -96,6 +96,43 @@ final class ImageAnnotationDialog {
         return selected.get();
     }
 
+    static DesktopRegionSelector.WarningAction confirmBoardSampleWarning(
+            JigsawImageService.BoardSampleWarning warning) throws IOException {
+        if (GraphicsEnvironment.isHeadless()) {
+            throw new IOException("Board sample confirmation needs a desktop session.");
+        }
+        AtomicReference<DesktopRegionSelector.WarningAction> result = new AtomicReference<>(
+                DesktopRegionSelector.WarningAction.CANCEL);
+        try {
+            SwingUtilities.invokeAndWait(() -> {
+                String details = (warning.outsidePhoto()
+                        ? "The expanded sampling area extends beyond the photo.\n"
+                        : "")
+                        + (warning.inconsistentSamples()
+                                ? "The corner samples appear inconsistent or obstructed.\n"
+                                : "");
+                String[] choices = {"Continue anyway", "Reselect board", "Cancel"};
+                int choice = JOptionPane.showOptionDialog(null,
+                        details + "Background removal may remove puzzle artwork. Sample regions should show "
+                                + "unobstructed table; keep the selection corners on the actual board. "
+                                + "Retake the photo if there is not enough surrounding table.",
+                        "Board background samples may be unreliable", JOptionPane.DEFAULT_OPTION,
+                        JOptionPane.WARNING_MESSAGE, null, choices, choices[1]);
+                if (choice == 0) {
+                    result.set(DesktopRegionSelector.WarningAction.CONTINUE);
+                } else if (choice == 1) {
+                    result.set(DesktopRegionSelector.WarningAction.RETRY);
+                }
+            });
+        } catch (InterruptedException exception) {
+            Thread.currentThread().interrupt();
+            throw new IOException("Board sample confirmation was interrupted.", exception);
+        } catch (InvocationTargetException exception) {
+            throw new IOException("Could not open board sample confirmation.", exception);
+        }
+        return result.get();
+    }
+
     static Integer parsePuzzlePieceCount(String value) {
         if (value == null) {
             return null;

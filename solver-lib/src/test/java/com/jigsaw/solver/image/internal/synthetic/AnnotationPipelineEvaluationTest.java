@@ -28,6 +28,77 @@ class AnnotationPipelineEvaluationTest {
     }
 
     @Test
+    void checksSamplesAcrossSeededScenes(@TempDir Path directory) throws Exception {
+        int cleanWarnings = 0;
+        int contaminatedWarnings = 0;
+        int eligible = 0;
+        for (long seed : List.of(7L, 17L, 23L, 42L, 81L, 109L, 337L, 1001L)) {
+            Path puzzle = directory.resolve("puzzle-" + seed);
+            SyntheticPuzzle.generate(puzzle, new SyntheticPuzzle.Options(
+                    4, 4, seed, null, 50, true, SyntheticPuzzle.CutStyle.CLASSIC, 0.5,
+                    SyntheticPuzzle.SceneArrangement.SPACED, false, SyntheticPuzzle.ReferenceStyle.BOX,
+                    SyntheticPuzzle.Manufacturer.WHITE_MOUNTAIN));
+            Path artifacts = puzzle.resolve(SyntheticPuzzle.readGenerated(puzzle).annotationArtifacts());
+            var truth = new com.fasterxml.jackson.databind.ObjectMapper()
+                    .readTree(artifacts.resolve("scene-ground-truth.json").toFile());
+            var photo = com.jigsaw.solver.image.internal.opencv.OpenCvImages.readColor(artifacts.resolve("scene.png"));
+            try {
+                var board = SceneAnnotationEvaluation.polygon(truth.path("board"), photo.cols(), photo.rows())
+                        .toArray(org.opencv.core.Point[]::new);
+                var check = inspectPreview(photo, board);
+                if (check.outsidePhoto()) {
+                    continue;
+                }
+                eligible++;
+                if (check.inconsistentSamples()) {
+                    cleanWarnings++;
+                }
+                double cx = 0;
+                double cy = 0;
+                for (var point : board) {
+                    cx += point.x / 4;
+                    cy += point.y / 4;
+                }
+                int x = (int) Math.round(cx + (board[0].x - cx) * 1.12);
+                int y = (int) Math.round(cy + (board[0].y - cy) * 1.12);
+                double[] pixel = photo.get(y, x);
+                double value = (pixel[0] + pixel[1] + pixel[2]) / 3 < 128 ? 255 : 0;
+                org.opencv.imgproc.Imgproc.rectangle(photo,
+                        new org.opencv.core.Point(Math.max(0, x - 20), Math.max(0, y - 20)),
+                        new org.opencv.core.Point(Math.min(photo.cols() - 1, x + 20),
+                                Math.min(photo.rows() - 1, y + 20)),
+                        org.opencv.core.Scalar.all(value), org.opencv.imgproc.Imgproc.FILLED);
+                if (inspectPreview(photo, board).inconsistentSamples()) {
+                    contaminatedWarnings++;
+                }
+            } finally {
+                photo.release();
+            }
+        }
+        System.out.printf("Seeded board sample checks: eligible=%d, natural warnings=%d, injected warnings=%d%n",
+                eligible, cleanWarnings, contaminatedWarnings);
+        assertTrue(eligible >= 5, "Not enough scenes have in-frame sample contexts");
+        assertTrue(cleanWarnings <= eligible / 3, "Too many natural scenes warned");
+        assertTrue(contaminatedWarnings >= eligible - 1, "Injected contamination was missed");
+    }
+
+    private static com.jigsaw.solver.image.JigsawImageService.BoardSampleWarning inspectPreview(
+            org.opencv.core.Mat photo, org.opencv.core.Point[] board) throws Exception {
+        var image = com.jigsaw.solver.image.internal.opencv.OpenCvImages.createPreview(photo);
+        try {
+            var points = java.util.Arrays.stream(board)
+                    .map(point -> new com.jigsaw.solver.image.JigsawImageService.AnnotationPoint(
+                            (int) Math.round(point.x * image.cols() / photo.cols()),
+                            (int) Math.round(point.y * image.rows() / photo.rows())))
+                    .toList();
+            return com.jigsaw.solver.image.JigsawImageService.inspectBoardSamples(
+                    com.jigsaw.solver.image.internal.opencv.OpenCvImages.selectionPreview(photo), points);
+        } finally {
+            image.release();
+        }
+    }
+
+    @Test
     void scoresInternalSeamsAndKeepsEmptyDenominatorsUnavailable() throws Exception {
         var left = new SceneAnnotationEvaluation.Shape("left", List.of(
                 new org.opencv.core.Point(2, 2), new org.opencv.core.Point(20, 2),

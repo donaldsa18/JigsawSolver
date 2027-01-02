@@ -15,6 +15,7 @@ import org.junit.jupiter.api.Test;
 import com.jigsaw.solver.image.JigsawImageService.AnnotationPoint;
 import com.jigsaw.solver.image.JigsawImageService.AnnotationPreview;
 import com.jigsaw.solver.image.JigsawImageService.AnnotationRegions;
+import com.jigsaw.solver.image.JigsawImageService.BoardSampleWarning;
 
 import static org.junit.jupiter.api.Assertions.*;
 
@@ -24,6 +25,56 @@ class DesktopRegionSelectorTest {
     private static final List<AnnotationPoint> SOURCE_CORNERS = List.of(
             new AnnotationPoint(20, 20), new AnnotationPoint(80, 20),
             new AnnotationPoint(80, 80), new AnnotationPoint(20, 80));
+
+    @Test
+    void warningCanRetryOrContinueWithoutRepeatingOtherSelections() throws Exception {
+        List<String> visited = new ArrayList<>();
+        int[] boards = {0};
+        int[] prompts = {0};
+        DesktopRegionSelector selector = new DesktopRegionSelector(
+                (image, title, instruction, autoFix, initial, optional, savedWithoutReference) -> {
+                    visited.add(title);
+                    if (title.equals("Select puzzle board")) {
+                        assertTrue(instruction.contains("table"));
+                        if (boards[0]++ == 1) {
+                            assertEquals(PREVIEW_CORNERS, initial);
+                        }
+                    }
+                    return optional ? null : PREVIEW_CORNERS;
+                },
+                (photo, board) -> new BoardSampleWarning(false, true),
+                warning -> prompts[0]++ == 0
+                        ? DesktopRegionSelector.WarningAction.RETRY
+                        : DesktopRegionSelector.WarningAction.CONTINUE);
+        AnnotationRegions result = selector.select(preview(), Optional.empty());
+        assertEquals(SOURCE_CORNERS, result.board());
+        assertEquals(2, prompts[0]);
+        assertEquals(List.of("Select reference artwork", "Select reference-object footprint",
+                "Select puzzle board", "Select puzzle board", "Select loose-piece area"), visited);
+    }
+
+    @Test
+    void cancellingWarningStopsSelection() throws Exception {
+        DesktopRegionSelector selector = new DesktopRegionSelector(
+                (image, title, instruction, autoFix, initial, optional,
+                        savedWithoutReference) -> optional ? null : PREVIEW_CORNERS,
+                (photo, board) -> new BoardSampleWarning(true, false),
+                warning -> DesktopRegionSelector.WarningAction.CANCEL);
+        assertThrows(IOException.class, () -> selector.select(preview(), Optional.empty()));
+    }
+
+    @Test
+    void cleanSamplesProceedWithoutPrompting() throws Exception {
+        DesktopRegionSelector selector = new DesktopRegionSelector(
+                (image, title, instruction, autoFix, initial, optional,
+                        savedWithoutReference) -> optional ? null : PREVIEW_CORNERS,
+                (photo, board) -> new BoardSampleWarning(false, false),
+                warning -> {
+                    fail("Clean samples must not prompt");
+                    return DesktopRegionSelector.WarningAction.CANCEL;
+                });
+        assertEquals(SOURCE_CORNERS, selector.select(preview(), Optional.empty()).board());
+    }
 
     @Test
     void skippingReferenceStillSelectsMandatoryRegions() throws Exception {

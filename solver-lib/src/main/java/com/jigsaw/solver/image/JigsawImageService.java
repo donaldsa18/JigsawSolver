@@ -13,6 +13,7 @@ import java.util.function.Consumer;
 
 import org.opencv.core.Core;
 import org.opencv.core.Mat;
+import org.opencv.core.MatOfByte;
 import org.opencv.core.MatOfPoint;
 import org.opencv.core.Point;
 import org.opencv.core.Rect;
@@ -24,6 +25,7 @@ import com.fasterxml.jackson.databind.node.ObjectNode;
 import com.jigsaw.solver.core.NormalizedBounds;
 import com.jigsaw.solver.core.PuzzlePiece;
 import com.jigsaw.solver.image.internal.annotation.DatasetAnnotationTool;
+import com.jigsaw.solver.image.internal.board.BoardBackgroundRemover;
 import com.jigsaw.solver.image.internal.detection.PieceCandidate;
 import com.jigsaw.solver.image.internal.geometry.PerspectiveCropper;
 import com.jigsaw.solver.image.internal.model.AnnotationData;
@@ -661,6 +663,41 @@ public final class JigsawImageService {
         @Override
         public byte[] png() {
             return png.clone();
+        }
+    }
+
+    /** A heuristic preview check, not a guarantee of correct board segmentation. */
+    public record BoardSampleWarning(boolean outsidePhoto, boolean inconsistentSamples) {
+        public boolean unreliable() {
+            return outsidePhoto || inconsistentSamples;
+        }
+    }
+
+    /** Inspects preview-scale corner samples; coordinates are in preview pixels. */
+    public static BoardSampleWarning inspectBoardSamples(AnnotationPreview preview, List<AnnotationPoint> board)
+            throws IOException {
+        Objects.requireNonNull(preview, "preview");
+        Objects.requireNonNull(board, "board");
+        OpenCvImages.loadRuntime();
+        MatOfByte encoded = new MatOfByte(preview.png());
+        Mat image = Imgcodecs.imdecode(encoded, Imgcodecs.IMREAD_COLOR);
+        try {
+            if (image.empty()) {
+                throw new IOException("Could not decode the annotation preview for board sample inspection.");
+            }
+            Point[] corners = board.stream().map(point -> new Point(point.x(), point.y())).toArray(Point[]::new);
+            var inspection = BoardBackgroundRemover.inspectSamples(image, corners);
+            Point[] sourceCorners = board.stream().map(point -> new Point(
+                    Math.min(preview.sourceWidth() - 1,
+                            Math.round((double) point.x() * preview.sourceWidth() / image.cols())),
+                    Math.min(preview.sourceHeight() - 1,
+                            Math.round((double) point.y() * preview.sourceHeight() / image.rows()))))
+                    .toArray(Point[]::new);
+            return new BoardSampleWarning(BoardBackgroundRemover.expandedContextOutsidePhoto(
+                    sourceCorners, preview.sourceWidth(), preview.sourceHeight()), inspection.inconsistentSamples());
+        } finally {
+            encoded.release();
+            image.release();
         }
     }
 

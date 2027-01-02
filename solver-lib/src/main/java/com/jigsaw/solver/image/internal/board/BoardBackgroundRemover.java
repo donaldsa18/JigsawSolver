@@ -94,13 +94,7 @@ public final class BoardBackgroundRemover {
             sourceToContext = Imgproc.getPerspectiveTransform(sourceCorners, contextCorners);
             Core.perspectiveTransform(boardPoints, contextBoardPoints, sourceToContext);
 
-            double scale = Math.min(1, (double) MAXIMUM_GRABCUT_DIMENSION
-                    / Math.max(context.cols(), context.rows()));
-            if (Math.min(context.cols(), context.rows()) < MINIMUM_GRABCUT_SHORT_DIMENSION) {
-                scale = Math.max(scale, Math.min(MAXIMUM_GRABCUT_UPSCALE,
-                        Math.min((double) TARGET_GRABCUT_SHORT_DIMENSION / Math.min(context.cols(), context.rows()),
-                                (double) MAXIMUM_GRABCUT_DIMENSION / Math.max(context.cols(), context.rows()))));
-            }
+            double scale = workScale(context);
             Imgproc.resize(context, workImage, new Size(
                     Math.max(1, Math.round(context.cols() * scale)),
                     Math.max(1, Math.round(context.rows() * scale))), 0, 0,
@@ -207,6 +201,85 @@ public final class BoardBackgroundRemover {
                 contextToOutput.release();
             }
         }
+    }
+
+    /** Checks the same expanded context and corner seeds used by background removal. */
+    public static SampleInspection inspectSamples(Mat source, Point[] boardCorners) {
+        if (source.empty() || source.channels() != 3 || boardCorners == null || boardCorners.length != 4) {
+            throw new IllegalArgumentException("Sample inspection requires a color image and four board corners.");
+        }
+        Point[] expanded = expand(boardCorners);
+        boolean outside = outsidePhoto(expanded, source.cols(), source.rows());
+        Mat context = PerspectiveCropper.rectify(source, expanded);
+        Mat work = new Mat();
+        Mat lab = new Mat();
+        try {
+            double scale = workScale(context);
+            Imgproc.resize(context, work, new Size(
+                    Math.max(1, Math.round(context.cols() * scale)),
+                    Math.max(1, Math.round(context.rows() * scale))), 0, 0,
+                    scale > 1 ? Imgproc.INTER_LINEAR : Imgproc.INTER_AREA);
+            Imgproc.cvtColor(work, lab, Imgproc.COLOR_BGR2Lab);
+            int width = Math.max(2, work.cols() / 40);
+            int height = Math.max(2, work.rows() / 40);
+            double[][] means = new double[4][];
+            boolean inconsistent = false;
+            for (int i = 0; i < 4; i++) {
+                int x = (i % 2 == 0) ? 0 : work.cols() - width;
+                int y = (i < 2) ? 0 : work.rows() - height;
+                Mat sample = lab.submat(new Rect(x, y, width, height));
+                MatOfDouble mean = new MatOfDouble();
+                MatOfDouble deviation = new MatOfDouble();
+                try {
+                    Core.meanStdDev(sample, mean, deviation);
+                    means[i] = mean.toArray();
+                    double[] spread = deviation.toArray();
+                    inconsistent |= spread[0] > 45 || spread[1] > 30 || spread[2] > 30;
+                } finally {
+                    sample.release();
+                    mean.release();
+                    deviation.release();
+                }
+            }
+            for (int i = 0; i < means.length; i++) {
+                for (int j = 0; j < i; j++) {
+                    inconsistent |= Math.abs(means[i][0] - means[j][0]) > 55
+                            || Math.hypot(means[i][1] - means[j][1], means[i][2] - means[j][2]) > 30;
+                }
+            }
+            return new SampleInspection(outside, inconsistent);
+        } finally {
+            context.release();
+            work.release();
+            lab.release();
+        }
+    }
+
+    public record SampleInspection(boolean outsidePhoto, boolean inconsistentSamples) {
+    }
+
+    public static boolean expandedContextOutsidePhoto(Point[] corners, int width, int height) {
+        return outsidePhoto(expand(corners), width, height);
+    }
+
+    private static boolean outsidePhoto(Point[] corners, int width, int height) {
+        for (Point point : corners) {
+            if (point.x < 0 || point.y < 0 || point.x > width - 1 || point.y > height - 1) {
+                return true;
+            }
+        }
+        return false;
+    }
+
+    private static double workScale(Mat context) {
+        double scale = Math.min(1, (double) MAXIMUM_GRABCUT_DIMENSION
+                / Math.max(context.cols(), context.rows()));
+        if (Math.min(context.cols(), context.rows()) < MINIMUM_GRABCUT_SHORT_DIMENSION) {
+            scale = Math.max(scale, Math.min(MAXIMUM_GRABCUT_UPSCALE,
+                    Math.min((double) TARGET_GRABCUT_SHORT_DIMENSION / Math.min(context.cols(), context.rows()),
+                            (double) MAXIMUM_GRABCUT_DIMENSION / Math.max(context.cols(), context.rows()))));
+        }
+        return scale;
     }
 
     private static void retainComponentsAtLeast(Mat mask, double minimumArea) {
