@@ -78,36 +78,53 @@ public final class PlacedPieceOutliner {
     }
 
     public static Result outline(Mat board, Mat foregroundMask) {
+        return outline(board, foregroundMask, null);
+    }
+
+    public static Result outline(Mat board, Mat foregroundMask, Mat occlusionMask) {
         if (board.empty() || board.channels() != 3 || foregroundMask.empty() || foregroundMask.channels() != 1
                 || board.rows() != foregroundMask.rows() || board.cols() != foregroundMask.cols()) {
             throw new IllegalArgumentException("Seam tracing requires a color board and matching foreground mask.");
         }
-        Grid grid = countGrid(board, foregroundMask);
-        if (grid == null) {
-            return new Result(0, 0, 0, List.of());
+        if (occlusionMask != null && (occlusionMask.empty() || occlusionMask.type() != CvType.CV_8UC1
+                || occlusionMask.cols() != board.cols() || occlusionMask.rows() != board.rows())) {
+            throw new IllegalArgumentException("Seam tracing requires a board-sized 8-bit occlusion mask.");
         }
-        double pitch = Math.sqrt((double) board.cols() * board.rows() / (grid.columns() * grid.rows()));
-        Mat work = new Mat();
-        Mat mask = new Mat();
+        Mat knownForeground = foregroundMask.clone();
         try {
-            double maximumScale = Math.min(2,
-                    Math.max(1, MAX_ENLARGED_TRACING_SIZE / Math.max(board.cols(), board.rows())));
-            resize(board, foregroundMask, Math.min(maximumScale, WORK_PITCH / pitch), work, mask);
-            List<Point[]> seams = new Tracer(Grooves.measure(work, mask), grid.columns(), grid.rows()).trace();
-            double scaleX = (double) board.cols() / work.cols();
-            double scaleY = (double) board.rows() / work.rows();
-            for (Point[] seam : seams) {
-                for (int i = 0; i < seam.length; i++) {
-                    seam[i] = new Point(seam[i].x * scaleX, seam[i].y * scaleY);
-                }
+            if (occlusionMask != null) {
+                knownForeground.setTo(new Scalar(0), occlusionMask);
             }
-            var cells = GridOccupancy.classify(foregroundMask, grid.columns(), grid.rows());
-            int placed = (int) cells.stream().filter(cell -> cell.state() == GridOccupancy.State.OCCUPIED).count();
-            int uncertain = (int) cells.stream().filter(cell -> cell.state() == GridOccupancy.State.UNCERTAIN).count();
-            return new Result(grid.columns(), grid.rows(), placed, seams, uncertain);
+            Grid grid = countGrid(board, knownForeground);
+            if (grid == null) {
+                return new Result(0, 0, 0, List.of());
+            }
+            double pitch = Math.sqrt((double) board.cols() * board.rows() / (grid.columns() * grid.rows()));
+            Mat work = new Mat();
+            Mat mask = new Mat();
+            try {
+                double maximumScale = Math.min(2,
+                        Math.max(1, MAX_ENLARGED_TRACING_SIZE / Math.max(board.cols(), board.rows())));
+                resize(board, knownForeground, Math.min(maximumScale, WORK_PITCH / pitch), work, mask);
+                List<Point[]> seams = new Tracer(Grooves.measure(work, mask), grid.columns(), grid.rows()).trace();
+                double scaleX = (double) board.cols() / work.cols();
+                double scaleY = (double) board.rows() / work.rows();
+                for (Point[] seam : seams) {
+                    for (int i = 0; i < seam.length; i++) {
+                        seam[i] = new Point(seam[i].x * scaleX, seam[i].y * scaleY);
+                    }
+                }
+                var cells = GridOccupancy.classify(foregroundMask, occlusionMask, grid.columns(), grid.rows());
+                int placed = (int) cells.stream().filter(cell -> cell.state() == GridOccupancy.State.OCCUPIED).count();
+                int uncertain = (int) cells.stream().filter(cell -> cell.state() == GridOccupancy.State.UNCERTAIN)
+                        .count();
+                return new Result(grid.columns(), grid.rows(), placed, seams, uncertain);
+            } finally {
+                work.release();
+                mask.release();
+            }
         } finally {
-            work.release();
-            mask.release();
+            knownForeground.release();
         }
     }
 

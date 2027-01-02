@@ -34,9 +34,15 @@ To format Java sources, run `mvn spotless:apply`.
 ```powershell
 $jar = 'solver-cli\target\solver-cli.jar'
 java -jar $jar --version
-java -jar $jar annotate path\to\puzzle.jpg puzzle-data
-java -jar $jar solve puzzle-data
+java -jar $jar path\to\puzzle.jpg
 ```
+
+Passing an image (or using `solve path\to\puzzle.jpg`) opens the annotation windows, saves a project beside the
+photo as `puzzle.jpg.jigsaw`, and then attempts to solve it. If needed, enter
+independently known rows and columns in the board-image orientation when
+prompted. Solving can still stop when the inferred grid or other inputs are
+unreliable. To annotate and review before solving, use
+`annotate path\to\puzzle.jpg puzzle-data` followed by `solve puzzle-data`.
 
 `--version` reports the nearest reachable semantic-version Git tag and, for later
 commits, the distance and abbreviated commit ID. Build from a Git checkout with
@@ -54,7 +60,8 @@ For reference selection, **Auto-fix corners** optionally snaps a user-drawn roug
 quadrilateral toward nearby image edges. Review or adjust the suggestion before
 submitting; this does not automatically detect or choose the reference region.
 
-Inspect the generated preview and piece cutouts before solving.
+Review the generated preview, piece cutouts, and any suggestions. Use the
+separate annotation command if you want to inspect them before solving.
 If annotation reports an oversized cutout, review the selected area and try a
 smaller loose-piece region; unusually large genuine groups can also trigger this limit.
 

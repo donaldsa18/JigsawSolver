@@ -11,6 +11,7 @@ import java.util.Objects;
 import java.util.Optional;
 import java.util.function.Consumer;
 
+import org.opencv.core.Core;
 import org.opencv.core.Mat;
 import org.opencv.core.MatOfPoint;
 import org.opencv.core.Point;
@@ -254,7 +255,8 @@ public final class JigsawImageService {
             RunCache.verifyFileUnchanged(photoPath, photoFingerprint);
             String input = annotationInput(photoPath, outputDirectory, photoFingerprint, selection, algorithm,
                     boardAlgorithm, outlineAlgorithm);
-            if (!force) {
+            boolean confirmPieceCount = selector != null && selector.requiresPuzzlePieceCountConfirmation();
+            if (!force && !confirmPieceCount) {
                 var cached = RunCache.find(outputDirectory, "annotations.json", input, true);
                 if (cached.isPresent()) {
                     AnnotationData.Annotations existing = JSON.treeToValue(cached.get(),
@@ -282,6 +284,19 @@ public final class JigsawImageService {
             try (RunPublication run = new RunPublication(outputDirectory, "annotation")) {
                 AnnotationData.Annotations processed = tool.process(photo, selection, run.temporaryDirectory(),
                         algorithm, boardAlgorithm, outlineAlgorithm);
+                Integer confirmedPieceCount = selection.confirmedPieceCount();
+                if (confirmPieceCount) {
+                    AnnotationData.PuzzleProgress estimate = processed.boardTrace() == null
+                            ? null
+                            : processed.boardTrace().progress();
+                    Integer guessedCount = estimate == null ? null : estimate.totalPieces();
+                    progress.accept("Confirming the puzzle piece count...");
+                    confirmedPieceCount = selector.confirmPuzzlePieceCount(guessedCount);
+                    if (confirmedPieceCount == null || confirmedPieceCount < 1) {
+                        throw new IOException("Puzzle piece count confirmation must be a positive integer.");
+                    }
+                    progress.accept("Confirmed puzzle piece count: " + confirmedPieceCount + ".");
+                }
                 Path correctedReference = run.temporaryDirectory().resolve("reference-image-board-corrected.jpg");
                 AnnotationData.ReferenceAlignment alignment = Files.isRegularFile(correctedReference)
                         ? new AnnotationData.ReferenceAlignment(
@@ -295,7 +310,7 @@ public final class JigsawImageService {
                         1, run.relativeDirectory(), processed.boardTrace(), alignment, null,
                         processed.referenceImage() != null || processed.referenceCorners() != null,
                         null, processed.coordinateMetadata(), algorithm.cliName(), processed.annotationMethod(),
-                        boardAlgorithm.cliName());
+                        boardAlgorithm.cliName(), processed.referenceObjectCorners(), confirmedPieceCount);
                 stages.accept(ProcessingStage.PUBLISH_ANNOTATION);
                 RunCache.verifyFileUnchanged(photoPath, photoFingerprint);
                 if (!input
@@ -495,8 +510,17 @@ public final class JigsawImageService {
             if (!assets.board.empty()) {
                 try {
                     assets.foreground = BoardTraceStage.readForeground(inputs.artifactDirectory(), assets.board);
+                    assets.occlusion = BoardTraceStage.readOcclusion(inputs.artifactDirectory(), assets.board);
                 } catch (IOException exception) {
                     foregroundProblem = exception.getMessage();
+                    if (assets.foreground != null) {
+                        assets.foreground.release();
+                        assets.foreground = null;
+                    }
+                    if (assets.occlusion != null) {
+                        assets.occlusion.release();
+                        assets.occlusion = null;
+                    }
                 }
             }
             assets.input = new BoardMatchingStage.Input(inputs.artifactDirectory(), inputs.annotations().boardTrace(),
@@ -505,10 +529,12 @@ public final class JigsawImageService {
                     coordinates, inputs.annotations().pieceCandidates());
             var ids = inputs.annotations().pieceCandidates().stream()
                     .map(candidate -> candidate == null ? null : candidate.id()).toList();
-            assets.prepared = BoardMatchingStage.prepare(assets.input, assets.board, assets.foreground, assets.cutouts,
-                    ids);
+            assets.prepared = BoardMatchingStage.prepare(
+                    assets.input, assets.board, assets.foreground, assets.cutouts, ids, assets.occlusion);
+            boolean boardOccluded = assets.occlusion != null && Core.countNonZero(assets.occlusion) > 0;
             assets.readiness = ReadinessView.from(assets.prepared.readiness(), inputs.annotations(),
-                    assets.board.empty(), foregroundProblem, assets.annotationIssues, options.gridHint());
+                    boardOccluded, assets.board.empty(), foregroundProblem, assets.annotationIssues,
+                    options.gridHint());
             return assets;
         } catch (IOException | RuntimeException | Error exception) {
             assets.close();
@@ -520,6 +546,7 @@ public final class JigsawImageService {
         Mat workspace;
         Mat board;
         Mat foreground;
+        Mat occlusion;
         final List<PieceCandidate> pieces = new ArrayList<>();
         final List<PuzzleReadiness.Issue> annotationIssues = new ArrayList<>();
         final List<Mat> cutouts = new ArrayList<>();
@@ -538,6 +565,9 @@ public final class JigsawImageService {
             }
             if (foreground != null) {
                 foreground.release();
+            }
+            if (occlusion != null) {
+                occlusion.release();
             }
             pieces.forEach(piece -> {
                 if (piece != null) {
@@ -573,7 +603,9 @@ public final class JigsawImageService {
         input.add(photoPath.toAbsolutePath().normalize().toString());
         input.add(outputDirectory.toAbsolutePath().normalize().toString());
         input.add(photoFingerprint);
-        input.addJson(selection);
+        ObjectNode selectionInputs = JSON.valueToTree(selection);
+        selectionInputs.remove("confirmedPieceCount");
+        input.addJson(selectionInputs);
         input.add(algorithm.cliName());
         input.add(boardAlgorithm.cliName());
         input.add(outlineAlgorithm.cliName());
@@ -591,11 +623,18 @@ public final class JigsawImageService {
     public record AnnotationRegions(
             List<AnnotationPoint> board,
             List<AnnotationPoint> loosePieceRegion,
-            List<AnnotationPoint> referenceCorners) {
+            List<AnnotationPoint> referenceCorners,
+            List<AnnotationPoint> referenceObjectCorners) {
+        public AnnotationRegions(List<AnnotationPoint> board, List<AnnotationPoint> loosePieceRegion,
+                List<AnnotationPoint> referenceCorners) {
+            this(board, loosePieceRegion, referenceCorners, null);
+        }
+
         public AnnotationRegions {
             board = List.copyOf(board);
             loosePieceRegion = List.copyOf(loosePieceRegion);
             referenceCorners = referenceCorners == null ? null : List.copyOf(referenceCorners);
+            referenceObjectCorners = referenceObjectCorners == null ? null : List.copyOf(referenceObjectCorners);
         }
     }
 
@@ -615,6 +654,14 @@ public final class JigsawImageService {
     public interface RegionSelector {
         /** Select regions synchronously; the saved reference corners may be absent. */
         AnnotationRegions select(AnnotationPreview preview, Optional<AnnotationRegions> previous) throws IOException;
+
+        default boolean requiresPuzzlePieceCountConfirmation() {
+            return false;
+        }
+
+        default Integer confirmPuzzlePieceCount(Integer estimate) throws IOException {
+            return null;
+        }
     }
 
     public record AnnotationResult(int pieceCandidateCount, Optional<PieceSize> estimatedPieceSize, Path previewPath) {

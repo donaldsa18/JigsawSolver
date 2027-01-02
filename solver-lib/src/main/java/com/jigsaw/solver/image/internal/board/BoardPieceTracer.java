@@ -32,6 +32,31 @@ public final class BoardPieceTracer {
     @SuppressFBWarnings(value = "RV_RETURN_VALUE_IGNORED_INFERRED", justification = "OpenCV Mat.setTo mutates the receiver; its returned Mat is the same object.")
     public TraceResult trace(
             Mat board, Mat foregroundMask, LoosePieceDetectionPipeline.PieceSizeEstimate pieceSize) {
+        return trace(board, foregroundMask, pieceSize, null);
+    }
+
+    @SuppressFBWarnings(value = "RV_RETURN_VALUE_IGNORED_INFERRED", justification = "OpenCV Mat.setTo mutates the receiver; its returned Mat is the same object.")
+    public TraceResult trace(
+            Mat board, Mat foregroundMask, LoosePieceDetectionPipeline.PieceSizeEstimate pieceSize,
+            Mat occlusionMask) {
+        if (occlusionMask != null) {
+            if (occlusionMask.empty() || occlusionMask.type() != CvType.CV_8UC1
+                    || occlusionMask.rows() != board.rows() || occlusionMask.cols() != board.cols()) {
+                throw new IllegalArgumentException(
+                        "Board piece tracing requires a board-sized 8-bit occlusion mask.");
+            }
+            Mat visibleForeground = foregroundMask.clone();
+            try {
+                visibleForeground.setTo(new Scalar(0), occlusionMask);
+                TraceResult result = trace(board, visibleForeground, pieceSize);
+                List<BoundaryTrace> visibleGaps = result.gaps().stream()
+                        .filter(gap -> !overlaps(gap.bounds(), occlusionMask))
+                        .toList();
+                return new TraceResult(result.traces(), visibleGaps, result.note());
+            } finally {
+                visibleForeground.release();
+            }
+        }
         if (board.empty() || board.channels() != 3
                 || foregroundMask.empty() || foregroundMask.channels() != 1
                 || foregroundMask.rows() != board.rows() || foregroundMask.cols() != board.cols()) {
@@ -450,6 +475,15 @@ public final class BoardPieceTracer {
             original.copyTo(outline, border);
         } finally {
             border.release();
+        }
+    }
+
+    private static boolean overlaps(org.opencv.core.Rect bounds, Mat occlusionMask) {
+        Mat region = occlusionMask.submat(bounds);
+        try {
+            return Core.countNonZero(region) > 0;
+        } finally {
+            region.release();
         }
     }
 

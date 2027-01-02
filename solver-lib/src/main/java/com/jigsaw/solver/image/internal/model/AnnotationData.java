@@ -37,12 +37,18 @@ public final class AnnotationData {
             @JsonInclude(JsonInclude.Include.NON_NULL) CoordinateMetadata coordinateMetadata,
             @JsonInclude(JsonInclude.Include.NON_NULL) String annotationAlgorithm,
             @JsonInclude(JsonInclude.Include.NON_NULL) String annotationMethod,
-            @JsonInclude(JsonInclude.Include.NON_NULL) String boardAnnotationAlgorithm) {
+            @JsonInclude(JsonInclude.Include.NON_NULL) String boardAnnotationAlgorithm,
+            @JsonInclude(JsonInclude.Include.NON_NULL) List<PixelPoint> referenceObjectCorners,
+            @JsonInclude(JsonInclude.Include.NON_NULL) Integer confirmedPieceCount) {
         public Annotations {
             board = board == null ? null : List.copyOf(board);
             loosePieceRegion = loosePieceRegion == null ? null : List.copyOf(loosePieceRegion);
             referenceCorners = referenceCorners == null ? null : List.copyOf(referenceCorners);
+            referenceObjectCorners = referenceObjectCorners == null ? null : List.copyOf(referenceObjectCorners);
             pieceCandidates = pieceCandidates == null ? null : List.copyOf(pieceCandidates);
+            if (confirmedPieceCount != null && confirmedPieceCount < 1) {
+                throw new IllegalArgumentException("Confirmed puzzle piece count must be positive.");
+            }
             if (coordinateMetadata != null) {
                 CoordinateTransform photoToWorkspace = coordinateMetadata.photoToWorkspace();
                 CoordinateTransform photoToBoard = coordinateMetadata.photoToBoard();
@@ -68,6 +74,32 @@ public final class AnnotationData {
                             + "the saved photo, board, workspace, or cutouts.");
                 }
             }
+        }
+
+        public Annotations(String photo, int imageWidth, int imageHeight, List<PixelPoint> board,
+                List<PixelPoint> loosePieceRegion, PixelBounds referenceImage, List<PixelPoint> referenceCorners,
+                EstimatedPieceSize estimatedPieceSize, List<PieceCandidateAnnotation> pieceCandidates,
+                int formatVersion, String artifactDirectory, BoardPieceTraceReport boardTrace,
+                ReferenceAlignment referenceAlignment, Boolean artworkAvailable, Boolean referenceAvailable,
+                CutStyle cutStyle, CoordinateMetadata coordinateMetadata, String annotationAlgorithm,
+                String annotationMethod, String boardAnnotationAlgorithm, List<PixelPoint> referenceObjectCorners) {
+            this(photo, imageWidth, imageHeight, board, loosePieceRegion, referenceImage, referenceCorners,
+                    estimatedPieceSize, pieceCandidates, formatVersion, artifactDirectory, boardTrace,
+                    referenceAlignment, artworkAvailable, referenceAvailable, cutStyle, coordinateMetadata,
+                    annotationAlgorithm, annotationMethod, boardAnnotationAlgorithm, referenceObjectCorners, null);
+        }
+
+        public Annotations(String photo, int imageWidth, int imageHeight, List<PixelPoint> board,
+                List<PixelPoint> loosePieceRegion, PixelBounds referenceImage, List<PixelPoint> referenceCorners,
+                EstimatedPieceSize estimatedPieceSize, List<PieceCandidateAnnotation> pieceCandidates,
+                int formatVersion, String artifactDirectory, BoardPieceTraceReport boardTrace,
+                ReferenceAlignment referenceAlignment, Boolean artworkAvailable, Boolean referenceAvailable,
+                CutStyle cutStyle, CoordinateMetadata coordinateMetadata, String annotationAlgorithm,
+                String annotationMethod, String boardAnnotationAlgorithm) {
+            this(photo, imageWidth, imageHeight, board, loosePieceRegion, referenceImage, referenceCorners,
+                    estimatedPieceSize, pieceCandidates, formatVersion, artifactDirectory, boardTrace,
+                    referenceAlignment, artworkAvailable, referenceAvailable, cutStyle, coordinateMetadata,
+                    annotationAlgorithm, annotationMethod, boardAnnotationAlgorithm, null);
         }
 
         public Annotations(String photo, int imageWidth, int imageHeight, List<PixelPoint> board,

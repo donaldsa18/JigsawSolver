@@ -19,8 +19,8 @@ public final class ReadinessView {
     }
 
     public static PuzzleReadiness from(PreparedPuzzle.Readiness source, AnnotationData.Annotations annotations,
-            boolean missingBoard, String foregroundProblem, List<PuzzleReadiness.Issue> annotationIssues,
-            GridHint hint) {
+            boolean boardOccluded, boolean missingBoard, String foregroundProblem,
+            List<PuzzleReadiness.Issue> annotationIssues, GridHint hint) {
         var savedGrid = source.grid();
         var grid = savedGrid == null
                 ? null
@@ -34,7 +34,7 @@ public final class ReadinessView {
             issues.add(new PuzzleReadiness.Issue(PuzzleReadiness.IssueCode.MISSING_BOARD,
                     "The saved board image is missing or unreadable.", "Recreate or restore the board annotation."));
         }
-        String gridProblem = gridProblem(grid, hint);
+        String gridProblem = gridProblem(grid, hint, annotations.confirmedPieceCount());
         String referenceProblem = referenceProblem(annotations);
         if (gridProblem != null) {
             issues.add(new PuzzleReadiness.Issue(PuzzleReadiness.IssueCode.UNRELIABLE_GRID, gridProblem,
@@ -67,6 +67,11 @@ public final class ReadinessView {
             if (code == PuzzleReadiness.IssueCode.MISSING_FOREGROUND && foregroundProblem != null) {
                 message += ": " + foregroundProblem;
             }
+            if (code == PuzzleReadiness.IssueCode.UNCERTAIN_OCCUPANCY
+                    && boardOccluded) {
+                message += ". The selected reference object hides cells; move it outside the assembled border "
+                        + "and reannotate before solving.";
+            }
             issues.add(new PuzzleReadiness.Issue(code, message, action(code)));
         }
         return new PuzzleReadiness(grid, cells, unknownGrid ? 0 : source.occupied(), unknownGrid ? 0 : source.empty(),
@@ -75,9 +80,13 @@ public final class ReadinessView {
                 issues);
     }
 
-    private static String gridProblem(PuzzleReadiness.Grid grid, GridHint hint) {
+    private static String gridProblem(PuzzleReadiness.Grid grid, GridHint hint, Integer confirmedPieceCount) {
         if (grid == null) {
             return null;
+        }
+        if (confirmedPieceCount != null && confirmedPieceCount != grid.totalPieces()) {
+            return "Saved grid has " + grid.totalPieces() + " cells, conflicting with the user-confirmed puzzle "
+                    + "piece count " + confirmedPieceCount + ".";
         }
         if (hint != null && hint.pieceCount() != null && hint.pieceCount() != grid.totalPieces()) {
             return "Saved grid has " + grid.totalPieces() + " cells, conflicting with the supplied count "

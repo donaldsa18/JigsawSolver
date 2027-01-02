@@ -21,6 +21,8 @@ import org.junit.jupiter.params.provider.CsvSource;
 import org.junit.jupiter.params.provider.ValueSource;
 
 import com.jigsaw.solver.image.JigsawImageService;
+import com.jigsaw.solver.image.JigsawImageService.AnnotationPoint;
+import com.jigsaw.solver.image.JigsawImageService.AnnotationRegions;
 import com.jigsaw.solver.image.JigsawImageService.ProcessingStage;
 import com.jigsaw.solver.image.PuzzleNotReadyException;
 import com.jigsaw.solver.image.PuzzleReadiness.IssueCode;
@@ -31,10 +33,92 @@ import static org.junit.jupiter.api.Assertions.assertArrayEquals;
 import static org.junit.jupiter.api.Assertions.assertEquals;
 import static org.junit.jupiter.api.Assertions.assertFalse;
 import static org.junit.jupiter.api.Assertions.assertNotEquals;
+import static org.junit.jupiter.api.Assertions.assertNull;
 import static org.junit.jupiter.api.Assertions.assertThrows;
 import static org.junit.jupiter.api.Assertions.assertTrue;
 
 class JigsawSolverCliTest {
+    @Test
+    void solveImageAnnotatesAndRequestsIndependentGridConfirmation(@TempDir Path directory) throws Exception {
+        Path scene = directory.resolve("scene");
+        assertEquals(0, JigsawSolverCli.run(new String[]{
+                "generate", "scene", scene.toString(), "-white", "-pieces", "16", "-seed", "43",
+                "-completion", "50", "-megapixels", "0.5", "-no-board-pieces",
+                "-board-annotation-algorithm", "none"
+        }));
+        var saved = new com.fasterxml.jackson.databind.ObjectMapper()
+                .readTree(scene.resolve("detected").resolve("annotations.json").toFile());
+        Path photo = Files.copy(Path.of(saved.path("photo").asText()), directory.resolve("puzzle.png"));
+        byte[] originalPhoto = Files.readAllBytes(photo);
+        var regions = new AnnotationRegions(points(saved.path("board")), points(saved.path("loosePieceRegion")),
+                saved.path("referenceCorners").isArray() ? points(saved.path("referenceCorners")) : null);
+        var selections = new AtomicLong();
+        var prompts = new AtomicLong();
+        assertEquals(0, JigsawSolverCli.run(new String[]{photo.toString()},
+                ArtworkProvider::download, (preview, previous) -> {
+                    selections.incrementAndGet();
+                    return regions;
+                }, error -> {
+                    if (prompts.getAndIncrement() == 0) {
+                        assertNull(error);
+                        return "invalid";
+                    }
+                    assertTrue(error.contains("ROWSxCOLUMNS"));
+                    return "4x4";
+                }));
+        Path project = directory.resolve("puzzle.png.jigsaw");
+        assertEquals(1, selections.get());
+        assertEquals(2, prompts.get());
+        assertTrue(Files.isRegularFile(project.resolve("detected").resolve("annotations.json")));
+        assertTrue(Files.isRegularFile(project.resolve("detected").resolve("matches.json")));
+        var mapper = new com.fasterxml.jackson.databind.ObjectMapper();
+        Path annotations = project.resolve("detected").resolve("annotations.json");
+        String firstRun = mapper.readTree(annotations.toFile()).path("artifactDirectory").asText();
+        assertEquals(0, JigsawSolverCli.run(
+                new String[]{"solve", photo.toString(), "-grid", "4x4", "-force"},
+                ArtworkProvider::download, (preview, previous) -> regions, error -> {
+                    throw new AssertionError("Explicit dimensions must not trigger a prompt");
+                }));
+        assertNotEquals(firstRun, mapper.readTree(annotations.toFile()).path("artifactDirectory").asText());
+        assertArrayEquals(originalPhoto, Files.readAllBytes(photo));
+
+        var mismatch = assertThrows(PuzzleNotReadyException.class, () -> JigsawSolverCli.run(
+                new String[]{"solve", photo.toString(), "-grid", "2x8"},
+                ArtworkProvider::download, (preview, previous) -> regions, error -> {
+                    throw new AssertionError("Explicit dimensions must not trigger a prompt");
+                }));
+        assertTrue(mismatch.readiness().issues().stream().anyMatch(i -> i.code() == IssueCode.UNRELIABLE_GRID));
+
+        byte[] report = Files.readAllBytes(project.resolve("detected").resolve("matches.json"));
+        IOException cancelled = assertThrows(IOException.class, () -> JigsawSolverCli.run(
+                new String[]{"solve", photo.toString()}, ArtworkProvider::download,
+                (preview, previous) -> regions, error -> {
+                    throw new IOException("Grid confirmation cancelled");
+                }));
+        assertTrue(cancelled.getMessage().contains("cancelled"));
+        assertArrayEquals(report, Files.readAllBytes(project.resolve("detected").resolve("matches.json")));
+    }
+
+    @Test
+    void solveImageDoesNotAdoptUnrelatedAdjacentDirectory(@TempDir Path directory) throws Exception {
+        Path photo = Files.writeString(directory.resolve("puzzle.jpg"), "not decoded");
+        Path project = Files.createDirectory(directory.resolve("puzzle.jpg.jigsaw"));
+        Path marker = Files.writeString(project.resolve("keep.txt"), "keep");
+        assertThrows(IOException.class, () -> JigsawSolverCli.run(new String[]{"solve", photo.toString()},
+                ArtworkProvider::download, (preview, previous) -> {
+                    throw new AssertionError("Unexpected selection");
+                }, error -> {
+                    throw new AssertionError("Unexpected grid prompt");
+                }));
+        assertEquals("keep", Files.readString(marker));
+    }
+
+    private static List<AnnotationPoint> points(com.fasterxml.jackson.databind.JsonNode polygon) {
+        var points = new java.util.ArrayList<AnnotationPoint>();
+        polygon.forEach(point -> points.add(new AnnotationPoint(point.path("x").asInt(), point.path("y").asInt())));
+        return points;
+    }
+
     @Test
     void generationSelectsRijksmuseumByDefaultAndMetExplicitly(@TempDir Path directory) {
         for (ArtworkProvider expected : ArtworkProvider.values()) {

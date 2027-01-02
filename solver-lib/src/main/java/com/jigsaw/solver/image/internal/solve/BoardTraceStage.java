@@ -158,6 +158,20 @@ public final class BoardTraceStage {
         }
     }
 
+    public static Mat readOcclusion(Path artifacts, Mat board) throws IOException {
+        Path maskPath = artifacts.resolve("board-occlusion-mask.png");
+        if (!Files.exists(maskPath)) {
+            return null;
+        }
+        Mat mask = Imgcodecs.imread(maskPath.toAbsolutePath().toString(), Imgcodecs.IMREAD_UNCHANGED);
+        if (mask.empty() || mask.type() != org.opencv.core.CvType.CV_8UC1
+                || mask.cols() != board.cols() || mask.rows() != board.rows()) {
+            mask.release();
+            throw new IOException("Board occlusion mask must be board-sized 8-bit grayscale: " + maskPath);
+        }
+        return mask;
+    }
+
     public record Result(List<BoardPieceTracer.BoundaryTrace> gaps,
             List<BoardPieceTracer.BoundaryTrace> originalGaps,
             AnnotationData.EstimatedPieceSize pieceSize, int columns, int rows) {

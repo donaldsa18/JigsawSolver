@@ -30,9 +30,21 @@ import static org.junit.jupiter.api.Assumptions.assumeTrue;
 
 class ImageAnnotationDialogTest {
     @Test
+    void puzzlePieceCountParserAcceptsOnlyPositiveWholeNumbers() {
+        assertEquals(750, ImageAnnotationDialog.parsePuzzlePieceCount("750"));
+        assertEquals(12, ImageAnnotationDialog.parsePuzzlePieceCount(" 12 "));
+        assertNull(ImageAnnotationDialog.parsePuzzlePieceCount(null));
+        assertNull(ImageAnnotationDialog.parsePuzzlePieceCount(""));
+        assertNull(ImageAnnotationDialog.parsePuzzlePieceCount("0"));
+        assertNull(ImageAnnotationDialog.parsePuzzlePieceCount("-2"));
+        assertNull(ImageAnnotationDialog.parsePuzzlePieceCount("12.5"));
+        assertNull(ImageAnnotationDialog.parsePuzzlePieceCount("many"));
+    }
+
+    @Test
     void optionalReferenceDialogButtonsPreserveSkipSubmitAndCancelSemantics() throws Exception {
         assumeTrue(!GraphicsEnvironment.isHeadless());
-        assertNull(runOptionalDialog("Skip reference", false));
+        assertNull(runOptionalDialog("Skip region", false));
         assertNull(runOptionalDialog("Submit", true));
         assertThrows(IOException.class, () -> runOptionalDialog("Submit", false));
         assertThrows(IOException.class, () -> runOptionalDialog("Cancel", true));

@@ -27,6 +27,7 @@ import java.util.function.UnaryOperator;
 import javax.swing.JButton;
 import javax.swing.JFrame;
 import javax.swing.JLabel;
+import javax.swing.JOptionPane;
 import javax.swing.JPanel;
 import javax.swing.SwingUtilities;
 
@@ -37,6 +38,57 @@ final class ImageAnnotationDialog {
     static Rectangle selectRectangle(BufferedImage image, String title, String instruction)
             throws IOException {
         return selectRectangle(image, title, instruction, null);
+    }
+
+    static Integer selectPuzzlePieceCount(Integer estimate) throws IOException {
+        if (GraphicsEnvironment.isHeadless()) {
+            throw new IOException("Puzzle piece count confirmation needs a desktop session.");
+        }
+        AtomicReference<Integer> selected = new AtomicReference<>();
+        String message = estimate == null
+                ? "The board analysis could not estimate the puzzle's total piece count. Enter the known count."
+                : "The board analysis estimates " + estimate + " total pieces. Confirm or correct the count.";
+        try {
+            SwingUtilities.invokeAndWait(() -> {
+                Object initialValue = estimate == null ? "" : estimate.toString();
+                while (selected.get() == null) {
+                    Object response = JOptionPane.showInputDialog(null, message, "Confirm puzzle piece count",
+                            JOptionPane.QUESTION_MESSAGE, null, null, initialValue);
+                    if (response == null) {
+                        return;
+                    }
+                    Integer count = parsePuzzlePieceCount(response.toString());
+                    if (count != null) {
+                        selected.set(count);
+                    } else {
+                        JOptionPane.showMessageDialog(null, "Enter a positive whole number.",
+                                "Invalid puzzle piece count", JOptionPane.ERROR_MESSAGE);
+                        initialValue = response;
+                    }
+                }
+            });
+        } catch (InterruptedException exception) {
+            Thread.currentThread().interrupt();
+            throw new IOException("Puzzle piece count confirmation was interrupted.", exception);
+        } catch (InvocationTargetException exception) {
+            throw new IOException("Could not open puzzle piece count confirmation.", exception);
+        }
+        if (selected.get() == null) {
+            throw new IOException("Puzzle piece count confirmation was cancelled; annotation was not published.");
+        }
+        return selected.get();
+    }
+
+    static Integer parsePuzzlePieceCount(String value) {
+        if (value == null) {
+            return null;
+        }
+        try {
+            int count = Integer.parseInt(value.trim());
+            return count > 0 ? count : null;
+        } catch (NumberFormatException exception) {
+            return null;
+        }
     }
 
     static Rectangle selectRectangle(
@@ -212,7 +264,7 @@ final class ImageAnnotationDialog {
                 cancel.addActionListener(event -> window.dispose());
                 buttons.add(submit);
                 if (optional) {
-                    JButton skip = new JButton("Skip reference");
+                    JButton skip = new JButton("Skip region");
                     skip.addActionListener(event -> {
                         result.set(new DialogResult<>(DialogAction.SKIP, null));
                         window.dispose();

@@ -90,7 +90,7 @@ public final class DatasetAnnotationTool {
                 ? null
                 : new JigsawImageService.AnnotationRegions(
                         toPublicPoints(initial.board()), toPublicPoints(initial.loosePieceRegion()),
-                        toPublicPoints(savedReferenceCorners));
+                        toPublicPoints(savedReferenceCorners), toPublicPoints(initial.referenceObjectCorners()));
         JigsawImageService.AnnotationRegions selection = selector.select(OpenCvImages.selectionPreview(photo),
                 Optional.ofNullable(previous));
         if (selection == null) {
@@ -99,10 +99,14 @@ public final class DatasetAnnotationTool {
         List<PixelPoint> board = toPixelPoints(selection.board());
         List<PixelPoint> looseRegion = toPixelPoints(selection.loosePieceRegion());
         List<PixelPoint> referenceCorners = toPixelPoints(selection.referenceCorners());
+        List<PixelPoint> referenceObjectCorners = toPixelPoints(selection.referenceObjectCorners());
         validateCorners(board, photo.cols(), photo.rows(), "board");
         validateCorners(looseRegion, photo.cols(), photo.rows(), "loose-piece area");
         if (referenceCorners != null) {
             validateCorners(referenceCorners, photo.cols(), photo.rows(), "reference-artwork");
+        }
+        if (referenceObjectCorners != null) {
+            validateCorners(referenceObjectCorners, photo.cols(), photo.rows(), "reference-object");
         }
         PixelBounds referenceImage = referenceCorners == null
                 ? null
@@ -116,7 +120,10 @@ public final class DatasetAnnotationTool {
                 referenceImage,
                 referenceCorners == null ? null : List.copyOf(referenceCorners),
                 null,
-                List.of());
+                List.of(),
+                0, null, null, null, null, null, null, null, null, null, null,
+                referenceObjectCorners == null ? null : List.copyOf(referenceObjectCorners),
+                initial == null ? null : initial.confirmedPieceCount());
     }
 
     public Annotations annotateSavedRegions(Mat photo, Path photoPath, Path outputDirectory) throws IOException {
@@ -142,7 +149,9 @@ public final class DatasetAnnotationTool {
                 initial.referenceImage(),
                 referenceCorners,
                 null,
-                List.of());
+                List.of(),
+                0, null, null, null, null, null, null, null, null, null, null,
+                initial.referenceObjectCorners(), initial.confirmedPieceCount());
     }
 
     public Annotations process(Mat photo, Annotations selection, Path outputDirectory) throws IOException {
@@ -174,7 +183,7 @@ public final class DatasetAnnotationTool {
         stages.accept(JigsawImageService.ProcessingStage.RECTIFY_WORKSPACE);
         Point[] boardCorners = toOpenCvPoints(selection.board());
         Point[] looseCorners = toOpenCvPoints(selection.loosePieceRegion());
-        Point[] referenceExclusion = optionalPoints(referenceExclusion(selection.referenceCorners()));
+        Point[] referenceExclusion = referenceExclusion(selection);
         try (PerspectiveCropper.RectifiedRegion rectified = PerspectiveCropper.rectifyRegion(photo, boardCorners,
                 looseCorners)) {
             Point[] workspaceReference = optionalPoints(
@@ -195,7 +204,10 @@ public final class DatasetAnnotationTool {
                         ? null
                         : new EstimatedPieceSize(size.width(), size.height());
                 try (DatasetAnnotationImageStages.PendingBoardCut boardCut = DatasetAnnotationImageStages
-                        .startBoardCut(photo, selection.board(), rectified, estimatedSize);
+                        .startBoardCut(photo, selection.board(), rectified, estimatedSize,
+                                selection.referenceObjectCorners() == null
+                                        ? null
+                                        : toOpenCvPoints(selection.referenceObjectCorners()));
                         AnnotationStrategy.Result detection = strategy.detect(
                                 photo, looseCorners, boardCorners, photoPieceSize(size, rectified),
                                 referenceExclusion)) {
@@ -258,7 +270,9 @@ public final class DatasetAnnotationTool {
                                 selection.referenceCorners(),
                                 estimatedSize,
                                 List.copyOf(pieces), 0, null, null, null, null, null, null,
-                                coordinateMetadata);
+                                coordinateMetadata,
+                                null, null, null, selection.referenceObjectCorners(),
+                                selection.confirmedPieceCount());
                         Mat foregroundMask = PieceImageExporter.tracePiecesMask(rectified.image(), candidates);
                         try {
                             BoardPieceTraceReport boardTrace = imageStages.process(
@@ -271,7 +285,8 @@ public final class DatasetAnnotationTool {
                                     processed.referenceCorners(), processed.estimatedPieceSize(),
                                     processed.pieceCandidates(), 0, null, boardTrace, null, null, null,
                                     null, processed.coordinateMetadata(), algorithm.cliName(), detection.method(),
-                                    boardAlgorithm.cliName());
+                                    boardAlgorithm.cliName(), processed.referenceObjectCorners(),
+                                    processed.confirmedPieceCount());
                         } finally {
                             foregroundMask.release();
                         }
@@ -305,6 +320,12 @@ public final class DatasetAnnotationTool {
         return points;
     }
 
+    private static Point[] referenceExclusion(Annotations annotations) {
+        return annotations.referenceObjectCorners() != null
+                ? toOpenCvPoints(annotations.referenceObjectCorners())
+                : optionalPoints(referenceExclusion(annotations.referenceCorners()));
+    }
+
     private List<MatOfPoint> prepareBoardOutlines(Mat photo, Annotations selection,
             PerspectiveCropper.RectifiedRegion workspace, LoosePieceDetectionPipeline.PieceSizeEstimate size,
             JigsawImageService.BoardAnnotationAlgorithm algorithm) throws IOException {
@@ -313,7 +334,7 @@ public final class DatasetAnnotationTool {
             progressListener.accept("Checking the table inside the puzzle for loose pieces...");
             var found = BoardTableColorPieceDetector.detect(photo, board,
                     toOpenCvPoints(selection.loosePieceRegion()),
-                    optionalPoints(referenceExclusion(selection.referenceCorners())));
+                    referenceExclusion(selection));
             if (found.isEmpty()) {
                 progressListener.accept("Pieces inside the puzzle were not checked: too few pieces around the "
                         + "board to measure a piece.");
@@ -322,7 +343,7 @@ public final class DatasetAnnotationTool {
         }
         if (algorithm == JigsawImageService.BoardAnnotationAlgorithm.THRESHOLD) {
             var warm = GrabCutPieceSlicer.sliceOnBoard(photo, toOpenCvPoints(selection.loosePieceRegion()), board,
-                    photoPieceSize(size, workspace), optionalPoints(referenceExclusion(selection.referenceCorners())));
+                    photoPieceSize(size, workspace), referenceExclusion(selection));
             if (warm.isPresent()) {
                 try {
                     progressListener.accept("Checking for additional board pieces with warm-table segmentation...");
@@ -718,13 +739,16 @@ public final class DatasetAnnotationTool {
         if (saved.referenceCorners() != null) {
             validateCorners(saved.referenceCorners(), imageWidth, imageHeight, "reference-artwork");
         }
+        if (saved.referenceObjectCorners() != null) {
+            validateCorners(saved.referenceObjectCorners(), imageWidth, imageHeight, "reference-object");
+        }
         if (Boolean.FALSE.equals(saved.referenceAvailable())
                 && (saved.referenceCorners() != null || saved.referenceImage() != null)) {
             throw new IOException("Existing annotations mark the reference unavailable but contain reference regions.");
         }
         return new InitialRegions(
                 saved.board(), saved.loosePieceRegion(), saved.referenceImage(), saved.referenceCorners(),
-                saved.referenceAvailable());
+                saved.referenceAvailable(), saved.referenceObjectCorners(), saved.confirmedPieceCount());
     }
 
     public static Annotations readAnnotations(Path path) throws IOException {
@@ -860,10 +884,24 @@ public final class DatasetAnnotationTool {
             List<PixelPoint> loosePieceRegion,
             PixelBounds referenceImage,
             List<PixelPoint> referenceCorners,
-            Boolean referenceAvailable) {
+            Boolean referenceAvailable,
+            List<PixelPoint> referenceObjectCorners,
+            Integer confirmedPieceCount) {
+        InitialRegions(List<PixelPoint> board, List<PixelPoint> loosePieceRegion,
+                PixelBounds referenceImage, List<PixelPoint> referenceCorners, Boolean referenceAvailable,
+                List<PixelPoint> referenceObjectCorners) {
+            this(board, loosePieceRegion, referenceImage, referenceCorners, referenceAvailable,
+                    referenceObjectCorners, null);
+        }
+
         InitialRegions(List<PixelPoint> board, List<PixelPoint> loosePieceRegion,
                 PixelBounds referenceImage, List<PixelPoint> referenceCorners) {
-            this(board, loosePieceRegion, referenceImage, referenceCorners, null);
+            this(board, loosePieceRegion, referenceImage, referenceCorners, null, null);
+        }
+
+        InitialRegions(List<PixelPoint> board, List<PixelPoint> loosePieceRegion,
+                PixelBounds referenceImage, List<PixelPoint> referenceCorners, Boolean referenceAvailable) {
+            this(board, loosePieceRegion, referenceImage, referenceCorners, referenceAvailable, null);
         }
     }
 

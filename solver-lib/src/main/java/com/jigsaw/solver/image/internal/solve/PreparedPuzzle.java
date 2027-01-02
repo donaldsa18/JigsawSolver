@@ -149,6 +149,11 @@ public final class PreparedPuzzle {
     /** Validates borrowed computational inputs without accessing files or taking native ownership. */
     public static PreparedPuzzle prepare(Mat board, Mat foreground, Grid grid, List<Piece> pieces,
             SolveAlgorithm algorithm, boolean artworkAvailable) {
+        return prepare(board, foreground, null, grid, pieces, algorithm, artworkAvailable);
+    }
+
+    public static PreparedPuzzle prepare(Mat board, Mat foreground, Mat occlusionMask,
+            Grid grid, List<Piece> pieces, SolveAlgorithm algorithm, boolean artworkAvailable) {
         java.util.Objects.requireNonNull(pieces, "pieces");
         java.util.Objects.requireNonNull(algorithm, "algorithm");
         List<Issue> issues = new ArrayList<>();
@@ -168,7 +173,7 @@ public final class PreparedPuzzle {
         if (!validForeground) {
             issues.add(new Issue(IssueCode.MISSING_FOREGROUND, "An 8-bit board-sized foreground mask is required"));
         } else if (validGrid) {
-            cells = GridOccupancy.classify(foreground, grid.columns(), grid.rows());
+            cells = GridOccupancy.classify(foreground, occlusionMask, grid.columns(), grid.rows());
         }
         int occupied = (int) cells.stream().filter(c -> c.state() == GridOccupancy.State.OCCUPIED).count();
         int empty = (int) cells.stream().filter(c -> c.state() == GridOccupancy.State.EMPTY).count();

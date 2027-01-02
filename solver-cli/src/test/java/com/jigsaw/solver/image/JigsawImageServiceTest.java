@@ -5,6 +5,7 @@ import java.nio.file.Files;
 import java.nio.file.Path;
 import java.util.List;
 import java.util.Map;
+import java.util.concurrent.atomic.AtomicReference;
 
 import org.junit.jupiter.api.BeforeAll;
 import org.junit.jupiter.api.Test;
@@ -73,21 +74,55 @@ class JigsawImageServiceTest {
                 new JigsawImageService.AnnotationPoint(120, 50),
                 new JigsawImageService.AnnotationPoint(120, 90),
                 new JigsawImageService.AnnotationPoint(60, 90));
-        var selection = new JigsawImageService.AnnotationRegions(board, loose, reference);
+        var referenceObject = List.of(
+                new JigsawImageService.AnnotationPoint(10, 20),
+                new JigsawImageService.AnnotationPoint(30, 20),
+                new JigsawImageService.AnnotationPoint(30, 45),
+                new JigsawImageService.AnnotationPoint(10, 45));
+        var selection = new JigsawImageService.AnnotationRegions(board, loose, reference, referenceObject);
         var service = new JigsawImageService();
-        var result = service.annotate(photoPath, outputDirectory, (image, previous) -> {
-            assertTrue(previous.isEmpty());
-            assertEquals(200, image.sourceWidth());
-            assertEquals(160, image.sourceHeight());
-            assertTrue(image.png().length > 0);
-            return selection;
-        });
+        AtomicReference<Integer> shownEstimate = new AtomicReference<>();
+        JigsawImageService.RegionSelector selector = new JigsawImageService.RegionSelector() {
+            @Override
+            public JigsawImageService.AnnotationRegions select(
+                    JigsawImageService.AnnotationPreview image,
+                    java.util.Optional<JigsawImageService.AnnotationRegions> previous) {
+                assertTrue(previous.isEmpty());
+                assertEquals(200, image.sourceWidth());
+                assertEquals(160, image.sourceHeight());
+                assertTrue(image.png().length > 0);
+                return selection;
+            }
+
+            @Override
+            public boolean requiresPuzzlePieceCountConfirmation() {
+                return true;
+            }
+
+            @Override
+            public Integer confirmPuzzlePieceCount(Integer estimate) {
+                shownEstimate.set(estimate);
+                return 37;
+            }
+        };
+        var result = service.annotate(photoPath, outputDirectory, selector);
         assertTrue(Files.isRegularFile(result.previewPath()));
         Path annotationPath = outputDirectory.resolve("annotations.json");
         JsonNode annotations = JSON.readTree(annotationPath.toFile());
+        AnnotationData.Annotations savedAnnotations = JSON.treeToValue(annotations, AnnotationData.Annotations.class);
         assertEquals(JSON.valueToTree(board), annotations.get("board"));
         assertEquals(JSON.valueToTree(loose), annotations.get("loosePieceRegion"));
         assertEquals(JSON.valueToTree(reference), annotations.get("referenceCorners"));
+        assertEquals(JSON.valueToTree(referenceObject), annotations.get("referenceObjectCorners"));
+        assertEquals(37, annotations.path("confirmedPieceCount").asInt());
+        assertEquals(37, savedAnnotations.confirmedPieceCount());
+        JsonNode estimatedProgress = annotations.path("boardTrace").path("progress");
+        Integer expectedEstimate = estimatedProgress.isMissingNode() || estimatedProgress.isNull()
+                ? null
+                : estimatedProgress.path("totalPieces").asInt();
+        assertEquals(expectedEstimate, shownEstimate.get());
+        assertTrue(Files.isRegularFile(outputDirectory.resolve(annotations.path("artifactDirectory").asText())
+                .resolve("board-occlusion-mask.png")));
         assertTrue(annotations.path("referenceAvailable").asBoolean());
         AnnotationData.CoordinateMetadata coordinateMetadata = JSON.treeToValue(
                 annotations.path("coordinateMetadata"), AnnotationData.CoordinateMetadata.class);
