@@ -396,17 +396,64 @@ The root POM uses Java 17 as the release target and a Maven reactor with `solver
 - Error Prone runs with `-Werror`; only `ArrayRecordComponent` is disabled.
 - PMD/CPD inspect production and test Java and exclude generated JMH sources.
 - SpotBugs runs with max effort and low threshold.
-- JaCoCo prepares coverage data and publishes reports during `verify`. The Windows CI job enforces
+- JaCoCo prepares coverage data and publishes reports during `verify`. The Java 21 container job enforces
   80% line/70% branch coverage per module and 90% line coverage of a PR's changed lines.
 - Maven package verifies the shaded JAR, CLI help, adapter discovery, and native loading.
 - Checkstyle is not currently implemented.
 
 CI runs Node tests for formatting automation, applies formatting only for main/same-repository
-PR pushes, and verifies Linux Java 17 library builds and Windows Java 21 full builds. It also
+PR pushes, and verifies Java 17 library builds and Java 21 full builds in the prebuilt Linux image. It also
 compiles benchmark sources and uploads test/static-analysis reports.
 
 Tests are JUnit 5 tests in matching packages, with external-client contract tests in a separate
 package. Synthetic image tests are deterministic. File runs use temporary directories.
+
+### Container verification image
+
+The root Dockerfile builds an experimental Linux x86-64 Java 21/Maven image.
+OpenCV 4.9.0 is built from a checksum-verified source archive with static OpenCV
+modules and a dynamically linked FFmpeg backend. A separate final stage contains
+FFmpeg runtime libraries, Node 24 and Python for the existing CI scripts.
+Native compilation uses two workers to bound memory usage; build the image once
+and reuse it rather than rebuilding native code for every verification run.
+
+Only `nu/pattern/opencv/linux/x86_64/libopencv_java490.so` in the image's private
+`org.openpnp:opencv:4.9.0-0` Maven dependency is replaced. The Java classes and other
+platform binaries remain unchanged. This deliberately produces a container-specific
+dependency and shaded CLI, without changing the application loader or skipping video
+tests. The same-version replacement must pass the existing suite; it is not assumed
+equivalent to the upstream native build. The image build also runs a three-frame
+mp4v encode/decode check through the actual Java dependency.
+
+The private repository is `/opt/maven-repository`, selected by `MAVEN_ARGS`.
+Do not override that path or mount a different dependency cache over it.
+Bind-mount the checkout at `/workspace`; the default command runs headless
+`mvn clean verify`. Coverage scripts and benchmark compilation remain separate
+commands, as in CI.
+Container-built artifacts require the compatible FFmpeg shared libraries included
+in the image and are not standalone Linux distributions. Licensing review is
+required before redistributing the native binary and its codec dependencies.
+GitHub Actions container jobs still need a Linux host runner.
+
+`publish-ci-image.yml` builds and publishes to
+`ghcr.io/donaldsa18/jigsawsolver-ci` only on pushes changing image inputs or manual
+dispatch. It uses repository-scoped package-write credentials, links the package
+to this repository, caches native build layers and tags each build with its source
+commit. Publication does not automatically advance CI: copy the successful run's
+digest from its summary into `ci.yml`. This makes dependency upgrades explicit and
+keeps ordinary project changes from rebuilding OpenCV.
+
+The verification jobs pull that digest with package-read credentials. Java 21
+comes from the image; the library job installs Java 17 without replacing the
+private native dependency. No Maven cache is restored over the image's private
+repository. Each job trusts only its checked-out workspace in Git's global
+configuration, because the runner mount and container user can have different
+owners. The full job checks the MP4 backend before building, retains all quality
+and coverage gates, compiles benchmarks, and uploads the container-built CLI.
+Changed-line coverage installs its Python tool in a virtual environment rather than
+modifying the image's externally managed Python. Formatting and status-report jobs
+remain separate host jobs. There is no Windows CI job, so Windows-specific native
+loading, path and process regressions are no longer checked.
 
 For release verification from the repository root:
 
@@ -1156,14 +1203,14 @@ Run the full test suite and generate JaCoCo line/branch coverage reports with:
 mvn clean verify
 ```
 
-GitHub Actions runs headless verification for the library on Linux with Java 17 and for the full
-reactor on Windows with Java 21, on pushes and pull requests. The Windows job tests the CLI and its
-MP4 rendering; the bundled Linux OpenCV runtime lacks the required video backend, so Linux does not
-run the CLI tests. CI uploads test/coverage reports and the Windows CLI JAR as workflow artifacts.
+GitHub Actions runs headless verification for the library with Java 17 and for the full
+reactor with Java 21 in a digest-pinned prebuilt Linux container, on pushes and pull requests.
+The container supplies a video-capable OpenCV native dependency, so the full job tests the CLI
+and its MP4 rendering. CI uploads test/coverage reports and the container-built CLI JAR as artifacts.
 The Maven quality gates include Spotless, PMD/CPD and Error Prone. CI also compiles the optional
 benchmark sources in each job's scope.
 
-Coverage is gated after the Windows build, the only job that runs every test.
+Coverage is gated after the Java 21 build, the only job that runs every test.
 [coverage-gate.cjs](.github/scripts/coverage-gate.cjs) reads each module's JaCoCo XML and requires 80%
 line and 70% branch coverage; on pull requests `diff-cover` requires 90% line coverage of changed lines.
 Both tables appear in the job summary, and a failure fails `CI / formatted commit`.

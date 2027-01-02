@@ -70,7 +70,7 @@ PMD is the coding standard check. [config/pmd/ruleset.xml](config/pmd/ruleset.xm
 - CPD: production code MUST NOT contain duplicated blocks of 100 tokens or more. Test duplication MAY remain where sharing it would make a test harder to read.
 - Rules excluded from the whole rule set, each with its reason in the file, are the only blanket exceptions. Any other suppression MUST be `@SuppressWarnings("PMD.RuleName")` on the smallest declaration, with a comment explaining why.
 
-Coverage gate (GitHub Actions, full Windows test run; part of the `CI / formatted commit` status):
+Coverage gate (GitHub Actions, full Java 21 container test run; part of the `CI / formatted commit` status):
 
 - **Overall:** `solver-lib` and `solver-cli` MUST each cover at least **80% of lines and 70% of branches**.
 - **New code:** on pull requests, at least **90% of the changed production lines** (against the PR base) MUST be covered. Changes without executable Java lines pass.
@@ -83,7 +83,56 @@ New code is measured by line, with a higher bar so that coverage does not erode.
 
 Status: Spotless, PMD, CPD, Error Prone, and SpotBugs run during `mvn clean verify` and fail on violations. Checkstyle is not implemented. Coverage minimums are enforced by CI, not by `mvn verify`.
 
-GitHub Actions runs headless verification of the full reactor on Windows with Java 21 and the library on Linux with Java 17, and compiles the corresponding benchmark sources. Linux CLI tests are excluded because the bundled OpenCV runtime lacks the MP4 video backend; Windows runs those tests. CI publishes test and analysis reports and the Windows CLI JAR.
+GitHub Actions MUST run headless verification of the full reactor with Java 21 and
+the library with Java 17 in a digest-pinned prebuilt Linux image, including the
+full CLI/MP4 tests and corresponding benchmark sources. Preserve overall and
+changed-line coverage gates, report uploads, packaged CLI checks and formatted-commit
+status behavior. There is no Windows CI job; Windows-specific regressions are
+outside this verification coverage. Container CLI artifacts require compatible
+FFmpeg shared libraries and MUST NOT be described as standalone distributions.
+
+The image MUST be published separately to GitHub Container Registry on image-input
+changes or manual dispatch, using repository-scoped package-write credentials.
+Ordinary project builds MUST pull the prebuilt digest rather than compile native
+OpenCV. Publication MUST retain source-commit provenance and report a digest for
+an explicit CI update; do not silently follow a mutable tag. Verification requires
+only package-read access, MUST preserve the image's private native dependency,
+and MUST fail if the MP4 backend cannot encode/decode. GitHub still supplies a
+Linux host runner. Compare successful equivalent hosted runs, including image-pull
+overhead, before claiming a speedup.
+
+Container migration also exposed a race in the worker-close interruption test:
+it observed the caller in WAITING, then sampled the state a second time after the
+interrupted caller could resume, falsely reporting that close never waited. Record
+the successful observation immediately. Preserve the wait, interruption-restoration
+and image-release assertions; no production worker behavior is changed.
+
+Container experiment (#115, #121): provide a reusable Linux x86-64 Java 21/Maven image
+that builds checksum-verified OpenCV 4.9.0 with FFmpeg, replaces only the Linux
+native entry in its private Maven dependency, and checks mp4v encoding and decoding
+through the Java binding during image creation. Preserve the Java API, other
+platform binaries and all existing video tests. Container artifacts MUST be
+identified as requiring compatible FFmpeg runtime libraries; do not present them
+as portable upstream builds. This avoids production loader changes, but native
+build equivalence and full-suite success require validation. Image construction
+time and cached verification time MUST be reported separately; Docker alone does
+not remove the need for a Linux host or establish a CI speedup.
+
+Local Docker Desktop validation (2027-01-02): the image's three-frame mp4v
+encode/decode check passed. On a Linux-local copy of revision `aa353e8`, full
+headless verification reported 678 tests with no failures or errors (19 skipped);
+all eight CI-script tests passed. Packaging/native-loader verification, Spotless,
+PMD/CPD, Error Prone and SpotBugs passed. Overall coverage passed at 93.30% lines /
+77.51% branches for the library and 80.88% / 71.11% for the CLI; benchmark sources
+compiled. Changed-line coverage and hosted container CI were not exercised.
+One successful image build took 20m 45s with some earlier layers cached; its final
+uncompressed size was about 1.32 GB. Reusing that image with largely cold Maven
+dependencies took 20m 02s for `clean verify` and 1m 26s for benchmark compilation.
+The complete validation command, including copying the checkout and script tests,
+took 21m 52s. A Windows bind-mount trial was stopped after unusually slow
+compilation; LF shell-script checkout was also required. These local measurements
+are not comparable to hosted Windows CI and do not establish a speedup. Native
+image construction must be amortized across builds.
 
 CI MUST apply and check Spotless formatting on every push to `main` and on same-repository PRs,
 and push a Java-only bot commit when fixes are needed. Fork PRs MUST remain check-only with no write
