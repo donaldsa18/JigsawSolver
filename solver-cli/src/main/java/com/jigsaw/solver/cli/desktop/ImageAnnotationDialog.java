@@ -33,8 +33,8 @@ import javax.swing.JOptionPane;
 import javax.swing.JPanel;
 import javax.swing.SwingUtilities;
 
-import com.jigsaw.solver.image.internal.annotation.DatasetAnnotationTool;
-import com.jigsaw.solver.image.internal.model.AnnotationData.PixelPoint;
+import com.jigsaw.solver.image.JigsawImageService;
+import com.jigsaw.solver.image.JigsawImageService.AnnotationPoint;
 
 final class ImageAnnotationDialog {
     private ImageAnnotationDialog() {
@@ -174,9 +174,9 @@ final class ImageAnnotationDialog {
 
     static boolean validLoosePolygon(List<java.awt.Point> points, int width, int height) {
         try {
-            DatasetAnnotationTool.validateLoosePieceRegion(points == null
+            JigsawImageService.validateLoosePieceRegion(points == null
                     ? null
-                    : points.stream().map(point -> new PixelPoint(point.x, point.y)).toList(), width, height);
+                    : points.stream().map(point -> new AnnotationPoint(point.x, point.y)).toList(), width, height);
             return true;
         } catch (IOException exception) {
             return false;

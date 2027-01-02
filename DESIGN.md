@@ -44,6 +44,10 @@ Public entry points are in `com.jigsaw.solver.image`:
 - `CoordinateTransform`, `CoordinatePoint`, `PieceGeometry`, and result records preserve
   coordinate-space boundaries.
 
+Desktop region selectors validate loose-piece polygons through `JigsawImageService` using public
+annotation points. The facade delegates to the same validator used by annotation, keeping the
+desktop adapter independent of internal model and annotation packages.
+
 Implementation packages are under `com.jigsaw.solver.image.internal`:
 
 | Package | Responsibility |
@@ -151,6 +155,12 @@ These screens are heuristics, not proof of safe table or seam classification. A 
 isolates GrabCut's random state from the caller. Reference refinement's existing flow,
 near-black uncertainty, partial-alpha, and 35% guards apply unchanged to the new initial
 mask.
+
+The pending board cut owns the worker's completed board, background-removed board and optional
+occlusion mask; board processing borrows these images until the pending cut is closed. On worker
+failure, the worker releases its partial results. Closing the pending cut waits for the worker
+before releasing completed results, including when interrupted, and restores the interrupt flag.
+The photo remains borrowed by the worker until that wait completes.
 
 The selected full-object polygon is photo-space geometry, independent of the artwork crop.
 It is projected through the board homography into a board-sized binary occlusion mask.
