@@ -11,6 +11,7 @@ import org.opencv.core.MatOfPoint;
 import org.opencv.core.Point;
 import org.opencv.imgproc.Imgproc;
 
+import com.jigsaw.solver.image.internal.solve.contour.EdgeArtwork;
 /** Extracts four contour edges and their interior colors from a transparent piece image. */
 final class ZolverPieceExtractor {
     private static final int SAMPLES = 32;
@@ -76,7 +77,7 @@ final class ZolverPieceExtractor {
                     signed += offset;
                     largestDeviation = Math.max(largestDeviation, Math.abs(offset));
                     if (colors != null) {
-                        colors[sample] = medianColor(lab, alpha, point);
+                        colors[sample] = EdgeArtwork.sample(lab, alpha, point);
                     }
                 }
                 ZolverAssembly.EdgeType type = largestDeviation < 0.045
@@ -216,27 +217,4 @@ final class ZolverPieceExtractor {
         return score;
     }
 
-    private static double[] medianColor(Mat image, Mat alpha, Point point) throws IOException {
-        // The median filter cannot exclude transparent pixels from its neighborhood.
-        List<List<Double>> channels = List.of(new ArrayList<>(), new ArrayList<>(), new ArrayList<>());
-        for (int y = Math.max(0, (int) point.y - 3); y <= Math.min(image.rows() - 1, (int) point.y + 3); y++) {
-            for (int x = Math.max(0, (int) point.x - 3); x <= Math.min(image.cols() - 1, (int) point.x + 3); x++) {
-                if (alpha.get(y, x)[0] >= 128) {
-                    double[] pixel = image.get(y, x);
-                    for (int channel = 0; channel < 3; channel++) {
-                        channels.get(channel).add(pixel[channel]);
-                    }
-                }
-            }
-        }
-        if (channels.get(0).isEmpty()) {
-            throw new IOException("Piece edge has no opaque artwork pixels.");
-        }
-        double[] result = new double[3];
-        for (int channel = 0; channel < 3; channel++) {
-            channels.get(channel).sort(Double::compare);
-            result[channel] = channels.get(channel).get(channels.get(channel).size() / 2);
-        }
-        return result;
-    }
 }

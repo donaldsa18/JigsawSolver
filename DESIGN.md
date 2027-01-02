@@ -764,6 +764,12 @@ You can provide a reference path at solve time without changing the saved annota
 
 For an entirely unstarted rectangular puzzle, `solve puzzle-data -algorithm zolver` uses an experimental Java adaptation of [Zolver](https://github.com/Kawaboongawa/Zolver): classify four edges per piece, assemble the border first, and prefer empty cells with more placed neighbors using edge shape, length, and available edge colors. This is an adaptation, not a line-for-line port: it uses the saved grid and cutouts, a different corner detector and edge scoring, and reports an error instead of Zolver's fallback when no compatible placement is found. Zolver is MIT-licensed; its license is included in the library.
 
+`-algorithm zolver-elastic` is an opt-in variant which replaces the aligned Lab edge-color term with
+a two-sample-bounded alignment; without artwork it uses the original scoring. Both Zolver modes require
+an unstarted puzzle and complete inventory, so neither solves the partially completed board workflow.
+This option is experimental and is not the default; retrieval experiments alone do not prove an
+assembly improvement. The selected scoring applies to greedy and bounded search.
+
 For puzzles of at most 64 pieces, Zolver also retains up to 256 border-first partial assemblies,
 scores their accumulated edge distances, and selects a completed assembly only when it improves
 on the greedy/backtracking result (or that result failed). Pairwise edge scores are cached for
@@ -802,8 +808,8 @@ For example:
 java -jar solver-cli\target\solver-cli.jar solve jigsaw-generated -algorithm best-buddy -gif
 ```
 
-These approaches share PuzzleSolver's extracted contours and fixed board anchors, use shape rather than
-artwork, and require every remaining piece and a saved rectangular grid. They support unstarted and
+These approaches share PuzzleSolver's extracted contours and fixed board anchors and require a saved
+rectangular grid. They use shape rather than artwork. They support unstarted and
 partially assembled boards; fixed pieces never move. An unstarted assembly's global orientation is
 arbitrary. `best-buddy` and `loop-constraints` place pieces greedily; if that leaves pieces unplaced on a
 puzzle of at most 64 pieces, a bounded search for the lowest total contour distance looks for a complete
@@ -811,6 +817,13 @@ assembly instead. A complete greedy assembly is kept, even if it is wrong. If no
 is found, the result and animation are marked **PARTIAL** and list unresolved pieces; the cluster count treats each unplaced piece as a separate singleton. If no
 piece can be fitted, the solver reports an error. These are heuristics, not accuracy guarantees;
 lookahead and population searches can be expensive on large puzzles.
+
+`-algorithm best-buddy-elastic` is a separate, opt-in partial-board variant. It adds a bounded-warp
+Lab a*/b* edge-color distance to the contour shape score, sampling loose cutouts and the board image
+at reconstructed fixed anchors. It does not need a reference image; when artwork is unavailable it
+uses the original shape score. Fixed-to-fixed hidden seams remain unscored. The color and shape terms
+are not calibrated, and reconstructed boundaries, segmentation and lighting can distort samples.
+The default remains `best-buddy`; generated comparisons and photo limitations are in section 10.13.
 
 PuzzleSolver ignores reference artwork, face-down matching, and slot score/margin options. Scores are uncalibrated relative edge similarities; overlap, outside-slot, and margin measurements remain `null`. Suggestions and animation follow each loose piece's first participation in an accepted cluster merge, at its final coordinates and orientation. An unstarted puzzle's global orientation is arbitrary. Edge-pair computation reports counts and percentage, and assembly reports remaining clusters; pair count and memory grow quadratically with piece count. This remains an experimental greedy heuristic: even small puzzles can fail, and large puzzles or similar edges can produce incorrect placements.
 
@@ -1408,3 +1421,248 @@ The tool writes byte-identical `before` copies, independent `after` cutouts and
 Missing transforms, bad images, duplicate IDs and existing output folders fail explicitly.
 The tool resets native RNG before each cutout in its own JVM. Timing is cleanup-only,
 not annotation or solve performance.
+
+### 10.13 Puzzling AI evaluation
+
+For [issue #143](https://github.com/donaldsa18/JigsawSolver/issues/143), source and saved outputs of
+[MatttHong/puzzling-ai](https://github.com/MatttHong/puzzling-ai/tree/1b1543e328f098f8a82278462879098e18e30045)
+at commit `1b1543e328f098f8a82278462879098e18e30045` were reviewed on 2027-01-02. Its code was
+not run. The independent experiment below tests one related idea, not that upstream implementation.
+No upstream code or image assets were copied.
+
+**Permission and setup.** No license file or grant of reuse was found at this commit. Obtain permission
+from the rights holders and agree attribution before copying, adapting or redistributing its code or
+images. Its README credits Eric Feng, Matthew Hong and Jackson Shelby and references earlier work,
+whose rights also need review. The README says to clone the repository, install
+[requirements.txt](https://github.com/MatttHong/puzzling-ai/blob/1b1543e328f098f8a82278462879098e18e30045/requirements.txt)
+and launch the main notebook with Jupyter. The package versions are pinned, but Python and Jupyter
+versions are not; an independently reproducible environment has not been verified. The
+[main notebook](https://github.com/MatttHong/puzzling-ai/blob/1b1543e328f098f8a82278462879098e18e30045/gh_puzzle_solver.ipynb)
+loads `images/IMG_9065a.png`, which is absent from the commit. The similarly named JPEG is not
+established to be equivalent. A future run must choose an authorised input, disclose path changes and
+preprocessing, and record Python, Jupyter and installed dependency versions.
+
+EXIF identifies `images/IMG_4849.jpg` as an iPhone 13 Pro image and `images/IMG_9065.jpg` and
+`images/6piece.jpg` as iPhone 14 images, despite a notebook comment saying "scanned tiles". This
+establishes camera origin, not unprocessed-photo accuracy or reviewed ground truth.
+
+**Source comparison.**
+
+| Area | Puzzling AI notebook | JigsawSolver |
+|---|---|---|
+| Segmentation | Adaptive threshold, largest 15 contours by point count, smoothing and fixed 300x300 tiles; no touching-piece split | Selectable detectors, GrabCut and attempted splitting of merged candidates |
+| Shape | Sliding 160-point subcontours, complementary tab/blank and size tests, then `matchShapes`; fixed pixel-scale thresholds | Corner-to-corner contour edges and shape scoring; Zolver also checks edge type and length |
+| Color | Sums pixels on both sides of each contour, converts to HSV and compares reversed sequences with FastDTW | Zolver compares aligned interior Lab a*/b* samples; it works without a reference image |
+| Assembly | Pair screening by overlap and joined-outline length, followed by greedy growth from piece zero; pair IDs sort before fit | Border-first Zolver and four contour assemblers; some support fixed partial boards |
+| Hints | Numbers and colors accepted piece-to-piece joins on the source image | Ordered piece-to-board slot suggestions with outlines and connecting lines |
+
+The notebook estimates pair rotation, but has no fixed-board model, backtracking or grid consistency
+check; it stops after 15 pieces or ten passes, so disconnected pieces may remain. Shape and color
+threshold candidate pairs rather than being included in the final fit ranking. Its color sampling can
+wrap 8-bit sums, read negative indices from the other side of a tile or fail out of bounds. A saved
+run fails to fit a 452-pixel crop into a 300-pixel tile; another saved output shows an out-of-bounds
+color sample. The [workshop notebook](https://github.com/MatttHong/puzzling-ai/blob/1b1543e328f098f8a82278462879098e18e30045/puzzle_workshop.ipynb)
+also records an index error. Saved outputs do not establish end-to-end accuracy. The separate
+[template notebook](https://github.com/MatttHong/puzzling-ai/blob/1b1543e328f098f8a82278462879098e18e30045/template_matching.ipynb)
+requires a completed reference image. Pair and window enumeration and large intermediate tiles can
+be expensive, but its runtime was not measured.
+
+**Independent elastic-color experiment.** The offline
+[`ElasticEdgeExperiment.java`](solver-lib/experiments/ElasticEdgeExperiment.java) keeps Zolver's edge
+type, length and shape scoring, replacing only its pointwise a*/b* color term with a separately
+implemented dynamic-programming alignment of reversed color samples. The maximum warp is two samples;
+the chosen minimum-total-cost path is normalized by its path length. This is not a port of upstream
+HSV/FastDTW code. The radius and procedure were fixed before this run. These experiments led to the
+opt-in `zolver-elastic` variant; the original scoring and default solver remain unchanged.
+
+Each query ranks *pieces*, using the minimum score across all pairs of their four extracted edges.
+Top-1 counts queries whose first piece is any true grid neighbor, not whether the scored edges or pose
+are correct. Top-5 counts directed true-neighbor relationships whose piece occurs in the first five.
+Ties use generated-piece order. Every query had at least one finite-scored candidate. This is a retrieval
+experiment, not an assembly evaluation: the independently lowest-scoring edges may not be the true
+shared edge. It uses generated transparent cutouts and grid ground truth, not detected pieces or scenes.
+
+Four tuning seeds (`11, 22, 37, 40`) and six disjoint holdout seeds (`101, 108, 127, 148, 163, 178`)
+each use classic, rounded and jittered-grid cuts. Even seeds use 3x4 grids and odd seeds 4x4; seeded
+procedural colored bands supply artwork. Seeds change palettes and geometry but the artwork family is
+shared, so these are not independent real-world artwork families. There was no manual selection,
+preprocessing or upstream input. The [per-case results](solver-lib/experiments/issue143-results.csv)
+are from one Windows/Zulu Java 17.0.14 run at base `cb49ebb`.
+
+| Split | Scorer | Top-1 correct / covered queries | Top-5 true neighbors / all directed true neighbors | Wrong top-1 | Median scoring time per puzzle |
+|---|---|---:|---:|---:|---:|
+| Tuning | Baseline | 157/168 | 435/492 | 11 | 2.085 ms |
+| Tuning | Elastic | 158/168 | 433/492 | 10 | 15.647 ms |
+| Holdout | Baseline | 242/252 | 657/738 | 10 | 1.375 ms |
+| Holdout | Elastic | 243/252 | 669/738 | 9 | 14.739 ms |
+
+The holdout contains 18 puzzles but only six seeds per cut. On rounded tuning cases, top-1 fell from
+51/56 to 49/56; on holdout classic cases it remained 79/84. The small aggregate top-5 gain does not
+establish general improvement or compensate for the observed extra cost. Timings include ranking, are
+single unpaired baseline-first measurements without warmup control, on a shared machine, and are not
+an end-to-end or reliable performance benchmark. These data do not justify making it the default.
+The prototype has an alignment sanity check and verifies that the generated cells are unique and
+inside the expected grid; its focused baseline artwork test also passed.
+
+Reproduce on Windows after compiling the library (the example uses the pinned local Maven artifacts):
+
+```powershell
+.\validate.ps1 -Module solver-lib -Tests 'ZolverAssemblyTest#usesEdgeArtworkToDistinguishSimilarShapes'
+$repo = Join-Path $env:USERPROFILE '.m2\repository'
+$cp = @('solver-lib\target\classes',
+    (Join-Path $repo 'org\openpnp\opencv\4.9.0-0\opencv-4.9.0-0.jar'),
+    (Join-Path $repo 'com\fasterxml\jackson\core\jackson-databind\2.18.12\jackson-databind-2.18.12.jar'),
+    (Join-Path $repo 'com\fasterxml\jackson\core\jackson-core\2.18.12\jackson-core-2.18.12.jar'),
+    (Join-Path $repo 'com\fasterxml\jackson\core\jackson-annotations\2.18.12\jackson-annotations-2.18.12.jar')) -join ';'
+New-Item -ItemType Directory -Force 'solver-lib\target\experiment-classes' | Out-Null
+javac -cp $cp -d 'solver-lib\target\experiment-classes' 'solver-lib\experiments\ElasticEdgeExperiment.java'
+$out = Join-Path $env:TEMP ("jigsaw-143-" + [guid]::NewGuid())
+java -Xmx1g -cp "solver-lib\target\experiment-classes;$cp" com.jigsaw.solver.image.internal.solve.zolver.ElasticEdgeExperiment $out
+```
+
+**Larger colored scene follow-up (2027-01-02).** The small clean-cutout test above was too easy and
+did not exercise photo annotation. A separate
+[`ElasticSceneExperiment.java`](solver-lib/experiments/ElasticSceneExperiment.java) renders colored
+tabletop scenes, runs ordinary GrabCut annotation with the generated board, reference and workspace
+regions supplied, and compares the same two edge scorers on both detected and ideal cutouts. The
+detected-to-truth mapping is used *only for evaluation*, using the existing greedy one-to-one
+photo-polygon match at IoU >= 0.5. False detections that can be extracted compete in the ranking;
+extraction failures are reported, not replaced with truth. Ideal cutouts are from the same generated
+puzzle, not the photo. The experiment ranks candidate pieces and does not assemble a board, check
+the matched edge, or run Puzzling AI.
+
+The pilot was a 6x8, 50%-complete classic scene, seed 301, 1 MP, using Jean-Francois Millet's
+[Haystacks: Autumn](https://www.metmuseum.org/art/collection/search/437097), Met object 437097.
+Detection matched 14/24 pieces, and both scorers ranked a true neighbor first for 3/14 covered
+matched queries; ideal cutouts scored 23/24 for both. The subsequent exploratory evaluation used
+nine new seeds (302-310), each at 50% completion, with a 6x8, 8x10 and 10x12 puzzle for each
+of classic, rounded and jittered-grid cuts. Scenes were 1-2 MP, spaced pieces, and used two different
+Met public-domain paintings not used in the pilot:
+
+- Vincent van Gogh, [Wheat Field with Cypresses](https://www.metmuseum.org/art/collection/search/436535),
+  object 436535, original JPEG SHA-256
+  `b46d02a42fd3bb13b022cefc5beaa997b1d7a28cd7b53e4413d940aa0dc4014d`.
+- Claude Monet, [Garden at Sainte-Adresse](https://www.metmuseum.org/art/collection/search/437133),
+  object 437133, original JPEG SHA-256
+  `c64edbe971a72533c0cd478341eb200e659086c2880b3a85c0e4c65572d65b7c`.
+
+The Met API marked both public domain. The generator trimmed narrow black scan margins from the Monet
+image (`0,16,3748,2842`), and applied its normal image crop/scale and scene perspective, lighting and
+table rendering. There were no manual scene selections. Three scenes were added after the initial six
+to cover every size/cut combination; the scorer and warp radius were unchanged. This is exploratory,
+not a statistically independent final holdout or evidence of real-phone accuracy. The
+[per-scene results](solver-lib/experiments/issue143-scenes.csv) identify each seed, painting, size,
+cut, resolution, outcome and single-run time.
+
+| Input | Size | Matched detections / expected; detections | Covered true-piece queries | Top-1 baseline / elastic | Top-5 true neighbors baseline / elastic |
+|---|---|---:|---:|---:|---:|
+| Detected | 6x8 | 60/72; 86 | 60/72 | 14/60 / 15/60 | 70/228 / 72/228 |
+| Detected | 8x10 | 104/120; 135 | 103/120 | 36/103 / 40/103 | 105/370 / 107/370 |
+| Detected | 10x12 | 155/180; 237 | 155/180 | 19/155 / 18/155 | 86/560 / 89/560 |
+| Ideal | 6x8 | n/a | 72/72 | 68/72 / 70/72 | 210/228 / 214/228 |
+| Ideal | 8x10 | n/a | 120/120 | 111/120 / 114/120 | 318/370 / 327/370 |
+| Ideal | 10x12 | n/a | 180/180 | 160/180 / 163/180 | 455/560 / 476/560 |
+
+Across all nine scenes detection precision was 319/458 and recall 319/372. Of the 458 detections,
+71 could not be extracted; all 319 matched detections were extracted, along with 68 false detections.
+One matched query had no finite compatible candidate. Across covered matched queries, detected top-1
+was 69/318 versus 73/318; wrong top-1 suggestions were 249 versus 245. Directed top-5 true-neighbor
+recall against *all* 1,158 expected relationships, including missed pieces, was 261/1158 versus
+268/1158. These numbers include segmentation misses and false candidates, but exclude unmatched
+detections as queries because they have no ground-truth identity. Detected top-1 worsening in 10x12
+cases and the much stronger ideal-cutout scores show why an aggregate alone is insufficient.
+
+Median per-puzzle scoring times were 21.015 ms baseline versus 174.868 ms elastic for detected
+inputs, and 17.307 versus 335.382 ms for ideal inputs. These single baseline-first runs were not
+warmup-controlled and exclude generation and detection. The prototype allocates dynamic-programming
+tables per comparison, so the timings do not establish an inherent cost of all elastic algorithms.
+The ideal-cutout gains justify further investigation, but weak detected results, mixed top-1 behavior
+and prototype cost do not establish an end-to-end solver improvement. The alternative is opt-in.
+An independent repeat of seed 302 reproduced all detection and retrieval counts.
+
+To reproduce, obtain the two original Met JPEGs, verify the hashes above, set `$vanGogh` and `$monet`
+to their local paths, and use the `$cp` from the preceding example. Each output must be a new directory:
+
+```powershell
+javac -cp $cp -d 'solver-lib\target\experiment-classes' 'solver-lib\experiments\ElasticEdgeExperiment.java' 'solver-lib\experiments\ElasticSceneExperiment.java'
+$cases = @(
+    @(302,6,8,'classic',$vanGogh,1.0), @(303,6,8,'rounded',$monet,2.0),
+    @(304,8,10,'jittered-grid',$vanGogh,1.5), @(305,8,10,'classic',$monet,2.0),
+    @(306,10,12,'rounded',$vanGogh,2.0), @(307,10,12,'jittered-grid',$monet,2.0),
+    @(308,6,8,'jittered-grid',$monet,1.5), @(309,8,10,'rounded',$vanGogh,2.0),
+    @(310,10,12,'classic',$monet,2.0))
+foreach ($c in $cases) {
+    $out = Join-Path $env:TEMP ("jigsaw-143-scene-" + [guid]::NewGuid())
+    java -Xmx2g -cp "solver-lib\target\experiment-classes;$cp" com.jigsaw.solver.image.internal.solve.zolver.ElasticSceneExperiment $out $c[4] $c[1] $c[2] $c[0] $c[3] 50 $c[5]
+}
+```
+
+**Partial-board assembly follow-up.** The Zolver variants cannot use fixed boards. To test whether
+the idea transfers, `best-buddy-elastic` independently adds the same bounded color alignment to the
+existing contour score, including reconstructed fixed anchors. Seven 50%-complete clean generated
+puzzles used the two paintings above, with no supplied reference image. The baseline and alternative
+were run separately with the same seed, cut, size and image. Seed 321 was the initial trial; the
+other six were chosen afterward across three sizes, three cuts and both images. These are exploratory
+tests on ideal inputs, not an independent holdout or photo measurements. The table counts only loose
+pieces and loose-to-loose neighbor pairs; correct pose includes position and rotation.
+
+| Seed | Grid | Cut | Painting | Suggested baseline / elastic | Correct positions baseline / elastic | Correct poses baseline / elastic | Correct neighbors baseline / elastic | Seconds baseline / elastic |
+|---:|---|---|---:|---:|---:|---:|---:|---:|
+| 321 | 6x8 | classic | 436535 | 24 / 24 | 24 / 24 of 24 | 24 / 24 | 38 / 38 of 38 | 0.374 / 0.510 |
+| 322 | 6x8 | rounded | 436535 | 24 / 24 | 24 / 24 of 24 | 24 / 24 | 38 / 38 of 38 | 0.433 / 0.603 |
+| 323 | 8x10 | jittered-grid | 437133 | 40 / 40 | 40 / 40 of 40 | 40 / 40 | 61 / 61 of 61 | 0.624 / 0.949 |
+| 324 | 10x12 | classic | 437133 | 57 / 60 | 41 / 60 of 60 | 41 / 60 | 50 / 91 of 91 | 1.131 / 1.996 |
+| 325 | 6x8 | jittered-grid | 437133 | 24 / 24 | 24 / 24 of 24 | 24 / 24 | 38 / 38 of 38 | 0.342 / 0.617 |
+| 326 | 8x10 | classic | 436535 | 38 / 40 | 33 / 40 of 40 | 33 / 40 | 39 / 61 of 61 | 0.546 / 1.100 |
+| 327 | 10x12 | rounded | 436535 | 57 / 55 | 16 / 45 of 60 | 14 / 45 | 16 / 65 of 98 | 0.965 / 1.842 |
+
+Across these cases correct positions were 202/272 versus 257/272, correct poses 200/272 versus
+257/272, and correct loose-neighbor pairs 280/425 versus 392/425. Four cases tied on position and
+three improved; the alternative did not fully solve seed 327. All runs reported status `ok`, including
+partial or incorrect results; status is not accuracy. Times are one measured run after a warmup,
+baseline-first on a shared machine with other tests running, and exclude generation and publication.
+They are indicative only, not a controlled benchmark. These results do not justify changing the default.
+
+For example, after building the CLI and setting `$vanGogh` as above, reproduce the first pair with:
+
+```powershell
+foreach ($algorithm in @('best-buddy', 'best-buddy-elastic')) {
+    java -Xmx2g -jar solver-cli\target\solver-cli.jar evaluate puzzle -image $vanGogh -pieces 48 -seed 321 -completion 50 -cut classic -algorithm $algorithm -json
+}
+```
+
+**Detected partial-board scenes.** Six further 50%-complete 1 MP scenes used known selection regions,
+spaced pieces, no loose pieces on the board, and a poster reference. The grid hints below were supplied
+from generated truth, so the results are conditional on that information. The ordinary annotation and
+solver inputs otherwise came from the rendered scene, not truth. The same seed, cut, painting and
+options were used for each algorithm. Both solvers failed on all six, with no placement or timing
+accuracy to compare. Detection matching is one-to-one at IoU >= 0.5.
+
+| Seed | Grid | Cut | Painting | Matched / expected; detected | Failure for both algorithms |
+|---:|---|---|---:|---:|---|
+| 331 | 6x8 | classic | 436535 | 18 / 24; 24 | Inconsistent fixed-board geometry |
+| 332 | 6x8 | rounded | 436535 | 17 / 24; 24 | Inconsistent fixed-board geometry |
+| 333 | 8x10 | jittered-grid | 437133 | 40 / 40; 47 | Inconsistent fixed-board geometry |
+| 334 | 10x12 | classic | 437133 | 59 / 60; 61 | One uncertain occupancy cell |
+| 335 | 6x8 | jittered-grid | 437133 | 10 / 24; 25 | Inconsistent fixed-board geometry |
+| 336 | 8x10 | classic | 436535 | 31 / 40; 40 | Fixed contour not aligned with saved grid |
+
+These are solver-stage failures, not evidence that elastic color improved or worsened the photo
+pipeline. They expose a practical limitation of both partial-board variants. The reference poster
+assists annotation, but neither algorithm uses it for matching. To reproduce seed 331:
+
+```powershell
+foreach ($algorithm in @('best-buddy', 'best-buddy-elastic')) {
+    java -Xmx2g -jar solver-cli\target\solver-cli.jar evaluate scene -image $vanGogh -pieces 48 -seed 331 -completion 50 -cut classic -megapixels 1 -arrangement spaced -no-board-pieces -reference poster -grid 6x8 -algorithm $algorithm -json
+}
+```
+
+**Unavailable measurements and next steps.** Upstream segmentation precision/recall, neighbor
+accuracy, position/rotation accuracy, coverage and runtime are unmeasured; no same-input comparison
+with it was made. The retrieval experiments do not measure complete assembly or real-photo behavior.
+Before any adoption, compare same-input baseline and
+candidate on additional independent artwork families and held-out synthetic scenes, followed by
+permitted phone photos with reviewed masks, neighbor pairs and poses. Keep private photos local and
+report failures, preprocessing, manual selection, coverage and runtime. Other untested possibilities
+are scale-normalized contour windows when corner extraction fails and numbered loose-piece pair hints;
+evaluate false matches and abstention rather than assuming these differ enough to improve the product.

@@ -276,7 +276,7 @@ final class SceneSolveEvaluation {
         if (reason != null) {
             return reason;
         }
-        if (algorithm == SolveAlgorithm.ZOLVER && expectedLoose >= 0 && detectedLoose >= 0
+        if (algorithm.isZolver() && expectedLoose >= 0 && detectedLoose >= 0
                 && expectedLoose != detectedLoose) {
             return "Zolver requires a complete piece inventory.";
         }

@@ -78,7 +78,7 @@ class PreparedPuzzleTest {
                     new PreparedPuzzle.Piece("b", cutout, 1), new PreparedPuzzle.Piece("c", cutout, 1));
             for (SolveAlgorithm algorithm : SolveAlgorithm.values()) {
                 var report = PreparedPuzzle.prepare(board, foreground, grid, pieces, algorithm, true).readiness();
-                if (algorithm == SolveAlgorithm.ZOLVER) {
+                if (algorithm.isZolver()) {
                     assertFalse(report.ready());
                     assertFalse(report.capabilities().fixedPlacements());
                     assertTrue(report.issues().stream()
@@ -135,7 +135,7 @@ class PreparedPuzzleTest {
             var grid = new PreparedPuzzle.Grid(2, 2, 4, 4);
             for (SolveAlgorithm algorithm : SolveAlgorithm.values()) {
                 var prepared = PreparedPuzzle.prepare(board, foreground, grid, List.of(), algorithm, false);
-                if (algorithm == SolveAlgorithm.ZOLVER) {
+                if (algorithm.isZolver()) {
                     assertThrows(java.io.IOException.class, () -> ZolverSolveStage.assemble(prepared));
                 } else {
                     var assembly = ContourSolveStage.assemble(prepared, ignored -> {

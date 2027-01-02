@@ -723,11 +723,11 @@ public final class JigsawSolverCli {
                             -force reprocesses both annotation and solve for image input.
                             -gif creates a GIF instead of an MP4.
                             -no-flip, -min-score, and -min-margin are accepted for compatibility but ignored.
-                            -algorithm selects the solver (default: best-buddy); zolver requires an unstarted puzzle.
+                            -algorithm selects the solver (default: best-buddy); zolver variants require an unstarted puzzle.
                             -color-check measures artwork after solving; it never changes placements.
                             -puzzle-pieces checks the known total; -grid confirms board-image rows and columns.
                             Inferred grids require matching dimensions; neither hint repairs a saved grid.
-                            Names: zolver, puzzlesolver, best-buddy, loop-constraints, genetic.
+                            Names: zolver, zolver-elastic, puzzlesolver, best-buddy, best-buddy-elastic, loop-constraints, genetic.
                             The contour assemblers support unstarted and partially assembled puzzles; existing pieces remain fixed.
                           java -jar jigsaw-solver.jar evaluate puzzle|scene|annotation [output-directory]
                             [-algorithm <name>] [-repeat 1..10] [-json]
@@ -748,7 +748,7 @@ public final class JigsawSolverCli {
                             annotation scores scene annotation only; it does not run solvers.
                             -algorithm and -repeat apply only to puzzle and scene.
                             Defaults: -pieces 300 and -completion 80; other options are as for generate.
-                            zolver needs an empty board, so it only runs with -completion 0.
+                            zolver and zolver-elastic need an empty board, so they only run with -completion 0.
                             The output directory keeps the generated files; without it they are deleted.
                           java -jar jigsaw-solver.jar evaluate stages <scene-ground-truth.json> <annotations.json>
                             [-stage <name>]... [-json]

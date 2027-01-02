@@ -13,6 +13,7 @@ import java.util.function.Consumer;
 import org.opencv.core.CvType;
 import org.opencv.core.Mat;
 import org.opencv.core.Rect;
+import org.opencv.imgproc.Imgproc;
 
 import com.jigsaw.solver.core.AssemblySummary;
 import com.jigsaw.solver.image.JigsawImageService.SolveAlgorithm;
@@ -74,7 +75,7 @@ public final class ContourSolveStage {
         if (algorithm != SolveAlgorithm.PUZZLESOLVER) {
             note = "Algorithm: " + algorithm.cliName() + ". Experimental contour-based "
                     + switch (algorithm) {
-                        case BEST_BUDDY -> "best-buddy";
+                        case BEST_BUDDY, BEST_BUDDY_ELASTIC -> "best-buddy";
                         case LOOP_CONSTRAINTS -> "loop-consistency";
                         case GENETIC -> "genetic";
                         default -> throw new IllegalArgumentException("Not a contour assembler: " + algorithm);
@@ -109,7 +110,9 @@ public final class ContourSolveStage {
         }
         String referencePath = input.referencePath() == null ? null : input.referencePath().toString();
         var report = new BoardSlotReport(input.artifacts().resolve("board-region.jpg").toString(),
-                referencePath, slots.size(), false, note, matches, assembly);
+                referencePath, slots.size(), algorithm == SolveAlgorithm.BEST_BUDDY_ELASTIC
+                        && prepared.artworkAvailable(),
+                note, matches, assembly);
         progress.accept(note);
         var centers = result.features().entrySet().stream().collect(java.util.stream.Collectors.toMap(
                 Map.Entry::getKey, entry -> new AssemblyValidator.Center(
@@ -149,15 +152,24 @@ public final class ContourSolveStage {
             occupied[i] = prepared.readiness().cells().get(i).state() == GridOccupancy.State.OCCUPIED;
         }
         if (!prepared.pieces().isEmpty() && grid.savedPlacedPieces() > 0) {
-            addAnchors(prepared.foreground(), occupied, slots, columns, rows, pieces,
+            addAnchors(prepared.foreground(), prepared.board(),
+                    algorithm == SolveAlgorithm.BEST_BUDDY_ELASTIC && prepared.artworkAvailable(),
+                    occupied, slots, columns, rows, pieces,
                     prepared.pieces().stream().map(PreparedPuzzle.Piece::id)
                             .collect(java.util.stream.Collectors.toSet()),
                     label);
         }
         for (PreparedPuzzle.Piece piece : prepared.pieces()) {
             Mat mask = piece.boardMask();
+            Mat scaled = new Mat();
+            Mat bgr = new Mat();
             try {
-                var extracted = ContourExtractor.extract(piece.id(), mask, true);
+                boolean color = algorithm == SolveAlgorithm.BEST_BUDDY_ELASTIC && prepared.artworkAvailable();
+                if (color) {
+                    Imgproc.resize(piece.cutout(), scaled, mask.size(), 0, 0, Imgproc.INTER_LINEAR);
+                    Imgproc.cvtColor(scaled, bgr, Imgproc.COLOR_BGRA2BGR);
+                }
+                var extracted = ContourExtractor.extract(piece.id(), mask, true, color ? bgr : null);
                 pieces.add(new ContourAssembly.Piece(piece.id(), extracted.edges()));
                 features.put(piece.id(), extracted);
             } catch (IOException exception) {
@@ -167,6 +179,8 @@ public final class ContourSolveStage {
                 progress.accept("Unusable detected contour (left unresolved): " + detail);
             } finally {
                 mask.release();
+                scaled.release();
+                bgr.release();
             }
         }
         List<BoardSlotMatch> matches = new ArrayList<>();
@@ -182,7 +196,7 @@ public final class ContourSolveStage {
         if (!prepared.pieces().isEmpty()) {
             var result = switch (algorithm) {
                 case PUZZLESOLVER -> PuzzleSolverAssembly.solve(pieces, rows, columns, progress);
-                case BEST_BUDDY -> BestBuddyAssembly.solve(pieces, rows, columns, progress);
+                case BEST_BUDDY, BEST_BUDDY_ELASTIC -> BestBuddyAssembly.solve(pieces, rows, columns, progress);
                 case LOOP_CONSTRAINTS -> LoopAssembly.solve(pieces, rows, columns, progress);
                 case GENETIC -> GeneticAssembly.solve(pieces, rows, columns, progress);
                 default -> throw new IllegalArgumentException("Not a contour assembler: " + algorithm);
@@ -206,7 +220,7 @@ public final class ContourSolveStage {
         return new Assembly(slots, matches, summary, features, rejectedContours);
     }
 
-    private static void addAnchors(Mat foreground, boolean[] occupied,
+    private static void addAnchors(Mat foreground, Mat board, boolean color, boolean[] occupied,
             List<BoardPieceTracer.BoundaryTrace> slots, int columns, int rows,
             List<ContourAssembly.Piece> pieces, Set<String> looseIds, String label) throws IOException {
         long pixelCount = foreground.total();
@@ -238,13 +252,14 @@ public final class ContourSolveStage {
                 }
             }
             Mat mask = new Mat(bottom - top, right - left, CvType.CV_8UC1);
+            Mat artwork = color ? board.submat(new Rect(left, top, right - left, bottom - top)) : null;
             try {
                 mask.put(0, 0, pixels);
                 String id = "__board-cell-" + cell;
                 while (looseIds.contains(id)) {
                     id += "_";
                 }
-                var extracted = ContourExtractor.extract(id, mask, false);
+                var extracted = ContourExtractor.extract(id, mask, false, artwork);
                 if (Math.abs(Math.IEEEremainder(extracted.alignmentDegrees(), 360)) > 20) {
                     throw new IOException(label + " placed-piece contour is not aligned with the saved grid: " + id);
                 }
@@ -258,6 +273,9 @@ public final class ContourSolveStage {
                         new ContourAssembly.Anchor(row, column), known));
             } finally {
                 mask.release();
+                if (artwork != null) {
+                    artwork.release();
+                }
             }
         }
     }

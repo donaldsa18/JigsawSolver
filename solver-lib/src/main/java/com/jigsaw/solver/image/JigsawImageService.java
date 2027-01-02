@@ -817,8 +817,9 @@ public final class JigsawImageService {
     }
 
     public enum SolveAlgorithm {
-        ZOLVER("zolver"), PUZZLESOLVER("puzzlesolver"), BEST_BUDDY("best-buddy"), LOOP_CONSTRAINTS(
-                "loop-constraints"), GENETIC("genetic");
+        ZOLVER("zolver"), ZOLVER_ELASTIC("zolver-elastic"), PUZZLESOLVER("puzzlesolver"), BEST_BUDDY(
+                "best-buddy"), BEST_BUDDY_ELASTIC("best-buddy-elastic"), LOOP_CONSTRAINTS(
+                        "loop-constraints"), GENETIC("genetic");
 
         private final String cliName;
 
@@ -831,11 +832,16 @@ public final class JigsawImageService {
         }
 
         public boolean isContourAssembly() {
-            return this == PUZZLESOLVER || this == BEST_BUDDY || this == LOOP_CONSTRAINTS || this == GENETIC;
+            return this == PUZZLESOLVER || this == BEST_BUDDY || this == BEST_BUDDY_ELASTIC
+                    || this == LOOP_CONSTRAINTS || this == GENETIC;
         }
 
         public boolean isAssembly() {
-            return this == ZOLVER || isContourAssembly();
+            return isZolver() || isContourAssembly();
+        }
+
+        public boolean isZolver() {
+            return this == ZOLVER || this == ZOLVER_ELASTIC;
         }
 
         public static SolveAlgorithm fromCliName(String name) {
@@ -845,7 +851,8 @@ public final class JigsawImageService {
                 }
             }
             throw new IllegalArgumentException("Unknown solve algorithm: " + name
-                    + " (choose zolver, puzzlesolver, best-buddy, loop-constraints, or genetic)");
+                    + " (choose zolver, zolver-elastic, puzzlesolver, best-buddy, best-buddy-elastic, "
+                    + "loop-constraints, or genetic)");
         }
     }
 

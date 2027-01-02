@@ -180,6 +180,38 @@ class ZolverAssemblyTest {
     }
 
     @Test
+    void elasticColorAlignsShiftedSamplesAndPreservesShapeRules() {
+        double[][] left = {{100, 0, 0}, {100, 0, 0}, {100, 100, 0}, {100, 100, 0}};
+        double[][] right = {{100, 100, 0}, {100, 100, 0}, {100, 100, 0}, {100, 0, 0}};
+        var tab = new ZolverAssembly.Edge(ZolverAssembly.EdgeType.TAB, 10, new double[]{0, 0, 0, 0}, left);
+        var blank = new ZolverAssembly.Edge(ZolverAssembly.EdgeType.BLANK, 10, new double[]{0, 0, 0, 0}, right);
+        assertTrue(ZolverAssembly.elasticEdgeDistance(tab, blank) < ZolverAssembly.edgeDistance(tab, blank));
+        assertTrue(Double.isInfinite(ZolverAssembly.elasticEdgeDistance(tab, tab)));
+        var noColor = new ZolverAssembly.Edge(ZolverAssembly.EdgeType.BLANK, 10, new double[]{0, 0, 0, 0}, null);
+        assertEquals(ZolverAssembly.edgeDistance(tab, noColor), ZolverAssembly.elasticEdgeDistance(tab, noColor));
+    }
+
+    @Test
+    void beamSearchUsesRequestedScorer(@TempDir Path directory) throws Exception {
+        Path root = directory.resolve("puzzle");
+        var puzzle = SyntheticPuzzle.generate(root, new SyntheticPuzzle.Options(2, 2, 42, null, 0));
+        var annotations = new ObjectMapper().readTree(root.resolve("annotations.json").toFile());
+        Path piecesDirectory = root.resolve(annotations.path("artifactDirectory").asText()).resolve("pieces");
+        List<ZolverAssembly.Piece> pieces = new ArrayList<>();
+        for (var placement : puzzle.placements()) {
+            Mat image = Imgcodecs.imread(piecesDirectory.resolve(placement.pieceId() + ".png").toString(),
+                    Imgcodecs.IMREAD_UNCHANGED);
+            try {
+                pieces.add(ZolverPieceExtractor.extract(placement.pieceId(), image, false).piece());
+            } finally {
+                image.release();
+            }
+        }
+        assertThrows(java.io.IOException.class,
+                () -> ZolverAssembly.solve(pieces, 2, 2, (first, second) -> Double.POSITIVE_INFINITY));
+    }
+
+    @Test
     void comparesEdgeArtworkWithoutAReferenceImage(@TempDir Path directory) throws Exception {
         Mat artwork = new Mat(192, 192, CvType.CV_8UC3, new Scalar(20, 40, 200));
         Path source = directory.resolve("art.png");
@@ -196,12 +228,14 @@ class ZolverAssemblyTest {
         var annotations = (com.fasterxml.jackson.databind.node.ObjectNode) json.readTree(path.toFile());
         annotations.put("referenceAvailable", false);
         json.writeValue(path.toFile(), annotations);
-        var options = new JigsawImageService.SolveOptions(
-                null, false, false, 0, 0, JigsawImageService.SolveAlgorithm.ZOLVER);
-        var result = new JigsawImageService().solveWithoutPublishing(root, options);
-        assertEquals(9, result.suggestions().size());
-        assertNull(result.referenceImage());
-        assertTrue(result.colorAvailable());
+        for (var algorithm : List.of(JigsawImageService.SolveAlgorithm.ZOLVER,
+                JigsawImageService.SolveAlgorithm.ZOLVER_ELASTIC)) {
+            var options = new JigsawImageService.SolveOptions(null, false, false, 0, 0, algorithm);
+            var result = new JigsawImageService().solveWithoutPublishing(root, options);
+            assertEquals(9, result.suggestions().size());
+            assertNull(result.referenceImage());
+            assertTrue(result.colorAvailable());
+        }
     }
 
     @Test

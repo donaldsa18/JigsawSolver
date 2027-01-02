@@ -17,12 +17,23 @@ public final class ContourEdge {
     private final Sample[] normalized;
     private final double length;
     private final NearestPoint reversed;
+    private final double[][] colors;
 
     public ContourEdge(List<Sample> contour) {
+        this(contour, null);
+    }
+
+    public ContourEdge(List<Sample> contour, double[][] colors) {
         if (contour == null || contour.size() < 2 || contour.stream()
                 .anyMatch(point -> point == null || !Double.isFinite(point.x()) || !Double.isFinite(point.y()))) {
             throw new IllegalArgumentException("A puzzle edge needs at least two finite contour points.");
         }
+        if (colors != null && (colors.length < 2 || Arrays.stream(colors).anyMatch(
+                color -> color == null || color.length != 3
+                        || Arrays.stream(color).anyMatch(v -> !Double.isFinite(v))))) {
+            throw new IllegalArgumentException("Invalid edge artwork samples.");
+        }
+        this.colors = colors == null ? null : Arrays.stream(colors).map(double[]::clone).toArray(double[][]::new);
         normalized = normalize(contour.toArray(Sample[]::new));
         length = arcLength(normalized);
         Sample[] backward = new Sample[contour.size()];
@@ -71,7 +82,8 @@ public final class ContourEdge {
         for (Sample point : normalized) {
             cost += Math.sqrt(other.reversed.distanceSquared(point, Double.POSITIVE_INFINITY));
         }
-        return cost / (length + other.length);
+        return cost / (length + other.length)
+                + (colors == null || other.colors == null ? 0 : EdgeArtwork.distance(colors, other.colors));
     }
 
     private static Sample[] normalize(Sample[] contour) {

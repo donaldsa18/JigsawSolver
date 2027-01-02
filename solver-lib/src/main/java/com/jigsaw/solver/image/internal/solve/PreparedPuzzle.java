@@ -203,14 +203,15 @@ public final class PreparedPuzzle {
                     + " loose pieces but detected " + pieces.size()));
         }
         validatePieces(pieces, algorithm, issues);
-        boolean zolver = algorithm == SolveAlgorithm.ZOLVER;
+        boolean zolver = algorithm.isZolver();
         if (zolver && validGrid && grid.savedPlacedPieces() != 0) {
             issues.add(new Issue(IssueCode.PARTIAL_BOARD_UNSUPPORTED, "Zolver supports only an unstarted puzzle"));
         }
         boolean masksAvailable = pieces.stream().allMatch(piece -> piece != null && piece.cutout() != null
                 && !piece.cutout().empty() && piece.cutout().channels() == 4
                 && Double.isFinite(piece.boardScale()) && piece.boardScale() > 0);
-        Capabilities capabilities = new Capabilities(!zolver, !zolver, zolver && artworkAvailable,
+        Capabilities capabilities = new Capabilities(!zolver, !zolver,
+                (zolver || algorithm == SolveAlgorithm.BEST_BUDDY_ELASTIC) && artworkAvailable,
                 false, false, masksAvailable);
         Readiness report = new Readiness(grid, cells, occupied, empty, uncertain, expected,
                 pieces.size(), capabilities, issues);
@@ -250,7 +251,7 @@ public final class PreparedPuzzle {
                     alpha.release();
                 }
             }
-            if ((algorithm != SolveAlgorithm.ZOLVER || piece.scaleProblem() != null)
+            if ((!algorithm.isZolver() || piece.scaleProblem() != null)
                     && (!Double.isFinite(piece.boardScale()) || piece.boardScale() <= 0
                             || (cutout != null && !cutout.empty()
                                     && (Math.round(cutout.cols() * piece.boardScale()) < 1

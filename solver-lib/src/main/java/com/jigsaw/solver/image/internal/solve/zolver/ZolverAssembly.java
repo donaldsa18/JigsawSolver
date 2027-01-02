@@ -10,6 +10,7 @@ import java.util.Objects;
 import java.util.Set;
 import java.util.function.ToDoubleBiFunction;
 
+import com.jigsaw.solver.image.internal.solve.contour.EdgeArtwork;
 /**
  * Border-first assembly using complementary edge shapes and edge artwork.
  * Inspired by Zolver, Copyright (c) 2018 Kawaboongawa and co, MIT License.
@@ -84,11 +85,17 @@ final class ZolverAssembly {
         private final Edge[] first;
         private final Edge[] second;
         private final double[] distances;
+        private final ToDoubleBiFunction<Edge, Edge> scorer;
 
         EdgeDistanceCache(int capacity) {
+            this(capacity, ZolverAssembly::edgeDistance);
+        }
+
+        EdgeDistanceCache(int capacity, ToDoubleBiFunction<Edge, Edge> scorer) {
             first = new Edge[capacity];
             second = new Edge[capacity];
             distances = new double[capacity];
+            this.scorer = scorer;
         }
 
         @Override
@@ -96,7 +103,7 @@ final class ZolverAssembly {
         public double applyAsDouble(Edge a, Edge b) {
             int index = (31 * System.identityHashCode(a) + System.identityHashCode(b)) & (first.length - 1);
             if (first[index] != a || second[index] != b) {
-                distances[index] = edgeDistance(a, b);
+                distances[index] = scorer.applyAsDouble(a, b);
                 first[index] = a;
                 second[index] = b;
             }
@@ -108,10 +115,17 @@ final class ZolverAssembly {
     }
 
     static List<Placement> solve(List<Piece> pieces, int rows, int columns) throws IOException {
+        return solve(pieces, rows, columns, false);
+    }
+
+    static List<Placement> solve(List<Piece> pieces, int rows, int columns, boolean elastic) throws IOException {
         Objects.requireNonNull(pieces, "pieces");
+        ToDoubleBiFunction<Edge, Edge> scorer = elastic
+                ? ZolverAssembly::elasticEdgeDistance
+                : ZolverAssembly::edgeDistance;
         return solve(pieces, rows, columns, pieces.size() > MAX_BEAM_PIECES
-                ? new EdgeDistanceCache(1 << 16)
-                : ZolverAssembly::edgeDistance);
+                ? new EdgeDistanceCache(1 << 16, scorer)
+                : scorer);
     }
 
     static List<Placement> solve(List<Piece> pieces, int rows, int columns,
@@ -130,7 +144,7 @@ final class ZolverAssembly {
             failure = exception;
         }
         if (pieces.size() <= MAX_BEAM_PIECES) {
-            List<Placement> searched = search(pieces, rows, columns);
+            List<Placement> searched = search(pieces, rows, columns, edgeDistance);
             if (searched != null && (greedy == null || totalDistance(searched) < totalDistance(greedy))) {
                 return searched;
             }
@@ -145,7 +159,8 @@ final class ZolverAssembly {
         return placements.stream().mapToDouble(Placement::distance).sum();
     }
 
-    private static List<Placement> search(List<Piece> pieces, int rows, int columns) {
+    private static List<Placement> search(List<Piece> pieces, int rows, int columns,
+            ToDoubleBiFunction<Edge, Edge> edgeDistance) {
         List<Piece> ordered = pieces.stream().sorted(PIECE_ORDER).toList();
         Piece anchor = rows == columns ? firstCorner(ordered) : null;
         // The concrete type makes the intentional identity-based keys explicit.
@@ -163,7 +178,7 @@ final class ZolverAssembly {
         double[][] distances = new double[edges.size()][edges.size()];
         for (int a = 0; a < edges.size(); a++) {
             for (int b = 0; b < edges.size(); b++) {
-                distances[a][b] = edgeDistance(edges.get(a), edges.get(b));
+                distances[a][b] = edgeDistance.applyAsDouble(edges.get(a), edges.get(b));
             }
         }
         List<State> states = List.of(new State(new Choice[rows][columns], ordered, List.of(), 0));
@@ -439,5 +454,20 @@ final class ZolverAssembly {
             }
         }
         return lengthError + Math.sqrt(shapeError / samples) + colorError / samples;
+    }
+
+    static double elasticEdgeDistance(Edge first, Edge second) {
+        double baseline = edgeDistance(first, second);
+        if (!Double.isFinite(baseline) || first.colors() == null || second.colors() == null) {
+            return baseline;
+        }
+        int samples = Math.max(first.shape().length, second.shape().length);
+        double pointwise = 0;
+        for (int i = 0; i < samples; i++) {
+            int a = i * (first.shape().length - 1) / (samples - 1);
+            int b = (samples - 1 - i) * (second.shape().length - 1) / (samples - 1);
+            pointwise += EdgeArtwork.colorDistance(first.colors()[a], second.colors()[b]);
+        }
+        return baseline - pointwise / samples + EdgeArtwork.distance(first.colors(), second.colors());
     }
 }

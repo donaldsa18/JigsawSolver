@@ -131,9 +131,9 @@ class GeneratedSolveEvaluationTest {
         assertEquals(42, report.path("seed").asInt());
         assertEquals(2, report.path("placedPieces").asInt());
         assertEquals(2, report.path("loosePieces").asInt());
-        assertEquals(5, report.path("algorithms").size());
+        assertEquals(SolveAlgorithm.values().length, report.path("algorithms").size());
         for (var algorithm : report.path("algorithms")) {
-            if (algorithm.path("algorithm").asText().equals("zolver")) {
+            if (SolveAlgorithm.fromCliName(algorithm.path("algorithm").asText()).isZolver()) {
                 assertEquals("unsupported", algorithm.path("status").asText());
             } else {
                 assertEquals("ok", algorithm.path("status").asText(), algorithm.toString());

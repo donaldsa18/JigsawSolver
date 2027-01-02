@@ -23,7 +23,7 @@ public final class SolverDispatcher {
             throws IOException {
         Path boardPath = input.artifacts().resolve("board-region.jpg");
         if (!Files.isRegularFile(boardPath)) {
-            if (input.algorithm() == JigsawImageService.SolveAlgorithm.ZOLVER) {
+            if (input.algorithm().isZolver()) {
                 throw new IOException("Zolver requires the saved board image: " + boardPath);
             }
             String label = input.algorithm() == JigsawImageService.SolveAlgorithm.PUZZLESOLVER
@@ -44,7 +44,7 @@ public final class SolverDispatcher {
     public static BoardMatchingStage.Result process(BoardMatchingStage.Input input, PreparedPuzzle prepared,
             Consumer<String> progress) throws IOException {
         prepared.readiness().requireReady();
-        if (input.algorithm() == JigsawImageService.SolveAlgorithm.ZOLVER) {
+        if (input.algorithm().isZolver()) {
             return ZolverSolveStage.process(input, prepared, progress);
         }
         return ContourSolveStage.process(input, prepared, progress);
