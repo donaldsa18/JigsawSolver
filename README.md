@@ -82,6 +82,10 @@ During annotation:
    for an irregular boundary; drag handles to adjust them, or right-click a handle to remove it.
 4. Enter the approximate piece count, such as the number on the box, or choose **I don't know**.
 
+When a full reference-box footprint is selected and no count is saved, local OCR tries to read the
+advertised piece count before the count prompt. Review or correct its unverified suggestion, or choose
+unknown. No image is uploaded. If OCR fails, the prompt explains the failure and manual entry remains available.
+
 The loose-piece area may be separate from the board; both appear in the rectified workspace.
 When an approximate count is supplied, the app considers nearby totals, board proportions,
 and visible seams. Otherwise it estimates the grid from the image. Either estimate can be
