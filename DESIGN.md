@@ -152,6 +152,12 @@ isolates GrabCut's random state from the caller. Reference refinement's existing
 near-black uncertainty, partial-alpha, and 35% guards apply unchanged to the new initial
 mask.
 
+The pending board cut owns the worker's completed board, background-removed board and optional
+occlusion mask; board processing borrows these images until the pending cut is closed. On worker
+failure, the worker releases its partial results. Closing the pending cut waits for the worker
+before releasing completed results, including when interrupted, and restores the interrupt flag.
+The photo remains borrowed by the worker until that wait completes.
+
 The selected full-object polygon is photo-space geometry, independent of the artwork crop.
 It is projected through the board homography into a board-sized binary occlusion mask.
 Board segmentation excludes that footprint; reference feature extraction and refinement
