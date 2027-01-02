@@ -1406,3 +1406,95 @@ The tool writes byte-identical `before` copies, independent `after` cutouts and
 Missing transforms, bad images, duplicate IDs and existing output folders fail explicitly.
 The tool resets native RNG before each cutout in its own JVM. Timing is cleanup-only,
 not annotation or solve performance.
+
+### 10.14 Flux-15 jigsaw-solver evaluation
+
+[Issue #142](https://github.com/donaldsa18/JigsawSolver/issues/142) evaluates
+[Flux-15/jigsaw-solver](https://github.com/Flux-15/jigsaw-solver) at commit
+`ca0dc31319cf4524ff70d0dcde0a2b75d2b0c557`. The evaluation was completed on 2027-01-02;
+it does not establish real-phone or real-puzzle accuracy.
+
+**License and reproducibility.** The upstream commit contains an MIT license with
+`Copyright (c) 2026 FluX`. Any future reuse must preserve the copyright and license notice.
+The declared setup is Python 3.9+, `opencv-python>=4.5` and `numpy>=1.21`. This evaluation
+used Python 3.13.11, OpenCV 5.1.0.95 and NumPy 2.6.0 on Windows. No upstream source or image
+asset was copied into JigsawSolver.
+
+**Pipeline comparison.**
+
+| Area | Flux-15 behavior | JigsawSolver comparison |
+|---|---|---|
+| Reference matching | SIFT plus Lowe-ratio matches and RANSAC affine homography, with 15-degree template search and 2.5-degree refinement as a low-texture fallback | JigsawSolver already validates board/reference registration with ORB/SIFT fallback and RANSAC, but piece-to-slot matching remains primarily contour/artwork/post-solve evidence |
+| Still-image support | The `--image` path runs segmentation, stable tracking initialization and matching once per frame | JigsawSolver has an offline photo annotation and solve workflow; it is not a direct camera loop |
+| Segmentation | LAB background calibration and colour difference, morphology, external contours, area gates and watershed splitting | JigsawSolver has selectable table, threshold and GrabCut detectors plus touching-piece and cutout-slicing logic; it also supports partial boards and loose pieces inside the board |
+| Tracking | Nearest-centroid association, movement/area gates, expiry, stable-frame scheduling and identity adoption | Useful only as future live-camera work; JigsawSolver's current persisted state is still-photo based |
+| Guidance | Piece badges and outlines, target-grid panel, assembly-corner homography, target ghosts, arrows and placed/conflict labels | JigsawSolver already renders slot suggestions and connecting outlines; live target projection is a future interface decision |
+| Uncertainty | `no match`, duplicate conflict, `touching - separate`, low-feature-reference rejection and area filters | JigsawSolver reports readiness issues and independent geometry validation; upstream confidence values are not calibrated |
+
+**Synthetic still-image evidence.** The upstream supplied `selftest.py` creates a 4x6
+procedural reference and scattered scene. It declares success at 90% position and rotation
+correctness, with position error below 0.35 reference cells and rotation error below 10 degrees.
+The upstream test used default settings and the known 4x6 grid. Seed 7 was the included default;
+seeds 1, 42 and 43 were additional checks and were not used to tune upstream thresholds.
+
+| Seed | Detected/24 | Correct position/24 | Correct rotation/24 | Runtime |
+|---|---:|---:|---:|---:|
+| 7 | 24 | 24 | 24 | 5.7 s |
+| 1 | 21 | 19 | 19 | 5.5 s |
+| 42 | 22 | 20 | 20 | 9.3 s |
+| 43 | 20 | 18 | 18 | 10.0 s |
+
+Aggregate: 87/96 detected (90.625%), 81/96 position-correct (84.375%) and 81/96
+rotation-correct (84.375%). These are small synthetic cases, not a representative holdout or
+a real-photo accuracy claim. The upstream test does not report false detections, false confident
+matches, piece precision/recall, coverage or live-tracking accuracy.
+
+**JigsawSolver weak-seed baseline.** The 64-piece, 8x8, 50%-complete, classic-cut,
+1-megapixel white scene used seed 44 and an independently supplied confirmed grid and piece count.
+The baseline is retained at `C:\js142-baseline-confirmed` for replay and inspection.
+
+| Metric | Baseline |
+|---|---:|
+| Segmentation detection | 32/32 |
+| Segmentation precision/recall | 1.0 / 1.0 |
+| Mean matched IoU | 0.947335 |
+| Solver status | complete |
+| Suggested pieces | 32 |
+| Correct positions | 2/32 |
+| Correct poses | 1/32 |
+| Correct neighbor pairs | 6/50 |
+
+This case demonstrates a useful weak seed for future assembly and artwork-matching work. Its
+ground-truth agreement, segmentation and assembly metrics remain synthetic and do not establish
+real-phone correctness.
+
+**Constraints and failure modes.** Flux-15 assumes or documents a contrasting, evenly lit
+background; separated pieces; an overhead or nearly perpendicular view; a readable completed
+reference; and a known grid. It flags touching components heuristically, can reject low-feature
+references, and does not validate real-world confidence. Low texture, shadows, reflections,
+similar piece/table colours, merged pieces, hands and perspective can prevent detection or
+matching. Template fallback may also produce confidence that is not calibrated.
+
+**Real-phone and live-tracking status.** The repository's existing six dated phone photos were
+not paired with reviewed masks and piece-position/rotation truth for this evaluation. Running
+without such ground truth would not measure accuracy and could create misleading failure or
+success claims. No real-phone precision/recall, position/rotation, coverage,
+false-confidence or runtime measurements are available. Live tracking was not pursued and
+is not represented as current JigsawSolver behavior.
+
+**Decision.** No implementation was adopted. SIFT/RANSAC and template ideas are already
+covered by JigsawSolver's reference-registration fallback or are not suitable to the still-photo
+workflow without a measured comparison. Porting the upstream tracker or overlays would require
+new live-camera contracts and no evidence currently justifies it. The upstream's SIFT matching
+and template fallback remain follow-up hypotheses only:
+
+1. Compare piece-to-slot SIFT/RANSAC candidates against the existing shape and post-solve
+   artwork checks on byte-identical synthetic scenes, including a tuning/holdout split.
+2. Add template matching only as a low-texture fallback and require unchanged or improved
+   top-1/top-5 slot recall, rotation error and false-confident suggestions.
+3. Keep live tracking and assembly-area calibration separate from the still-photo solve.
+4. Use machine-readable abstention for duplicate slots, touching components and unavailable
+   reference alignment.
+
+Any future implementation must preserve JigsawSolver's Java/OpenCV boundaries, native-resource
+ownership, uncertainty contracts and the MIT attribution requirement.
